@@ -380,7 +380,7 @@ fun LiveHome(
                     SecureScreen()
                     // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
                     if (requests.isEmpty()) {
-                        EmptyState(title = stringResource(R.string.live_empty_title), text = stringResource(R.string.live_empty_requests), modifier = content)
+                        EmptyState(title = stringResource(R.string.live_caught_up), text = stringResource(R.string.live_empty_requests), modifier = content)
                     } else {
                         NeedsYouQueue(
                             requests = requests,

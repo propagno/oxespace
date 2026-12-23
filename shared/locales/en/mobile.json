@@ -98,7 +98,8 @@
     "requestsBadge_one": "{{count}} request waiting",
     "requestsBadge_other": "{{count}} requests waiting",
     "emptyThreads": "No conversations on {{desktop}} yet.",
-    "emptyRequests": "Nothing waiting for you.",
+    "caughtUp": "All caught up",
+    "emptyRequests": "Requests from your agents appear here.",
     "emptyTerminals": "No open terminals.",
     "emptyTasks": "No background jobs or delegations.",
     "loading": "Loading…",
@@ -382,6 +383,7 @@
     "truncatedQuestion": "Part of this question didn't fit on the phone. Answer it on your computer, where you can read all of it.",
     "notConfirmed": "Not sent: the confirmation on this phone was cancelled.",
     "answered": "Answered.",
+    "closedTitle": "Request closed",
     "gone": "This request is no longer waiting.",
     "refused": {
       "notPending": "It was already answered or no longer waits.",

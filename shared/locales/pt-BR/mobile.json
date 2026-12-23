@@ -100,7 +100,8 @@
     "requestsBadge_other": "{{count}} pedidos esperando",
     "requestsBadge_many": "{{count}} pedidos esperando",
     "emptyThreads": "Ainda não há conversas em {{desktop}}.",
-    "emptyRequests": "Nada esperando por você.",
+    "caughtUp": "Tudo em dia",
+    "emptyRequests": "Os pedidos dos seus agentes aparecem aqui.",
     "emptyTerminals": "Nenhum terminal aberto.",
     "emptyTasks": "Nenhuma tarefa em segundo plano nem delegação.",
     "loading": "Carregando…",
@@ -396,6 +397,7 @@
     "truncatedQuestion": "Parte desta pergunta não coube no celular. Responda no computador, onde dá para ler tudo.",
     "notConfirmed": "Não enviado: a confirmação neste celular foi cancelada.",
     "answered": "Respondido.",
+    "closedTitle": "Pedido encerrado",
     "gone": "Este pedido não está mais esperando.",
     "refused": {
       "notPending": "Ele já foi respondido ou não espera mais.",

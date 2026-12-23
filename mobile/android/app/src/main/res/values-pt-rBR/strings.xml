@@ -74,6 +74,7 @@
     <string name="live_agent_state_unknown">Não confirmado</string>
     <string name="live_agent_state_working">Trabalhando</string>
     <string name="live_back">Voltar</string>
+    <string name="live_caught_up">Tudo em dia</string>
     <string name="live_channel_busy">trabalhando</string>
     <string name="live_channel_empty">Nenhuma mensagem ainda.</string>
     <string name="live_channel_gone">Este canal não está mais disponível em %1$s.</string>
@@ -108,7 +109,7 @@
     <string name="live_delegation_state_review">Em revisão</string>
     <string name="live_delegation_state_starting">Iniciando</string>
     <string name="live_delegation_state_unknown">Não confirmado</string>
-    <string name="live_empty_requests">Nada esperando por você.</string>
+    <string name="live_empty_requests">Os pedidos dos seus agentes aparecem aqui.</string>
     <string name="live_empty_tasks">Nenhuma tarefa em segundo plano nem delegação.</string>
     <string name="live_empty_terminals">Nenhum terminal aberto.</string>
     <string name="live_empty_threads">Ainda não há conversas em %1$s.</string>
@@ -227,6 +228,7 @@
     <string name="request_allow_in">em %1$s s</string>
     <string name="request_answered">Respondido.</string>
     <string name="request_by">Pedido por</string>
+    <string name="request_closed_title">Pedido encerrado</string>
     <string name="request_decision_accept">Permitir uma vez</string>
     <string name="request_decision_cancel">Cancelar pedido</string>
     <string name="request_decision_decline">Negar</string>
