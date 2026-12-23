@@ -307,7 +307,6 @@
     "redacted_one": "{{count}} secret value hidden by your computer.",
     "redacted_other": "{{count}} secret values hidden by your computer.",
     "empty": "No output yet.",
-    "copy": "Copy",
     "copied": "Copied",
     "copyScreen": "Copy screen",
     "copyLine": "Copy line",

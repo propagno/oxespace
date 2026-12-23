@@ -319,7 +319,6 @@
     "redacted_other": "{{count}} valores secretos escondidos pelo seu computador.",
     "redacted_many": "{{count}} valores secretos escondidos pelo seu computador.",
     "empty": "Ainda sem saída.",
-    "copy": "Copiar",
     "copied": "Copiado",
     "copyScreen": "Copiar tela",
     "copyLine": "Copiar linha",
