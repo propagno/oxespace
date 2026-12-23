@@ -16,6 +16,7 @@ export default defineConfig({
   timeout: 180000,
   fullyParallel: false,
   workers: 1,
+  repeatEach: process.argv.some(arg => arg.endsWith('Quit-1627.spec.ts')) ? 10 : 1,
   reporter: [['list']],
   globalSetup: './e2e/global-setup.ts'
 })
