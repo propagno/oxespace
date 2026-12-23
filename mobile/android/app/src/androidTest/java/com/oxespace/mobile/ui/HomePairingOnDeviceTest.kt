@@ -3,11 +3,15 @@ package com.oxespace.mobile.ui
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -65,10 +69,15 @@ class HomePairingOnDeviceTest {
             val large = Density(LocalDensity.current.density, fontScale = 2f)
             CompositionLocalProvider(LocalClock provides clock, LocalDensity provides large) {
                 OxeTheme {
-                    Box(Modifier.width(320.dp)) { PairingScreen(state, { retries++ }, {}) {} }
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.width(320.dp).testTag("compact")) {
+                            PairingScreen(state, { retries++ }, {}) {}
+                        }
+                    }
                 }
             }
         }
+        compose.onNodeWithTag("compact").assertWidthIsEqualTo(320.dp)
         compose.onNodeWithContentDescription(spoken).performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
