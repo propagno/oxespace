@@ -314,6 +314,9 @@
     <string name="settings_title">Configurações</string>
     <string name="settings_typing_title">Digitação nos terminais</string>
     <string name="terminal_cancel">Cancelar</string>
+    <string name="terminal_close_options">Fechar opções do terminal</string>
+    <string name="terminal_control_hint">Só aparecem aqui os painéis compartilhados com este celular. O computador controla onde você pode digitar.</string>
+    <string name="terminal_control_title">Controle no computador</string>
     <string name="terminal_conversation_caption">Conversa do %1$s · somente leitura</string>
     <string name="terminal_conversation_conversation">Conversa</string>
     <string name="terminal_conversation_empty">Nenhuma mensagem ainda.</string>
@@ -350,6 +353,7 @@
         <item quantity="other">Este texto tem %1$d linhas, e cada uma roda como digitada. Enviar todas?</item>
         <item quantity="many">Este texto tem %1$d linhas, e cada uma roda como digitada. Enviar todas?</item>
     </plurals>
+    <string name="terminal_paste_title">Enviar várias linhas?</string>
     <plurals name="terminal_redacted">
         <item quantity="one">%1$d valor secreto escondido pelo seu computador.</item>
         <item quantity="other">%1$d valores secretos escondidos pelo seu computador.</item>

@@ -300,6 +300,10 @@
     "stepExpanded": "Expanded"
   },
   "terminal": {
+    "controlTitle": "Desktop control",
+    "controlHint": "Only panels shared with this phone appear here. The computer controls where you can type.",
+    "closeOptions": "Close terminal options",
+    "pasteTitle": "Send multiple lines?",
     "redacted_one": "{{count}} secret value hidden by your computer.",
     "redacted_other": "{{count}} secret values hidden by your computer.",
     "empty": "No output yet.",

@@ -2,6 +2,7 @@ package com.oxespace.mobile.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -43,6 +45,7 @@ fun OxeConfirmDialog(
     dismiss: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    confirmKind: OxeButtonKind = OxeButtonKind.DANGER,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -52,7 +55,7 @@ fun OxeConfirmDialog(
         shape = RoundedCornerShape(OxeRadius.xl),
         title = { Text(title) },
         text = { Text(message) },
-        confirmButton = { OxeButton(confirm, onClick = onConfirm, kind = OxeButtonKind.DANGER) },
+        confirmButton = { OxeButton(confirm, onClick = onConfirm, kind = confirmKind) },
         dismissButton = { OxeButton(dismiss, onClick = onDismiss, kind = OxeButtonKind.GHOST) },
     )
 }
@@ -103,17 +106,22 @@ fun OxeActionRow(
     subtitle: String? = null,
     icon: ImageVector? = null,
     command: Boolean = false,
+    selected: Boolean? = null,
 ) {
     val c = Oxe.colors
     HorizontalDivider(color = c.borderSubtle)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .clip(RoundedCornerShape(OxeRadius.lg))
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(
+                if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            )
             .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space3),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
+        if (selected != null) RadioButton(selected = selected, onClick = null)
         if (icon != null) Icon(icon, contentDescription = null, tint = c.textAccent, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
             Text(
