@@ -1,23 +1,23 @@
 package com.oxespace.mobile.agents
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,13 +32,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oxespace.mobile.R
+import com.oxespace.mobile.protocol.displaySafe
+import com.oxespace.mobile.ui.components.OxeCard
+import com.oxespace.mobile.ui.components.OxeFilterChip
+import com.oxespace.mobile.ui.components.OxeListRow
+import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.live.RiskChip
+import com.oxespace.mobile.ui.live.providerName
+import com.oxespace.mobile.ui.live.riskLevel
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.NoticeIntent
@@ -65,6 +70,8 @@ fun AgentsScreen(
     model: AgentsViewModel,
     desktopName: String,
     modifier: Modifier = Modifier,
+    hasRequest: (String) -> Boolean,
+    hasPane: (String) -> Boolean,
     onOpen: (AgentTapTarget) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -85,36 +92,40 @@ fun AgentsScreen(
                 Chip(stringResource(chip.label), count, selected = chip == filter, sun = chip == AgentFilter.NEEDS_YOU && (count ?: 0) > 0) { filter = chip }
             }
         }
-        if (state.unavailable.isNotEmpty()) {
-            Notice(
-                intent = NoticeIntent.INFO,
-                title = stringResource(R.string.live_agents_partial_title),
-                text = stringResource(R.string.live_agents_partial_text),
-                modifier = Modifier.padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
-            )
-        }
-        when {
-            // CR-F10-10: the skeleton while loading, not a "Carregando…" line.
-            !state.loaded -> Skeleton(Modifier.padding(OxeSpace.space4), lines = 4)
-            state.rows.isEmpty() -> EmptyState(
-                title = stringResource(R.string.live_agents_empty_title),
-                text = stringResource(R.string.live_agents_empty_text, desktopName),
-                icon = AgentsTabIcon,
-            )
-            shown.isEmpty() -> EmptyState(
-                title = stringResource(R.string.live_agents_empty_filter_title),
-                text = stringResource(R.string.live_agents_empty_filter_text),
-                icon = AgentsTabIcon,
-            )
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-            ) {
-                items(shown, key = { "${it.kind}:${it.id}" }) { row ->
-                    AgentListRow(row) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+        ) {
+            if (state.unavailable.isNotEmpty()) item {
+                Notice(
+                    intent = NoticeIntent.INFO,
+                    title = stringResource(R.string.live_agents_partial_title),
+                    text = stringResource(R.string.live_agents_partial_text),
+                )
+            }
+            when {
+                !state.loaded -> item { Skeleton(Modifier.padding(OxeSpace.space4), lines = 4) }
+                state.rows.isEmpty() -> item {
+                    EmptyState(
+                        title = stringResource(R.string.live_agents_empty_title),
+                        text = stringResource(R.string.live_agents_empty_text, desktopName),
+                        icon = AgentsTabIcon,
+                    )
+                }
+                shown.isEmpty() -> item {
+                    EmptyState(
+                        title = stringResource(R.string.live_agents_empty_filter_title),
+                        text = stringResource(R.string.live_agents_empty_filter_text),
+                        icon = AgentsTabIcon,
+                    )
+                }
+                else -> items(shown, key = { "${it.kind}:${it.id}" }) { row ->
+                    val target = tapTarget(row)
+                    val label = agentAction(row, target, hasRequest, hasPane)
+                    AgentListRow(row, label) {
                         model.open(row)
-                        onOpen(tapTarget(row))
+                        onOpen(target)
                     }
                 }
             }
@@ -133,108 +144,99 @@ private val AgentFilter.label get() = when (this) {
 /** A chip: a 48 dp target around a tonal pill with its label and count. [sun] puts the count, and only the count, in attn. */
 @Composable
 private fun Chip(label: String, count: Int?, selected: Boolean, sun: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(OxeRadius.full)
-    val bg = if (selected) Oxe.colors.accentSoft else Oxe.colors.surfaceRaised
-    val stroke = if (selected) Oxe.colors.accentBorder else Oxe.colors.borderSubtle.copy(alpha = 0.42f)
-    Box(
-        Modifier
-            .heightIn(min = 48.dp)
-            .semantics(mergeDescendants = true) {}
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier
-                .heightIn(min = 34.dp)
-                .clip(shape)
-                .background(bg, shape)
-                .border(1.dp, stroke, shape)
-                .padding(horizontal = OxeSpace.space3),
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                color = if (selected) Oxe.colors.textAccent else Oxe.colors.textPrimary,
-                maxLines = 1,
-            )
-            // Use attnFg (text-grade contrast >= 6.5:1) instead of attn icon token across all 6 light themes.
-            val countColor = when {
-                sun -> Oxe.colors.attnFg
-                selected -> Oxe.colors.textAccent
-                else -> Oxe.colors.textSecondary
-            }
-            if (count != null) {
-                Text(
-                    "$count",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = countColor,
-                    maxLines = 1,
-                )
+    OxeFilterChip(label, count, selected, highlightCount = sun, onClick = onClick)
+}
+
+/** Match LiveHome's routing. A stale request falls back to its conversation. */
+internal fun agentAction(
+    row: AgentRow,
+    target: AgentTapTarget,
+    hasRequest: (String) -> Boolean,
+    hasPane: (String) -> Boolean,
+): Int? = when {
+    target is AgentTapTarget.Request && hasRequest(target.requestId) -> R.string.live_agent_review
+    kindOf(row) == AgentKind.CONVERSATION -> R.string.live_agent_open_chat
+    kindOf(row) == AgentKind.PANE && hasPane(row.id) -> R.string.live_agent_open_terminal
+    markSeenOnOpen(row) != null -> R.string.live_agent_mark_seen
+    else -> null
+}
+
+@Composable
+private fun AgentListRow(row: AgentRow, label: Int?, onOpen: () -> Unit) {
+    if (label == null) {
+        OxeCard { AgentDetails(row) }
+    } else {
+        OxeListRow(onClick = onOpen) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                AgentDetails(row)
+                HorizontalDivider(color = Oxe.colors.borderDefault)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Oxe.colors.textAccent,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        if (label == R.string.live_agent_mark_seen) OxeIcons.Check else OxeIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = Oxe.colors.textAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentListRow(row: AgentRow, onOpen: () -> Unit) {
-    val state = stateOf(row)
-    val shape = RoundedCornerShape(OxeRadius.xl)
-    val age = ageLabel(row.since)
-    val taskTitle = row.request?.title?.takeIf { it.isNotBlank() }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(shape)
-            .background(Oxe.colors.surfaceRaised, shape)
-            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f), shape)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-    ) {
-        Row(
+private fun AgentDetails(row: AgentRow) {
+    val c = Oxe.colors
+    val provider = displaySafe(row.provider, 40)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+        FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            ProviderAvatar(row.provider)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
-                Text(
-                    row.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Oxe.colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    age,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = Oxe.colors.textMuted,
-                    maxLines = 1,
-                )
+            Row(
+                Modifier.padding(end = OxeSpace.space2),
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ProviderAvatar(provider)
+                Text(providerName(provider), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
             }
-            AgentStatusPill(state)
+            AgentStatusPill(stateOf(row))
         }
-        if (taskTitle != null) {
-            Text(
-                taskTitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = Oxe.colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = OxeSpace.space1),
-            )
+        Text(displaySafe(row.title, 240), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+        row.request?.let { request ->
+            request.risk?.let { RiskChip(riskLevel(it)) }
+            if (request.title.isNotBlank()) {
+                Text(displaySafe(request.title, 240), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            }
+            if (!request.answerable) {
+                Text(stringResource(R.string.request_desktop_only_title), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            }
         }
+        Text(
+            ageLabel(row.since),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = c.textSecondary,
+        )
     }
 }
 
 /** Crisp tonal status pill with glyph + state label. */
 @Composable
 private fun AgentStatusPill(state: AgentState) {
-    val pillShape = RoundedCornerShape(OxeRadius.full)
+    val pillShape = RoundedCornerShape(OxeRadius.lg)
     val (bg, fg) = statePillColors(state)
     Row(
         Modifier
@@ -250,7 +252,6 @@ private fun AgentStatusPill(state: AgentState) {
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
             color = fg,
-            maxLines = 1,
         )
     }
 }

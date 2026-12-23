@@ -63,6 +63,10 @@
     <string name="live_age_hours">há %1$s h</string>
     <string name="live_age_minutes">há %1$s min</string>
     <string name="live_age_now">agora</string>
+    <string name="live_agent_mark_seen">Marcar como visto</string>
+    <string name="live_agent_open_chat">Abrir conversa</string>
+    <string name="live_agent_open_terminal">Abrir terminal</string>
+    <string name="live_agent_review">Revisar pedido</string>
     <string name="live_agents_chip_all">Todos</string>
     <string name="live_agents_chip_failed">Falhou</string>
     <string name="live_agents_chip_finished">Concluído</string>
@@ -127,6 +131,7 @@
     <string name="live_job_pending">Iniciando</string>
     <string name="live_job_running">Rodando</string>
     <string name="live_jobs">Tarefas em segundo plano</string>
+    <string name="live_jobs_ended">Encerradas · %1$s de %2$s</string>
     <string name="live_loading">Carregando…</string>
     <string name="live_menu">Mais opções</string>
     <string name="live_menu_settings">Configurações</string>

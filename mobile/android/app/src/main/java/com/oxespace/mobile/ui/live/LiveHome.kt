@@ -415,7 +415,11 @@ fun LiveHome(
                 LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
                 LiveTab.AGENTS -> {
                     val agents = remember(live) { AgentsViewModel(live) }
-                    AgentsScreen(agents, desktopName, content) { target ->
+                    AgentsScreen(
+                        agents, desktopName, content,
+                        hasRequest = { id -> requests.any { it.requestId == id } },
+                        hasPane = { id -> workspaces.any { workspace -> workspace.panes.any { it.id == id } } },
+                    ) { target ->
                         when (target) {
                             // A request still pending opens on its own screen; one already gone opens its conversation.
                             is AgentTapTarget.Request -> requests.firstOrNull { it.requestId == target.requestId }?.let(onOpenRequest) ?: onOpenThread(target.threadId)
@@ -780,36 +784,10 @@ private fun Tasks(
                 Text(members + open, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (jobs.isNotEmpty()) item { Section(stringResource(R.string.live_jobs)) }
-        items(jobs) { job ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            ) {
-                Text(job.label, style = MaterialTheme.typography.titleMedium)
-                val code = job.exitCode
-                val status = jobStatusLabel(job.status) + if (code != null && job.status != "running") " · " + stringResource(R.string.live_exit_code, code.toString()) else ""
-                Text(status, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
-            }
-        }
+        if (jobs.isNotEmpty()) item { JobSummary(jobs) }
+        items(jobs) { JobCard(it) }
         if (delegations.isNotEmpty()) item { Section(stringResource(R.string.live_delegations)) }
-        items(delegations) { delegation ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            ) {
-                Text(delegation.objective, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(stringResource(delegationStateLabel(delegation.state)), delegation.branch, delegation.error).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
-            }
-        }
+        items(delegations) { DelegationCard(it) }
     }
 }
 
