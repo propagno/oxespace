@@ -99,16 +99,16 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
     fun tasks() {
         if (large) shot("active") { LiveHome("Studio", null, Samples.live(), {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS) }
         shot("empty") { LiveHome("Studio", null, Samples.live(empty = true), {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS) }
+        val live = Samples.live().apply {
+            jobs.onSnapshot(listOf(json("""{"jobs":[
+                {"id":"j-1","workspaceId":"w-1","label":"Build","status":"exited","exitCode":0,"startedAt":1,"finishedAt":2},
+                {"id":"j-2","workspaceId":"w-1","label":"Preview","status":"killed","exitCode":130,"startedAt":1,"finishedAt":3}]}""")))
+            delegations.onSnapshot(listOf(json("""{"delegations":[
+                {"id":"d-2","workspaceId":"w-1","objective":"Check the Android release","state":"failed",
+                "branch":"fix/android-release","error":"Build failed","updatedAt":4}]}""")))
+            check(jobs.items.value.size == 2 && delegations.items.value.single().error != null)
+        }
         shot("results") {
-            val live = Samples.live().apply {
-                jobs.onSnapshot(listOf(json("""{"jobs":[
-                    {"id":"j-1","workspaceId":"w-1","label":"Build","status":"exited","exitCode":0,"startedAt":1,"finishedAt":2},
-                    {"id":"j-2","workspaceId":"w-1","label":"Preview","status":"killed","exitCode":130,"startedAt":1,"finishedAt":3}]}""")))
-                delegations.onSnapshot(listOf(json("""{"delegations":[
-                    {"id":"d-2","workspaceId":"w-1","objective":"Check the Android release","state":"failed",
-                    "branch":"fix/android-release","error":"Build failed","updatedAt":4}]}""")))
-                check(jobs.items.value.size == 2 && delegations.items.value.single().error != null)
-            }
             LiveHome("Studio", null, live, {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS)
         }
     }
