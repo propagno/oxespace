@@ -630,8 +630,9 @@ export class PreviewAutomation {
         ...(approvalText ? { label: approvalText.slice(0, 200) } : {}),
         ask: async request => {
           prompted = true
-          const allowOriginSession = !confirmOnce && request.scope === 'action' && input.action !== 'navigate' && input.action !== 'uploadFile'
-            ? new URL(request.origin).host
+          const allowOriginSession = owner && authority && !confirmOnce && input.frameUrl === undefined &&
+            input.action !== 'navigate' && input.action !== 'uploadFile'
+            ? request.origin
             : undefined
           const requestedAt = performance.now()
           const confirmation = await approvalCenter.ask(previewDraft({
@@ -649,7 +650,7 @@ export class PreviewAutomation {
           verify(true)
           if (generation.aborted || guest.isDestroyed() || guest.getURL() !== initialUrl || hostPolicy() !== policy) return false
           if (confirmation.optionId === 'allow-origin-session' && allowOriginSession) return 'session'
-          return true
+          return 'once'
         }
       })
       if (!allowed) {

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { PreviewAutomation, PreviewRequest, ScreenshotOptions } from '../electron/main/services/browser-preview/preview-automation'
 import { modeButton } from './helpers/modes'
 import { togglePanel } from './helpers/panels'
+import { withoutBrowserApproval } from './helpers/browser-approval'
 
 test('documentation uses the real guest, confirms actions and masks capture inputs', async () => {
   test.setTimeout(90000)
@@ -117,11 +118,12 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     }, { input, workspaceId, repo })
     await app.evaluate(({dialog})=>{ const g = globalThis as unknown as {nativeAsks:number}; g.nativeAsks = 0; dialog.showMessageBox = (async () => { g.nativeAsks++; return {response:0,checkboxChecked:false} }) as typeof dialog.showMessageBox })
     const approval = page.getByTestId('approval-dialog')
+    const routine = (input: PreviewRequest) => withoutBrowserApproval(page, input.action, () => drive(input))
     const exerciseActions = async () => {
-      expect(await drive({ action: 'click', selector: '#name', expectedUrl: url })).toBe('ok')
+      expect(await routine({ action: 'click', selector: '#name', expectedUrl: url })).toBe('ok')
       await expect(approval).toHaveCount(0)
-      expect(await drive({ action: 'fill', selector: '#name', text: 'Example', expectedUrl: url })).toBe('ok')
-      expect(await drive({ action: 'click', selector: '#details', expectedUrl: url })).toBe('ok')
+      expect(await routine({ action: 'fill', selector: '#name', text: 'Example', expectedUrl: url })).toBe('ok')
+      expect(await routine({ action: 'click', selector: '#details', expectedUrl: url })).toBe('ok')
       await expect(approval).toHaveCount(0)
       await expect.poll(() => app.evaluate(({webContents}, baseUrl) =>
         webContents.getAllWebContents().find(c => c.getURL() === baseUrl)?.executeJavaScript("document.querySelector('h1').textContent"), url
@@ -190,7 +192,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     expect(JSON.stringify(diagnostics)).not.toContain('DO_NOT_EXPOSE')
     await expect.poll(async()=>JSON.stringify((await run({action:'network'})).result)).toContain('/asset?route=')
     expect(JSON.stringify((await run({action:'network'})).result)).not.toContain('DO_NOT_EXPOSE')
-    expect(await drive({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).toBe('ok')
+    expect(await routine({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).toBe('ok')
     await expect.poll(async () => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.executeJavaScript('document.scrollingElement.scrollTop'),url)).toBeGreaterThan(0)
     expect((await run({action:'newTab'})).error).toBeUndefined()
     await app.evaluate(({BrowserWindow},{workspaceId,url}) => BrowserWindow.getAllWindows()[0].webContents.send('mcp-internal:on-web-preview',{workspaceId,url,requestedAt:Date.now()}),{workspaceId,url})

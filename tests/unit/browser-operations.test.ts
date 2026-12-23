@@ -80,6 +80,27 @@ describe('Browser public contracts', () => {
     expect(ask).toHaveBeenCalledTimes(4)
   })
 
+  it('coalesces only an explicit external session for the same execution and origin', async () => {
+    const grants = new PreviewGrants()
+    const ask = vi.fn(async () => 'session' as const)
+    const input = { previewSessionId: 'a', principal: 't1', action: 'hover', url: 'https://example.org/', routineFullAccess: true, ask }
+    expect(await Promise.all([grants.authorize(input), grants.authorize({ ...input, action: 'scroll' })])).toEqual([true, true])
+    expect(ask).toHaveBeenCalledOnce()
+    await grants.authorize({ ...input, principal: 't2' })
+    await grants.authorize({ ...input, url: 'https://example.org:8443/' })
+    await grants.authorize({ ...input, confirmOnce: true })
+    expect(ask).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not propagate a one-off approval to the next concurrent action', async () => {
+    const grants = new PreviewGrants()
+    const ask = vi.fn(async () => false as boolean | 'once').mockResolvedValueOnce('once')
+    const input = { previewSessionId: 'a', principal: 't1', action: 'hover', url, ask }
+    expect(await Promise.all([grants.authorize(input), grants.authorize({ ...input, action: 'scroll' })])).toEqual([true, false])
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(grants.list('a')).toEqual([])
+  })
+
   it('shares a session across routine actions only, and ignores delayed answers after a refusal', async () => {
     const grants = new PreviewGrants()
     let decide!: (allowed: boolean) => void

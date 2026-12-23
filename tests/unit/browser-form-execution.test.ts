@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { BrowserWindow, WebContents } from 'electron'
 import { runExtended } from '../../electron/main/services/browser-preview/preview-extended'
+import { approvalCenter } from '../../electron/main/services/approvals'
+import { previewDraft } from '../../electron/main/services/approvals/drafts'
 import { previewOperations as ops } from '../../electron/main/services/browser-preview/preview-operations'
 import { waitForRole } from '../../electron/main/services/browser-preview/role-driver'
 import { previewGrants } from '../../electron/main/services/browser-preview/preview-grants'
@@ -14,7 +16,7 @@ vi.mock('../../electron/main/services/approvals/requester', () => ({ requesterFo
 const url = 'http://localhost:5173/'
 const control = { routine: true, rect: '0,0,100,40', label: 'Buscar' }
 const states = { expectRole: 'heading', expectName: 'Resultados', expectCondition: 'visible' } as const
-function fixture() {
+function fixture(full = true) {
   vi.useFakeTimers()
   vi.stubEnv('OXESPACE_BROWSER_AUTOMATION', '1')
   const execute = vi.fn<() => Promise<unknown>>().mockResolvedValue(control)
@@ -27,7 +29,7 @@ function fixture() {
   const run = (patch: Partial<PreviewRequest> = {}) => runExtended({
     action: 'typeText', expectedUrl: url, ref: 'e1', ...(patch.action ? {} : { text: 'abc' }),
     operationId: 'query', targetToken: token, ...patch
-  }, { ...scope, window: { id: 1 } as BrowserWindow, full: true, policy: 'allow', safeUrl: url,
+  }, { ...scope, window: { id: 1 } as BrowserWindow, full, policy: 'allow', safeUrl: url,
     recheck: () => {}, uncovered: async () => {}, emit })
   return { scope, execute, mouse, emit, run }
 }
@@ -119,6 +121,29 @@ test.each([true, false])('waits through movement and overlay, checks the expecte
   expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({
     automation: expect.objectContaining({ state: matched ? 'verified' : 'interrupted' })
   }))
+})
+
+test('extended form actions remember only an explicit session grant and respect End', async () => {
+  const { run } = fixture(false)
+  vi.mocked(approvalCenter.ask)
+    .mockResolvedValueOnce({ intent: 'allow', optionId: 'allow-once', by: 'user' })
+    .mockResolvedValueOnce({ intent: 'allow', optionId: 'allow-origin-session', by: 'user' })
+    .mockResolvedValueOnce({ intent: 'deny', optionId: 'deny', by: 'user' })
+  const focus = async (operationId: string) => {
+    const result = run({ action: 'focus', operationId })
+    await vi.advanceTimersByTimeAsync(100)
+    return result
+  }
+  await focus('first')
+  expect(previewDraft).toHaveBeenCalledWith(expect.objectContaining({ allowOriginSession: 'http://localhost:5173' }))
+  expect(previewGrants.list('forms')).toEqual([])
+  await focus('second')
+  expect(previewGrants.list('forms')).toHaveLength(1)
+  await focus('third')
+  expect(approvalCenter.ask).toHaveBeenCalledTimes(2)
+  previewGrants.revoke('forms')
+  expect(await focus('last')).toMatchObject({ state: 'denied', dispatched: false })
+  expect(approvalCenter.ask).toHaveBeenCalledTimes(3)
 })
 
 test('an ambiguous selector cannot prompt for consent or write', async () => {

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import type { PreviewAutomation } from '../electron/main/services/browser-preview/preview-automation'
 import { setAppearance } from './helpers/launch'
 import { togglePanel } from './helpers/panels'
+import { withoutBrowserApproval } from './helpers/browser-approval'
 
 const points = [2, 12.5, 27]
 const player = `<!doctype html><meta charset="utf-8"><title>Review fixture</title>
@@ -231,9 +232,10 @@ for (const surface of ['Code', 'Chat'])
         expect((await invoke('diagnostics')).observed.viewport.width).toBeGreaterThan(0)
         expect((await invoke('waitFor',{by:'label',name:'Buscar',condition:'visible',operationId:'label'})).state).toBe('verified')
         const details={selector:'#details',expectRole:'heading',expectName:'Cliente RN-42',expectCondition:'visible',operationId:'details'}
-        const receipt=await invoke('click',details)
+        const clickDetails = () => withoutBrowserApproval(page, 'click #details', () => invoke('click', details))
+        const receipt=await clickDetails()
         expect(receipt.state).toBe('verified')
-        expect(await invoke('click',details)).toEqual(receipt)
+        expect(await clickDetails()).toEqual(receipt)
         await expect(page.getByRole('button', {
           name: pt ? 'Copiar teste Playwright apenas para botões comuns' : 'Copy Playwright test for common buttons only'
         })).toBeVisible()

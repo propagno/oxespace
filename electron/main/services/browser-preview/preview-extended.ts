@@ -146,7 +146,7 @@ export async function runExtended(input: PreviewRequest, ctx: Context): Promise<
           ask: async (request) => {
             const requestedAt = performance.now()
             notify('waiting')
-            const offer = !confirmOnce && request.scope === 'action' ? new URL(request.origin).host : undefined
+            const offer = !confirmOnce ? request.origin : undefined
             const decision = await approvalCenter.ask(
               previewDraft({
                 requester: requesterFor(execution),
@@ -163,7 +163,7 @@ export async function runExtended(input: PreviewRequest, ctx: Context): Promise<
             if (decision.intent !== 'allow' || signal.aborted) return false
             await ctx.uncovered()
             check()
-            return offer && decision.optionId === 'allow-origin-session' ? 'session' : true
+            return offer && decision.optionId === 'allow-origin-session' ? 'session' : 'once'
           }
         })
         if (!granted) return finish('denied')

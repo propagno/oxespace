@@ -233,6 +233,20 @@ test('packaged Browser · role driver, revocation and pause latency', async () =
         },
         { action, name, workspaceId, repo, operationId, url }
       )
+    // The synthetic login must first take control away from the agent.
+    await expect.poll(() => run('status')).toMatchObject({ availability: 'access_required', bound: false })
+    const agent = page.getByLabel('Agent documentation access')
+    await expect(agent).not.toBeChecked()
+    // Simulate completion on the fixture only. Keep its secret in the DOM to test redaction.
+    await app.evaluate(({ webContents }, target) => {
+      const guest = webContents.getAllWebContents().find(c => c.getURL() === target)
+      if (!guest) throw Error('Missing login fixture')
+      return guest.executeJavaScript("document.querySelector('input[type=password]').hidden = true; true")
+    }, url)
+    expect((await run('status')).availability).toBe('access_required')
+    await agent.click()
+    await page.getByRole('button', { name: 'Allow access', exact: true }).click()
+    await expect(agent).toBeChecked()
     await expect.poll(() => run('status')).toMatchObject({ loading: false })
     expect((await run('inspect')).bound).toBe(true)
     const started = performance.now()

@@ -15,8 +15,8 @@ export function previewApprovalFailure(by?: ApprovalResolvedBy): string {
  *
  *   reads      inspect, status, console and network never ask.
  *   loopback   localhost, *.localhost, 127/8 and [::1], written plainly: the first mutating action asks with scope
- *              `session`; an allow lasts for (previewSessionId, origin) until End, the preview closing or the
- *              conversation ending.
+ *              `session`. The dialog can still choose 'once'. An explicit session grant is bound to the
+ *              principal and origin until End, the preview closing or the conversation ending.
  *   elsewhere  every action asks unless the person explicitly granted this origin for the session.
  *   full access  routine loopback actions may proceed without creating a transferable session grant.
  *   navigate   a target that is not loopback always asks with scope `action` and url = target.
@@ -37,7 +37,8 @@ export interface PreviewGrantRequest {
   /** The element label or field name the action targets; never a fill value. */
   label?: string
 }
-export type PreviewGrantDecision = boolean | 'session'
+// Legacy boolean responders accept the requested scope. Dialogs specify the scope explicitly.
+export type PreviewGrantDecision = boolean | 'session' | 'once'
 export type PreviewGrantAsk = (request: PreviewGrantRequest) => Promise<PreviewGrantDecision>
 
 export interface PreviewGrant {
@@ -129,18 +130,21 @@ export class PreviewGrants {
   async authorize(input: PreviewAuthorizeInput): Promise<boolean> {
     const page = judgePreviewUrl(input.url)
     // Coalesce session grants only. One-time consent must never authorize a second effect.
-    if (page.kind !== 'loopback' || input.frameUrl || input.confirmOnce || !input.principal ||
-        input.action === 'navigate' || input.action === 'uploadFile' || input.routineFullAccess || READ_ACTIONS.has(input.action))
+    if (page.kind === 'refused' || input.frameUrl !== undefined || input.confirmOnce || !input.principal ||
+        input.action === 'navigate' || input.action === 'uploadFile' ||
+        (page.kind === 'loopback' && input.routineFullAccess && this.sessions.get(input.previewSessionId)?.automatic !== false) ||
+        READ_ACTIONS.has(input.action))
       return this.decide(input)
     // A new grant generation must never wait for an obsolete prompt or
     // inherit its answer, even if the session ID and origin are reused.
     const session = this.session(input.previewSessionId)
     const key = JSON.stringify([input.principal, page.origin])
-    const active = session.asking.get(key)
-    if (active) {
-      const granted = await active
-      return granted && this.sessions.get(input.previewSessionId) === session &&
-        !!this.principals.get(input.previewSessionId)?.get(page.origin)?.has(input.principal)
+    while (session.asking.has(key)) {
+      const granted = await session.asking.get(key)
+      if (!granted || this.sessions.get(input.previewSessionId) !== session) return false
+      if (this.principals.get(input.previewSessionId)?.get(page.origin)?.has(input.principal)) return true
+      // A one-time answer covers the first caller alone. Queue the next question
+      // unless another caller has already started one for this principal.
     }
     const decision = this.decide(input)
     session.asking.set(key, decision)
@@ -186,7 +190,7 @@ export class PreviewGrants {
       }
       const decision = await ask(current.origin, current.href, 'session')
       if (this.sessions.get(id) !== session) return false
-      if (decision !== false) this.keep(input.previewSessionId, current.origin,input.principal)
+      if (decision === 'session' || decision === true) this.keep(input.previewSessionId, current.origin, input.principal)
       return decision !== false
     }
     if (validGrant()) return true
@@ -274,7 +278,7 @@ export class PreviewGrants {
         scope: request.scope,
         ...(input.label !== undefined ? { label: input.label } : {})
       })
-      decision = raw === 'session' ? 'session' : raw === true
+      decision = raw === 'session' || raw === 'once' ? raw : raw === true
     } finally {
       this.audit?.record({ action: 'preview-grant', target: request.origin, outcome: decision !== false ? 'ok' : 'refused' })
     }
