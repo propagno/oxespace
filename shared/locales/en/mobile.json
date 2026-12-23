@@ -38,10 +38,7 @@
       "title": "Unpair from {{desktop}}?",
       "body": "This phone forgets {{desktop}} and the key it used with it. To come back, pair again with the QR in Settings › Devices on the computer."
     },
-    "cardProblem": "Not connected",
-    "benefitFollow": "See what every agent is doing, as it happens",
-    "benefitAnswer": "Answer approvals and questions",
-    "benefitTerminal": "Read your terminals and type in the ones you allow"
+    "cardProblem": "Not connected"
   },
   "pairing": {
     "title": "Pair with your computer",
