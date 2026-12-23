@@ -10,11 +10,17 @@
     <string name="approval_prompt_answer">Send these answers</string>
     <string name="approval_prompt_cancel">Cancel this request</string>
     <string name="approval_prompt_decline">Deny this request</string>
+    <string name="composer_compact">Compact context</string>
+    <string name="composer_dismiss_actions">Close quick actions</string>
+    <string name="composer_paste">Paste from clipboard</string>
     <string name="composer_placeholder">Message the agent</string>
+    <string name="composer_plan">Plan before editing</string>
     <string name="composer_queued_line">queued</string>
     <string name="composer_queued_placeholder">Queued until the current step ends</string>
+    <string name="composer_quick_actions">Quick actions</string>
     <string name="composer_read_after_step">read after the current step</string>
     <string name="composer_send">Send</string>
+    <string name="composer_status">Show session status</string>
     <string name="composer_steer">Send</string>
     <string name="composer_steer_finished_before">The agent finished before your instruction arrived. Nothing was sent.</string>
     <string name="composer_steer_placeholder">Steer: read after the current step</string>

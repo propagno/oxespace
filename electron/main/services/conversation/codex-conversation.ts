@@ -98,7 +98,13 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private readonly settledTurns = new Set<string>()
   private launch = 0
   private readonly reasoningSummaries = new Map<string, { text: string; emittedAt: number; truncated?: boolean }>()
-  private readonly commandOutputs = new Map<string, { text: string; emittedAt: number; truncated?: boolean }>()
+  private readonly commandOutputs = new Map<string, {
+    text: string
+    truncated: boolean
+    done: boolean
+    dirty: boolean
+    timer?: ReturnType<typeof setTimeout>
+  }>()
   private emit: (event: ThreadEvent) => void = () => {}
   /** The reasoning summaries kept in the history; `reasoningSummaries` only drives the live phase. */
   private readonly reasoning = new ReasoningStream(event => this.emit(event))
@@ -320,7 +326,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.turnTokens = undefined
     this.turnError = undefined
     this.endReasoning()
-    this.commandOutputs.clear()
+    this.clearCommandOutputs()
     try {
       if (!skill && await this.slashCommand(input)) return
       if (input.trim() === '/compact' && !skill) {
@@ -454,7 +460,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.turnError = undefined
     this.terminalEvidence = undefined
     this.endReasoning()
-    this.commandOutputs.clear()
+    this.clearCommandOutputs()
     return true
   }
 
@@ -476,7 +482,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.busy = true
     this.turnTokens = undefined
     this.endReasoning()
-    this.commandOutputs.clear()
+    this.clearCommandOutputs()
     try {
       const result = record(await this.rpc.request('thread/queue/start', { threadId: this.threadId, queuedSubmissionId: nativeId ?? null }))
       this.acceptStart(result, launch)
@@ -666,7 +672,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.approvals.clear()
     this.pendingOauth.clear()
     this.endReasoning()
-    this.commandOutputs.clear()
+    this.clearCommandOutputs()
     this.rpc?.close()
     await this.transport.close()
   }
@@ -694,7 +700,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (this.usage) failure.usage = this.usage
     this.settleTurn('failed')
     this.endReasoning()
-    this.commandOutputs.clear()
+    this.clearCommandOutputs()
     this.approvals.clear()
     this.emitTurnTokens()
     this.emit({ type: 'completed', status: 'failed', error: failure.message, errorCode: failure.code, failure })
@@ -704,6 +710,36 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     }, () => {
       if (!this.disposed) this.emit({ type: 'failure-details', id: failure.id, usageUnavailable: true })
     })
+  }
+
+  private clearCommandOutputs(): void {
+    for (const output of this.commandOutputs.values()) clearTimeout(output.timer)
+    this.commandOutputs.clear()
+  }
+
+  private appendCommandOutput(id: string, turnId: string, delta: string): void {
+    const output = this.commandOutputs.get(id) ?? { text: '', truncated: false, done: false, dirty: false, timer: undefined }
+    if (output.done) return
+    output.truncated ||= output.text.length + delta.length > 65_536
+    output.text = (output.text + delta).slice(-65_536)
+    output.dirty = true
+    this.commandOutputs.set(id, output)
+    if (output.timer !== undefined) return
+
+    // RPC frames are decoded synchronously. A slow history write can itself take
+    // longer than 750 ms. Only let the event loop reopen the preview gate.
+    const publish = () => {
+      output.timer = undefined
+      if (this.disposed || !this.busy || !output.dirty || output.done || this.commandOutputs.get(id) !== output) return
+      output.dirty = false
+      this.emit({ type: 'tool', id, name: 'commandExecution', state: 'running', detail: '', output: output.text,
+        ...(output.truncated ? { outputTruncated: true } : {}), turnId })
+      output.timer = setTimeout(() => {
+        try { publish() } catch { this.fail('Could not update command output') }
+      }, 750)
+      output.timer.unref?.()
+    }
+    publish()
   }
 
   private notification(message: AgentRpcMessage): void {
@@ -775,14 +811,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       const id = text(params.itemId)
       const delta = text(params.delta)
       if (!id || !delta) return
-      const previous = this.commandOutputs.get(id) ?? { text: '', emittedAt: 0 }
-      const output = { truncated: previous.truncated || previous.text.length + delta.length > 65536, text: (previous.text + delta).slice(-65_536), emittedAt: previous.emittedAt }
-      const now = Date.now()
-      if (now - output.emittedAt >= 750) {
-        output.emittedAt = now
-        this.emit({ type: 'tool', id, name: 'commandExecution', state: 'running', detail: '', output: output.text, ...(output.truncated ? { outputTruncated: true } : {}), turnId: text(params.turnId) })
-      }
-      this.commandOutputs.set(id, output)
+      this.appendCommandOutput(id, text(params.turnId), delta)
     }
     else if (message.method === 'turn/plan/updated') {
       const event = parseCodexPlanEvent({ ...params, turnId: params.turnId || this.turnId })
@@ -820,7 +849,12 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       } else if (CODEX_TOOL_ITEM_TYPES.has(text(item.type))) {
         // Each command carries the directory it ran in; a worktree the agent moved into shows up here.
         if (item.type === 'commandExecution' && message.method === 'item/started' && text(item.cwd)) this.emit({ type: 'location', cwd: text(item.cwd) })
-        this.emit(parseCodexToolEvent(id, item, params, message.method === 'item/started', this.commandOutputs.get(id)?.text, this.commandOutputs.get(id)?.truncated))
+        const output = this.commandOutputs.get(id)
+        if (output && message.method === 'item/completed') {
+          output.done = true
+          clearTimeout(output.timer)
+        }
+        this.emit(parseCodexToolEvent(id, item, params, message.method === 'item/started', output?.text, output?.truncated))
       }
     } else if (message.method === 'serverRequest/resolved') {
       const id = [...this.approvals].find(([, pending]) => String(pending.rpcId) === String(params.requestId))?.[0]
@@ -841,7 +875,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       }
       this.settleTurn(status)
       this.endReasoning()
-      this.commandOutputs.clear()
+      this.clearCommandOutputs()
       this.approvals.clear()
       this.emitTurnTokens()
       this.emit({ type: 'completed', status })

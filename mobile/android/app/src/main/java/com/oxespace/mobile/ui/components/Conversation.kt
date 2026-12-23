@@ -1,7 +1,6 @@
 package com.oxespace.mobile.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.oxespace.mobile.R
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
@@ -96,11 +97,7 @@ fun GateCard(
     risk: @Composable () -> Unit = {},
 ) {
     val colors = Oxe.colors
-    val shape = RoundedCornerShape(OxeRadius.xl)
-    Column(
-        modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderSubtle.copy(alpha = 0.4f), shape).padding(OxeSpace.space4),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-    ) {
+    OxeCard(modifier) {
         risk()
         Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
             Text(
@@ -127,12 +124,13 @@ fun GateCard(
 @Composable
 fun StepsSummary(summary: String, failed: Boolean, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, glyph: @Composable () -> Unit = {}, trailing: @Composable () -> Unit = {}) {
     val colors = Oxe.colors
+    val description = stringResource(if (open) R.string.thread_step_expanded else R.string.thread_step_collapsed)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.full))
-            .background(if (failed) colors.intentDangerBg else colors.surfaceRaised.copy(alpha = 0.65f))
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.lg))
+            .background(if (failed) colors.intentDangerBg else colors.surfaceRaised)
             .clickable(role = Role.Button, onClick = onToggle)
             .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2)
-            .semantics { stateDescription = if (open) "expanded" else "collapsed" },
+            .semantics { stateDescription = description },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
     ) {
@@ -141,8 +139,6 @@ fun StepsSummary(summary: String, failed: Boolean, open: Boolean, onToggle: () -
             summary,
             style = MaterialTheme.typography.bodyMedium,
             color = if (failed) colors.intentDangerFg else colors.textSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         trailing()

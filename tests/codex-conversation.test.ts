@@ -230,6 +230,53 @@ describe('Codex conversation adapter', () => {
     expect(closed).toBeLessThan(completed)
     await f.adapter.dispose()
   })
+  it('coalesces output even when persisting a preview takes longer than the throttle interval', async () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    try {
+      await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => {
+        f.events.push(event)
+        if (event.type === 'tool' && event.state === 'running') vi.setSystemTime(Date.now() + 1_500)
+      })
+      await f.adapter.send('Run tests')
+      const params = { threadId: 'native-A', turnId: 'turn-A', itemId: 'command' }
+      const delta = (text: string) => f.emit({ method: 'item/commandExecution/outputDelta', params: { ...params, delta: text } })
+      const previews = () => f.events.filter(e => e.type === 'tool' && e.state === 'running')
+      for (let i = 0; i < 62; i++) delta('ab')
+      expect(previews()).toHaveLength(1)
+      vi.advanceTimersByTime(750)
+      expect(previews()).toHaveLength(2)
+      expect(previews().at(-1)).toMatchObject({ output: 'ab'.repeat(62) })
+      delta('end')
+      f.emit({ method: 'item/completed', params: { ...params, item: { id: 'command', type: 'commandExecution', status: 'failed', exitCode: 1 } } })
+      vi.advanceTimersByTime(2_000)
+      expect(f.events.at(-1)).toMatchObject({ type: 'tool', state: 'failed', output: 'ab'.repeat(62) + 'end' })
+      expect(previews()).toHaveLength(2)
+    } finally {
+      await f.adapter.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['interrupted', 'failed', 'dispose'])('drops pending previews after %s without mixing simultaneous commands', async status => {
+    vi.useFakeTimers()
+    const f = fixture()
+    try {
+      await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => f.events.push(event))
+      await f.adapter.send('Run tests')
+      for (const itemId of ['one', 'two', 'one', 'two']) {
+        f.emit({ method: 'item/commandExecution/outputDelta', params: { itemId, threadId: 'native-A', turnId: 'turn-A', delta: itemId } })
+      }
+      if (status === 'dispose') await f.adapter.dispose()
+      else f.emit({ method: 'turn/completed', params: { threadId: 'native-A', turn: { id: 'turn-A', status } } })
+      vi.advanceTimersByTime(2_000)
+      expect(f.events.filter(e => e.type === 'tool')).toMatchObject([{ id: 'one', output: 'one' }, { id: 'two', output: 'two' }])
+    } finally {
+      await f.adapter.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('streams bounded command output while a command runs and retains it if completion omits the aggregate', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => f.events.push(event))

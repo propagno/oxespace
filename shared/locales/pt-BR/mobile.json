@@ -431,6 +431,12 @@
     "refused": "O computador não aceitou."
   },
   "composer": {
+    "quickActions": "Ações rápidas",
+    "paste": "Colar da área de transferência",
+    "plan": "Planejar antes de editar",
+    "status": "Ver estado da sessão",
+    "compact": "Compactar contexto",
+    "dismissActions": "Fechar ações rápidas",
     "placeholder": "Mensagem para o agente",
     "send": "Enviar",
     "steer": "Enviar",
