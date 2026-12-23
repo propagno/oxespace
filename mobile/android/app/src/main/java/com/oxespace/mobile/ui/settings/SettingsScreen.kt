@@ -94,7 +94,7 @@ class SharedPreferenceStore(private val prefs: SharedPreferences) : PreferenceSt
 }
 
 /** The top page and the three pages its rows open (A13: what they open leaves the top page). */
-private enum class SettingsDestination { TOP, PALETTE, TYPING, CANT_CONNECT }
+internal enum class SettingsDestination { TOP, PALETTE, TYPING, CANT_CONNECT }
 
 /**
  * The line under the paired computer's name (OXE-179, MARCA 15/11): its OS, "paired <date>" and [connection], joined
@@ -129,7 +129,7 @@ private fun pairingDate(context: Context, at: Long, now: Long): String {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     preferences: PhonePreferences,
     computer: String? = null,
     connection: String? = null,
@@ -140,6 +140,7 @@ fun SettingsScreen(
     // OXE-385: whether Android lets the app post notifications (MainActivity reads Notifications.allowed()); read again on
     // every resume. The default is the allowed state, which previews and snapshots draw.
     notificationsAllowed: () -> Boolean = { true },
+    initialDestination: SettingsDestination = SettingsDestination.TOP,
     onBack: () -> Unit,
 ) {
     var theme by remember { mutableStateOf(preferences.theme) }
@@ -149,7 +150,7 @@ fun SettingsScreen(
     var textSize by remember { mutableStateOf(terminalTextSize(readTextSize(context))) }
     var confirmingUnpair by remember { mutableStateOf(false) }
     // OXE-385: the open subpage survives a rotation (and any other configuration change).
-    var destination by rememberSaveable { mutableStateOf(SettingsDestination.TOP) }
+    var destination by rememberSaveable { mutableStateOf(initialDestination) }
     // OXE-385: on Android 13+ the person may have blocked notifications; then the switches below do nothing. Read again on
     // every resume, so coming back from the system settings updates it.
     var alertsAllowed by remember { mutableStateOf(notificationsAllowed()) }
