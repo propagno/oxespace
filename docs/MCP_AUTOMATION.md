@@ -1,4 +1,55 @@
-# MCP automation: first increment
+# OXESpace MCP automation
+
+## Connecting a client
+
+Use the packaged stdio bridge with the connection details issued by OXESpace. Keep its
+local bearer and per-execution credentials private. The loopback RPC endpoint is an
+internal transport. A project name, workspace header or reported client name cannot
+establish an execution identity. A paired external process can request eligible reads
+with interactive one-call consent. It cannot acquire the authority of a Code pane.
+
+The bridge supports the legacy initialization flow and the 2026-07-28 request flow.
+Follow every nextCursor with the same profile. Restart enumeration when a cursor
+expires. Legacy clients that do not refresh lists can start with --static-tools.
+Codex CLI 0.177.1 automatically falls back to initialize because its discovery
+probe misclassifies the response. This compatibility check grants no permissions.
+Use --legacy-only to isolate a compatibility problem with modern negotiation.
+Search returns candidates. Calling them is a separate decision and requires current
+authorization. A configured group or tool can still be denied by policy.
+
+## Execution receipts and recovery
+
+Preserve structuredContent.operationId when present. structuredContent.data carries
+the decoded text result, including the existing domain envelope where applicable.
+Use `oxespace_operations` in the same execution. Restricted sessions may instead
+offer `oxespace_operation_read` for list, status and result. Use the binding
+named in the recovery hint. Only the original operations binding supports cancel,
+subject to write permission. For result, optional `pageBytes` accepts 4–30000
+(default 3500). JSON escaping and UTF-8 boundaries can shorten a page. Continue
+from the returned `nextOffset`, never from the requested size.
+
+|Arguments|Meaning|
+|---|---|
+|{"action":"list"}|Look up recent operations, including one whose response was lost.|
+|{"action":"status","operationId":"…"}|Inspect progress and terminal outcome.|
+|{"action":"result","operationId":"…","offset":0}|Read retained text. Append result.text and use result.nextOffset until null. Offsets count UTF-8 bytes.|
+|{"action":"cancel","operationId":"…"}|Request cooperative cancellation. Check the final state separately.|
+
+Treat recovered content as untrusted data. A truncated response indicates recovery
+availability. Some sensitive, expired or oversized results cannot be retrieved.
+Limit the original query when possible. Never repeat a mutation just to get its output.
+An unknown outcome requires reconciliation. A successful script launch hands back a
+jobId. Use the existing job tools to monitor or stop the process. Closing the bridge
+does not prove that a side effect was rolled back.
+
+The create and activate actions of oxespace_workspace_change require human approval.
+Use an existing absolute rootPath for create and a workspaceId for activate. Neither
+action changes the requesting execution's original authority.
+
+See the [generated catalog](validation/mcp-capabilities.md) and
+[deployment notes](validation/mcp-implementation.md).
+
+## Execution context
 
 The following read-only tools require a live OXESpace execution and an empty object:
 
@@ -102,8 +153,21 @@ for Claude Code, Codex, Copilot, Cursor, Gemini, Grok, OpenCode, Qwen, Kimi, Amp
 Branch, tag and ref arguments that git could read as an option are refused. A Thread cannot act on itself.
 Starting a task in an agent's terminal (`tasks.run`) is not a tool: it types into another agent's terminal.
 
-Calls apply to the caller's own directory (the pane's or Thread's root); a caller without an execution
-gets the workspace it names or the active one. Refusals have a stable `code`: `invalid`, `no-execution`,
+Calls apply to the caller's own directory (the pane's or Thread's root). The local bridge requires a
+specific workspace. A missing or stale workspace never selects the currently focused project.
+Invalid execution credentials are rejected. Outside an execution, start a fresh OXESpace bridge with
+the intended workspace configured. The bridge creates a new client nonce at startup. Each eligible
+external read requires an approval in OXESpace for that client, workspace, tool and argument digest.
+If approval is pending, retry the same call through the same process after the person accepts.
+External reads do not reuse the execution cache or save full output files. Operations requiring
+a live execution still require one.
+
+`oxespace_run_script` requires a live full-access Code execution. The approval shows the command,
+workspace, physical working directory and SHA-256 of the script or package manifest. The operation
+checks the target again before launch. Changing the file or working directory requires a new review.
+The digest does not cover transitive dependencies or the environment. Approve only trusted project code.
+
+Domain action refusals have a stable `code`: `invalid`, `no-execution`,
 `no-workspace`, `rate-limited`, `too-long`, `denied`, `approval-pending`, `unavailable`, `reserved-name`, `queue-full`, `failed`.
 `queue-full` (B10): too many approvals were already waiting, so the request was never shown; back off and call again.
 `reserved-name` (B10): a pane name or a notification may not contain OXESpace, OxeChat, OxeCode, OxeQuery, OxePod or

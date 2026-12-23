@@ -1,3 +1,5 @@
+import { acceptsCompletion, acceptsTurnId, boundedText } from '../../../../../shared/threadExecution'
+import { streamBoundary, streamMessageIndex } from '../../../../../shared/threadStreaming'
 /**
  * The Thread event reducer: how one provider event changes a conversation.
  *
@@ -23,7 +25,6 @@ export type KernelEffect =
   | { kind: 'busy-delete' }
   | { kind: 'finalizing-add' }
   | { kind: 'operation'; operationId: string; state: OperationState; error?: string }
-  | { kind: 'release-attachments'; attachmentIds: string[] }
   | { kind: 'refresh-capabilities' }
   /** Runs after the save, on a microtask, like the original queueMicrotask calls. */
   | { kind: 'finalize'; status: TurnStatus; turnId?: string; captureDiff: boolean }
@@ -59,11 +60,30 @@ export interface ReduceResult {
 }
 
 /** Handles every event except the metadata/connection ones the orchestrator keeps. */
-export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, ctx: ReduceContext): ReduceResult {
+function isAutoDecidedRequest(request: { policy?: { decision: 'allow' | 'deny' | 'ask' }; availableDecisions?: string[] }): boolean {
+  const decision = request.policy?.decision
+  if (!decision || decision === 'ask') return false
+  const mapped = decision === 'allow' ? 'accept' : 'decline'
+  return !request.availableDecisions || request.availableDecisions.includes(mapped)
+}
+
+function hasAutoDecidedRequest(events: readonly ThreadEvent[], id: string): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const entry = events[i]
+    if (entry.type === 'request' && entry.id === id) return isAutoDecidedRequest(entry.request)
+  }
+  return false
+}
+
+export function reduceThreadEvent(snapshot: ThreadSnapshot, source: ThreadEvent, ctx: ReduceContext): ReduceResult {
+  // Bound only the projection. The source event remains available to history readers.
+  const event = source.type === 'message' && source.role === 'assistant'
+    ? { ...source, ...boundedText(source.text, source.originalLength) } : source
   const before: KernelEffect[] = []
   const after: KernelEffect[] = []
 
   if (event.type === 'continuation-started') {
+    if (snapshot.events.some(item => item.type === 'activity' && item.id === event.id)) return { save: null, before, after }
     if (snapshot.turns?.at(-1)?.status !== 'running') {
       snapshot.turns ??= []
       snapshot.turns.push({ id: event.id, sequence: snapshot.turns.length + 1, startedAt: event.at, status: 'running', configuration: { model: snapshot.thread.model, access: snapshot.thread.access, reasoningEffort: snapshot.thread.reasoningEffort } })
@@ -77,9 +97,41 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
   const activeTurn = snapshot.turns?.at(-1)
   const operationId = activeTurn?.operationId
 
+  const ignore = { save: null, before, after }
+  if (event.type === 'plan' && event.revision !== undefined && (!Number.isSafeInteger(event.revision) || event.revision < 0)) return ignore
+  if ('turnId' in event && event.turnId && !acceptsTurnId(snapshot, event.turnId)) {
+    // A background agent may still finish in its original row. Never append
+    // an orphan or advance the operation that happens to be running now.
+    if (event.type !== 'subagent') return ignore
+    const index = snapshot.events.findIndex(item =>
+      item.type === 'subagent' && item.id === event.id && item.turnId === event.turnId)
+    const owner = snapshot.events[index]
+    if (owner?.type !== 'subagent' || (owner.state !== 'running' && owner.state !== 'unknown')) return ignore
+    snapshot.events[index] = event
+    return { save: { eventsFrom: index }, before, after }
+  }
+  if (event.type === 'completed' && !acceptsCompletion(snapshot, event)) {
+    // Legacy histories can contain consecutive results without turn records. When
+    // projecting those, a distinct result supersedes the previous summary.
+    // Live delivery is gated by acceptsCompletion in the orchestrator before
+    // entering the reducer, including for providers without native IDs.
+    const previous = snapshot.events.at(-1)
+    if (activeTurn || event.turnId || previous?.type !== 'completed' || previous.turnId || previous.status === event.status) return ignore
+  }
   if (event.type === 'turn-accepted') {
+    if (!acceptsTurnId(snapshot, event.nativeTurnId)) return ignore
+    // ACP reports local dispatch before session/prompt resolves. Only the
+    // app-server acknowledgement confirms provider receipt.
+    const milestone = snapshot.thread.provider === 'codex' ? 'acceptedAt' : 'dispatchedAt'
+    if (activeTurn?.nativeId === event.nativeTurnId) {
+      // A tool can bind the native id before the acknowledgement arrives.
+      if (activeTurn.status !== 'running' || activeTurn[milestone] !== undefined) return ignore
+      activeTurn[milestone] = event.at
+      return { save: { eventsFrom: snapshot.events.length }, before, after }
+    }
     if (activeTurn?.status !== 'running') return { save: null, before, after }
     activeTurn.nativeId = event.nativeTurnId
+    activeTurn[milestone] ??= event.at
     delete snapshot.thread.providerObservation
     delete snapshot.thread.lastFailureCode
     if (operationId) before.push({ kind: 'operation', operationId, state: 'acknowledged' })
@@ -92,13 +144,14 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
     const requestIndex = snapshot.events.findIndex(value => value.type === 'request' && value.id === event.id)
     const request = requestIndex >= 0 ? snapshot.events[requestIndex] : undefined
     if (request?.type === 'request') {
+      if (request.request.state !== 'pending' && request.request.state !== event.state) return ignore
       request.request.state = event.state
       request.request.resolution = event.resolution ?? 'unknown'
       request.request.resolvedAt = event.resolvedAt ?? ctx.now()
     }
     if (requestIndex >= 0) eventsFrom = Math.min(eventsFrom, requestIndex)
   }
-  if (activeTurn?.status === 'running' && (event.type === 'tool' || event.type === 'subagent' || event.type === 'turn-diff' || event.type === 'plan') && event.turnId) activeTurn.nativeId = event.turnId
+  if (activeTurn?.status === 'running' && !activeTurn.nativeId && (event.type === 'tool' || event.type === 'subagent' || event.type === 'turn-diff' || event.type === 'plan') && event.turnId && event.turnId !== activeTurn.id) activeTurn.nativeId = event.turnId
 
   if (event.type === 'failure-details') {
     const completedIndex = snapshot.events.findIndex(value => value.type === 'completed' && value.failure?.id === event.id)
@@ -117,6 +170,8 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
     if (activeTurn?.status === 'running') Object.assign(activeTurn.configuration, { ...(event.model !== undefined ? { model: event.model } : {}), ...(event.reasoningEffort !== undefined ? { reasoningEffort: event.reasoningEffort } : {}), ...(event.access !== undefined ? { access: event.access } : {}), ...(event.networkAccess !== undefined ? { networkAccess: event.networkAccess } : {}), ...(event.approvalPolicy !== undefined ? { approvalPolicy: event.approvalPolicy } : {}), ...(event.hooksEnabled !== undefined ? { hooksEnabled: event.hooksEnabled } : {}) })
   } else if (event.type === 'session') {
     snapshot.thread.nativeSessionId = event.nativeSessionId
+    delete snapshot.thread.forkFromNativeSessionId
+    delete snapshot.thread.pendingForkContext
     if (event.mcpServers) snapshot.thread.mcpServers = { servers: event.mcpServers, checkedAt: ctx.now() }
     if (event.model) snapshot.thread.sessionModel = event.model
   } else if (event.type === 'completed') {
@@ -139,7 +194,8 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
         eventsFrom = Math.min(eventsFrom, index)
       }
     })
-    snapshot.thread.status = event.status === 'completed' ? 'idle' : event.status
+    // A background agent's prompt still open after the turn keeps the conversation waiting for the person (OXE-585).
+    snapshot.thread.status = ctx.pendingRequestCount() ? 'approval' : event.status === 'completed' ? 'idle' : event.status
     snapshot.thread.lastTurnStatus = event.status
     if (event.status === 'failed') {
       const code = event.failure?.code ?? event.errorCode
@@ -165,27 +221,71 @@ export function reduceThreadEvent(snapshot: ThreadSnapshot, event: ThreadEvent, 
     for (const approval of unresolved) if (approval.type === 'approval') snapshot.events.push({ type: 'approval-resolved', id: approval.id })
     snapshot.events.push(event)
     if (operationId) before.push({ kind: 'operation', operationId, state: event.status === 'completed' ? 'completed' : event.status === 'interrupted' ? 'cancelled' : 'failed', ...(event.error !== undefined ? { error: event.error } : {}) })
-    if (event.status === 'completed' && turn?.attachmentIds?.length) before.push({ kind: 'release-attachments', attachmentIds: turn.attachmentIds })
     if (ctx.needsVerifiedDiff || ctx.needsCheckpoint) after.push({ kind: 'finalize', status: event.status, turnId: turn?.id, captureDiff: ctx.needsVerifiedDiff })
     else after.push({ kind: 'drain' })
     after.push({ kind: 'refresh-context' })
   } else if (event.type === 'delta') {
-    const existingIndex = snapshot.events.findIndex(value => value.type === 'message' && value.role === 'assistant' && value.id === event.id)
+    if (activeTurn && activeTurn.status !== 'running') return ignore
+    const existingIndex = streamMessageIndex(snapshot, event.id)
     const existing = existingIndex >= 0 ? snapshot.events[existingIndex] : undefined
-    if (existing?.type === 'message') existing.text = (existing.text + event.text).slice(0, 256 * 1024)
-    else snapshot.events.push({ type: 'message', id: event.id, role: 'assistant', text: event.text.slice(0, 256 * 1024) })
+    const current = existing?.type === 'message' ? existing : undefined
+    if (current?.phase === 'final') return ignore
+    const length = current?.originalLength ?? current?.text.length ?? 0
+    const skip = length - (event.offset ?? length)
+    const size = Math.max(event.text.length, event.originalLength ?? 0)
+    if (skip < 0 || skip >= size) return ignore
+    const content = boundedText((current?.text ?? '') + (current?.textTruncated ? '' : event.text.slice(skip)), length + size - skip)
+    // First nonblank text accepted by the local reducer, not model inference or a paint timestamp.
+    if (activeTurn && activeTurn.firstTextAt === undefined && event.text.slice(skip).trim()) activeTurn.firstTextAt = ctx.now()
+    if (current) Object.assign(current, content)
+    else snapshot.events.push({ type: 'message', id: event.id, role: 'assistant', ...content })
     eventsFrom = existingIndex >= 0 ? Math.min(eventsFrom, existingIndex) : eventsFrom
   } else {
-    if (event.type === 'approval' || event.type === 'request') snapshot.thread.status = 'approval'
-    const index = snapshot.events.findIndex(value => 'id' in value && value.id === (event as { id?: string }).id && value.type === event.type)
+    if (event.type === 'request') {
+      if (!isAutoDecidedRequest(event.request)) snapshot.thread.status = 'approval'
+    } else if (event.type === 'approval') {
+      if (!hasAutoDecidedRequest(snapshot.events, event.id)) snapshot.thread.status = 'approval'
+    }
+    const targetId = (event as { id?: string }).id
+    let index = -1
+    if (targetId !== undefined) {
+      for (let i = snapshot.events.length - 1; i >= 0; i--) {
+        const value = snapshot.events[i]
+        if ((event.type === 'message' || event.type === 'plan') && streamBoundary(snapshot, value)) break
+        if ((event.type === 'tool' || event.type === 'reasoning') && value.type === 'message' && value.role === 'user' && value.phase !== 'steer') break
+        if ('turnId' in value && 'turnId' in event && event.turnId && value.turnId && event.turnId !== value.turnId) continue
+        if (event.type === 'tool' && value.type === 'tool' &&
+          (event.agentId !== value.agentId || (event.attempt ?? 1) !== (value.attempt ?? 1))) continue
+        if ('id' in value && value.id === targetId && value.type === event.type) { index = i; break }
+      }
+    }
     if (index >= 0) {
       const previous = snapshot.events[index]
+      if (previous.type === 'message' && previous.phase === 'final' && event.type === 'message' && event.phase !== 'final') return ignore
+      if (previous.type === 'tool' && event.type === 'tool' && (isTerminalToolState(previous.state) && event.state !== previous.state ||
+        previous.state === 'unknown' && event.state === 'running')) return ignore
+      if (previous.type === 'subagent' && event.type === 'subagent' && ['completed', 'failed', 'interrupted'].includes(previous.state) && previous.state !== event.state) return ignore
+      if (previous.type === 'plan' && event.type === 'plan') {
+        // Even an identical newer revision must be saved. An unnumbered provider
+        // stays in arrival order until it supplies an explicit revision.
+        if (previous.revision !== undefined && (event.revision === undefined || event.revision <= previous.revision)) return ignore
+        if (event.revision === undefined && JSON.stringify(previous.steps) === JSON.stringify(event.steps) && previous.explanation === event.explanation) return ignore
+      }
       snapshot.events[index] = event.type === 'tool' && previous.type === 'tool'
         ? { ...previous, ...event, name: event.name === 'Tool result' ? previous.name : event.name, detail: event.detail || previous.detail, state: nextToolState(previous.state, event.state), ...(isTerminalToolState(previous.state) && previous.completedAt !== undefined ? { completedAt: previous.completedAt } : {}) }
         : event
       eventsFrom = Math.min(eventsFrom, index)
     } else snapshot.events.push(event)
-    if (event.type === 'approval-resolved' || event.type === 'request-resolved') snapshot.thread.status = ctx.pendingRequestCount() ? 'approval' : 'running'
+    if (event.type === 'message' && event.role === 'assistant' && activeTurn?.status === 'running' &&
+      activeTurn.firstTextAt === undefined && event.text.trim()) activeTurn.firstTextAt = ctx.now()
+    // Answered after its turn (a background agent's prompt, OXE-585), the conversation is idle again, not running.
+    if (event.type === 'approval-resolved' || event.type === 'request-resolved') {
+      const waiting = snapshot.thread.status === 'approval' || snapshot.thread.status === 'running'
+      const resumed = activeTurn?.status ?? snapshot.thread.lastTurnStatus
+      snapshot.thread.status = ctx.pendingRequestCount() ? 'approval'
+        : !waiting ? snapshot.thread.status
+          : resumed === 'running' || resumed === 'failed' || resumed === 'interrupted' ? resumed : 'idle'
+    }
   }
 
   if (event.type === 'session' || event.type === 'configuration') before.push({ kind: 'refresh-capabilities' })

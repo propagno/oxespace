@@ -17,7 +17,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); useToasts.setState({ items: [] }) })
 
-const group = async (name: string): Promise<HTMLElement> => within(await screen.findByRole('dialog', { name: 'OxeQuery settings' })).getByRole('group', { name })
+const group = async (name: string): Promise<HTMLElement> => within(await screen.findByRole('dialog', { name: 'Query settings' })).getByRole('group', { name })
 
 describe('OxeQuery settings: limits by environment', () => {
   it('show production held to 1,000 rows and 30 seconds, and the others without a limit', async () => {

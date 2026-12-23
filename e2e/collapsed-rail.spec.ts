@@ -30,7 +30,7 @@ test('OxeChat: the collapsed rail lists the conversations and opens one', async 
     await expect(page.locator('.thread-timeline')).toBeVisible()
     await expand(page)
     await expect(rail(page)).toHaveCount(0)
-    await expect(page.getByRole('navigation', { name: 'OxeChat projects' }).getByRole('button', { name: /Authentication flow/ }).first()).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Chat projects' }).getByRole('button', { name: /Authentication flow/ }).first()).toBeVisible()
     expect(pageErrors(consoleErrors)).toEqual([])
   } finally {
     await app.close()
@@ -49,7 +49,8 @@ test('OxeQuery: the collapsed rail lists the connections, and expanding keeps th
     const form = page.getByRole('dialog', { name: 'Edit connection' })
     await form.getByLabel('Group').fill('Client A')
     await form.getByRole('button', { name: 'Save' }).click()
-    await list.getByRole('button', { name: 'Favorite pg-dev' }).first().click()
+    await list.getByRole('button', { name: 'Connection actions for pg-dev' }).first().click()
+    await page.getByRole('menuitem', { name: 'Add to favorites', exact: true }).click()
     const group = list.getByRole('button', { name: /^Client A/ }), favorites = list.getByRole('button', { name: /^Favorites/ })
     await group.click()
     await expect(group).toHaveAttribute('aria-expanded', 'false')

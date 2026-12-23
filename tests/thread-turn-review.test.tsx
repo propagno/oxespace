@@ -40,6 +40,7 @@ describe('turn files edited in a worktree', () => {
     ]
     const loadFileStates = vi.fn(async (): Promise<ThreadTurnFileStatus[]> => [{ path: 'app/db/documents.py', root: '/w/repo-feat', state: 'pending', preExists: true, postExists: true }])
     render(<ThreadTurnChanges events={events} root="/w/repo" onOpen={vi.fn()} loadFileStates={loadFileStates} onUndoFile={vi.fn(async () => {})} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(await screen.findByRole('button', { name: 'Undo app/db/documents.py' })).toBeTruthy()
     expect(screen.getByText('repo-feat')).toBeTruthy()
     expect(screen.queryByText(/^\/w\/repo-feat\/app/)).toBeNull()
@@ -71,7 +72,7 @@ describe('View changes for one turn', () => {
     await waitFor(() => expect(turnFileHunks).toHaveBeenCalledWith('t', 'turn-2', 'app/a.py'))
     fireEvent.click(screen.getByRole('button', { name: /app\/b\.py/ }))
     expect(screen.getByText(/edited after the turn/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /All changes/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Compare branches/ }))
     expect(onShowAll).toHaveBeenCalled()
   })
 
@@ -81,6 +82,17 @@ describe('View changes for one turn', () => {
     render(<ThreadTurnReview snapshot={snapshot(events)} turnId="turn-2" onShowAll={vi.fn()} onComment={vi.fn()} />)
     expect(await screen.findByText(/not recorded for review/)).toBeTruthy()
     expect(screen.getByText('src/a.ts')).toBeTruthy()
+  })
+
+  it('does not expand an empty turn into a diff for every worktree', async () => {
+    const placeDiff = vi.fn()
+    const places = vi.fn(async () => ({ places: Array.from({ length: 10 }, (_, id) => ({ id, writes: 0, files: [] })) }))
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: {
+      turnFiles: vi.fn(async () => []), places, placeDiff
+    } } })
+    render(<ThreadTurnReview snapshot={snapshot()} turnId="turn-2" onShowAll={vi.fn()} onComment={vi.fn()} />)
+    await screen.findByText(/No file changes were recorded/)
+    expect(placeDiff).not.toHaveBeenCalled()
   })
 
   it('leaves the turn view when a panel is chosen without one', () => {

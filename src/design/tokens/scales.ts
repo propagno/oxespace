@@ -13,7 +13,7 @@ export const STRETCH = { display: '100%', title: '100%' } as const
  * Spacing in 4px steps, plus the two half steps dense controls need (2 and 6). The 1.5.2 scale uses 2, 4, 6, 8, 12,
  * 16, 24, 32 and 48; 20 and 40 stay only for layouts already built on them (docs/design/brand.md › Scale).
  */
-export const SPACE = { 0: '0px', '0-5': '2px', 1: '4px', '1-5': '6px', 2: '8px', 3: '12px', 4: '16px', 5: '20px', 6: '24px', 8: '32px', 10: '40px', 12: '48px' } as const
+export const SPACE = { 0: '0px', '0-5': '2px', 1: '4px', '1-5': '6px', 2: '8px', '2-5': '10px', 3: '12px', 4: '16px', 5: '20px', 6: '24px', 8: '32px', 10: '40px', 12: '48px' } as const
 
 /**
  * Bar heights (1.5.2): the status bar; pane, panel and tab bars; the title bar and the sidebar and view headers, which
@@ -53,11 +53,12 @@ export const LAYER = { raised: 1, sticky: 10, dropdown: 100, overlay: 200, modal
  * stopping, so a busy indicator never reads as a hang.
  */
 export const MOTION = {
-  'duration-fast': '120ms', 'duration-base': '200ms', 'duration-slow': '320ms',
+  'duration-fast': '120ms', 'duration-base': '200ms', 'duration-slow': '320ms', 'duration-hold': '1200ms',
   'duration-spin': '800ms', 'duration-pulse': '1.6s', 'duration-shimmer': '1.4s', 'duration-blink': '1.1s',
   'motion-shift': '6px',
   'ease-standard': 'cubic-bezier(0.2, 0, 0, 1)', 'ease-emphasized': 'cubic-bezier(0.3, 0, 0, 1.2)',
-  'ease-out': 'cubic-bezier(0.22, 1, 0.36, 1)', 'ease-in-out': 'cubic-bezier(0.4, 0, 0.6, 1)', 'ease-linear': 'linear'
+  'ease-out': 'cubic-bezier(0.23, 1, 0.32, 1)', 'ease-in-out': 'cubic-bezier(0.77, 0, 0.175, 1)',
+  'ease-drawer': 'cubic-bezier(0.32, 0.72, 0, 1)', 'ease-linear': 'linear'
 } as const
 
 /** What reduced motion changes: transitions become instant, nothing travels, and the spinner turns slowly. */

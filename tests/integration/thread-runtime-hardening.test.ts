@@ -49,6 +49,71 @@ describe('Thread runtime under concurrency', () => {
     await f.manager.stop()
   })
 
+  it('rejects a mismatched concurrent principal and retires a startup superseded by a new generation', async () => {
+    const f = fixture(), id = f.create()
+    const thread = f.manager.read(id).thread
+    const state = f.manager as unknown as {
+      connectAdapter(id: string, thread: unknown, preflight: boolean): Promise<AgentConversationAdapter>
+      adapters: Map<string, AgentConversationAdapter>
+      connecting: Map<string, unknown>
+    }
+    f.factoryGate.wait = true
+    const first = state.connectAdapter(id, thread, false)
+    await vi.waitFor(() => expect(f.factory).toHaveBeenCalledOnce())
+    await expect(state.connectAdapter(id, { ...thread, accountId: 'other' }, false)).rejects.toThrow('runtime changed')
+    thread.generation = (thread.generation ?? 1) + 1
+    thread.connection = { state: 'closed', attempt: 0, changedAt: 42 }
+    f.release()
+    await expect(first).rejects.toThrow('runtime changed')
+    expect(f.adapters[0].start).not.toHaveBeenCalled()
+    expect(f.adapters[0].dispose).toHaveBeenCalledOnce()
+    expect(state.adapters.has(id)).toBe(false)
+    expect(state.connecting.has(id)).toBe(false)
+    expect(thread.connection).toEqual({ state: 'closed', attempt: 0, changedAt: 42 })
+    f.factoryGate.wait = false
+    await state.connectAdapter(id, thread, false)
+    expect(f.adapters[1].start).toHaveBeenCalledOnce()
+    expect(f.adapters[1].send).not.toHaveBeenCalled()
+    await f.manager.stop()
+  })
+
+  it('never reuses a previous generation even when its provider is still healthy', async () => {
+    const f = fixture(), id = f.create()
+    const thread = f.manager.read(id).thread
+    const state = f.manager as unknown as {
+      connectAdapter(id: string, thread: unknown, preflight: boolean): Promise<AgentConversationAdapter>
+    }
+    const first = await state.connectAdapter(id, thread, false)
+    expect(await state.connectAdapter(id, thread, false)).toBe(first)
+    thread.generation = (thread.generation ?? 1) + 1
+    expect(await state.connectAdapter(id, thread, false)).not.toBe(first)
+    expect(first.dispose).toHaveBeenCalledOnce()
+    expect(f.factory).toHaveBeenCalledTimes(2)
+    await f.manager.stop()
+  })
+
+  it('does not adopt a transport that closed before the handshake settled', async () => {
+    const f = fixture(), id = f.create()
+    const dispose = vi.fn(async () => {})
+    const adapter: AgentConversationAdapter = {
+      capabilities: { resume: true, approvals: false, attachments: false, modelSelection: false },
+      get closed() { return true },
+      start: vi.fn(async () => {}), send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}),
+      approve: vi.fn(async () => {}), dispose
+    }
+    f.factory.mockResolvedValueOnce(adapter)
+    const state = f.manager as unknown as {
+      connectAdapter(id: string, thread: unknown, preflight: boolean): Promise<AgentConversationAdapter>
+      lastActivity: Map<string, unknown>
+    }
+    await expect(state.connectAdapter(id, f.manager.read(id).thread, false)).rejects.toThrow('closed during connection')
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(adapter.send).not.toHaveBeenCalled()
+    expect(state.lastActivity.has(id)).toBe(false)
+    expect(f.manager.read(id).thread.connection?.state).toBe('degraded')
+    await f.manager.stop()
+  })
+
   it('keeps a bounded set of idle conversation histories in memory', async () => {
     const f = fixture()
     const ids = Array.from({ length: 30 }, () => f.create())

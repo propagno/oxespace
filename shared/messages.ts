@@ -383,6 +383,8 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'remote.gateway.offline': Record<string, never>
   /** Pairing another phone would pass the device limit. */
   'remote.pairing.limit': { max: number }
+  /** A pairing over the VPN was asked for while the gateway does not listen on one (front D1). */
+  'remote.pairing.noVpn': Record<string, never>
   /** No paired device has this id (revoked, or never paired). */
   'remote.device.notFound': Record<string, never>
   /** A device name that is empty, longer than `max` or has control characters. */
@@ -425,6 +427,8 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'approvals.summary.preview.fill': Record<string, never>
   'approvals.summary.preview.navigate': Record<string, never>
   'approvals.summary.preview.scroll': Record<string, never>
+  'approvals.summary.preview.pressKey': Record<string, never>
+  'approvals.summary.preview.uploadFile': Record<string, never>
   'approvals.summary.preview.other': { action: string }
   'approvals.summary.crash': Record<string, never>
   /** The app's name for who asks: the agent's provider and the pane's position, never the pane's chosen name. */
@@ -444,6 +448,7 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'approvals.option.allowOnce': Record<string, never>
   'approvals.option.allowSessionReads': Record<string, never>
   'approvals.option.allowSessionWorkspaceReads': Record<string, never>
+  'approvals.option.allowOriginSession': { origin: string }
   'approvals.option.closeTab': Record<string, never>
   'approvals.option.restart': Record<string, never>
   'approvals.option.keepWorking': Record<string, never>
@@ -532,6 +537,26 @@ export interface MessageParams extends PlaceMessageParams, WorktreeTemplateMessa
   'agents.name.reserved': { name: string }
   /** Another session tried to control a delegation whose requester is still running (B6.2). */
   'delegation.requester.live': Record<string, never>
+  /** Delegated Work (D1.6): localized branch, worktree, consent and lifecycle failures. */
+  'delegation.branchNameRequired': Record<string, never>
+  'delegation.invalidBranchRef': { branch: string }
+  'delegation.unknownBranchPlaceholder': { placeholder: string }
+  'delegation.branchReferenceRequired': Record<string, never>
+  'delegation.branchAlreadyCheckedOut': { branch: string; path: string }
+  'delegation.destinationMustBeIsolated': Record<string, never>
+  'delegation.worktreeUnavailable': Record<string, never>
+  'delegation.worktreeHasLocalChanges': Record<string, never>
+  'delegation.branchNotFound': { branch: string }
+  'delegation.branchAlreadyExists': { branch: string }
+  'delegation.sameProjectNoRoute': Record<string, never>
+  'delegation.crossProjectConsentRequired': Record<string, never>
+  'delegation.enableSettingsFirst': { project?: string }
+  'delegation.previewExpired': Record<string, never>
+  'delegation.previewChanged': Record<string, never>
+  'delegation.branchOwnedByDelegation': { branch: string }
+  'delegation.conversationStopped': Record<string, never>
+  'delegation.appRestarted': Record<string, never>
+  'delegation.operationUnconfirmed': Record<string, never>
   /** B18: the path is outside the open workspace, as written or once its links are followed. */
   'app.openIn.outsideRoot': Record<string, never>
   /** B18: the file no longer exists; `path` is relative to the project. */
@@ -797,19 +822,11 @@ export const MESSAGE_CODES = [
   'remote.storage.unavailable',
   'remote.pairing.failed',
   'remote.gateway.offline',
-  'remote.pairing.limit',
-  'remote.device.notFound',
-  'remote.device.invalidName',
-  'remote.device.reservedName',
-  'remote.desktop.invalidName',
-  'remote.desktop.reservedName',
-  'remote.pane.invalid',
-  'workspace.root.empty',
-  'workspace.root.notAbsolute',
-  'workspace.root.notFound',
-  'workspace.root.taken',
-  'workspace.root.notDirectory',
-  'workspace.root.unreadable',
+  'remote.pairing.limit', 'remote.pairing.noVpn',
+  'remote.device.notFound', 'remote.device.invalidName', 'remote.device.reservedName',
+  'remote.desktop.invalidName', 'remote.desktop.reservedName', 'remote.pane.invalid',
+  'workspace.root.empty', 'workspace.root.notAbsolute', 'workspace.root.notFound',
+  'workspace.root.taken', 'workspace.root.notDirectory', 'workspace.root.unreadable',
   'approvals.title.agent',
   'approvals.title.oxequery',
   'approvals.title.previewAutomation',
@@ -823,6 +840,8 @@ export const MESSAGE_CODES = [
   'approvals.summary.preview.fill',
   'approvals.summary.preview.navigate',
   'approvals.summary.preview.scroll',
+  'approvals.summary.preview.pressKey',
+  'approvals.summary.preview.uploadFile',
   'approvals.summary.preview.other',
   'approvals.summary.crash',
   'approvals.requester.pane',
@@ -837,6 +856,7 @@ export const MESSAGE_CODES = [
   'approvals.option.allowOnce',
   'approvals.option.allowSessionReads',
   'approvals.option.allowSessionWorkspaceReads',
+  'approvals.option.allowOriginSession',
   'approvals.option.closeTab',
   'approvals.option.restart',
   'approvals.option.keepWorking',
@@ -888,47 +908,25 @@ export const MESSAGE_CODES = [
   'approvals.alwaysAllow.notOffered',
   'approvals.alwaysAllow.invalidSettings',
   'approvals.alwaysAllow.outsideProject',
-  'permissions.production.readOnly',
-  'permissions.policy.readOnly',
-  'permissions.access.invalid',
-  'permissions.notFound',
-  'permissions.undo.expired',
-  'notify.prefix.pane',
-  'notify.prefix.conversation',
-  'notify.prefix.unknownPane',
-  'notify.prefix.unknownConversation',
-  'notify.refused.reservedName',
-  'notify.refused.rateLimit',
-  'notify.agentNeedsYou',
-  'notify.requestsNeedYou',
-  'notify.requestBody',
-  'agents.name.reserved',
+  'permissions.production.readOnly', 'permissions.policy.readOnly', 'permissions.access.invalid',
+  'permissions.notFound', 'permissions.undo.expired',
+  'notify.prefix.pane', 'notify.prefix.conversation', 'notify.prefix.unknownPane', 'notify.prefix.unknownConversation',
+  'notify.refused.reservedName', 'notify.refused.rateLimit', 'notify.agentNeedsYou', 'notify.requestsNeedYou',
+  'notify.requestBody', 'agents.name.reserved',
   'delegation.requester.live',
-  'app.openIn.outsideRoot',
-  'app.openIn.notFound',
-  'app.openIn.notAFile',
-  'app.openIn.unknownTarget',
-  'app.openIn.editorMissing',
-  'app.openIn.launchFailed',
-  'app.openIn.revealFailed',
-  'agents.request.approval',
-  'agents.request.question',
-  'agents.request.permissions',
-  'agents.request.elicitation',
-  'agents.request.tool',
-  'agents.request.pane',
-  'agents.source.unavailable',
-  'preview.capture.devtools',
-  'preview.capture.busy',
-  'commandBar.skill.notEnabled',
-  'commandBar.skill.noAgent',
-  'commandBar.args.control',
-  'commandBar.request.otherWorkspace',
-  'commandBar.request.none',
-  'parity.notAvailable',
-  'hostsProxy.portInUse',
-  'hostsProxy.failed',
-  'hostsProxy.userProxy'
+  'delegation.branchNameRequired', 'delegation.invalidBranchRef', 'delegation.unknownBranchPlaceholder', 'delegation.branchReferenceRequired',
+  'delegation.branchAlreadyCheckedOut', 'delegation.destinationMustBeIsolated', 'delegation.worktreeUnavailable', 'delegation.worktreeHasLocalChanges',
+  'delegation.branchNotFound', 'delegation.branchAlreadyExists', 'delegation.sameProjectNoRoute', 'delegation.crossProjectConsentRequired',
+  'delegation.enableSettingsFirst', 'delegation.previewExpired', 'delegation.previewChanged', 'delegation.branchOwnedByDelegation',
+  'delegation.conversationStopped', 'delegation.appRestarted', 'delegation.operationUnconfirmed',
+  'app.openIn.outsideRoot', 'app.openIn.notFound', 'app.openIn.notAFile', 'app.openIn.unknownTarget',
+  'app.openIn.editorMissing', 'app.openIn.launchFailed', 'app.openIn.revealFailed',
+  'agents.request.approval', 'agents.request.question', 'agents.request.permissions', 'agents.request.elicitation',
+  'agents.request.tool', 'agents.request.pane', 'agents.source.unavailable',
+  'preview.capture.devtools', 'preview.capture.busy',
+  'commandBar.skill.notEnabled', 'commandBar.skill.noAgent', 'commandBar.args.control',
+  'commandBar.request.otherWorkspace', 'commandBar.request.none',
+  'parity.notAvailable', 'hostsProxy.portInUse', 'hostsProxy.failed', 'hostsProxy.userProxy'
 ] as const satisfies readonly MessageCode[]
 
 /** A code and its parameters, as one value: what crosses IPC instead of a sentence. */

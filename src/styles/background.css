@@ -18,9 +18,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 36px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--bd-default);
+  min-height: var(--bar-md);
+  padding: var(--space-1-5) var(--space-3);
+  border-bottom: 1px solid var(--bd-subtle);
 }
 
 .bg-jobs-dock-count {
@@ -31,20 +31,30 @@
 
 .bg-jobs-dock-filters {
   display: flex;
-  gap: 4px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--bd-default);
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-1-5) var(--space-2);
+  border-bottom: 1px solid var(--bd-subtle);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.bg-jobs-dock-filters::-webkit-scrollbar {
+  display: none;
 }
 
 .bg-jobs-dock-filter {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-0-5);
   flex: 0 0 auto;
-  padding: 4px 8px;
+  padding: var(--space-0-5) var(--space-1-5);
   font-size: var(--fs-2xs);
+  white-space: nowrap;
   background: transparent;
   color: var(--tx-muted);
   border: 1px solid transparent;
@@ -69,16 +79,17 @@
 .bg-jobs-dock-filter-count {
   font-size: var(--fs-2xs);
   font-weight: var(--weight-semibold);
-  padding: 1px 5px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-full);
   background: var(--fill-pressed);
+  font-variant-numeric: tabular-nums;
 }
 
 .bg-jobs-dock-list {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 8px;
+  padding: var(--space-2);
   overflow-y: auto;
   flex: 1;
 }
@@ -88,7 +99,7 @@
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: start;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 9px;
   background: var(--ov-1);
   border: 1px solid var(--bd-subtle);
@@ -129,7 +140,7 @@
 .bg-jobs-dock-card-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
 }
 
@@ -178,15 +189,15 @@
 .bg-jobs-dock-card-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   align-self: center;
 }
 
 .bg-jobs-dock-stop {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
+  gap: var(--space-1);
+  padding: 3px var(--space-2);
   background: var(--surface-canvas);
   color: var(--tx-primary);
   border: 1px solid var(--bd-subtle);
@@ -215,9 +226,9 @@
 
 .bg-jobs-dock-output {
   grid-column: 1 / -1;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   border-top: 1px solid var(--bd-subtle);
-  padding-top: 8px;
+  padding-top: var(--space-2);
   min-width: 0;
 }
 
@@ -225,8 +236,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1-5);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   text-transform: uppercase;
@@ -248,7 +259,7 @@
 .bg-jobs-dock-output pre {
   max-height: 320px;
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px var(--space-3);
   overflow: auto;
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
@@ -263,24 +274,17 @@
   tab-size: 2;
 }
 
-.workspace-background-panel .workspace-editor-header {
-  height: 42px;
-  padding: 6px 8px;
-}
+@container (max-width: 440px) {
+  .bg-jobs-dock-filters {
+    padding-inline: var(--space-1-5);
+  }
 
-.workspace-background-panel .workspace-editor-title {
-  height: 28px;
-  font-size: var(--fs-xs);
-}
-
-.workspace-background-panel .workspace-editor-actions {
-  height: 28px;
-  padding: 0 4px;
-}
-
-@container (max-width: 360px) {
   .bg-jobs-dock-filter {
-    padding-inline: 7px;
+    padding-inline: var(--space-1);
+  }
+
+  .bg-jobs-dock-filter-count {
+    padding: 0 var(--space-0-5);
   }
 }
 
@@ -291,12 +295,16 @@
 .status-killed { color: var(--tx-disabled); }
 
 .bg-jobs-source-tabs {
+  flex-wrap: wrap;
   display: flex;
-  gap: 4px;
-  padding: 4px 12px 8px;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3) var(--space-2);
   border-bottom: 1px solid var(--bd-subtle);
 }
 .bg-jobs-source-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   min-height: 28px;
   padding: 0 10px;
   border: 1px solid transparent;
@@ -310,7 +318,7 @@
 .bg-jobs-source-tabs button[aria-current="page"] { color: var(--tx-primary); background: var(--fill-selected); border-color: var(--bd-default); }
 .bg-jobs-source-tabs button:hover { color: var(--tx-primary); background: var(--fill-hover); }
 .bg-jobs-delegated-card {
-  padding: 12px;
+  padding: var(--space-3);
   border-bottom: 1px solid var(--bd-subtle);
   overflow-wrap: anywhere;
 }
@@ -318,6 +326,28 @@
 .bg-jobs-delegated-card strong { color: var(--tx-primary); font-size: var(--fs-sm); }
 .bg-jobs-delegated-card span { color: var(--tx-secondary); font-size: var(--fs-xs); white-space: nowrap; }
 .bg-jobs-delegated-card span[data-state="running"], .bg-jobs-delegated-card span[data-state="executing"] { color: var(--intent-success-solid); }
-.bg-jobs-delegated-card small { display: block; margin-top: 4px; color: var(--tx-muted); }
-.bg-jobs-delegated-card p { margin: 8px 0 0; color: var(--tx-secondary); font-size: var(--fs-xs); }
+.bg-jobs-delegated-card small { display: block; margin-top: var(--space-1); color: var(--tx-muted); }
+.bg-jobs-delegated-card p { margin: var(--space-2) 0 0; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .bg-jobs-delegated-card p[role="alert"] { color: var(--intent-danger-solid); }
+
+.bg-observed {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--fs-xs);
+}
+.bg-observed small { display: block; color: var(--tx-muted); line-height: 1.5; }
+.bg-observed-command { min-width: 0; border-top: 1px solid var(--bd-subtle); padding-block: var(--space-2); }
+.bg-observed-command summary { cursor: pointer; overflow-wrap: anywhere; }
+.bg-observed-command summary span { display: block; margin-block: var(--space-1); }
+.bg-observed-command [data-failed] { color: var(--intent-danger-solid); }
+.bg-observed-command pre {
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-sm);
+  font: var(--fs-2xs)/1.5 var(--font-mono);
+}

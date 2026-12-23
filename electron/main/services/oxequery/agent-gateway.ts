@@ -117,7 +117,7 @@ export class AgentGateway {
     const cap = this.deps.ceiling?.(connection.environment) ?? 'write'
     const granted = effectiveAgentAccess(connection.agentAccess, cap)
     if (granted === 'off') {
-      if (connection.agentAccess !== 'off') throw new AgentToolError(`OxeQuery settings do not allow agents on ${connection.environment} connections.`, 'access-off')
+      if (connection.agentAccess !== 'off') throw new AgentToolError(`Query settings do not allow agents on ${connection.environment} connections.`, 'access-off')
       throw new AgentToolError(`Agent access to "${connection.name}" is off. A person can enable it in the connection settings.`, 'access-off')
     }
     if (need === 'write') {
@@ -210,7 +210,7 @@ export class AgentGateway {
       case 'oxespace_container_action': return this.containerAction(args, actor)
       case 'oxespace_db_explain': return this.explain(args, actor)
       case 'oxespace_db_activity': return this.activity(args)
-      default: throw new AgentToolError('Unknown OxeQuery tool.', 'unknown')
+      default: throw new AgentToolError('Unknown Query tool.', 'unknown')
     }
   }
 
@@ -438,7 +438,7 @@ export class AgentGateway {
   private async allowedContainer(reference: string): Promise<ContainerSummary> {
     const wanted = reference.trim()
     const found = (await this.allowedContainers()).find(item => item.name === wanted || (wanted.length >= 6 && item.id.startsWith(wanted)))
-    if (!found) throw new AgentToolError('That container is not available to agents. Turn on agent access for a connection to it in OxeQuery first.', 'access-off')
+    if (!found) throw new AgentToolError('That container is not available to agents. Turn on agent access for a connection to it in Query first.', 'access-off')
     return found
   }
 

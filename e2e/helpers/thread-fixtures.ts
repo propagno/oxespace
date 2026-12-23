@@ -162,12 +162,14 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
     ]
   },
   'auth-failure': {
+    provider: 'codex',
     status: 'failed',
     title: 'Sign-in required',
     extra: { lastTurnStatus: 'failed' },
     events: () => [user('u1', 'Hello'), { type: 'completed', status: 'failed', errorCode: 'authentication' }]
   },
   running: {
+    provider: 'codex',
     status: 'running',
     title: 'Checking project files',
     extra: { connection: { state: 'connected', attempt: 0, changedAt: NOW, lastNativeSignalAt: NOW } },
@@ -254,6 +256,7 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
     ]
   },
   'long-command': {
+    provider: 'codex',
     status: 'idle',
     title: 'Inspect project history',
     events: () => [
@@ -287,10 +290,14 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
       g.e2eTurnFiles = state.turnFiles ?? {}
       changed()
     }
-    for (const channel of ['commands', 'list', 'read', 'create', 'send', 'pin', 'projects', 'models', 'configure', 'command', 'artifact', 'project-diff', 'observe', 'respond', 'turn-files', 'timeline', 'tool-tabs', 'background', 'pending-requests-all']) {
+    for (const channel of ['commands', 'list', 'read', 'create', 'send', 'pin', 'projects', 'models', 'configure', 'command', 'artifact', 'project-diff', 'observe', 'respond', 'respond-pending', 'turn-files', 'turns-files', 'timeline', 'tool-tabs', 'background', 'pending-requests-all']) {
       ipcMain.removeHandler(`thread:${channel}`)
     }
     ipcMain.handle('thread:turn-files', (_event, _threadId: string, turnId: string) => (g.e2eTurnFiles as Record<string, unknown[]> | undefined)?.[turnId] ?? [])
+    ipcMain.handle('thread:turns-files', (_event, _threadId: string, turnIds: string[]) => {
+      const map = (g.e2eTurnFiles as Record<string, unknown[]> | undefined) ?? {}
+      return Object.fromEntries(turnIds.map(id => [id, map[id] ?? []]))
+    })
     ipcMain.handle('thread:create', (_event, input) => {
       snapshot = { thread: { id: 'e2e-thread', workspaceId: g.e2eWorkspaceId, projectId: 'e2e-project', rootPath: fixtureRoot, provider: input.provider, nativeSessionId: null, title: 'New conversation', pinned: false, status: 'idle', createdAt: now, updatedAt: now }, events: [] }
       changed()
@@ -304,7 +311,8 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
       const parent = snapshot!.thread as Record<string, unknown>
       return { id: 'e2e-thread-chat', parentThreadId: parent.id, workspaceId: parent.workspaceId, projectId: parent.projectId, rootPath: parent.rootPath, provider: 'codex', nativeSessionId: null, title: 'Try another approach', pinned: false, status: 'idle', createdAt: now + 1, updatedAt: now + 1 }
     }
-    ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, parallelChat()] : [])
+    // OXE-552: a spec may list more conversations beside the fixture's (the brand scene's row variants).
+    ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, parallelChat(), ...((g.e2eExtraThreads as unknown[] | undefined) ?? [])] : [])
     ipcMain.handle('thread:read', () => snapshot)
     const sent: string[] = []
     g.e2eThreadSends = sent
@@ -312,6 +320,7 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
     ipcMain.handle('thread:pin', () => {})
     ipcMain.handle('thread:observe', () => {})
     ipcMain.handle('thread:respond', () => {})
+    ipcMain.handle('thread:respond-pending', () => ({ ok: true }))
     ipcMain.handle('thread:configure', (_event, _id, configuration, revision) => { Object.assign(snapshot!.thread as object, configuration, { configurationRevision: revision + 1 }); changed(); return snapshot })
     ipcMain.handle('thread:command', () => ({ kind: 'none' }))
     ipcMain.handle('thread:commands', () => ({ commands: [] }))
@@ -387,7 +396,8 @@ export async function registerThreadProject(app: ElectronApplication, page: Page
 /** Opens Thread mode, starts the fake thread on the new conversation screen (OXC-3: its first message creates it) and applies a named state. */
 export async function openThreadWithState(app: ElectronApplication, page: Page, root: string, state: ExtendedThreadStateName): Promise<void> {
   await modeButton(page, 'thread').click()
-  await page.getByRole('button', { name: 'New conversation in repo' }).click()
+  const language = await page.locator('html').getAttribute('lang')
+  await page.getByRole('button', { name: language === 'pt-BR' ? 'Nova conversa em repo' : 'New conversation in repo' }).click()
   await sendOpeningMessage(app, page)
   await page.locator('.thread-timeline').waitFor()
   await setThreadState(app, root, state)

@@ -1,3 +1,4 @@
+import { visibleInterval } from './visibleInterval'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentCreditsSnapshot } from '../../../shared/types/agentCredits'
@@ -31,12 +32,21 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     let active = true
-    const load = (): void => {
-      void window.oxe.agentCredits?.get({ provider, force: false }).then(value => { if (active) setSnapshot(value) }, () => undefined)
+    let retry: number | undefined
+    let pending = false
+    const load = (attempt = 0): void => {
+      if (document.hidden || pending || !active) return
+      window.clearTimeout(retry)
+      pending = true
+      void window.oxe.agentCredits?.get({ provider, force: false }).then(value => {
+        if (!active) return
+        // OXE-516: main answered `pending` instead of waiting on a slow source; keep what is shown and ask again.
+        if (value?.pending) { if (attempt < 8) retry = window.setTimeout(() => load(attempt + 1), 1_500); return }
+        setSnapshot(value)
+      }, () => undefined).finally(() => { pending = false })
     }
-    load()
-    const timer = window.setInterval(load, REFRESH_MS)
-    return () => { active = false; window.clearInterval(timer) }
+    const stop = visibleInterval(() => load(), REFRESH_MS, true)
+    return () => { active = false; stop(); window.clearTimeout(retry) }
     // A finished turn is the moment the numbers change; re-read when the thread goes idle.
   }, [provider, idle])
   useEffect(() => {
@@ -47,8 +57,7 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   }, [open, idle, threadId])
   useEffect(() => {
     if (!idle || !promptCache) return
-    const timer = window.setInterval(() => setNow(Date.now()), CACHE_TICK_MS)
-    return () => window.clearInterval(timer)
+    return visibleInterval(() => setNow(Date.now()), CACHE_TICK_MS)
   }, [idle, promptCache])
 
   const rawReport = fresh && (!context || fresh.capturedAt >= context.capturedAt) ? fresh : context
@@ -67,7 +76,7 @@ export function ThreadUsageRing({ provider, idle, threadId, context, promptCache
   const cacheHint = formatPromptCacheHint(cacheStatus, t)
   const cacheAlert = cacheStatus.kind === 'stale' || cacheStatus.kind === 'broken'
   const label = cacheAlert && cacheHint ? `${baseLabel} · ${cacheHint}` : baseLabel
-  const high = report ? percent >= 85 : percent >= 90
+  const high = report ? (percent >= 85 || report.usedTokens >= 180_000) : percent >= 90
   const visible = report?.categories.filter(category => category.kind === 'used' || category.kind === 'deferred') ?? []
   // OXE-379: /compact in one click from the context it frees. Claude and Codex run it; Antigravity's is not verified.
   const canCompact = Boolean(threadId && provider !== 'antigravity' && window.oxe?.thread?.command)

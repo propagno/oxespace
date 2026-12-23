@@ -42,7 +42,7 @@ export interface ActivityItem {
 
 /** Live state of one pane or conversation, as the mode switch badge counts it. */
 export type LiveAttention = 'needs-you' | 'failed' | 'working'
-export type LiveScope = 'code' | 'thread'
+export type LiveScope = 'code' | 'thread' | 'agents'
 
 export interface AttentionCounts {
   /** Waiting for a person: an approval, a question, or an agent that stopped for input. */
@@ -55,6 +55,7 @@ export interface AttentionCounts {
 export interface AttentionSummary {
   code: AttentionCounts
   thread: AttentionCounts
+  agents?: AttentionCounts
 }
 
 /** When a pane or conversation entered "needs you" (Date.now()), and a number that is new for every wait. */
@@ -86,8 +87,8 @@ interface ActivityState {
 }
 
 const key = (item: Pick<ActivityItem, 'source' | 'id'>): string => `${item.source}:${item.id}`
-const EMPTY_LIVE = (): ActivityState['live'] => ({ code: {}, thread: {} })
-const EMPTY_WAITING = (): ActivityState['waiting'] => ({ code: {}, thread: {} })
+const EMPTY_LIVE = (): ActivityState['live'] => ({ code: {}, thread: {}, agents: {} })
+const EMPTY_WAITING = (): ActivityState['waiting'] => ({ code: {}, thread: {}, agents: {} })
 /** Never reset: a wait keeps its number, so a new wait is told apart from an old one with the same subject. */
 let waitSeq = 0
 
@@ -144,10 +145,12 @@ function fromStored(entry: ActivityEntry, seenAt: number): ActivityItem {
   return item
 }
 
-function sameEntries(a: Record<string, LiveAttention>, b: Record<string, LiveAttention>): boolean {
-  const keys = Object.keys(a)
-  if (keys.length !== Object.keys(b).length) return false
-  return keys.every(name => a[name] === b[name])
+function sameEntries(a: Record<string, LiveAttention> | undefined, b: Record<string, LiveAttention> | undefined): boolean {
+  const left = a ?? {}
+  const right = b ?? {}
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every(name => left[name] === right[name])
 }
 
 export const useActivityStore = create<ActivityState>((set, get) => ({
@@ -201,13 +204,14 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
 
   setLive: (scope, entries) => {
     const { live, waiting } = get()
-    if (sameEntries(live[scope], entries)) return
-    const before = waiting[scope]
+    const current = live[scope] ?? {}
+    if (sameEntries(current, entries)) return
+    const before = waiting[scope] ?? {}
     const next: Record<string, AttentionWait> = {}
     for (const [id, state] of Object.entries(entries)) {
       if (state !== 'needs-you') continue
       // Still waiting keeps its start; a new entry into the state is a new wait (OXE-128/Q-4).
-      next[id] = live[scope][id] === 'needs-you' && before[id] ? before[id] : { since: Date.now(), seq: ++waitSeq }
+      next[id] = current[id] === 'needs-you' && before[id] ? before[id] : { since: Date.now(), seq: ++waitSeq }
     }
     set({ live: { ...live, [scope]: entries }, waiting: { ...waiting, [scope]: next } })
   },
@@ -274,8 +278,14 @@ function count(entries: Record<string, LiveAttention>): AttentionCounts {
 }
 
 /** The mode switch's counts, from the live state alone. */
-export function summarizeAttention(live: ActivityState['live']): AttentionSummary {
-  return { code: count(live.code), thread: count(live.thread) }
+export function summarizeAttention(
+  live: Pick<ActivityState['live'], 'code' | 'thread'> & Partial<Pick<ActivityState['live'], 'agents'>>
+): AttentionSummary {
+  return {
+    code: count(live.code),
+    thread: count(live.thread),
+    ...(live.agents ? { agents: count(live.agents) } : {})
+  }
 }
 
 export function unreadActivityCount(items: ActivityItem[]): number {

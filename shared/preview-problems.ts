@@ -111,7 +111,7 @@ export function previewVerifyNote(pageUrl: string): string {
     '',
     '',
     '<oxespace-preview>',
-    `The app's preview is open at ${pageUrl} and you can see it. After you edit files that change the page, check the result before you finish: call oxespace_capture_web_preview for a screenshot and oxespace_preview_interact with action "console" for errors. Skip the check when your change cannot affect the page.`,
+    `The app's preview is open at ${pageUrl} and you can see it. Prefer oxespace_preview_interact for this tab. Check status for supported actions and use the built-in media controls for video review when available. Respect pauses and denied access. After you edit files that change the page, check the result before you finish: call oxespace_capture_web_preview for a screenshot and oxespace_preview_interact with action "console" for errors. Skip the check when your change cannot affect the page.`,
     '</oxespace-preview>'
   ].join('\n')
 }

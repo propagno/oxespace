@@ -110,12 +110,14 @@ describe('tool.use policy enforcement for OXESpace tools', () => {
       })
     })
 
-    it('a token from A presented as B is not an execution, so every project’s deny holds', async () => {
+    it('a token from A presented as B fails authentication before policy evaluation', async () => {
       const { root, db, layers, executions } = setup()
       layers.project('mcp__oxespace-delegation__oxespace_list_workspaces')
       const env = executions.register({ paneId: 'p-a', workspaceId: 'A', cwd: root })
       await withServer(db, executions, async call => {
-        expect(await call('oxespace_list_workspaces', { workspaceId: 'B', execution: env })).toMatchObject(blocked('this project’s policy'))
+        expect(await call('oxespace_list_workspaces', { workspaceId: 'B', execution: env })).toMatchObject({
+          result: { isError: true, content: [{ text: 'This call requires a live OXESpace terminal.' }] }
+        })
       })
     })
 

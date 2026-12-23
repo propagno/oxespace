@@ -1,10 +1,13 @@
-import { randomUUID } from 'node:crypto'
-import { watch, type FSWatcher } from 'node:fs'
-import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { MAX_PROJECT_IMAGE_BYTES } from '../../../shared/types/filesystem'
+import { buildMediaUrl } from './media/media-url'
+import { createHash, randomUUID } from 'node:crypto'
+import { realpath as realpathCallback, watch, type FSWatcher } from 'node:fs'
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path'
 import type {
   FileSystemFileChangedEvent,
   FileSystemListTreeInput,
+  FileSystemProbePathsInput,
   FileSystemReadBinaryInput,
   FileSystemReadBinaryResult,
   FileSystemReadFileInput,
@@ -69,6 +72,12 @@ export class FileSystemService {
     return this.listDirectory(rootPath, directoryPath)
   }
 
+  /** One kind per path (OXE-541): a missing path is `missing`, never a thrown ENOENT. Loaded on the first link check. */
+  async probePaths(input: FileSystemProbePathsInput): Promise<Array<'file' | 'directory' | 'missing'>> {
+    const rootPath = await this.authorizeRoot(input.workspaceId, input.rootPath)
+    return (await import('./file-probe')).probeUnderRoot(rootPath, input.relativePaths, { realpath: realpathNative, stat })
+  }
+
   async readFile(input: FileSystemReadFileInput): Promise<FileSystemReadFileResult> {
     const rootPath = await this.authorizeRoot(input.workspaceId, input.rootPath)
     const filePath = safeJoin(rootPath, input.relativePath)
@@ -105,6 +114,18 @@ export class FileSystemService {
     const fileStat = await stat(filePath)
     if (!fileStat.isFile()) {
       throw new Error('Path is not a file')
+    }
+    if (input.chatImage) {
+      if (fileStat.size > MAX_PROJECT_IMAGE_BYTES || !/^image\/(png|jpeg|gif|webp)$/.test(mimeType)) {
+        throw new Error('Invalid project image')
+      }
+      if (input.chatImage === 'preview') {
+        return {
+          relativePath: normalizeRelativePath(input.relativePath), base64: '', mimeType,
+          size: fileStat.size, mtimeMs: fileStat.mtimeMs,
+          previewUrl: buildMediaUrl(filePath, 720) + '&chatImage=1&v=' + fileStat.mtimeMs
+        }
+      }
     }
     if (fileStat.size > MAX_BINARY_FILE_BYTES) {
       throw new Error('File is larger than 12 MB')
@@ -228,7 +249,7 @@ export class FileSystemService {
       throw new Error(`Workspace ${workspaceId} not found`)
     }
     const expected = resolve(authoritativeRoot ?? requestedRoot)
-    if (authoritativeRoot && await realpath(resolve(requestedRoot)) !== await realpath(expected)) {
+    if (authoritativeRoot && await realpathNative(resolve(requestedRoot)) !== await realpathNative(expected)) {
       throw new Error('Workspace root does not match the registered workspace')
     }
     return expected
@@ -293,8 +314,16 @@ export class FileSystemService {
   }
 }
 
-async function assertCanonicalInside(rootPath: string, targetPath: string): Promise<void> {
-  const [canonicalRoot, canonicalTarget] = await Promise.all([realpath(rootPath), realpath(targetPath)])
+/** Expands Windows 8.3 short paths (`RUNNER~1`) as well as symlinks, falling back to `fs/promises.realpath`. */
+export function realpathNative(path: string): Promise<string> {
+  if (typeof realpathCallback.native !== 'function') return realpath(path)
+  return new Promise((res, rej) => {
+    realpathCallback.native(path, (error, resolved) => (error ? rej(error) : res(resolved)))
+  })
+}
+
+async function assertCanonicalInside(rootPath: string, targetPath: string): Promise<string> {
+  const [canonicalRoot, canonicalTarget] = await Promise.all([realpathNative(rootPath), realpathNative(targetPath)])
   // realpath resolves casing on Windows too. Never fold case: Windows can
   // enable case-sensitive directories, and POSIX normally distinguishes them.
   const root = normalize(canonicalRoot)
@@ -303,6 +332,38 @@ async function assertCanonicalInside(rootPath: string, targetPath: string): Prom
   if (target !== root && !target.startsWith(prefix)) {
     throw new Error('Path resolves outside workspace root')
   }
+  return target
+}
+
+/** Main-only. Bind script approval to the same physical directory and file on each inspection. */
+export async function inspectWorkspaceScript(root: string, directory: string, script: string, npm: boolean) {
+  const cwd = await assertCanonicalInside(root, directory)
+  const file = await assertCanonicalInside(root, script)
+  if (!(await stat(cwd)).isDirectory()) throw new Error('The working directory must be a directory.')
+  if (npm) {
+    // A nested package or node_modules changes the manifest npm run would use.
+    for (let dir = cwd; dir !== root; dir = dirname(dir)) {
+      if (dirname(dir) === dir) throw new Error('Workspace changed during script inspection.')
+      for (const name of ['package.json', 'node_modules']) {
+        const present = await lstat(join(dir, name)).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error
+        })
+        if (present) throw new Error('This pane resolves another npm package. Run the script from the workspace root.')
+      }
+    }
+  }
+  const info = await lstat(file)
+  if (!info.isFile()) throw new Error('The selected script must be a regular file.')
+  const handle = await open(file, 'r')
+  try {
+    const current = await handle.stat()
+    if (info.dev !== current.dev || info.ino !== current.ino || await assertCanonicalInside(root, file) !== file) {
+      throw new Error('Script changed during inspection.')
+    }
+    const hash = createHash('sha256')
+    for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk)
+    return { cwd, file, digest: hash.digest('hex') }
+  } finally { await handle.close() }
 }
 
 function ensureTextBuffer(buffer: Buffer): void {

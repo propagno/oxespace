@@ -182,4 +182,19 @@ describe('Thread command catalog and dispatch', () => {
       expect(factory).toHaveBeenCalledTimes(3)
     } finally { clock.mockRestore(); await service.stop() }
   })
+
+  it('exposes Antigravity native workflows (/goal, /schedule, /browser, /grill-me, /teamwork, /learn, /boost) as conversation commands and desktop panels for /usage, /mcp, /plugins, /agents', async () => {
+    const f = await fixture()
+    const agyThread = { ...f.thread, provider: 'antigravity' as const }
+    const service = new ThreadCommandService(() => 'agy', { home: f.home })
+    const catalog = await service.list(agyThread)
+    for (const wf of ['goal', 'schedule', 'browser', 'grill-me', 'teamwork', 'learn', 'boost']) {
+      expect(catalog.commands.find(c => c.name === wf)).toMatchObject({ name: wf, execution: 'conversation' })
+      expect(await service.prepare(agyThread, `/${wf} ship it`)).toEqual({ text: `/${wf} ship it` })
+    }
+    for (const desktop of ['usage', 'mcp', 'plugins', 'agents', 'mention', 'hooks', 'memory', 'doctor', 'worktree']) {
+      expect(catalog.commands.find(c => c.name === desktop)?.execution).toBe('desktop')
+    }
+    await service.stop()
+  })
 })

@@ -1,14 +1,16 @@
+import { ResourceStatus } from '../Background/ResourceStatus'
 import { FolderGit2, GitBranch, Moon, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { Workspace } from '../../../shared/types/workspace'
 import { useTerminalStore } from '../../store/terminal.store'
 import { useAgentStore } from '../../store/agent.store'
 import { useGitBranch } from '../../hooks/useGitBranch'
-import { lazyFrom } from '../../lib/chunk'
+import { chunk, lazyFrom } from '../../lib/chunk'
 import { USAGE_CHUNK } from './usageChunk'
 import { USAGE_PROVIDERS, type UsageProvider } from './usageProviders'
 // Usage reads the provider's quota after first paint; OxeChat's view chunk loads it too (usageChunk.ts).
 const UsageStatus = lazyFrom(USAGE_CHUNK, module => module.UsageStatus)
+const AgentStatusBarContent = lazyFrom(chunk(() => import('./AgentStatusBarContent')), module => module.AgentStatusBarContent)
 import { useConnectivity } from '../../hooks/useConnectivity'
 import { cx } from '../../ui'
 import styles from './AppStatusBar.module.css'
@@ -32,6 +34,10 @@ interface AppStatusBarProps {
   /** Thread passes its conversation's provider and folder; Code reads them from the active pane. */
   usageProvider?: UsageProvider | null
   rootPath?: string
+  /** Personal agent mode (OxeAgents): shows active personal agent identity and folder instead of a Git workspace. */
+  agentsMode?: boolean
+  agentLabel?: string
+  agentPath?: string
   /** Laid out as a row of the surface instead of over its bottom edge. */
   docked?: boolean
   /** Accepted for the callers; the version is in About OXESpace, never in the status bar (BRD-09). */
@@ -40,13 +46,29 @@ interface AppStatusBarProps {
   firstRun?: boolean
 }
 
-export function AppStatusBar({ activePaneId, workspace, usageProvider, rootPath, docked, firstRun }: AppStatusBarProps): ReactElement {
+export function AppStatusBar({
+  activePaneId,
+  workspace,
+  usageProvider,
+  rootPath,
+  agentsMode,
+  agentLabel,
+  agentPath,
+  docked,
+  firstRun
+}: AppStatusBarProps): ReactElement {
   const activePane = workspace?.panes.find((pane) => pane.id === activePaneId) ?? null
   const paneAgentName = activePane?.agentName ?? null
   const paneAgentProfileId = activePane?.agentProfileId ?? null
   const profiles = useAgentStore((state) => state.allProfiles)
-  const panes = useTerminalStore((state) => state.panes)
-  const runtimeAgentName = activePaneId ? panes[activePaneId]?.agentName ?? null : null
+  const runtimeAgentName = useTerminalStore((state) => (activePaneId ? state.panes[activePaneId]?.agentName ?? null : null))
+  const detachedCount = useTerminalStore((state) => {
+    let count = 0
+    for (const entry of Object.values(state.panes)) {
+      if (entry.detached) count += 1
+    }
+    return count
+  })
   // The agent in use: Claude, Codex or Antigravity (profile lookup first, then runtime/pane agent name fallback).
   const paneProvider = useMemo(() => {
     const profile = paneAgentProfileId ? profiles.find((value) => value.agentProfileId === paneAgentProfileId) : undefined
@@ -58,21 +80,18 @@ export function AppStatusBar({ activePaneId, workspace, usageProvider, rootPath,
       ?? inferUsageProviderFromName(paneAgentProfileId)
   }, [paneAgentName, paneAgentProfileId, profiles, runtimeAgentName])
   const provider = usageProvider === undefined ? paneProvider : usageProvider
-  const path = rootPath ?? workspace?.rootPath ?? null
+  const path = agentsMode ? null : (rootPath ?? workspace?.rootPath ?? null)
   const [settled, setSettled] = useState(false)
-  useEffect(() => { if (firstRun) { setSettled(false); return } const id = window.setTimeout(() => setSettled(true), 250); return () => window.clearTimeout(id) }, [firstRun, path])
-  const branchStatus = useGitBranch(workspace?.id ?? 'statusbar', path, Boolean(path && !firstRun && settled))
-  const branchLabel = branchStatus?.branch ?? branchStatus?.shortSha ?? null
-
-  const backgroundPaneIds = useMemo(
-    () => Object.entries(panes).filter(([, entry]) => entry.detached).map(([paneId]) => paneId),
-    [panes]
-  )
+  useEffect(() => { if (firstRun || agentsMode) { setSettled(false); return } const id = window.setTimeout(() => setSettled(true), 250); return () => window.clearTimeout(id) }, [firstRun, path, agentsMode])
+  const branchStatus = useGitBranch(workspace?.id ?? 'statusbar', path, Boolean(path && !firstRun && !agentsMode && settled))
+  const branchLabel = agentsMode ? null : (branchStatus?.branch ?? branchStatus?.shortSha ?? null)
 
   const stopBackgroundSessions = (): void => {
-    for (const paneId of backgroundPaneIds) {
+    const store = useTerminalStore.getState()
+    for (const [paneId, entry] of Object.entries(store.panes)) {
+      if (!entry.detached) continue
       void window.oxe.terminal.stop({ paneId }).catch(() => undefined)
-      useTerminalStore.getState().removePane(paneId)
+      store.removePane(paneId)
     }
   }
 
@@ -84,6 +103,14 @@ export function AppStatusBar({ activePaneId, workspace, usageProvider, rootPath,
           <span className={styles.item}>{i18n.t('statusBar.nothingSetUpYet')}</span>
         </div>
       </footer>
+    )
+  }
+
+  if (agentsMode || agentLabel) {
+    return (
+      <Suspense fallback={null}>
+        <AgentStatusBarContent docked={docked} agentLabel={agentLabel} agentPath={agentPath} usageProvider={usageProvider} />
+      </Suspense>
     )
   }
 
@@ -111,20 +138,21 @@ export function AppStatusBar({ activePaneId, workspace, usageProvider, rootPath,
         ) : null}
       </div>
       <div className={styles.group}>
+        {settled && <ResourceStatus />}
         {offline ? <span className={cx(styles.item, styles.offline)} role="status" title={i18n.t('ui.offline.message')} data-testid="offline-indicator"><WifiOff size={12} aria-hidden="true" />{i18n.t('ui.offline.title')}</span> : null}
         {settled ? <Suspense fallback={null}>
           <UsageStatus activeProvider={provider} />
         </Suspense> : null}
-        {backgroundPaneIds.length > 0 ? (
+        {detachedCount > 0 ? (
           <button
             type="button"
             className={cx(styles.item, styles.action)}
             onClick={stopBackgroundSessions}
-            title={tc('workspace.status.backgroundTitle', { count: backgroundPaneIds.length })}
+            title={tc('workspace.status.backgroundTitle', { count: detachedCount })}
             data-testid="background-sessions"
           >
             <Moon size={12} aria-hidden="true" />
-            {tc('workspace.status.background', { count: backgroundPaneIds.length })}
+            {tc('workspace.status.background', { count: detachedCount })}
           </button>
         ) : null}
       </div>

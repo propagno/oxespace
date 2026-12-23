@@ -1,0 +1,12 @@
+[package]
+name = "oxed-patch"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native unified-diff parser, fuzzy hunk applier, and atomic SHA-256 workspace file patcher for OXESpace"
+
+[dependencies]
+hex = "0.4"
+oxed-protocol = { path = "../oxed-protocol" }
+oxed-security = { path = "../oxed-security" }
+sha2 = "0.10"

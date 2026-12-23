@@ -33,6 +33,23 @@ const row = (name: string): HTMLElement => within(screen.getByTestId('session-co
 beforeEach(() => { try { localStorage.clear() } catch { /* jsdom always has it */ } })
 afterEach(async () => { cleanup(); vi.restoreAllMocks(); await changeLanguage('en') })
 
+it('copies the provider ID and never substitutes the local conversation ID', async () => {
+  const user = userEvent.setup()
+  const id = '11111111-2222-4333-8444-555555555555'
+  const empty = renderPanel(snapshotWith({ nativeSessionId: null }))
+  expect(screen.queryByRole('button', { name: 'Copy native session ID' })).toBeNull()
+  empty.unmount()
+  renderPanel(snapshotWith({ nativeSessionId: id }))
+  expect(screen.getByText(id)).toBeVisible()
+  const copy = screen.getByRole('button', { name: 'Copy native session ID' })
+  copy.focus()
+  await user.keyboard('{Enter}')
+  expect(await navigator.clipboard.readText()).toBe(id)
+  expect(await screen.findByText('Copied')).toBeVisible()
+  await act(async () => { await changeLanguage('pt-BR') })
+  expect(screen.getByRole('button', { name: 'Copiar ID da sessão nativa' })).toBeVisible()
+})
+
 describe('session panel context numbers', () => {
   it('a report past the window reads as such: the meter stays in range, and the header and the rows agree (HML FINDING L)', () => {
     const report = { model: 'claude-x', usedTokens: 260_000, windowTokens: 200_000, percentage: 130, capturedAt: 5, source: 'claude-control' as const,
@@ -116,6 +133,25 @@ describe('session panel context numbers', () => {
 })
 
 describe('session panel actions', () => {
+  it('reads existing pages without opening the Browser or falling back to open on failure', async () => {
+    const session = vi.fn()
+    const listTabs = vi.fn().mockResolvedValueOnce([{ id: 'page', url: 'http://localhost:5173/' }])
+      .mockRejectedValueOnce(new Error('unavailable'))
+    vi.stubGlobal('oxe', { browserPreview: { listTabs, session } })
+    try {
+      const panel = renderPanel(snapshotWith())
+      expect(await screen.findByText('http://localhost:5173/')).toBeVisible()
+      expect(listTabs).toHaveBeenCalledWith({ ownerKey: 'thread:t1' })
+      panel.rerender(<ThreadSessionPanel snapshot={snapshotWith({ id: 't2' })} running={false} onOpenPanel={vi.fn()} />)
+      await act(async () => { await Promise.resolve() })
+      expect(listTabs).toHaveBeenLastCalledWith({ ownerKey: 'thread:t2' })
+      expect(screen.queryByText('http://localhost:5173/')).toBeNull()
+      expect(session).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('compacts only when idle and there is context, through the conversation command', async () => {
     const user = userEvent.setup()
     const onCompact = vi.fn()
@@ -163,9 +199,9 @@ describe('session panel actions', () => {
     const onOpenPanel = vi.fn()
     const events: ThreadEvent[] = [
       { type: 'tool', id: 'f', name: 'fileChange', state: 'completed', detail: 'a', files: [{ path: '/repo/src/a.ts', kind: 'update', state: 'completed', source: 'native-patch', additions: 3, deletions: 1 }] },
-      { type: 'subagent', id: 's', action: 'spawnAgent', state: 'running', receiverThreadIds: ['c'], agents: [] }
+      { type: 'subagent', id: 's', action: 'spawnAgent', state: 'running', startedAt: Date.now(), receiverThreadIds: ['c'], agents: [] }
     ]
-    renderPanel(snapshotWith({ background: { running: 2, since: 1 } }, events), { onOpenPanel })
+    renderPanel(snapshotWith({ background: { running: 2, since: Date.now() } }, events), { onOpenPanel })
     expect(screen.getByRole('list', { name: 'Changed files' })).toHaveTextContent('src/a.ts')
     expect(screen.getByText('+3')).toBeVisible()
     expect(screen.getByText('1 agent running')).toBeVisible()

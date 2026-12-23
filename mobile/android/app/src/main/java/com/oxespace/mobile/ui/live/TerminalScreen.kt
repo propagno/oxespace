@@ -1,15 +1,17 @@
 package com.oxespace.mobile.ui.live
 
 import com.oxespace.mobile.ui.components.Segmented
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import com.oxespace.mobile.protocol.displaySafe
 import androidx.core.content.edit
 import android.content.ClipData
@@ -25,8 +27,8 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import com.oxespace.mobile.ui.theme.OxeFonts
+import com.oxespace.mobile.ui.theme.OxeRadius
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +39,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import com.oxespace.mobile.ui.icons.OxeIcons
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -116,7 +124,11 @@ import com.oxespace.mobile.approval.PresenceGate
 import com.oxespace.mobile.approval.PresenceReason
 import com.oxespace.mobile.session.Watched
 import com.oxespace.mobile.ui.SecureScreen
+import androidx.compose.runtime.CompositionLocalProvider
 import com.oxespace.mobile.ui.theme.DarkOxeColors
+import com.oxespace.mobile.ui.theme.LocalOxeColors
+import com.oxespace.mobile.ui.theme.OxeColorSchemeId
+import com.oxespace.mobile.ui.theme.oxeColorsFor
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeColors
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -124,9 +136,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A pane's output, read-only, in the desktop's terminal colors; follows the newest line. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands: CommandApi, presence: PresenceGate, conversation: PaneConversation? = null, computer: String? = null, sizing: TerminalSizeHold? = null, onBack: () -> Unit) {
+fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands: CommandApi, presence: PresenceGate, conversation: PaneConversation? = null, computer: String? = null, sizing: TerminalSizeHold? = null, imeVisible: Boolean = WindowInsets.isImeVisible, onBack: () -> Unit) {
     SecureScreen()
     val tick by watched.changes.collectAsStateWithLifecycle()
     // CR-34: the desktop hid this pane from the phone; nothing of it stays, the title and last frame included.
@@ -138,7 +150,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
     val lines = remember(tick) { watched.store.lines() }
     val cursor = remember(tick) { watched.store.cursor() }
     val redacted = watched.store.redacted
-    val list = rememberLazyListState()
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = lines.lastIndex.coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     var copied by remember { mutableStateOf(false) }
@@ -160,6 +172,14 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress }.collect { scrolling -> if (!scrolling) follow = !list.canScrollForward }
+    }
+    // The IME can resize the viewport even while a shell waits without emitting another frame.
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.viewportSize.height }.collect { height ->
+            if (height > 0 && follow && !list.isScrollInProgress && list.layoutInfo.totalItemsCount > 0) {
+                list.scrollToItem(list.layoutInfo.totalItemsCount - 1)
+            }
+        }
     }
     LaunchedEffect(tick) { if (follow && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex) }
     // The desktop's redactor holds output up to 250 ms, so a first snapshot can be empty while the pane runs:
@@ -203,19 +223,55 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
             settling = false
         }
     }
+    val typing = imeVisible && pane.phoneWrite && !reading && !hidden
+    val compact = LocalDensity.current.fontScale > 1.3f || typing
     Scaffold(
+        containerColor = colors.surfaceCanvas,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surfaceCanvas),
                 title = {
                     // CR-F10-10 / CR-34: a hidden pane keeps its privacy; the app bar says only "Terminal".
-                    if (hidden) Text(stringResource(R.string.terminal_hidden_title), style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.semantics { heading() })
-                    if (!hidden) Column {
-                        Text(displaySafe(pane.title, 200), style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.semantics { heading() })
+                    if (hidden) {
                         Text(
-                            stringResource(if (pane.phoneWrite) R.string.live_phone_write else R.string.live_read_only),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Oxe.colors.textSecondary,
+                            stringResource(R.string.terminal_hidden_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
                         )
+                    } else {
+                        val permission = stringResource(if (pane.phoneWrite) R.string.live_phone_write else R.string.live_read_only)
+                        val pillShape = RoundedCornerShape(OxeRadius.full)
+                        val pillBg = if (pane.phoneWrite) colors.accentSoft else colors.surfaceRaised
+                        val pillStroke = if (pane.phoneWrite) colors.accentBorder.copy(alpha = 0.55f) else colors.borderSubtle.copy(alpha = 0.42f)
+                        val pillFg = if (pane.phoneWrite) colors.textAccent else colors.textSecondary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                        ) {
+                            Text(
+                                displaySafe(pane.title, 200),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).semantics {
+                                    heading()
+                                    if (compact && pane.phoneWrite) stateDescription = permission
+                                },
+                            )
+                            if (!compact || !pane.phoneWrite) Text(
+                                permission,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = pillFg,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background(pillBg, pillShape)
+                                    .border(1.dp, pillStroke, pillShape)
+                                    .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space0_5),
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -226,7 +282,8 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                     )
                 },
                 actions = {
-                    if (!hidden && !reading && lines.any { it.text.isNotEmpty() }) {
+                    val canCopy = !hidden && !reading && lines.any { it.text.isNotEmpty() }
+                    if (canCopy && !compact) {
                         val copyLabel = stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_screen)
                         OxeButton(
                             text = stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy),
@@ -242,13 +299,27 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                     }
                     if (!hidden) Box {
                         val label = stringResource(R.string.terminal_text_size)
-                        OxeButton(
+                        if (compact) OxeIconButton(
+                            icon = ImageVector.vectorResource(R.drawable.ic_more),
+                            contentDescription = stringResource(R.string.live_menu),
+                            onClick = { sizeMenu = true },
+                        ) else OxeButton(
                             text = "Aa",
                             onClick = { sizeMenu = true },
                             kind = OxeButtonKind.GHOST,
                             modifier = Modifier.clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick { sizeMenu = true; true } },
                         )
-                        DropdownMenu(expanded = sizeMenu, onDismissRequest = { sizeMenu = false }) {
+                        DropdownMenu(
+                            expanded = sizeMenu,
+                            onDismissRequest = { sizeMenu = false },
+                            containerColor = colors.surfaceOverlay,
+                            shape = RoundedCornerShape(OxeRadius.xl),
+                        ) {
+                            if (compact && canCopy) DropdownMenuItem(
+                                text = { Text(stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_screen)) },
+                                onClick = { sizeMenu = false; copyText(terminalScreenText(lines)) },
+                            )
+                            if (compact) Text(label, modifier = Modifier.padding(horizontal = OxeSpace.space4), style = MaterialTheme.typography.labelMedium)
                             for (option in TerminalTextSize.entries) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(sizeLabel(option))) },
@@ -261,15 +332,15 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                 },
             )
         },
-        bottomBar = { if (pane.phoneWrite && !hidden && !reading) TerminalInput(pane.id, commands, presence) },
+        bottomBar = { if (pane.phoneWrite && !hidden && !reading) TerminalInput(pane.id, commands, presence, compact, typing) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).background(colors.surfaceSunken)) {
+        Column(Modifier.fillMaxSize().padding(padding).background(colors.surfaceCanvas)) {
             if (hidden) {
                 HiddenOnDesktopNotice(computer, onBack)
                 return@Column
             }
             if (offersConversation) {
-                Row(Modifier.padding(horizontal = OxeSpace.space3), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = OxeSpace.space4), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
                     // CR-A42b-2 (M6): the View is a segmented row, Screen · Conversation.
                     Segmented(
                         options = listOf(stringResource(R.string.terminal_conversation_screen), stringResource(R.string.terminal_conversation_conversation)),
@@ -279,19 +350,29 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                     )
                 }
                 if (showingConversation) {
-                    Text(
-                        stringResource(R.string.terminal_conversation_caption, displaySafe(pane.agent ?: pane.title, 200)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted,
-                        modifier = Modifier.padding(horizontal = OxeSpace.space3),
-                    )
-                    // Read only: no input here; typing goes on the Screen view.
-                    Text(
-                        stringResource(R.string.terminal_type_on_screen),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space1),
-                    )
+                    val bannerShape = RoundedCornerShape(OxeRadius.xl)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space1)
+                            .clip(bannerShape)
+                            .background(colors.surfaceRaised, bannerShape)
+                            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), bannerShape)
+                            .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                        verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
+                    ) {
+                        Text(
+                            stringResource(R.string.terminal_conversation_caption, displaySafe(pane.agent ?: pane.title, 200)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textMuted,
+                        )
+                        // Read only: no input here; typing goes on the Screen view.
+                        Text(
+                            stringResource(R.string.terminal_type_on_screen),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                        )
+                    }
                 }
             }
             val shownConversation = conversation?.takeIf { reading }
@@ -318,23 +399,29 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                         modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                     )
                 }
-                // The terminal is dark in light mode too, like the desktop's: its surface and its palette are the dark tokens.
-                Box(Modifier.fillMaxSize().background(DarkOxeColors.termBg)) {
-                    TerminalLines(
-                        lines = lines,
-                        cols = watched.store.cols,
-                        cursor = cursor,
-                        list = list,
-                        fontSize = size.sp.sp,
-                        colors = DarkOxeColors,
-                        onGrid = { fits -> grid = fits },
-                        onCopyLine = { line -> copyText(terminalLineText(line)) },
-                    )
-                    // OXE-384: scrolled up while output continues — one tap jumps back to the bottom and resumes following.
-                    if (shouldShowLatestChip(follow, list.canScrollForward)) {
-                        LatestChip(Modifier.align(Alignment.BottomCenter).padding(bottom = OxeSpace.space3)) {
-                            follow = true
-                            scope.launch { if (lines.isNotEmpty()) list.animateScrollToItem(lines.lastIndex) }
+                // Wave 3/4 parity: use the active Sergipe scheme's termBg (soft charcoal in light mode, deep ink in dark)
+                // paired with the scheme's dark ANSI ramp so terminal text & overlays always maintain WCAG AAA contrast.
+                val activeScheme = Oxe.scheme
+                val terminalPalette = remember(activeScheme) { oxeColorsFor(activeScheme, dark = true) }
+                val terminalBg = if (activeScheme == OxeColorSchemeId.DEFAULT) DarkOxeColors.termBg else Oxe.colors.termBg
+                Box(Modifier.fillMaxSize().background(terminalBg)) {
+                    CompositionLocalProvider(LocalOxeColors provides terminalPalette) {
+                        TerminalLines(
+                            lines = lines,
+                            cols = watched.store.cols,
+                            cursor = cursor,
+                            list = list,
+                            fontSize = size.sp.sp,
+                            colors = terminalPalette,
+                            onGrid = { fits -> grid = fits },
+                            onCopyLine = { line -> copyText(terminalLineText(line)) },
+                        )
+                        // OXE-384: scrolled up while output continues — one tap jumps back to the bottom and resumes following.
+                        if (shouldShowLatestChip(follow, list.canScrollForward)) {
+                            LatestChip(Modifier.align(Alignment.BottomCenter).padding(bottom = OxeSpace.space3)) {
+                                follow = true
+                                scope.launch { if (lines.isNotEmpty()) list.animateScrollToItem(lines.lastIndex) }
+                            }
                         }
                     }
                 }
@@ -396,9 +483,13 @@ private fun TerminalLines(
     val copyLineLabel = stringResource(R.string.terminal_copy_line)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 1.5.0 · The grid that fits this view at this font, for the desktop to draw the CLI in.
+        val verticalInset = if (maxHeight < 144.dp) OxeSpace.space1 else padding
         if (onGrid != null) {
             val inset = with(density) { (padding * 2).roundToPx() }
-            val fits = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) terminalGridFor(constraints.maxWidth - inset, constraints.maxHeight - inset, charWidth, lineHeight) else null
+            val vertical = with(density) { (verticalInset * 2).roundToPx() }
+            val fits = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+                terminalGridFor(constraints.maxWidth - inset, constraints.maxHeight - vertical, charWidth, lineHeight)
+            } else null
             LaunchedEffect(fits) { onGrid(fits) }
         }
         val view = maxWidth
@@ -410,19 +501,26 @@ private fun TerminalLines(
         val content = if (fitted) view else grid + padding * 2
         Column(Modifier.fillMaxSize()) {
             if (wider) {
+                val short = density.fontScale > 1.3f
+                val hint = stringResource(R.string.terminal_pan_hint, longest.toString())
+                val fitLabel = stringResource(R.string.terminal_fit_width)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = OxeSpace.space3),
                     horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (fitted) "" else stringResource(R.string.terminal_pan_hint, longest.toString()),
+                        if (fitted) "" else if (short) stringResource(R.string.terminal_pan_short) else hint,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textMuted,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { if (short && !fitted) contentDescription = hint },
                     )
                     OxeButton(
-                        text = stringResource(R.string.terminal_fit_width),
+                        text = if (short) stringResource(R.string.terminal_fit_short) else fitLabel,
+                        modifier = Modifier.semantics {
+                            selected = fitted
+                            if (short) contentDescription = fitLabel
+                        },
                         onClick = { fit = !fit },
                         kind = if (fitted) OxeButtonKind.PRIMARY else OxeButtonKind.GHOST,
                     )
@@ -431,7 +529,7 @@ private fun TerminalLines(
             Box(Modifier.weight(1f).fillMaxWidth().then(if (fitted) Modifier else Modifier.horizontalScroll(rememberScrollState()))) {
                 LazyColumn(
                     state = list,
-                    contentPadding = PaddingValues(padding),
+                    contentPadding = PaddingValues(horizontal = padding, vertical = verticalInset),
                     modifier = Modifier.fillMaxHeight().width(maxOf(content, view)),
                 ) {
                     items(lines.size) { index ->
@@ -512,7 +610,7 @@ private const val COPIED_RESET_MS = 2_000L
  * says so and keeps the text.
  */
 @Composable
-private fun TerminalInput(paneId: String, commands: CommandApi, presence: PresenceGate) {
+private fun TerminalInput(paneId: String, commands: CommandApi, presence: PresenceGate, compact: Boolean, typing: Boolean) {
     val scope = rememberCoroutineScope()
     // Opening a terminal the phone can type into asks right away (MB-M-01); inside the window nothing is shown.
     var unlocked by remember(paneId) { mutableStateOf(if (presence.windowOpen()) Presence.CONFIRMED else null) }
@@ -586,81 +684,126 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
             dismissButton = { OxeButton(stringResource(R.string.terminal_cancel), onClick = { askLines = 0 }, kind = OxeButtonKind.GHOST) },
         )
     }
-    Column(
-        Modifier.fillMaxWidth().background(Oxe.colors.surfaceChrome).navigationBarsPadding().imePadding().padding(OxeSpace.space3),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-    ) {
-        message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        val clipboard = LocalClipboard.current
-        KeyRow(
-            enabled = !busy,
-            ctrlActive = ctrlActive,
-            onToggleCtrl = { ctrlActive = !ctrlActive },
-            onCtrlChord = { chord ->
-                ctrlActive = false
-                sendRaw(chord.bytes)
-            },
-            onKey = { key ->
-                ctrlActive = false
-                sendRaw(key.bytes)
-            },
-            // Colar puts the clipboard in the field, so the person sees it before it goes.
-            onPaste = {
-                scope.launch {
-                    val pasted = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                    if (!pasted.isNullOrEmpty()) text += pasted
-                }
-            },
-        )
-        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-            OxeTextField(
-                value = text,
-                onValueChange = { next ->
-                    val chord = if (ctrlActive && !busy) stickyCtrlInput(text, next) else null
-                    if (chord != null) {
-                        ctrlActive = false
-                        message = null
-                        sendRaw(chord)
-                    } else {
-                        text = next
-                        message = null
+    Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding()) {
+        HorizontalDivider(color = Oxe.colors.borderSubtle.copy(alpha = 0.42f))
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = OxeSpace.space3, vertical = if (typing) OxeSpace.space1 else OxeSpace.space2),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
+        ) {
+            message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            val clipboard = LocalClipboard.current
+            var showKeys by remember(typing) { mutableStateOf(!typing) }
+            if (showKeys || ctrlActive) KeyRow(
+                enabled = !busy,
+                ctrlActive = ctrlActive,
+                onToggleCtrl = { ctrlActive = !ctrlActive },
+                onCtrlChord = { chord ->
+                    ctrlActive = false
+                    sendRaw(chord.bytes)
+                },
+                onKey = { key ->
+                    ctrlActive = false
+                    sendRaw(key.bytes)
+                },
+                // Colar puts the clipboard in the field, so the person sees it before it goes.
+                onPaste = {
+                    scope.launch {
+                        val pasted = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                        if (!pasted.isNullOrEmpty()) text += pasted
                     }
                 },
-                placeholder = stringResource(R.string.terminal_input_placeholder),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = OxeFonts.mono),
-                modifier = Modifier.weight(1f),
-                // OXE-384: the keyboard's action key is Send and does what the button does, under the same conditions.
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { if (!busy && text.isNotEmpty()) submit() }),
+                fadeColor = Oxe.colors.surfaceCanvas,
             )
-            OxeButton(
-                stringResource(R.string.terminal_input_send),
-                onClick = { submit() },
-                // OXE-102 CA-4: off with an empty field (the key row's Enter key covers a bare Enter); as tall as the field.
-                modifier = Modifier.fillMaxHeight(),
-                enabled = !busy && text.isNotEmpty(),
-            )
+            Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                if (typing) OxeIconButton(
+                    icon = OxeIcons.Keyboard,
+                    contentDescription = stringResource(R.string.terminal_keys_toggle),
+                    modifier = Modifier.semantics { selected = showKeys || ctrlActive },
+                    onClick = { showKeys = !showKeys; ctrlActive = false },
+                )
+                OxeTextField(
+                    value = text,
+                    onValueChange = { next ->
+                        val chord = if (ctrlActive && !busy) stickyCtrlInput(text, next) else null
+                        if (chord != null) {
+                            ctrlActive = false
+                            message = null
+                            sendRaw(chord)
+                        } else {
+                            text = next
+                            message = null
+                        }
+                    },
+                    placeholder = stringResource(if (compact) R.string.terminal_input_short else R.string.terminal_input_placeholder),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = OxeFonts.mono),
+                    modifier = Modifier.weight(1f),
+                    // OXE-384: the keyboard's action key is Send and does what the button does, under the same conditions.
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { if (!busy && text.isNotEmpty()) submit() }),
+                )
+                if (compact) OxeIconButton(
+                    icon = ImageVector.vectorResource(R.drawable.ic_send),
+                    contentDescription = stringResource(R.string.terminal_input_send),
+                    onClick = { submit() },
+                    enabled = !busy && text.isNotEmpty(),
+                ) else OxeButton(
+                    stringResource(R.string.terminal_input_send),
+                    onClick = { submit() },
+                    // OXE-102 CA-4: off with an empty field (the key row's Enter key covers a bare Enter); as tall as the field.
+                    modifier = Modifier.fillMaxHeight(),
+                    enabled = !busy && text.isNotEmpty(),
+                )
+            }
         }
     }
 }
 
 /** In place of the input until the person proves it's them: why, and a button to try again. */
+/** Special terminal keys row (DESIGN #744: keycaps stay in OxeFonts.mono). */
+@Composable
+private fun KeyRow(
+    enabled: Boolean,
+    ctrlActive: Boolean,
+    onToggleCtrl: () -> Unit,
+    onCtrlChord: (CtrlChord) -> Unit,
+    onKey: (TerminalKey) -> Unit,
+    onPaste: () -> Unit,
+    fadeColor: Color,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.labelMedium.copy(fontFamily = OxeFonts.mono)
+    ) {
+        TerminalKeyRow(
+            enabled = enabled,
+            ctrlActive = ctrlActive,
+            onToggleCtrl = onToggleCtrl,
+            onCtrlChord = onCtrlChord,
+            onKey = onKey,
+            onPaste = onPaste,
+            fadeColor = fadeColor,
+        )
+    }
+}
+
 @Composable
 private fun LockedInput(presence: Presence?, onConfirm: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().background(Oxe.colors.surfaceChrome).navigationBarsPadding().imePadding().padding(OxeSpace.space3),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-    ) {
-        val why = if (presence == Presence.NO_SCREEN_LOCK) R.string.presence_no_screen_lock else R.string.presence_locked
-        // While the first prompt is up there is nothing to press; without a screen lock pressing would change nothing.
-        val confirm = stringResource(R.string.presence_confirm)
-        Notice(
-            NoticeIntent.WARNING,
-            title = stringResource(why),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            actions = if (presence == Presence.NOT_CONFIRMED) listOf(NoticeAction(confirm, onConfirm)) else emptyList(),
-        )
+    Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding()) {
+        HorizontalDivider(color = Oxe.colors.borderSubtle.copy(alpha = 0.42f))
+        Column(
+            Modifier.fillMaxWidth().padding(OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+        ) {
+            val why = if (presence == Presence.NO_SCREEN_LOCK) R.string.presence_no_screen_lock else R.string.presence_locked
+            // While the first prompt is up there is nothing to press; without a screen lock pressing would change nothing.
+            val confirm = stringResource(R.string.presence_confirm)
+            Notice(
+                NoticeIntent.WARNING,
+                title = stringResource(why),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                actions = if (presence == Presence.NOT_CONFIRMED) listOf(NoticeAction(confirm, onConfirm)) else emptyList(),
+            )
+        }
     }
 }
 
@@ -684,86 +827,6 @@ internal const val TERMINAL_ENTER_DELAY_MS = 80L
 
 /** What's left to type after [sent] pieces went through; empty when all did. Enter is the send button's, not the field's. */
 internal fun unsentText(pieces: List<String>, sent: Int): String = pieces.take(pieces.size - 1).drop(sent).joinToString("")
-
-/** Esc, Tab, ⇧Tab, sticky Ctrl, Ctrl+C, the arrows and Colar: the keys a phone keyboard lacks (M11), 48 dp each, scrolling sideways. */
-@Composable
-private fun KeyRow(
-    enabled: Boolean,
-    ctrlActive: Boolean,
-    onToggleCtrl: () -> Unit,
-    onCtrlChord: (CtrlChord) -> Unit,
-    onKey: (TerminalKey) -> Unit,
-    onPaste: () -> Unit,
-) {
-    // CR-A42b-2 (DESIGN #744): SECONDARY 48 dp keys with Plex Mono labels (terminal = mono), and an edge fade on each
-    // side the row can still scroll to, so a cut key never looks like the last one.
-    val scroll = rememberScrollState()
-    val chrome = Oxe.colors.surfaceChrome
-    val ctrlSpoken = stringResource(if (ctrlActive) R.string.terminal_key_ctrl_active else R.string.terminal_key_ctrl)
-    Box(
-        Modifier.fillMaxWidth().drawWithContent {
-            drawContent()
-            val fade = 24.dp.toPx()
-            val clear = chrome.copy(alpha = 0f)
-            if (scroll.value > 0) {
-                drawRect(Brush.horizontalGradient(listOf(chrome, clear), startX = 0f, endX = fade), size = Size(fade, size.height))
-            }
-            if (scroll.value < scroll.maxValue) {
-                drawRect(
-                    Brush.horizontalGradient(listOf(clear, chrome), startX = size.width - fade, endX = size.width),
-                    topLeft = Offset(size.width - fade, 0f),
-                    size = Size(fade, size.height),
-                )
-            }
-        },
-    ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-            for (key in TerminalKey.entries) {
-                if (key == TerminalKey.CTRL_C) {
-                    OxeButton(
-                        text = "Ctrl",
-                        onClick = onToggleCtrl,
-                        enabled = enabled,
-                        kind = if (ctrlActive) OxeButtonKind.PRIMARY else OxeButtonKind.SECONDARY,
-                        fontFamily = OxeFonts.mono,
-                        modifier = Modifier.semantics { contentDescription = ctrlSpoken; selected = ctrlActive },
-                    )
-                    if (ctrlActive) {
-                        for (chord in CtrlChord.entries) {
-                            val chordSpoken = "Ctrl+${chord.letter}"
-                            OxeButton(
-                                text = chord.label,
-                                onClick = { onCtrlChord(chord) },
-                                enabled = enabled,
-                                kind = OxeButtonKind.GHOST,
-                                fontFamily = OxeFonts.mono,
-                                modifier = Modifier.semantics { contentDescription = chordSpoken },
-                            )
-                        }
-                    }
-                }
-                val spoken = keyName(key)?.let { stringResource(it) }
-                OxeButton(
-                    key.label,
-                    onClick = { onKey(key) },
-                    enabled = enabled,
-                    kind = OxeButtonKind.SECONDARY,
-                    fontFamily = OxeFonts.mono,
-                    modifier = if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier,
-                )
-            }
-            OxeButton(stringResource(R.string.terminal_paste), onClick = onPaste, kind = OxeButtonKind.SECONDARY)
-        }
-    }
-}
-
-private fun keyName(key: TerminalKey): Int? = when (key) {
-    TerminalKey.UP -> R.string.terminal_key_up
-    TerminalKey.DOWN -> R.string.terminal_key_down
-    TerminalKey.LEFT -> R.string.terminal_key_left
-    TerminalKey.RIGHT -> R.string.terminal_key_right
-    else -> null
-}
 
 internal fun sizeLabel(size: TerminalTextSize): Int = when (size) {
     TerminalTextSize.SMALL -> R.string.terminal_size_small

@@ -1,6 +1,7 @@
-import { Activity, ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
+import { ChevronDown, ChevronRight, Pencil, Plus, PlugZap, RotateCw, Search, ShieldAlert, ShieldCheck, Square, Trash2, Wrench, X } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useState, type ReactElement } from 'react'
+import { navigateTabs } from '../../ui/navigateTabs'
+import { ToolPanel, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, StatusSignal, Switch, TextField, Select, TextArea, toast } from '../../ui'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 
@@ -12,6 +13,7 @@ import { firstArgPlaceholder } from './mcpArgPlaceholder'
 import { McpCatalog } from './McpCatalog'
 import { McpImportPanel } from './McpImportPanel'
 import { catalogConfig, envTemplate, type McpCatalogEntry } from './connectorCatalog'
+import { mcpFailureHints } from '../../../shared/mcpFailureHints'
 import type { ThreadMcpServerStatus } from '../../../shared/types/thread'
 import { ThreadMcpServerList } from '../Threads/ThreadMcpServerList'
 import { humanizeError } from '../../utils/humanizeError'
@@ -46,7 +48,10 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
   const updateServer = useMcpStore((s) => s.update)
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [view, setView] = useState<'conversation' | 'catalog' | 'installed'>(conversationServers?.length ? 'conversation' : 'catalog')
+  const viewId = useId()
+  const [preferredView, setView] = useState<'conversation' | 'catalog' | 'installed'>(conversationServers?.length ? 'conversation' : 'catalog')
+  const view = preferredView === 'conversation' && !conversationServers?.length ? 'catalog' : preferredView
+  const panelProps = { id: viewId, role: 'tabpanel', 'aria-labelledby': viewId + '-' + view }
   const [catalogBusyId, setCatalogBusyId] = useState<string | null>(null)
   const [formInitial, setFormInitial] = useState<FormInitial | null>(null)
   const [editingServer, setEditingServer] = useState<McpServer | null>(null)
@@ -108,10 +113,11 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
   // Catalog "+": servers without secrets are created right away; the rest open
   // the form pre-filled so the user can paste the token before saving.
   const handleCatalogAdd = async (entry: McpCatalogEntry): Promise<void> => {
-    if (entry.requiredEnv?.length || entry.configure) {
+    const needsGlobalPath = !workspaceId && entry.transport === 'stdio' && entry.args.includes('.')
+    if (entry.requiredEnv?.length || entry.configure || needsGlobalPath) {
       setEditingServer(null)
       setFormInitial(entry.transport === 'stdio'
-        ? { name: entry.id, command: entry.command, argsText: entry.args.join(' '), envText: envTemplate(entry), note: entry.configure, requiredEnv: entry.requiredEnv, fromCatalog: true }
+        ? { name: entry.id, command: entry.command, argsText: entry.args.join(' '), envText: envTemplate(entry), note: entry.configure ?? (needsGlobalPath ? t('mcp.globalPathConfigure') : undefined), requiredEnv: entry.requiredEnv, fromCatalog: true }
         : { name: entry.id, command: '', argsText: '', envText: envTemplate(entry), note: entry.configure, requiredEnv: entry.requiredEnv, fromCatalog: true, remote: entry })
       setCreating(true)
       return
@@ -122,10 +128,30 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
       // server's sign-in is the agent's: it opens the browser the first time it connects.
       const config = catalogConfig(entry)
       const created = await createServer({ workspaceId, name: entry.id, transport: config.transport, config, enabled: true, trusted: true })
-      void testServer(created.id).catch(() => undefined) // progress and errors show on the row
-      // U2: a server turned on gives agents new tools; one click added it, so Undo takes it out again.
-      toast({ title: t('mcp.catalogAdded', { name: entry.id }), intent: 'info', action: { label: i18n.t('ui.undo'), run: () => void removeServer(created.id).catch(() => undefined) } })
-    } catch { /* error captured in store */ } finally { setCatalogBusyId(null) }
+      toast({ title: t('mcp.catalogAddedTesting', { name: entry.name }), intent: 'info', action: { label: i18n.t('ui.undo'), run: () => void removeServer(created.id).catch(() => undefined) } })
+      void testServer(created.id).then((tested) => {
+        if (tested?.health === 'unhealthy') {
+          const hints = mcpFailureHints({
+            message: tested.healthMessage,
+            command: config.transport === 'stdio' ? config.command : undefined,
+            env: config.transport === 'stdio' ? config.env : undefined,
+            requiredEnv: entry.requiredEnv
+          })
+          toast({ title: t('mcp.catalogTestFailed', { name: entry.name }), description: hints[0] ?? tested.healthMessage ?? undefined, intent: 'danger' })
+        }
+      }).catch((err) => {
+        const message = humanizeError(err)
+        const hints = mcpFailureHints({
+          message,
+          command: config.transport === 'stdio' ? config.command : undefined,
+          env: config.transport === 'stdio' ? config.env : undefined,
+          requiredEnv: entry.requiredEnv
+        })
+        toast({ title: t('mcp.catalogTestFailed', { name: entry.name }), description: hints[0] ?? message, intent: 'danger' })
+      })
+    } catch (err) {
+      toast({ title: t('mcp.catalogTestFailed', { name: entry.name }), description: humanizeError(err), intent: 'danger' })
+    } finally { setCatalogBusyId(null) }
   }
 
   const handleTest = async (server: McpServer): Promise<void> => {
@@ -189,9 +215,11 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
       label={t('tools.mcp.label')} onClose={onClose}>
       <header className="mcp-panel-header">
         <div className="mcp-panel-title">
-          <Activity size={14} aria-hidden="true" />
+          <PlugZap size={14} aria-hidden="true" />
           <strong>{t('tools.mcp.label')}</strong>
           <span className="mcp-panel-scope">{workspaceId ? t('mcp.scope.workspace') : t('mcp.scope.global')}</span>
+          {view === 'installed' ? <InfoHint content={<RichText text={t('mcp.installedNote')} />} /> : null}
+          {view === 'conversation' && conversationServers ? <InfoHint content={<RichText text={t('mcp.conversationNote')} />} /> : null}
         </div>
         <div className="mcp-panel-actions">
           <Button
@@ -217,10 +245,6 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
         <TextField type="search" aria-label={t('mcp.search')} placeholder={t('mcp.searchPlaceholder')} value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
 
-      {view === 'installed' && (
-        <p className="mcp-panel-sync-note"><RichText text={t('mcp.installedNote')} /></p>
-      )}
-
       {creating ? (
         <McpCreateForm
           key={editingServer?.id ?? formInitial?.name ?? 'new'}
@@ -233,36 +257,35 @@ export function McpPanel({ workspaceId, conversationServers, onClose }: McpPanel
       ) : importing ? (
         <McpImportPanel workspaceId={workspaceId} onClose={() => setImporting(false)} onChanged={() => void load(workspaceId)} onImported={() => { setImporting(false); void load(workspaceId); setView('installed') }} />
       ) : (
-        <>
+        <div className="mcp-panel-add-row">
           <button type="button" className="mcp-panel-add" onClick={() => setCreating(true)}>
-            <Plus size={12} aria-hidden="true" />
+            <Plus size={13} aria-hidden="true" />
             {t('mcp.add')}
           </button>
           {window.oxe?.mcp?.discover && <button type="button" className="mcp-panel-add" onClick={() => setImporting(true)}>
-            <Plus size={12} aria-hidden="true" />
+            <Plus size={13} aria-hidden="true" />
             {t('mcp.importOpen')}
           </button>}
-        </>
+        </div>
       )}
 
-      <div className="mcp-view-tabs" role="tablist" aria-label={t('mcp.views')}>
-        {conversationServers?.length ? <button type="button" role="tab" aria-selected={view === 'conversation'} onClick={() => setView('conversation')}>{t('mcp.view.conversation')}<small>{conversationServers.filter(server => server.status === 'connected').length}</small></button> : null}
-        <button type="button" role="tab" aria-selected={view === 'catalog'} onClick={() => setView('catalog')}>{t('mcp.view.catalog')}</button>
-        <button type="button" role="tab" aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('mcp.view.installed')}<small>{otherServers.length + (builtInServer ? 1 : 0)}</small>
+      <div className="mcp-view-tabs" role="tablist" onKeyDown={navigateTabs} aria-label={t('mcp.views')}>
+        {conversationServers?.length ? <button type="button" role="tab" id={viewId + '-conversation'} tabIndex={view === 'conversation' ? 0 : -1} aria-controls={viewId} aria-selected={view === 'conversation'} onClick={() => setView('conversation')}>{t('mcp.view.conversation')}<small>{conversationServers.filter(server => server.status === 'connected').length}</small></button> : null}
+        <button type="button" role="tab" id={viewId + '-catalog'} tabIndex={view === 'catalog' ? 0 : -1} aria-controls={viewId} aria-selected={view === 'catalog'} onClick={() => setView('catalog')}>{t('mcp.view.catalog')}</button>
+        <button type="button" role="tab" id={viewId + '-installed'} tabIndex={view === 'installed' ? 0 : -1} aria-controls={viewId} aria-selected={view === 'installed'} onClick={() => setView('installed')}>{t('mcp.view.installed')}<small>{otherServers.length + (builtInServer ? 1 : 0)}</small>
           {quarantined > 0 ? <small className="mcp-tab-alert" data-testid="mcp-installed-quarantined"><ShieldAlert size={11} aria-hidden="true" />{t('mcp.quarantinedCount', { count: quarantined })}</small> : null}</button>
       </div>
 
       {view === 'conversation' && conversationServers ? (
-        <div className="mcp-panel-list mcp-panel-conversation">
-          <p className="mcp-panel-sync-note"><RichText text={t('mcp.conversationNote')} /></p>
+        <div className="mcp-panel-list mcp-panel-conversation" {...panelProps}>
           <ThreadMcpServerList servers={conversationServers.filter(server => `${server.name} ${server.status}`.toLowerCase().includes(query.trim().toLowerCase()))} />
         </div>
       ) : view === 'catalog' ? (
-        <div className="mcp-panel-list">
+        <div className="mcp-panel-list" {...panelProps}>
           <McpCatalog servers={otherServers} query={query} busyId={catalogBusyId} onAdd={(entry) => void handleCatalogAdd(entry)} onTest={(server) => void handleTest(server)} />
         </div>
       ) : (
-      <div className="mcp-panel-list">
+      <div className="mcp-panel-list" {...panelProps}>
         <McpBuiltinCard
           status={builtInStatus}
           busy={builtInBusy}
@@ -459,16 +482,16 @@ function McpServerRow({ server, agentState, busy, expanded, trustPrompt, removeP
         />
         <McpOAuthAction server={server} disabled={busy} />
         {testing ? (
-          <Button variant="ghost" size="sm" onClick={onStop} title={tc('mcp.stopTest')}>
+          <Button variant="secondary" size="sm" onClick={onStop} title={tc('mcp.stopTest')}>
             <Square size={12} aria-hidden="true" /> {tc('background.stop')}
           </Button>
         ) : quarantined ? (
           // Test never trusts a quarantined server: trusting it again is its own decision, with what changed in view.
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onTrustAgain} aria-label={tc('mcp.trustAgainLabel', { name: server.name })} data-testid="mcp-trust-again-button">
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onTrustAgain} aria-label={tc('mcp.trustAgainLabel', { name: server.name })} data-testid="mcp-trust-again-button">
             <ShieldCheck size={12} aria-hidden="true" /> {tc('mcp.trustAgain')}
           </Button>
         ) : (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onTest} title={tc('mcp.testServerTitle')}>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onTest} title={tc('mcp.testServerTitle')}>
             <PlugZap size={12} aria-hidden="true" /> {tc('mcp.testButton')}
           </Button>
         )}
@@ -492,14 +515,14 @@ function McpServerRow({ server, agentState, busy, expanded, trustPrompt, removeP
           {trustPrompt && !quarantined ? (
             <div className="mcp-inline-confirm">
               <span>{tc('mcp.trustQuestion')}</span>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={onCancelTrust}>{tc('github.cancel')}</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={onCancelTrust}>{tc('github.cancel')}</Button>
               <Button variant="primary" size="sm" disabled={busy} onClick={onTrustAndTest}>{tc('mcp.trustAndTest')}</Button>
             </div>
           ) : null}
           {removePrompt ? (
             <div className="mcp-inline-confirm">
               <span>{tc('mcp.removeQuestion', { name: server.name })}</span>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={onCancelRemove}>{tc('github.cancel')}</Button>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={onCancelRemove}>{tc('github.cancel')}</Button>
               <Button variant="danger" size="sm" disabled={busy} onClick={onRemove}>{tc('mcp.remove')}</Button>
             </div>
           ) : null}
@@ -597,7 +620,13 @@ export const MCP_TEMPLATES: Array<{
     id: 'github',
     name: 'GitHub',
     category: 'Coding',
-    fill: { name: 'github', command: 'npx', argsText: '-y mcp-remote https://api.githubcopilot.com/mcp/', envText: 'GITHUB_PERSONAL_ACCESS_TOKEN=' }
+    fill: { name: 'github', command: 'npx', argsText: '-y mcp-remote https://api.githubcopilot.com/mcp/ --header Authorization:Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}', envText: 'GITHUB_PERSONAL_ACCESS_TOKEN=' }
+  },
+  {
+    id: 'sqlite',
+    name: 'SQLite',
+    category: 'Data',
+    fill: { name: 'sqlite', command: 'npx', argsText: '-y @mitii/mcp-sqlite', envText: 'SQLITE_PATH=\nMCP_DB_ACCESS=readonly' }
   },
   {
     id: 'git',
@@ -660,6 +689,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
   // same one Claude Code / Copilot CLI write to .mcp.json). The JSON tab makes
   // it trivial to paste an example from a README and create the server with
   // zero translation by the user.
+  const modeId = useId()
   const [mode, setMode] = useState<'form' | 'json'>('form')
   const [templateId, setTemplateId] = useState('custom')
   const [name, setName] = useState(editing?.name ?? initial?.name ?? '')
@@ -794,10 +824,11 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
       {initial?.note && <p className="mcp-create-note" role="note">{initial.note}</p>}
       {/* Mode toggle — Form vs JSON. Hidden when configuring a remote catalog connector or editing an existing server. */}
       {!hideModeAndTemplate && (
-        <div className="mcp-create-mode-toggle" role="tablist" aria-label={tc('mcp.form.mode')}>
+        <div className="mcp-create-mode-toggle" role="tablist" onKeyDown={navigateTabs} aria-label={tc('mcp.form.mode')}>
           <button
             type="button"
             role="tab"
+            id={modeId + '-form'} tabIndex={mode === 'form' ? 0 : -1} aria-controls={modeId}
             aria-selected={mode === 'form'}
             className={`mcp-create-mode-tab${mode === 'form' ? ' active' : ''}`}
             onClick={() => { setMode('form'); setError(null) }}
@@ -808,6 +839,7 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
           <button
             type="button"
             role="tab"
+            id={modeId + '-json'} tabIndex={mode === 'json' ? 0 : -1} aria-controls={modeId}
             aria-selected={mode === 'json'}
             className={`mcp-create-mode-tab${mode === 'json' ? ' active' : ''}`}
             onClick={() => { setMode('json'); setError(null) }}
@@ -819,11 +851,15 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
         </div>
       )}
 
+      <div className="mcp-create-fields" id={modeId} role={hideModeAndTemplate ? undefined : 'tabpanel'} aria-labelledby={hideModeAndTemplate ? undefined : modeId + '-' + mode}>
       {mode === 'form' ? (
         <>
           {!hideModeAndTemplate && (
             <div className="mcp-create-template-field">
-              <label htmlFor="mcp-template-select">{tc('mcp.form.template')}</label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <label htmlFor="mcp-template-select">{tc('mcp.form.template')}</label>
+                <InfoHint content={<><strong>{tc(`mcp.form.category.${selectedTemplate.category}`)}</strong> · {tc(`mcp.form.templates.${selectedTemplate.id as 'custom'}`)}</>} />
+              </div>
               <Select
                 id="mcp-template-select"
                 value={templateId}
@@ -838,9 +874,6 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
                   </optgroup>
                 ))}
               </Select>
-              <span className="mcp-create-template-hint">
-                <strong>{tc(`mcp.form.category.${selectedTemplate.category}`)}</strong> · {tc(`mcp.form.templates.${selectedTemplate.id as 'custom'}`)}
-              </span>
             </div>
           )}
           <div className="mcp-create-row">
@@ -904,7 +937,10 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
             </label>
           </div>
           <label>
-            {tc('mcp.form.json')}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {tc('mcp.form.json')}
+              <InfoHint content={tc('mcp.form.jsonHint', { a: '{ mcpServers: { name: { command, args, env } } }', b: '{ name: { command, ... } }', c: '{ command, args, env }' })} />
+            </span>
             <textarea
               className="mcp-create-json-textarea"
               value={jsonText}
@@ -915,14 +951,14 @@ function McpCreateForm({ workspaceId, initial, editing, onCancel, onCreated }: M
               disabled={busy}
               data-testid="mcp-create-json-textarea"
             />
-            <span className="mcp-create-template-hint">{tc('mcp.form.jsonHint', { a: '{ mcpServers: { name: { command, args, env } } }', b: '{ name: { command, ... } }', c: '{ command, args, env }' })}</span>
           </label>
         </>
       )}
 
+      </div>
       {error ? <ErrorState compact title={tc('mcp.form.failed')} message={error} /> : null}
       <div className="mcp-create-actions">
-        <Button variant="ghost" onClick={onCancel} disabled={busy}>{tc('github.cancel')}</Button>
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>{tc('github.cancel')}</Button>
         {mode === 'form' ? (
           <Button type="submit" variant="primary" disabled={busy || !name.trim() || (isEditingRemote ? !url.trim() : (!remote && !command.trim()))}>{isEditing ? tc('mcp.form.save') : tc('mcp.form.add')}</Button>
         ) : (

@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadManager } from '../../electron/main/services/conversation/thread-manager'
+import { ThreadAttachmentStore } from '../../electron/main/services/conversation/thread-attachments'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
 import { ThreadAgentError, threadFailure } from '../../electron/main/services/conversation/thread-failure'
 import type { AgentConversationAdapter, ThreadEvent } from '../../shared/types/thread'
 import { THREAD_MESSAGE_MAX_CHARS, THREAD_PROMPT_MAX_CHARS } from '../../shared/threadLimits'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { removeTempDir } from '../helpers/removeTempDir'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -65,8 +66,11 @@ describe('thread persistence and ownership', () => {
   it.each(['complete', 'incomplete', 'changed', 'disk-error'])('reconciles a live turn without replay, preserving ownership on %s', async scenario => {
     const terminal = { state: 'completed' as const, source: 'codex-app-server' as const, nativeTurnId: 'native-turn', observedAt: 123, detail: 'Confirmed' }
     const reader = { observe: vi.fn(), recover: vi.fn(async () => ({ ...terminal, ...(scenario === 'incomplete' ? {} : { recoveredMessages: [{ type: 'message' as const, id: 'answer', role: 'assistant' as const, text: 'Full response' }] }) })), stop: vi.fn(async () => {}) }
-    const f = fixture(undefined, undefined, undefined, undefined, reader), id = f.create()
-    await f.manager.send(id, 'Original request')
+    const attachment = { id: 'a'.repeat(64) + '-12345678', name: 'screen.png', mimeType: 'image/png', bytes: 12, path: '/private/screen.png' }
+    const remove = vi.fn()
+    const store = { resolve: vi.fn(async () => [attachment]), remove } as unknown as ThreadAttachmentStore
+    const f = fixture(undefined, undefined, undefined, store, reader), id = f.create()
+    await f.manager.send(id, 'Original request', [attachment.id])
     f.callbacks[0]({ type: 'turn-accepted', nativeTurnId: 'native-turn', at: 1 })
     f.callbacks[0]({ type: 'message', id: 'answer', role: 'assistant', text: 'Partial' })
     f.manager.read(id).thread.queue = [{ id: 'next', text: 'Must not start', createdAt: 1, state: 'queued' }]
@@ -81,6 +85,7 @@ describe('thread persistence and ownership', () => {
       f.db.exec('DROP TRIGGER reject_recovery')
     } else await f.manager.observe(id)
     const recovered = f.manager.read(id)
+    expect(remove).not.toHaveBeenCalled()
     expect(recovered.thread.status).toBe(scenario === 'complete' ? 'idle' : 'running')
     expect(recovered.events.find(event => event.type === 'message' && event.id === 'answer')).toMatchObject({ text: scenario === 'complete' ? 'Full response' : 'Partial' })
     expect(new ThreadHistory(f.db).operations(id).at(-1)?.state).toBe(scenario === 'complete' ? 'completed' : 'running')
@@ -270,12 +275,13 @@ describe('thread persistence and ownership', () => {
   it('publishes an accepted message before slow repository baseline collection finishes', async () => {
     const f = fixture(), id = f.create()
     let releaseBaseline!: () => void
-    const baseline = new Promise<undefined>(resolve => { releaseBaseline = () => resolve(undefined) })
+    let baselineSettled = false
+    const baseline = new Promise<undefined>(resolve => { releaseBaseline = () => { baselineSettled = true; resolve(undefined) } })
     vi.spyOn((f.manager as unknown as { turns: { workingState: (path: string) => Promise<undefined> } }).turns, 'workingState').mockReturnValue(baseline)
     const sending = f.manager.send(id, 'Show this immediately')
     try {
       await vi.waitFor(() => expect(new ThreadHistory(f.db).read(id).events).toContainEqual(expect.objectContaining({ type: 'message', role: 'user', text: 'Show this immediately' })))
-      expect(f.factory).not.toHaveBeenCalled()
+      expect(baselineSettled).toBe(false)
     } finally { releaseBaseline() }
     await sending
     await f.manager.stop()
@@ -322,6 +328,26 @@ describe('thread persistence and ownership', () => {
     expect(f.factory).not.toHaveBeenCalled()
     await f.manager.stop()
   })
+  it('resolves a Codex ID from Claude, reuses the open session and restores it after archive', async () => {
+    const nativeId = '11111111-1111-4111-8111-1111111111ab'
+    const read = vi.fn(async () => ({ events: [{ type: 'message' as const, id: 'native:1', role: 'assistant' as const, text: 'History' }] }))
+    const cli = { read, resolveProvider: vi.fn(async () => 'codex' as const) }
+    const f = fixture(undefined, undefined, cli)
+    const source = f.manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'claude' })
+    const resume = () => f.manager.command(source.thread.id, '/resume ' + nativeId.toUpperCase())
+    const id = (await resume()).threadId!
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex' }), nativeId)
+    expect(f.manager.read(id).thread).toMatchObject({ provider: 'codex', nativeSessionId: nativeId })
+    expect((await resume()).threadId).toBe(id)
+    await f.manager.command(id, '/archive confirm')
+    expect(f.manager.read(id).thread.archived).toBe(true)
+    expect((await resume()).threadId).toBe(id)
+    expect(f.manager.read(id).thread.archived).toBeFalsy()
+    expect(f.manager.read(id).events).toMatchObject([{ text: 'History' }])
+    expect(read).toHaveBeenCalledTimes(1)
+    await expect(f.manager.command(f.create('B'), '/resume ' + nativeId)).rejects.toThrow('different project')
+    await f.manager.stop()
+  })
   it('imports only an explicitly selected native session from the same provider and directory', async () => {
     const nativeId = '11111111-1111-4111-8111-111111111111'
     const read = vi.fn(async () => ({ title: 'Recovered work', events: [{ type: 'message' as const, id: 'native:one', role: 'assistant' as const, text: 'Public result' }] }))
@@ -361,6 +387,15 @@ describe('thread persistence and ownership', () => {
     expect(f.manager.readForRenderer(imported.threadId!).thread.title).toBe('Review the project architecture')
     await f.manager.stop()
   })
+  it('distinguishes workspace filters from batched sidebar thread IDs', async () => {
+    const f = fixture(), first = f.create('A'), second = f.create('B')
+    try {
+      expect(f.manager.list('A').map(t => t.id)).toEqual([first])
+      expect(f.manager.list([second]).map(t => t.id)).toEqual([second])
+      expect(f.manager.list([])).toEqual([])
+      expect(f.manager.list()).toHaveLength(2)
+    } finally { await f.manager.stop() }
+  })
   it('keeps native resume unlinked when the provider rejects the project identity', async () => {
     const nativeId = '11111111-1111-4111-8111-111111111111'
     const cli = { read: vi.fn(async () => { throw Error('Native session belongs to a different project') }), open: vi.fn() } as unknown as ConstructorParameters<typeof ThreadManager>[5]
@@ -369,7 +404,35 @@ describe('thread persistence and ownership', () => {
     expect(f.manager.list('A')).toHaveLength(1)
     await f.manager.stop()
   })
-  it('retains image blobs across a failed turn and releases them after a successful retry', async () => {
+  it('keeps sent images readable from disk after completion until conversation deletion', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'oxe-image-lifetime-'))
+    const store = new ThreadAttachmentStore(root)
+    const f = fixture(undefined, undefined, undefined, store), id = f.create()
+    try {
+      const data = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+      const image = await store.add(id, { name: 'example.png', mimeType: 'image/png', data })
+      const remove = vi.spyOn(store, 'remove')
+      await f.manager.send(id, 'Inspect image', [image.id])
+      f.callbacks[0]({ type: 'completed', status: 'completed' })
+      expect(remove).not.toHaveBeenCalled()
+      // Removing a reused attachment from a draft must not break the sent message.
+      await f.manager.removeAttachment(id, image.id)
+      const reopened = new ThreadAttachmentStore(root)
+      const draft = await store.add(id, { name: 'draft.png', mimeType: 'image/png', data })
+      await f.manager.removeAttachment(id, draft.id)
+      await expect(reopened.resolve(id, [draft.id])).rejects.toThrow()
+      const [saved] = await reopened.resolve(id, [image.id])
+      expect(readFileSync(saved.path!)).toEqual(data)
+      expect(f.manager.readForRenderer(id).events[0]).toMatchObject({ attachments: [{ id: image.id }] })
+      await f.manager.command(id, '/delete confirm')
+      await expect(reopened.resolve(id, [image.id])).rejects.toThrow()
+    } finally {
+      await f.manager.stop()
+      removeTempDir(root)
+    }
+  })
+
+  it('retains image blobs across a failed turn and a successful retry', async () => {
     const remove = vi.fn(async () => {}), attachment = { id: 'a'.repeat(64) + '-12345678', name: 'screen.png', mimeType: 'image/png' as const, bytes: 12, path: '/private/screen.png' }
     const store = { resolve: vi.fn(async () => [attachment]), remove, removeThread: vi.fn(async () => {}) } as unknown as ConstructorParameters<typeof ThreadManager>[7]
     const f = fixture(undefined, undefined, undefined, store), id = f.create()
@@ -380,7 +443,8 @@ describe('thread persistence and ownership', () => {
     expect(remove).not.toHaveBeenCalled()
     await f.manager.send(id, 'Retry image', [attachment.id])
     f.callbacks[0]({ type: 'completed', status: 'completed' })
-    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(id, attachment.id))
+    expect(remove).not.toHaveBeenCalled()
+    expect(f.manager.read(id).events[0]).toMatchObject({ attachments: [{ id: attachment.id }] })
     await f.manager.stop()
   })
   it('prevents two local conversations from writing the same native session', async () => {
@@ -467,6 +531,8 @@ describe('thread persistence and ownership', () => {
   it('coalesces token bursts and flushes them before completion with execution metadata', async () => {
     const f = fixture(), id = f.create()
     await f.manager.send(id, 'First request')
+    const acceptedAt = Date.now()
+    f.callbacks[0]({ type: 'turn-accepted', nativeTurnId: 'burst-1', at: acceptedAt })
     f.callbacks[0]({ type: 'delta', id: 'answer', text: 'First ' })
     f.callbacks[0]({ type: 'delta', id: 'answer', text: 'second' })
     expect(f.manager.read(id).events.filter(event => event.type === 'message' && event.role === 'user')).toHaveLength(1)
@@ -481,6 +547,9 @@ describe('thread persistence and ownership', () => {
     expect(saved.turns![0]).toMatchObject({ id: saved.events[0].type === 'message' ? saved.events[0].id : '', operationId: expect.any(String), status: 'completed', startedAt: expect.any(Number), completedAt: expect.any(Number), configuration: { access: 'read-only' } })
     expect(f.db.prepare('SELECT state FROM conversation_operations WHERE id = ?').get(saved.turns![0].operationId)).toEqual({ state: 'completed' })
     expect(f.db.prepare('SELECT COUNT(*) AS count FROM conversation_event_envelopes WHERE thread_id = ?').get(id)).toEqual({ count: saved.events.length })
+    const timing = f.db.prepare("SELECT json_extract(data_json, '$.acceptedAt') AS accepted, json_extract(data_json, '$.firstTextAt') AS firstText FROM conversation_turns WHERE thread_id = ?").get(id)
+    expect(timing).toEqual({ accepted: acceptedAt, firstText: expect.any(Number) })
+    expect(f.manager.readForRenderer(id).turns?.[0]).toMatchObject({ acceptedAt, firstTextAt: expect.any(Number) })
     await f.manager.stop()
   })
   it('merges late usage by failure ID without interrupting a later turn or creating extra transcript events', async () => {
@@ -821,7 +890,7 @@ describe('thread persistence and ownership', () => {
     expect(recovered.thread.queue).toEqual([expect.objectContaining({ id: 'queued', state: 'unknown', error: expect.stringContaining('could not be confirmed') })])
     expect(recovered.turns?.at(-1)).toMatchObject({ status: 'interrupted', completedAt: expect.any(Number) })
     expect(recovered.events.find(event => event.type === 'tool' && event.id === 'tool-running')).toMatchObject({ state: 'unknown', completedAt: expect.any(Number), files: [{ state: 'unknown' }] })
-    expect(recovered.events.find(event => event.type === 'subagent' && event.id === 'child-running')).toMatchObject({ state: 'unknown', completedAt: expect.any(Number), agents: [{ status: 'unknown' }] })
+    expect(recovered.events.find(event => event.type === 'subagent' && event.id === 'child-running')).toMatchObject({ state: 'interrupted', completedAt: expect.any(Number), agents: [{ status: 'interrupted' }] })
     expect(recovered.events.find(event => event.type === 'turn-diff')).toMatchObject({ files: [{ state: 'unknown' }] })
     expect(recovered.events.find(event => event.type === 'request' && event.id === 'question')).toMatchObject({ request: { state: 'cancelled' } })
     expect(recovered.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'request-resolved', id: 'question', state: 'cancelled', resolution: 'connection-lost' }), { type: 'approval-resolved', id: 'approval' }]))

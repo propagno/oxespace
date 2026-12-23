@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { win32 } from 'node:path'
+import { getActivePtyDaemonClient } from '../services/terminal/daemon-pty'
 
 /**
  * Ends a process and everything it started (BE-M-08). Best-effort, idempotent, never throws and never blocks:
@@ -34,6 +35,9 @@ export interface ProcessTreeDeps {
   /** Runs a command and hands back its stdout ('' on failure). */
   run: (file: string, args: string[], timeoutMs: number) => Promise<string>
   graceMs: number
+  /** Only the terminal manager's synchronous stop-all pass on quit. */
+  batchWindowsQuit?: boolean
+  batchPosixQuit?: boolean
 }
 
 const POLL_MS = 50
@@ -46,15 +50,47 @@ const PS_ARGS = ['-A', '-o', 'pid=,ppid=,pgid=']
 /** No real tree is this large; past it, a huge or hostile `ps` must not freeze the main process. */
 export const MAX_PLAN_PIDS = 4096
 
+/**
+ * The helpers this module started (taskkill, ps) that are still running. On Windows a child of the app inherits the
+ * app's standard handles whatever its own stdio is, so a taskkill still walking its tree when the app exits held the
+ * app's stdout and stderr after the exit: on quit with 16 shells just created, 12 concurrent taskkills outlived
+ * Electron by up to 1.4 s (e2e/quit-many-shells.spec.ts, pipes released 1356 ms after the exit). Ended with the app.
+ */
+const helpers = new Set<ChildProcess>()
+let helperHookInstalled = false
+
+/** Runs `file` with a timeout and hands back its stdout ('' on failure); the child is ended if the app exits first. */
+export function runHelper(file: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise(resolve => {
+    try {
+      const child = execFile(file, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (_error, stdout) => {
+        helpers.delete(child)
+        resolve(String(stdout ?? ''))
+      })
+      helpers.add(child)
+      if (!helperHookInstalled) {
+        helperHookInstalled = true
+        process.once('exit', () => { endRunningHelpers() })
+      }
+    } catch { resolve('') }
+  })
+}
+
+/** Ends every helper still running (at the app's exit); returns how many were signalled. Never throws. */
+export function endRunningHelpers(): number {
+  let ended = 0
+  for (const child of [...helpers]) {
+    helpers.delete(child)
+    try { if (child.exitCode === null && child.signalCode === null && child.kill()) ended++ } catch { /* already gone */ }
+  }
+  return ended
+}
+
 const defaultDeps: ProcessTreeDeps = {
   platform: process.platform,
   self: { pid: process.pid, ppid: process.ppid },
   kill: (pid, signal) => { process.kill(pid, signal) },
-  run: (file, args, timeoutMs) => new Promise(resolve => {
-    try {
-      execFile(file, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (_error, stdout) => resolve(String(stdout ?? '')))
-    } catch { resolve('') }
-  }),
+  run: runHelper,
   graceMs: 500
 }
 
@@ -207,9 +243,28 @@ function anyAlive(deps: ProcessTreeDeps, plan: PosixKillPlan): boolean {
   return (plan.group && trySignal(deps, -plan.root, 0)) || planPids(plan).some(pid => trySignal(deps, pid, 0))
 }
 
+// One ps per quit cohort instead of up to two subprocesses per terminal.
+// Drop the entry before starting ps: later callers must never reuse an old
+// snapshot. Keep the post-grace PID/group verification strictly separate.
+type TableBatch = WeakMap<ProcessTreeDeps['run'], Promise<Map<number, PsRow>>>
+const initialTables: TableBatch = new WeakMap()
+const survivorTables: TableBatch = new WeakMap()
+function processTable({ run, batchPosixQuit }: ProcessTreeDeps, batch: TableBatch) {
+  const read = () => run(PS, PS_ARGS, PS_TIMEOUT_MS).then(parsePs)
+  if (!batchPosixQuit) return read()
+  const queued = batch.get(run)
+  if (queued) return queued
+  const table = new Promise<void>(resolve => setImmediate(resolve)).then(() => {
+    batch.delete(run)
+    return read()
+  })
+  batch.set(run, table)
+  return table
+}
+
 async function killPosixTree(root: number, deps: ProcessTreeDeps): Promise<void> {
   if (!signallable(root) || root === deps.self.pid || root === deps.self.ppid) return
-  const first = parsePs(await deps.run(PS, PS_ARGS, PS_TIMEOUT_MS))
+  const first = await processTable(deps, initialTables)
   if (!first.size) console.warn(`[process-tree] ps listed nothing; ending ${root} alone, its descendants may outlive it`)
   const plan = planFromTable(first, root, deps.self)
   if (!plan) return
@@ -227,11 +282,30 @@ async function killPosixTree(root: number, deps: ProcessTreeDeps): Promise<void>
   })
   if (survived) {
     // Pids that left on SIGTERM are free for reuse by now: SIGKILL only what a fresh ps still lists unchanged.
-    const last = replan(plan, first, parsePs(await deps.run(PS, PS_ARGS, PS_TIMEOUT_MS)), deps.self)
+    const last = replan(plan, first, await processTable(deps, survivorTables), deps.self)
     pending.set(root, { deps, plan: last })
     signalAll(deps, last, 'SIGKILL')
   }
   pending.delete(root)
+}
+
+// Windows accepts repeated /PID switches. On quit, use one process walk for
+// all validated pane roots stopped in the same tick. Each PTY still awaits
+// that walk before release and the normal in-flight map deduplicates retries.
+const quitBatches = new WeakMap<ProcessTreeDeps['run'], { pids: number[]; done: Promise<void> }>()
+function stopWindowsBatch(pid: number, run: ProcessTreeDeps['run']): Promise<void> {
+  const pending = quitBatches.get(run)
+  if (pending) {
+    pending.pids.push(pid)
+    return pending.done
+  }
+  const pids = [pid]
+  const done = Promise.resolve().then(async () => {
+    quitBatches.delete(run)
+    await run(TASKKILL, [...pids.flatMap(id => ['/pid', String(id)]), '/T', '/F'], TASKKILL_TIMEOUT_MS)
+  })
+  quitBatches.set(run, { pids, done })
+  return done
 }
 
 export function killProcessTree(pid: number | undefined | null, overrides: Partial<ProcessTreeDeps> = {}): Promise<void> {
@@ -242,10 +316,35 @@ export function killProcessTree(pid: number | undefined | null, overrides: Parti
   if (deps.platform === 'win32' && (pid === 4 || pid === deps.self.ppid || pid === process.ppid)) return Promise.resolve()
   const existing = inFlight.get(pid)
   if (existing) return existing
-  const work = (deps.platform === 'win32'
-    ? deps.run(TASKKILL, ['/pid', String(pid), '/T', '/F'], TASKKILL_TIMEOUT_MS).then(() => undefined)
-    : killPosixTree(pid, deps)
-  ).catch(() => undefined).finally(() => inFlight.delete(pid))
+  // Quit supplies a POSIX grace period. On Windows that must not force a
+  // taskkill process per pane instead of the already connected Rust daemon.
+  const useDaemon = Object.keys(overrides).every(key =>
+    deps.platform === 'win32' && (key === 'graceMs' || key === 'batchWindowsQuit'))
+  const work = (async () => {
+    if (useDaemon) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const result = await daemon.killProcessTree(pid)
+          if (result.terminated) return
+        } catch {
+          // Fall back to OS helper (taskkill / ps) when daemon is unavailable.
+        }
+      }
+    }
+    if (deps.platform === 'win32') {
+      // A daemon exit can precede the PTY exit event and the drain retry.
+      if (useDaemon) {
+        try { process.kill(pid, 0) } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+        }
+      }
+      if (deps.batchWindowsQuit) return stopWindowsBatch(pid, deps.run)
+      await deps.run(TASKKILL, ['/pid', String(pid), '/T', '/F'], TASKKILL_TIMEOUT_MS)
+    } else {
+      await killPosixTree(pid, deps)
+    }
+  })().catch(() => undefined).finally(() => inFlight.delete(pid))
   inFlight.set(pid, work)
   return work
 }

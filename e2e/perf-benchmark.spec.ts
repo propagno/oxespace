@@ -37,6 +37,7 @@ import {
   pressShellShortcut,
   readKeystrokeDiagnostics,
   REPEATS,
+  stats,
   report,
   THREAD_COUNT,
   timeDomToggle,
@@ -284,7 +285,7 @@ test('repository: Files ↔ Source Control', async () => {
     for (let i = 0; i < REPEATS; i++) {
       toSourceControl.push(await timeDomToggle(
         page,
-        () => page.getByTestId('workspace-editor-panel').getByRole('button', { name: 'Commit & pull request' }).click(),
+        () => page.getByTestId('workspace-editor-panel').getByRole('button', { name: /^(Commit & pull request|Git)$/ }).click(),
         '[data-testid="workspace-github-panel"]',
         true
       ))
@@ -449,7 +450,7 @@ test('mode switch: Code ↔ Thread ↔ OxeQuery', async () => {
     const nav = page.getByRole('tablist', { name: 'Application view' })
     await modeButton(page, 'thread').click()
     await page.locator('.thread-host').waitFor({ state: 'visible' })
-    await nav.getByRole('tab', { name: 'OxeQuery', exact: true }).click()
+    await nav.getByRole('tab', { name: 'Query', exact: true }).click()
     await page.locator('.oq-host').waitFor({ state: 'visible' })
     await modeButton(page, 'code').click()
     await page.waitForTimeout(250)
@@ -469,7 +470,22 @@ test('mode switch: Code ↔ Thread ↔ OxeQuery', async () => {
   }
 })
 
-test('thread: 5,000 events, scroll and streaming append', async () => {
+// The opt-in load test is additional. Always keep the original 5k release metrics.
+test('thread: 5,000 events, scroll and streaming append', () => benchmarkTimeline(5_000))
+if (process.env.OXE_TIMELINE_12K === '1') {
+  test('thread: 12,000 events, scroll and streaming append', () => benchmarkTimeline(12_000))
+}
+
+async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
+  const label = count === 5_000 ? 'thread 5k' : 'thread 12k'
+  const repeats = count === 5_000 ? REPEATS : Math.max(30, REPEATS)
+  const sample = (metric: string, values: number[], minimum: number) => {
+    const name = label + ': ' + metric
+    expect(values.length, name + ' sample count').toBeGreaterThanOrEqual(minimum)
+    expect(values.every(value => Number.isFinite(value) && value >= 0), name + ' invalid samples').toBe(true)
+    report(name, values)
+    if (count === 12_000) expect(stats(values).p95, name + ' raw p95').toBeLessThanOrEqual(PERF_BUDGETS_MS[name])
+  }
   test.setTimeout(150_000)
   const { app, page, pid } = await launchApp()
   const repo = join(tmpdir(), `oxe-thread-perf-${Date.now()}`, 'repo')
@@ -482,12 +498,14 @@ test('thread: 5,000 events, scroll and streaming append', async () => {
     // The production read path (thread-history.ts readWindow/readSince): the renderer holds the events with a
     // sync cursor and streamed events arrive as deltas, so earlier events keep their identity. `thread:send`
     // appends one event the way a streaming turn does.
-    await installLongThreadReadPath(app, longThread(1_250), repo)
+    await installLongThreadReadPath(app, longThread(count / 4), repo)
     const space = page.locator('.thread-virtual-space')
     await expect(space).toHaveAttribute('data-total-rows', /^\d{4,}$/)
     const totalRows = Number(await space.getAttribute('data-total-rows'))
     const mountedRows = Number(await space.getAttribute('data-mounted-rows'))
-    console.log(`[RESULT] thread 5k: rows total=${totalRows} mounted=${mountedRows}`)
+    console.log(`[RESULT] ${label}: rows total=${totalRows} mounted=${mountedRows}`)
+    expect(totalRows, 'the complete benchmark history is loaded').toBe(count)
+    expect(mountedRows).toBeGreaterThan(0)
     expect(mountedRows, 'the timeline stays virtualized').toBeLessThanOrEqual(80)
 
     // Typing re-renders the conversation view on every key, so per-render work over the events shows here.
@@ -499,34 +517,36 @@ test('thread: 5,000 events, scroll and streaming append', async () => {
     const keySamples = await page.evaluate(() => (window as unknown as { __keySamples: number[] }).__keySamples)
     // FL-24: only when a key was slow, one line with the slow keys, the long tasks and the app's own marks (idle
     // preload, chunk loads) around the typing window, so a spike on CI names its cause.
-    const keyBudget = PERF_BUDGETS_MS['thread 5k: keystroke→paint']
+    const keyBudget = PERF_BUDGETS_MS[label + ': keystroke→paint']
     if (keySamples.some(sample => sample > keyBudget)) {
       const diag = await readKeystrokeDiagnostics(page, keyBudget)
       console.log(`[FL-24-DIAG] ${diag}`)
     }
-    report('thread 5k: keystroke→paint', keySamples)
+    sample('keystroke→paint', keySamples, 30)
     await composer.fill('')
 
-    const over = (frames: number[]): number[] => frames.filter(frame => frame > PERF_BUDGETS_MS['thread 5k: scroll frame'])
+    const over = (frames: number[]): number[] => frames.filter(frame => frame > PERF_BUDGETS_MS[label + ': scroll frame'])
     let frames = await measureThreadScrollFrames(page)
-    report('thread 5k: scroll frame', frames)
+    sample('scroll frame', frames, 150)
     let longFrames = over(frames)
-    console.log(`[RESULT] thread 5k: scroll frames over 50 ms = ${longFrames.length}/${frames.length} max=${Math.max(...frames).toFixed(1)} ms`)
+    console.log(`[RESULT] ${label}: scroll frames over 50 ms = ${longFrames.length}/${frames.length} max=${Math.max(...frames).toFixed(1)} ms`)
     // On CI a pass with more than one long frame scrolls again and is judged on that second pass: a shared runner's
     // slow minute fails one pass, a real regression fails both (as perceived-perf's second round, #353).
     if (ENFORCE_BUDGETS && CONFIRM_ON_CI && longFrames.length > 1) {
       const first = longFrames.length
       frames = await measureThreadScrollFrames(page)
+      expect(frames).toHaveLength(150)
+      expect(frames.every(value => Number.isFinite(value) && value >= 0)).toBe(true)
       longFrames = over(frames)
-      console.log(`[CONFIRM] thread 5k: scroll frames over 50 ms, pass 1 ${first}, pass 2 ${longFrames.length}/${frames.length} → ${longFrames.length > 1 ? 'regression' : 'runner noise'}`)
+      console.log(`[CONFIRM] ${label}: scroll frames over 50 ms, pass 1 ${first}, pass 2 ${longFrames.length}/${frames.length} → ${longFrames.length > 1 ? 'regression' : 'runner noise'}`)
     }
     // p95 alone would let 7 long frames through; the target is none. One is tolerated as a runner pause.
-    if (ENFORCE_BUDGETS) expect(longFrames.length, 'scroll frames over 50 ms').toBeLessThanOrEqual(1)
+    if (ENFORCE_BUDGETS || count === 12_000) expect(longFrames.length, 'scroll frames over 50 ms').toBeLessThanOrEqual(1)
 
     // Streaming: one event arrives; time until the timeline has committed and painted it.
     await page.locator('.thread-timeline').evaluate(el => { el.scrollTop = el.scrollHeight })
     const appends: number[] = []
-    for (let i = 0; i < REPEATS; i++) {
+    for (let i = 0; i < repeats; i++) {
       appends.push(await page.evaluate(async (text) => {
         // Consecutive answers can share a row, so completion is the text on screen, not the row count.
         const shown = (): boolean => document.querySelector('.thread-virtual-space')?.textContent?.includes(text.trim()) ?? false
@@ -540,11 +560,11 @@ test('thread: 5,000 events, scroll and streaming append', async () => {
         return performance.now() - started
       }, `Streaming output ${i}. `.repeat(20)))
     }
-    report('thread 5k: streaming append', appends)
+    sample('streaming append', appends, repeats)
 
     // The same keystrokes while an agent streams (OXE-105): one event every 100 ms through the same thread:send path
-    // as the append above. Reported only; a build where the composer refuses input meanwhile says so instead of
-    // failing the test.
+    // as the append above. Verify actual IPC activity as well as keystroke samples.
+    const baseline = await app.evaluate(() => (globalThis as unknown as { perfReadCounts: { deltas: number } }).perfReadCounts.deltas)
     try {
       await composer.focus()
       await page.evaluate(() => {
@@ -555,21 +575,47 @@ test('thread: 5,000 events, scroll and streaming append', async () => {
       })
       await page.keyboard.type('Check the latest change for regressions', { delay: 40 })
       await page.waitForTimeout(100)
-      const streamingKeys = await page.evaluate(() => {
-        const box = window as unknown as { __keySamples: number[]; __perfStream?: number }
-        window.clearInterval(box.__perfStream)
-        return [...box.__keySamples]
-      })
-      report('thread 5k: keystroke→paint while streaming', streamingKeys)
-    } catch (error) {
-      console.log(`[RESULT] thread 5k: keystroke→paint while streaming — not measured: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
+      const streamingKeys = await page.evaluate(() => [...(window as unknown as { __keySamples: number[] }).__keySamples])
+      sample('keystroke→paint while streaming', streamingKeys, 30)
+    } finally {
+      await page.evaluate(() => window.clearInterval((window as unknown as { __perfStream?: number }).__perfStream))
     }
     const reads = await app.evaluate(() => (globalThis as Record<string, unknown>).perfReadCounts as { reads: number; deltas: number })
-    expect(reads.deltas, 'streamed events arrive as deltas, not full rereads').toBeGreaterThanOrEqual(REPEATS)
+    expect(reads.deltas, 'IPC delivered updates during typing').toBeGreaterThan(baseline)
+    expect(reads.deltas, 'streamed events arrive as deltas, not full rereads').toBeGreaterThanOrEqual(repeats)
+    if (count === 12_000) {
+      await composer.focus()
+      const live = await page.evaluateHandle(() => {
+        const box = window as unknown as { __keySamples: number[] }
+        box.__keySamples.length = 0
+        const sent: Promise<unknown>[] = []
+        const parts: string[] = []
+        const timer = window.setInterval(() => {
+          const text = 'same-id-' + parts.length + ' '
+          parts.push(text)
+          sent.push(window.oxe.thread!.send('e2e-thread', text))
+        }, 24)
+        return async () => {
+          window.clearInterval(timer)
+          await Promise.all(sent)
+          return { parts, samples: [...box.__keySamples] }
+        }
+      })
+      await page.keyboard.type('Typing while the same reply is growing', { delay: 40 })
+      await page.waitForTimeout(100)
+      const { parts, samples } = await live.evaluate(stop => stop())
+      await live.dispose()
+      expect(parts.length).toBeGreaterThan(20)
+      await expect(page.locator('.thread-virtual-space')).toContainText(parts.join('').trim())
+      expect(samples.length).toBeGreaterThanOrEqual(30)
+      const p95 = stats(samples).p95
+      console.log('[RESULT] thread 12k same ID: chunks=' + parts.length + ' keys=' + samples.length + ' p95=' + p95.toFixed(1) + ' ms')
+      expect(p95).toBeLessThanOrEqual(PERF_BUDGETS_MS[label + ': keystroke→paint while streaming'])
+    }
   } finally {
     await killApp(app, pid)
   }
-})
+}
 
 /**
  * Main-process memory with ten Threads open. The app runs with its real main-process services (database,

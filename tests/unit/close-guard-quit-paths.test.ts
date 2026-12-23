@@ -9,6 +9,10 @@
  * code given. Here the fake `exit` likewise emits nothing, and the test pins that the gate only touches `before-quit`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { CloseRequest } from '../../shared/types/app'
 
 const fakes = await vi.hoisted(async () => {
@@ -32,6 +36,9 @@ const fakes = await vi.hoisted(async () => {
   const autoUpdater = Object.assign(new EventEmitter(), {
     logger: null as unknown,
     checkForUpdates: async () => null,
+    downloadUpdate: async () => {
+      autoUpdater.emit('update-downloaded', { version: '99.0.0', downloadedFile: join(app.getPath(), 'verified-installer') })
+    },
     quitAndInstall: (_silent?: boolean, _forceRunAfter?: boolean) => { app.quit() }
   })
   return {
@@ -46,6 +53,17 @@ const fakes = await vi.hoisted(async () => {
 })
 vi.mock('electron', () => ({ app: fakes.app, ipcMain: fakes.ipcMain, powerMonitor: fakes.powerMonitor, BrowserWindow: fakes.BrowserWindow }))
 vi.mock('electron-updater', () => ({ autoUpdater: fakes.autoUpdater }))
+// This suite exercises close consent with a previously authenticated installer.
+// update-verification.test.ts covers the signature, freshness and digest checks.
+vi.mock('../../electron/main/update-verification', async importOriginal => ({
+  ...await importOriginal<typeof import('../../electron/main/update-verification')>(),
+  hasUpdateTrust: () => true,
+  allowedUpdateVersion: () => true,
+  verifySignedOffer: async () => ({
+    version: '99.0.0', expires: Date.now() + 60_000, size: 4,
+    sha256: createHash('sha256').update('test').digest('hex'), indexDigest: 'a'.repeat(64)
+  })
+}))
 vi.mock('electron-log/main.js', () => ({ default: { info: () => undefined, warn: () => undefined, error: () => undefined } }))
 vi.mock('../../electron/main/services/diagnostics/incident-sink', () => ({ recordIncident: vi.fn() }))
 
@@ -57,7 +75,7 @@ vi.mock('../../electron/main/services/diagnostics/incident-sink', () => ({ recor
 async function fakeWindow() {
   const { EventEmitter } = await import('node:events')
   let destroyed = false
-  const webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isDestroyed: () => destroyed, mainFrame: {} })
+  const webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isLoadingMainFrame: vi.fn(() => false), isDestroyed: () => destroyed, mainFrame: {} })
   const window = Object.assign(new EventEmitter(), {
     webContents,
     busy: true,
@@ -95,6 +113,7 @@ beforeEach(async () => {
   fakes.app.removeAllListeners()
   fakes.app.emit = originalEmit
   fakes.app.exited = null
+  fakes.powerMonitor.removeAllListeners()
   fakes.autoUpdater.removeAllListeners()
   fakes.handlers.clear()
   fakes.windows.clear()
@@ -114,6 +133,60 @@ function quitListeners() {
 }
 
 describe('the before-quit gate', () => {
+  it('waits for the document to subscribe, delivers the upgraded quit once and respects cancel', async () => {
+    const window = await fakeWindow()
+    window.webContents.isLoadingMainFrame.mockReturnValue(true)
+    binding.installCloseGuard(window as never)
+    const { all } = quitListeners()
+    expect(window.userClose()).toBe(false)
+    fakes.app.quit()
+    expect(window.webContents.send).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(500)
+    window.webContents.emit('did-finish-load')
+    window.webContents.emit('did-finish-load')
+    expect(window.webContents.send).toHaveBeenCalledOnce()
+    const request = window.webContents.send.mock.calls[0][1] as CloseRequest
+    expect(request.reason).toBe('quit')
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    const answer = fakes.handlers.get('app:close-answer')!
+    answer(event, { requestId: request.requestId, answer: 'hold' })
+    vi.advanceTimersByTime(4000)
+    answer(event, { requestId: request.requestId, answer: 'cancel' })
+    expect(window.destroy).not.toHaveBeenCalled()
+    for (const listener of all) expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('does not reset the original timeout or deliver an expired request after a slow load', async () => {
+    const window = await fakeWindow()
+    window.webContents.isLoadingMainFrame.mockReturnValue(true)
+    binding.installCloseGuard(window as never)
+    expect(window.userClose()).toBe(false)
+    vi.advanceTimersByTime(3000)
+    window.webContents.emit('did-finish-load')
+    expect(window.webContents.send).not.toHaveBeenCalled()
+    expect(window.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('starts normal window unload only after quit has been accepted', async () => {
+    const window = await fakeWindow()
+    window.busy = false
+    binding.installCloseGuard(window as never)
+    fakes.app.once('before-quit', binding.closeApprovedWindow)
+    const answer = fakes.handlers.get('app:close-answer')!
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    fakes.app.quit()
+    const first = window.webContents.send.mock.calls[0][1] as CloseRequest
+    answer(event, { requestId: first.requestId, answer: 'cancel' })
+    expect(window.close).not.toHaveBeenCalled()
+    fakes.app.quit()
+    const next = window.webContents.send.mock.calls[1][1] as CloseRequest
+    answer(event, { requestId: next.requestId, answer: 'proceed' })
+    expect(window.close).toHaveBeenCalledOnce()
+    expect(window.destroy).not.toHaveBeenCalled()
+    expect(window.isDestroyed()).toBe(true)
+    expect(window.webContents.send).toHaveBeenCalledTimes(2)
+  })
+
   it('runs none of the other before-quit listeners while the request is pending or held, and all of them once on proceed', async () => {
     const window = await fakeWindow()
     binding.installCloseGuard(window as never)
@@ -273,16 +346,37 @@ describe('the forced close (no answer, or the renderer gone)', () => {
 
 describe('the updater install', () => {
   // On Linux the updater replaces only an AppImage (updaterSupportsThisInstall); say this is one, on every OS.
-  beforeEach(() => { vi.stubEnv('APPIMAGE', '/tmp/OXESpace.AppImage') })
+  beforeEach(() => {
+    vi.stubEnv('APPIMAGE', '/tmp/OXESpace.AppImage')
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-quit-update-'))
+    const getPath = vi.spyOn(fakes.app, 'getPath').mockReturnValue(dir)
+    writeFileSync(join(dir, 'verified-installer'), 'test')
+    return () => {
+      getPath.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
   afterEach(() => { vi.unstubAllEnvs() })
+
+  it('never arms quit installation from a download event without an authorized offer', async () => {
+    const updater = await import('../../electron/main/updater')
+    updater.initAutoUpdater()
+    await vi.dynamicImportSettled()
+    fakes.autoUpdater.emit('update-downloaded', { version: '99.0.0', downloadedFile: 'unsolicited' })
+    expect(updater.getAppUpdateState().status).toBe('error')
+    expect(fakes.autoUpdater).toMatchObject({ autoDownload: false, autoInstallOnAppQuit: false })
+    expect(updater.quitAndInstallUpdate()).toBe(false)
+  })
 
   it('quitAndInstall quits without asking, and the drain runs', async () => {
     const window = await fakeWindow()
     binding.installCloseGuard(window as never)
     const updater = await import('../../electron/main/updater')
     updater.initAutoUpdater()
-    await vi.waitFor(() => expect(fakes.autoUpdater.listenerCount('update-downloaded')).toBe(1))
-    fakes.autoUpdater.emit('update-downloaded', { version: '1.4.1' })
+    await vi.dynamicImportSettled()
+    expect(fakes.autoUpdater.listenerCount('update-downloaded')).toBe(1)
+    fakes.autoUpdater.emit('update-available', { version: '99.0.0' })
+    await vi.advanceTimersByTimeAsync(0)
     expect(updater.getAppUpdateState().status).toBe('downloaded')
     const { all } = quitListeners()
     expect(updater.quitAndInstallUpdate()).toBe(true)
@@ -295,8 +389,11 @@ describe('the updater install', () => {
     binding.installCloseGuard(window as never)
     const updater = await import('../../electron/main/updater')
     updater.initAutoUpdater()
-    await vi.waitFor(() => expect(fakes.autoUpdater.listenerCount('update-downloaded')).toBe(1))
-    fakes.autoUpdater.emit('update-downloaded', { version: '1.4.1' })
+    await vi.dynamicImportSettled()
+    expect(fakes.autoUpdater.listenerCount('update-downloaded')).toBe(1)
+    fakes.autoUpdater.emit('update-available', { version: '99.0.0' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updater.getAppUpdateState().status).toBe('downloaded')
     const quitAndInstall = fakes.autoUpdater.quitAndInstall
     fakes.autoUpdater.quitAndInstall = () => { throw new Error('installer missing') }
     try {

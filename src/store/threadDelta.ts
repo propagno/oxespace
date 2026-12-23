@@ -11,16 +11,40 @@ import type { ThreadDelta, ThreadSnapshot } from '../../shared/types/thread'
 export function applyThreadDelta(base: ThreadSnapshot, delta: Extract<ThreadDelta, { ok: true }>): ThreadSnapshot | null {
   const live = base.page?.live
   if (live === undefined || !base.page) return null
-  const events = base.events.slice()
+  let turns = delta.turns
+  if (delta.turnsFromRevision !== undefined) {
+    if (!base.turns || base.sync?.epoch !== delta.epoch || base.sync.revision !== delta.turnsFromRevision ||
+        delta.revision < delta.turnsFromRevision) return null
+    turns = base.turns
+    let previous = 0
+    for (const change of delta.turns) {
+      const index = change.sequence - 1
+      // Older imports can have sparse or reordered sequences. Require an exact
+      // identity match for replacement, otherwise ask for a new full window.
+      if (!Number.isSafeInteger(index) || change.sequence <= previous || index > turns.length ||
+          (index < turns.length ? turns[index].id !== change.id : turns.some(turn => turn.id === change.id))) return null
+      if (index === turns.length && index > 0 && turns[index - 1].sequence !== index) return null
+      previous = change.sequence
+      if (turns === base.turns) turns = base.turns.slice()
+      turns[index] = change
+    }
+  }
+  // A metadata-only update or an event outside the visible window must not
+  // invalidate the entire timeline. Copy at most once, on the first edit.
+  let events = base.events
   const length = events.length
   let next = live
   for (const { seq, event } of delta.events) {
     if (seq < live) {
       const index = length - (live - seq)
       // Older than the window: the renderer never showed it, so there is nothing to patch.
-      if (index >= 0) events[index] = event
+      if (index >= 0 && events[index] !== event) {
+        if (events === base.events) events = base.events.slice()
+        events[index] = event
+      }
     } else {
       if (seq !== next) return null
+      if (events === base.events) events = base.events.slice()
       events.push(event)
       next++
     }
@@ -30,7 +54,7 @@ export function applyThreadDelta(base: ThreadSnapshot, delta: Extract<ThreadDelt
     ...base,
     thread: delta.thread,
     events,
-    turns: delta.turns,
+    turns,
     deliveries: delta.deliveries,
     pendingRequests: delta.pendingRequests,
     sync: { epoch: delta.epoch, revision: delta.revision },

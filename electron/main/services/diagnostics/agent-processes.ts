@@ -7,7 +7,9 @@ import type {
   ExternalAgentProcess,
   ManagedAgentProcessTree
 } from '../../../../shared/types/diagnostics'
+import { killProcessTree } from '../../utils/process-tree'
 import type { ManagedAgentProcessRegistry } from './agent-process-registry'
+import { externalProviderForName, normalizeExecutableName } from './agent-executables'
 
 export interface OsProcessSample {
   pid: number
@@ -19,7 +21,9 @@ export interface OsProcessSample {
 
 export type OsProcessSampler = () => Promise<OsProcessSample[]>
 
-export const EXTERNAL_AGENT_EXECUTABLES = ['agy', 'claude', 'codex', 'copilot', 'cursor'] as const
+// OXE-505: the executable-name helpers live in a small module of their own, which the terminal service imports at boot.
+export { EXTERNAL_AGENT_EXECUTABLES, externalProviderForName, normalizeExecutableName } from './agent-executables'
+
 export const ANTIVIRUS_HIGH_CPU_THRESHOLD = 15
 
 const MAX_WALK_PIDS = 4096
@@ -49,26 +53,6 @@ const WIN32_SAMPLE_SCRIPT = [
 const round1 = (value: number): number => Math.round(finiteNonNegative(value) * 10) / 10
 const finiteNonNegative = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
-
-export function normalizeExecutableName(raw: string): string {
-  return raw
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop()
-    ?.replace(/\.(exe|cmd|bat|ps1|sh)$/i, '')
-    .trim()
-    .toLowerCase() ?? ''
-}
-
-export function externalProviderForName(rawName: string): string | null {
-  const norm = normalizeExecutableName(rawName)
-  if (!norm) return null
-  if (norm === 'antigravity') return 'antigravity'
-  for (const exe of EXTERNAL_AGENT_EXECUTABLES) {
-    if (norm === exe) return exe === 'agy' ? 'agy' : exe
-  }
-  return null
-}
 
 /** BFS walk of all live descendant PIDs under `rootPid` with cycle guard and bounded cap. */
 export function walkDescendants(samples: readonly OsProcessSample[], rootPid: number): number[] {
@@ -169,6 +153,16 @@ export async function sampleOsProcesses(options: {
   exec?: (file: string, args: string[], timeoutMs: number) => Promise<string>
   logicalCpus?: number
 } = {}): Promise<OsProcessSample[]> {
+  if (!options.exec && !options.platform) {
+    try {
+      const { getActivePtyDaemonClient } = await import('../terminal/daemon-pty')
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        const nativeSamples = await daemon.sampleOsProcesses()
+        if (Array.isArray(nativeSamples) && nativeSamples.length > 0) return nativeSamples
+      }
+    } catch { /* fall through to OS CLI sampler */ }
+  }
   const platform = options.platform ?? process.platform
   const exec = options.exec ?? defaultExec
   if (platform === 'win32') {
@@ -179,11 +173,45 @@ export async function sampleOsProcesses(options: {
   return parsePosixPsOutput(out)
 }
 
+export interface ManagedShellRoot {
+  pid: number
+  contextId: string
+  kind: 'terminal' | 'delegation'
+  stop?: () => Promise<void>
+}
+
 export interface CollectAgentProcessesInput {
   registry: ManagedAgentProcessRegistry
   sampler?: OsProcessSampler
   policy: AgentProcessGovernancePolicy
   now?: number
+  /** OXESpace's own root PIDs (main process, utility PTY host): any agent descendant is OXESpace-managed, never external. */
+  appRootPids?: readonly number[]
+  /** Live local OxeCode terminal shells so agents launched interactively inside a shell are adopted under OXESpace. */
+  shellRoots?: readonly ManagedShellRoot[]
+}
+
+const AUTO_ADOPTED_CONTEXT_PREFIX = 'oxespace-adopted:'
+
+/** Finds the nearest matching ancestor (or self) in the OS process snapshot, with a cycle guard. */
+function findOwnedAncestor(
+  pid: number,
+  byPid: ReadonlyMap<number, OsProcessSample>,
+  shellByPid: ReadonlyMap<number, ManagedShellRoot>,
+  appRootSet: ReadonlySet<number>
+): { shell?: ManagedShellRoot; appRoot?: number; depth: number } | null {
+  const seen = new Set<number>()
+  let current: number | undefined = pid
+  let depth = 0
+  while (current !== undefined && current > 1 && !seen.has(current) && depth < 64) {
+    seen.add(current)
+    const shell = shellByPid.get(current)
+    if (shell) return { shell, depth }
+    if (appRootSet.has(current)) return { appRoot: current, depth }
+    current = byPid.get(current)?.ppid
+    depth++
+  }
+  return null
 }
 
 /**
@@ -196,10 +224,18 @@ export async function collectAgentProcesses(input: CollectAgentProcessesInput): 
   const byPid = new Map<number, OsProcessSample>()
   for (const sample of samples) byPid.set(sample.pid, sample)
 
+  // Drop previously auto-adopted entries once the OS snapshot confirms their process exited.
+  if (samples.length > 0) {
+    for (const record of input.registry.listManaged()) {
+      if (record.contextId.startsWith(AUTO_ADOPTED_CONTEXT_PREFIX) && !byPid.has(record.rootPid)) {
+        input.registry.unregister(record.rootPid)
+      }
+    }
+  }
+
   const claimedPids = new Set<number>()
   const managed: ManagedAgentProcessTree[] = []
-
-  for (const record of input.registry.listManaged()) {
+  const pushManagedRecord = (record: ReturnType<ManagedAgentProcessRegistry['listManaged']>[number]): void => {
     const childPids = walkDescendants(samples, record.rootPid)
     claimedPids.add(record.rootPid)
     for (const childPid of childPids) claimedPids.add(childPid)
@@ -230,6 +266,52 @@ export async function collectAgentProcesses(input: CollectAgentProcessesInput): 
       idleSinceMs: record.idleSinceMs,
       jobGoverned: record.jobGoverned
     })
+  }
+
+  for (const record of input.registry.listManaged()) {
+    pushManagedRecord(record)
+  }
+
+  // Adopt any agent process that is a descendant of an OxeCode terminal shell or of OXESpace itself so nothing
+  // started by OXESpace can leak into the read-only "external / outside OXESpace" table.
+  const shellByPid = new Map<number, ManagedShellRoot>()
+  for (const shell of input.shellRoots ?? []) {
+    if (Number.isInteger(shell.pid) && shell.pid > 1) shellByPid.set(shell.pid, shell)
+  }
+  const appRootSet = new Set<number>()
+  for (const rootPid of input.appRootPids ?? []) {
+    if (Number.isInteger(rootPid) && rootPid > 1) appRootSet.add(rootPid)
+  }
+
+  if (shellByPid.size > 0 || appRootSet.size > 0) {
+    const candidates: Array<{ sample: OsProcessSample; provider: string; owner: NonNullable<ReturnType<typeof findOwnedAncestor>> }> = []
+    for (const sample of samples) {
+      if (claimedPids.has(sample.pid)) continue
+      const provider = externalProviderForName(sample.name)
+      if (!provider) continue
+      const owner = findOwnedAncestor(sample.pid, byPid, shellByPid, appRootSet)
+      if (owner) candidates.push({ sample, provider, owner })
+    }
+    // Shallowest ancestor first so a top-level agent claims any nested sub-agent children under its own tree.
+    candidates.sort((a, b) => a.owner.depth - b.owner.depth || a.sample.pid - b.sample.pid)
+    for (const { sample, provider, owner } of candidates) {
+      if (claimedPids.has(sample.pid)) continue
+      const kind = owner.shell ? owner.shell.kind : 'terminal'
+      const contextId = owner.shell
+        ? `${AUTO_ADOPTED_CONTEXT_PREFIX}${owner.shell.contextId}:${sample.pid}`
+        : `${AUTO_ADOPTED_CONTEXT_PREFIX}${sample.pid}`
+      const record = input.registry.register({
+        rootPid: sample.pid,
+        provider,
+        kind,
+        contextId,
+        label: owner.shell ? `${provider} terminal` : `${provider} (OXESpace)`,
+        startedAt: now,
+        state: 'active',
+        stop: () => killProcessTree(sample.pid)
+      })
+      pushManagedRecord(record)
+    }
   }
 
   managed.sort((a, b) => b.memoryBytes - a.memoryBytes || b.cpuPercent - a.cpuPercent || a.rootPid - b.rootPid)

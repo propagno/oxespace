@@ -1,13 +1,14 @@
 /* OxeCode top bar, slim dock headers, and pane switch chrome (Playground parity G7 & G8). */
 .workspace-topbar {
-  height: 36px;
-  min-height: 36px;
+  height: var(--bar-lg);
+  min-height: var(--bar-lg);
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-3);
   border-bottom: 1px solid var(--bd-subtle);
   background: var(--surface-base);
+  overflow: visible;
 }
 
 .workspace-topbar-wschip {
@@ -56,16 +57,100 @@
   min-width: 0;
 }
 
-/* The panel group: square md IconButtons side by side; size and pressed fill are the primitive's (BRD-13). */
+/* The panel group: clear labeled primary buttons separated by subtle vertical hairlines. */
 .workspace-topbar-panel-group {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
 
+.workspace-topbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--space-1);
+  background: color-mix(in srgb, var(--tx-primary) 12%, transparent);
+  flex-shrink: 0;
+}
+
+.workspace-topbar .workspace-topbar-action-labeled {
+  gap: var(--space-1-5);
+  color: var(--tx-secondary);
+}
+
+.workspace-topbar .workspace-topbar-action-labeled:hover,
+.workspace-topbar .workspace-topbar-action-labeled[aria-pressed='true'] {
+  color: var(--tx-primary);
+}
+
+.workspace-topbar .workspace-topbar-action-labeled .workspace-topbar-alert {
+  position: static;
+  transform: none;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The bar's actions are src/ui Button and IconButton (BRD-03): their size, type, padding and pressed fill are the
-   primitive's, never restyled here. The MCP button's quarantine count sits on the icon's corner. */
-.workspace-topbar .workspace-topbar-action { margin-right: 0; }
+   primitive's, never restyled here. The MCP/Changes count sits cleanly at the button's corner without clipping or covering the icon. */
+.workspace-topbar .workspace-topbar-action { margin-right: 0; overflow: visible; }
+/* The status bar already identifies the workspace. At high zoom reserve the
+   toolbar for controls and let extra integrations scroll into view on focus. */
+@media (max-width: 760px) {
+  .workspace-topbar[data-ui="workspace-header"] {
+    justify-content: flex-start;
+    padding-inline: var(--space-1);
+    gap: var(--space-1);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .workspace-topbar .workspace-topbar-wschip,
+  .workspace-topbar .workspace-topbar-spacer,
+  .workspace-topbar .workspace-topbar-sep { display: none; }
+  .workspace-topbar-create-group,
+  .workspace-topbar-panel-group { flex: none; }
+  .workspace-topbar .workspace-topbar-action-labeled > span:not([aria-hidden]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.workspace-topbar .workspace-topbar-action .workspace-topbar-alert {
+  top: 0;
+  right: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  font-size: var(--fs-2xs);
+  line-height: 1;
+  transform: translate(22%, -10%);
+  box-shadow: 0 0 0 1.5px var(--surface-base);
+}
+
+.workspace-topbar .workspace-topbar-suggest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 
 /* The systems trigger: the health dot on the server icon's corner. */
 .workspace-integrations-icon { position: relative; display: inline-grid; place-items: center; }
@@ -138,7 +223,7 @@
   border-radius: 0;
   background: transparent;
   padding: 0;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 
 /* The panel stack's row: the src/ui Tabs list (its tabs are the primitive's, never restyled here) and the More menu. */
@@ -147,8 +232,11 @@
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
   min-height: 0;
   padding: 0 var(--space-2);
+  overflow: hidden;
+  container-type: inline-size;
   background: var(--surface-chrome);
   border-bottom: 1px solid var(--bd-subtle);
 }
@@ -157,13 +245,97 @@
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 /* The row draws the bottom line, so the list does not draw a second one. */
 .workspace-panel-stack-tablist > [data-ui='tabs'] {
   flex: 1 1 auto;
   min-width: 0;
+  gap: var(--space-0-5);
   border-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* M1 + C7: concise stacked panel tabs shrink gracefully while the active tab always reserves visible room for its close button. */
+.workspace-panel-stack-tabs [role='tab'] {
+  flex: 0 1 auto;
+  max-width: 100%;
+  gap: var(--space-1);
+  overflow: hidden;
+}
+
+.workspace-panel-stack-tabs [role='tab'][aria-selected='true'] {
+  flex: 0 0 auto;
+}
+
+.workspace-panel-stack-tabs [role='tab'] > svg {
+  flex: none;
+}
+
+.workspace-panel-stack-tab-label {
+  display: inline;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 360px) {
+  .workspace-panel-stack-tabs [role='tab']:not([aria-selected='true']) .workspace-panel-stack-tab-label {
+    display: none;
+  }
+}
+
+@container (max-width: 260px) {
+  .workspace-panel-stack-tabs [role='tab'] .workspace-panel-stack-tab-label {
+    display: none;
+  }
+}
+
+.workspace-panel-stack-tabs [role='tab']:not([aria-selected='true']) .workspace-panel-stack-tab-close {
+  display: none;
+}
+
+.workspace-panel-stack-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  margin-right: 0;
+  border-radius: var(--radius-xs);
+  color: var(--tx-muted);
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+
+.workspace-panel-stack-tab-close:hover {
+  color: var(--tx-primary);
+  background: var(--fill-hover);
+}
+
+.workspace-panel-stack-tab-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* M1: when multiple panels are stacked, the tab strip already names the active panel;
+   keep <h2> in the DOM (and its computed font-size/weight for BRD-15) while hiding the duplicate visually. */
+.workspace-panel-stack[data-stacked='true'] [data-ui='dock-panel'] > header h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
 }
 
 /* Overflow note when fixed grid hides extra panes (G8 / G14). */
@@ -173,8 +345,9 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--intent-warning-border);
-  background: var(--intent-warning-bg);
+  border-bottom: 1px solid var(--bd-subtle);
+  border-left: 3px solid var(--intent-warning-solid);
+  background: var(--surface-raised);
   color: var(--intent-warning-fg);
   font-size: var(--fs-xs);
 }
@@ -187,16 +360,14 @@
 .status-healthy { color: var(--intent-success-fg); }
 .is-dir { font-weight: var(--weight-medium); }
 .pane-hooks-notice, .pane-agent-session { display: flex; flex-direction: column; gap: var(--space-2); }
-.hunk-open-menu-wrapper { position: relative; display: inline-flex; }
-.hunk-open-menu-dropdown { z-index: var(--layer-dropdown); min-width: 160px; }
 .delegated-work-dependency, .delegation-sources { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-xs); }
 .editor-readonly-notice, .editor-no-editor-note { padding: var(--space-2) var(--space-3); color: var(--tx-secondary); font-size: var(--fs-xs); background: var(--surface-sunken); border-bottom: 1px solid var(--bd-subtle); }
-.editor-browser-node { display: flex; align-items: center; min-width: 0; }
+.editor-browser-node { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
 .mcp-panel-conversation, .mcp-server-tools, .mcp-create-template-field { display: flex; flex-direction: column; gap: var(--space-2); }
 .binary-preview-image { max-width: 100%; height: auto; display: block; border-radius: var(--radius-sm); }
 .markdown-preview-reference { color: var(--tx-accent); text-decoration: underline; }
 .review-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-base); }
-.review-pane-alert { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--intent-warning-border); background: var(--intent-warning-bg); color: var(--intent-warning-fg); font-size: var(--fs-xs); }
+.review-pane-alert { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); border-left: 3px solid var(--intent-warning-solid); background: var(--surface-raised); color: var(--intent-warning-fg); font-size: var(--fs-xs); }
 .review-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); }
 .review-toolbar-sep { width: 1px; height: 16px; background: var(--bd-subtle); }
 .review-base-select, .review-search-input { min-width: 120px; }
@@ -211,7 +382,7 @@
 .review-diff-ln { width: 1%; white-space: nowrap; padding: 0 var(--space-2); color: var(--tx-muted); user-select: none; text-align: right; font-variant-numeric: tabular-nums; }
 .diff-sbs-row { vertical-align: top; }
 .removed-features-band { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-.worktree-remove-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--intent-danger-border); border-radius: var(--radius-md); background: var(--intent-danger-bg); }
+.worktree-remove-confirm { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--bd-subtle); border-left: 3px solid var(--intent-danger-solid); border-radius: var(--radius-md); background: var(--surface-raised); }
 .worktree-remove-confirm-head { font-weight: var(--weight-semibold); color: var(--intent-danger-fg); font-size: var(--fs-sm); }
 .worktree-remove-confirm-body { color: var(--tx-primary); font-size: var(--fs-xs); }
 .worktree-remove-confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

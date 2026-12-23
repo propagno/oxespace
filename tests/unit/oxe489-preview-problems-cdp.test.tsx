@@ -221,6 +221,9 @@ describe('OXE-489 · WebPreview CDP errorText, ERR_ABORTED classification & exte
         onClose: () => {},
         onSendToAgent
       }))
+      // The first listener is installed before session() selects tab-1. Events for
+      // other tabs are deliberately ignored, so wait for the actual preview URL.
+      await screen.findByDisplayValue(pageUrl)
       await waitFor(() => expect(listener).not.toBeNull())
       return { emit: (event: BrowserPreviewEvent) => listener?.(event) }
     }

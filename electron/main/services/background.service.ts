@@ -1,7 +1,9 @@
+import { BackgroundBuildQueue, isBatchBuild } from './background-build-queue'
+import { backgroundRoots } from './diagnostics/resource-accounting'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { AppDatabase } from '../db/index'
 import { killProcess } from '../utils/process-cleanup'
@@ -29,6 +31,7 @@ interface JobRow {
 
 interface RuntimeJob {
   job: BackgroundJob
+  persisted: boolean
   process: ChildProcessWithoutNullStreams | null
   /** Ring buffer of the last N lines of stdout/stderr. */
   ringBuffer: string[]
@@ -46,6 +49,7 @@ interface RuntimeJob {
 }
 
 interface BackgroundManagerOptions {
+  buildQueue?: BackgroundBuildQueue
   emitOutput?: (event: BackgroundJobOutputEvent) => void
   emitUpdate?: (event: BackgroundJobUpdateEvent) => void
 }
@@ -65,13 +69,28 @@ const MAX_LINE_LENGTH = 8 * 1024
  * (last 1000 lines per job) and streamed to renderers via IPC events.
  */
 export class BackgroundManager {
+  private readonly builds?: BackgroundBuildQueue
+  private initialized = false
   private readonly jobs = new Map<string, RuntimeJob>()
   private readonly emitOutput: (event: BackgroundJobOutputEvent) => void
   private readonly emitUpdate: (event: BackgroundJobUpdateEvent) => void
+  private readonly jobListeners = new Set<(job: BackgroundJob) => void>()
+
+  /** Observe lifecycle only. Output, process handles and launch parameters never enter the ledger. */
+  onJobUpdate(listener: (job: BackgroundJob) => void): () => void {
+    this.jobListeners.add(listener)
+    return () => { this.jobListeners.delete(listener) }
+  }
 
   constructor(private readonly db: AppDatabase, options: BackgroundManagerOptions = {}) {
+    this.builds = options.buildQueue ?? (process.env.OXESPACE_SERIAL_BUILDS === '1' ? new BackgroundBuildQueue() : undefined)
     this.emitOutput = options.emitOutput ?? (() => undefined)
-    this.emitUpdate = options.emitUpdate ?? (() => undefined)
+    this.emitUpdate = event => {
+      for (const listener of this.jobListeners) {
+        try { listener(event.job) } catch { /* observation must never interfere with the process */ }
+      }
+      options.emitUpdate?.(event)
+    }
     // Orphan cleanup is deferred to init() so the UPDATE doesn't run on the
     // critical boot path. background:list shows the prior state for a beat —
     // cosmetic and acceptable.
@@ -80,14 +99,103 @@ export class BackgroundManager {
   /** Deferred from the constructor: mark jobs left 'pending'/'running' by a
    *  previous run as failed. Called from the deferred startup hook. */
   init(): void {
+    if (this.initialized) return
     this.markOrphansAsFailed()
+    this.initialized = true
+  }
+
+  private resolveWorkspaceScope(workspaceId: string): {
+    rootPath: string | null
+    persistedWorkspaceId: string | null
+    workspaceIds: string[]
+  } {
+    const normalize = (value: string): string => canonicalPath(value)
+    if (workspaceId.startsWith('thread:')) {
+      const projectId = workspaceId.slice('thread:'.length)
+      let primaryRoot: string | null = null
+      const projectRoots = new Set<string>()
+      try {
+        const project = this.db.prepare('SELECT root_path FROM thread_projects WHERE id = ?').get(projectId) as { root_path: string } | undefined
+        if (project?.root_path) {
+          primaryRoot = project.root_path
+          projectRoots.add(normalize(project.root_path))
+        }
+        const contexts = this.db.prepare('SELECT root_path FROM thread_project_contexts WHERE project_id = ?').all(projectId) as Array<{ root_path: string }>
+        for (const ctx of contexts) {
+          if (ctx.root_path) {
+            if (!primaryRoot) primaryRoot = ctx.root_path
+            projectRoots.add(normalize(ctx.root_path))
+          }
+        }
+      } catch {
+        /* thread_projects may not exist in minimal unit schemas */
+      }
+      const matchedWorkspaceIds: string[] = []
+      if (projectRoots.size > 0) {
+        try {
+          const allWorkspaces = this.db.prepare('SELECT id, root_path FROM workspaces').all() as Array<{ id: string; root_path: string }>
+          for (const ws of allWorkspaces) {
+            if (ws.root_path && projectRoots.has(normalize(ws.root_path))) {
+              matchedWorkspaceIds.push(ws.id)
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      const workspaceIds = [...new Set([workspaceId, ...matchedWorkspaceIds])]
+      return {
+        rootPath: primaryRoot,
+        persistedWorkspaceId: matchedWorkspaceIds[0] ?? null,
+        workspaceIds
+      }
+    }
+
+    const ws = this.db.prepare('SELECT root_path FROM workspaces WHERE id = ?').get(workspaceId) as { root_path: string } | undefined
+    if (!ws) {
+      return { rootPath: null, persistedWorkspaceId: null, workspaceIds: [workspaceId] }
+    }
+    const wsCanon = normalize(ws.root_path)
+    const matchedThreadIds: string[] = []
+    try {
+      const projects = this.db.prepare('SELECT id, root_path FROM thread_projects').all() as Array<{ id: string; root_path: string }>
+      for (const project of projects) {
+        if (project.root_path && normalize(project.root_path) === wsCanon) {
+          matchedThreadIds.push(`thread:${project.id}`)
+        }
+      }
+      const contexts = this.db.prepare('SELECT project_id, root_path FROM thread_project_contexts').all() as Array<{ project_id: string; root_path: string }>
+      for (const ctx of contexts) {
+        if (ctx.root_path && normalize(ctx.root_path) === wsCanon) {
+          matchedThreadIds.push(`thread:${ctx.project_id}`)
+        }
+      }
+    } catch {
+      /* thread_projects may not exist in minimal unit schemas */
+    }
+    return {
+      rootPath: ws.root_path,
+      persistedWorkspaceId: workspaceId,
+      workspaceIds: [...new Set([workspaceId, ...matchedThreadIds])]
+    }
   }
 
   list(workspaceId: string): BackgroundJob[] {
+    const scope = this.resolveWorkspaceScope(workspaceId)
+    const placeholders = scope.workspaceIds.map(() => '?').join(', ')
     const rows = this.db
-      .prepare('SELECT * FROM background_jobs WHERE workspace_id = ? ORDER BY started_at DESC LIMIT 50')
-      .all(workspaceId) as JobRow[]
-    return rows.map(mapJobRow)
+      .prepare(`SELECT * FROM background_jobs WHERE workspace_id IN (${placeholders}) ORDER BY started_at DESC LIMIT 50`)
+      .all(...scope.workspaceIds) as JobRow[]
+    const mapped = rows.map(mapJobRow)
+    const seenIds = new Set(mapped.map(job => job.id))
+    const scopeSet = new Set(scope.workspaceIds)
+    for (const runtime of this.jobs.values()) {
+      if (!runtime.persisted && scopeSet.has(runtime.job.workspaceId) && !seenIds.has(runtime.job.id)) {
+        mapped.push(runtime.job)
+      }
+    }
+    mapped.sort((a, b) => b.startedAtMs - a.startedAtMs)
+    return mapped.slice(0, 50)
   }
 
   getOutput(jobId: string): BackgroundJobOutputChunk {
@@ -102,28 +210,47 @@ export class BackgroundManager {
     }
   }
 
-  start(input: StartBackgroundJobInput): BackgroundJob {
+  start(input: StartBackgroundJobInput, reviewed?: { root: string; cwd: string }): BackgroundJob {
+    if (this.closing) throw new Error('Background jobs are shutting down')
     if (input.confirmed !== true) {
       throw new Error('Background jobs require explicit user confirmation.')
     }
     const id = randomUUID()
-    const workspace = this.db.prepare('SELECT root_path FROM workspaces WHERE id = ?').get(input.workspaceId) as { root_path: string } | undefined
-    if (!workspace) throw new Error(`Workspace ${input.workspaceId} not found`)
-    const workspaceRoot = resolve(workspace.root_path)
+    const scope = this.resolveWorkspaceScope(input.workspaceId)
+    if (!scope.rootPath) throw new Error(`Workspace ${input.workspaceId} not found`)
+    const workspaceRoot = resolve(scope.rootPath)
     const requestedPaneRoot = input.paneRootPath ? resolve(input.paneRootPath) : null
     const cwd = requestedPaneRoot && existsSync(requestedPaneRoot) && isInsideOrEqual(requestedPaneRoot, workspaceRoot)
       ? requestedPaneRoot
       : workspaceRoot
+    // A reviewed command must never silently fall back to a different working directory.
+    if (reviewed && (realpathSync(workspaceRoot) !== reviewed.root || realpathSync(cwd) !== reviewed.cwd)) {
+      throw new Error('The approved workspace or working directory has changed.')
+    }
     const label = input.label?.trim() || deriveLabel(input.command)
     const startedAt = Date.now()
+    const persisted = scope.persistedWorkspaceId !== null
+    const storedWorkspaceId = scope.persistedWorkspaceId ?? input.workspaceId
 
-    this.db
-      .prepare('INSERT INTO background_jobs (id, workspace_id, label, command, cwd, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, input.workspaceId, label, input.command, cwd, 'pending', startedAt)
+    // An early /bg may beat the deferred init hook. Reconcile before inserting
+    // this session's first job so the hook cannot fail a live reservation.
+    this.init()
+    const queue = !reviewed && input.allowQueue === true && !input.workspaceId.startsWith('thread:') &&
+      isBatchBuild(input.command) ? this.builds : undefined
+    if (queue && (resolve(input.workspaceRootPath) !== workspaceRoot || (requestedPaneRoot && requestedPaneRoot !== cwd))) {
+      throw new Error('Workspace or working directory changed before queueing.')
+    }
+    const checkLocation = queue ? this.buildLocation(storedWorkspaceId, workspaceRoot, cwd) : undefined
+    queue?.checkCapacity()
+    if (persisted) {
+      this.db
+        .prepare('INSERT INTO background_jobs (id, workspace_id, label, command, cwd, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, storedWorkspaceId, label, input.command, cwd, 'pending', startedAt)
+    }
 
     const job: BackgroundJob = {
       id,
-      workspaceId: input.workspaceId,
+      workspaceId: storedWorkspaceId,
       label,
       command: input.command,
       cwd,
@@ -133,21 +260,10 @@ export class BackgroundManager {
       finishedAtMs: null
     }
 
-    let child: ChildProcessWithoutNullStreams | null
-    try {
-      child = spawn(input.command, [], {
-        cwd,
-        shell: true,
-        windowsHide: true
-      })
-    } catch (err) {
-      this.transitionJob(id, 'failed', null)
-      throw new Error(`Could not start background job: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
-    }
-
     const runtime: RuntimeJob = {
-      job: { ...job, status: 'running' },
-      process: child,
+      job,
+      persisted,
+      process: null,
       ringBuffer: [],
       ringBufferBytes: 0,
       totalLines: 0,
@@ -159,6 +275,71 @@ export class BackgroundManager {
       stderrDecoder: new StringDecoder('utf8')
     }
     this.jobs.set(id, runtime)
+    if (queue && checkLocation) {
+      const fail = (): void => {
+        this.transitionJob(id, 'failed', null)
+        this.pruneFinishedRuntimes()
+      }
+      queue.enqueue({
+        id, workspaceId: storedWorkspaceId, expire: fail,
+        launch: () => {
+          try {
+            if (this.closing || !checkLocation()) throw new Error('Build context changed')
+            this.launch(runtime)
+          } catch {
+            queue.release(id)
+            fail()
+          }
+        }
+      })
+      this.emitUpdate({ job })
+    } else {
+      try {
+        this.launch(runtime)
+      } catch (err) {
+        this.transitionJob(id, 'failed', null)
+        this.pruneFinishedRuntimes()
+        throw new Error(`Could not start background job: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
+      }
+    }
+    return runtime.job
+  }
+
+  private buildLocation(workspaceId: string, root: string, cwd: string): () => boolean {
+    const originalRoot = realpathSync(root)
+    const originalCwd = realpathSync(cwd)
+    const path = relative(originalRoot, originalCwd)
+    if (isAbsolute(path) || path === '..' || path.startsWith('..' + sep)) {
+      throw new Error('Queued build directory is outside the workspace.')
+    }
+    const valid = (): boolean => {
+      const row = this.db.prepare('SELECT root_path, access_ceiling FROM workspaces WHERE id = ?')
+        .get(workspaceId) as { root_path: string; access_ceiling: string | null } | undefined
+      return !!row && (row.access_ceiling ?? 'full-access') === 'full-access' &&
+        resolve(row.root_path) === root && realpathSync(root) === originalRoot && realpathSync(cwd) === originalCwd
+    }
+    if (!valid()) throw new Error('Workspace unavailable for queued builds.')
+    return valid
+  }
+
+  private launch(runtime: RuntimeJob): void {
+    const { job } = runtime
+    const { id, cwd } = job
+    const child = spawn(job.command, [], { cwd, shell: true, windowsHide: true })
+    runtime.process = child
+    child.once('close', () => {
+      runtime.process = null
+      this.builds?.release(id)
+    })
+    const pid = child.pid
+    if (pid) {
+      backgroundRoots.set(pid, { kind: 'job', rootPid: pid, jobId: id, workspaceId: job.workspaceId })
+      const release = (): void => {
+        if (backgroundRoots.get(pid)?.jobId === id) backgroundRoots.delete(pid)
+      }
+      child.once('exit', release)
+      child.once('close', release)
+    }
 
     this.transitionJob(id, 'running', null)
 
@@ -187,6 +368,7 @@ export class BackgroundManager {
     child.stdout.on('data', (chunk: Buffer) => handleText('stdoutPending', runtime.stdoutDecoder.write(chunk)))
     child.stderr.on('data', (chunk: Buffer) => handleText('stderrPending', runtime.stderrDecoder.write(chunk)))
     child.on('error', (err) => {
+      if (runtime.job.status === 'killed') return
       const errLine = `[error] ${err.message}`
       emitLine(errLine)
       this.transitionJob(id, 'failed', null)
@@ -206,13 +388,17 @@ export class BackgroundManager {
       this.transitionJob(id, status, code)
       this.pruneFinishedRuntimes()
     })
-
-    return runtime.job
   }
 
   stop(jobId: string): void {
     const runtime = this.jobs.get(jobId)
-    if (!runtime || !runtime.process) return
+    if (runtime?.job.status === 'pending') {
+      this.builds?.cancel(jobId)
+      this.transitionJob(jobId, 'killed', null)
+      this.pruneFinishedRuntimes()
+      return
+    }
+    if (!runtime?.process || runtime.job.status !== 'running') return
     // A job runs through a shell (`npm run dev`): end what it started too, then the shell itself (BE-M-08).
     // Only a live child: a pid that already exited may belong to someone else by now.
     const child = runtime.process
@@ -235,22 +421,33 @@ export class BackgroundManager {
     this.db.prepare('DELETE FROM background_jobs WHERE id = ?').run(jobId)
   }
 
+  private closing = false
+
+  shutdown(): void {
+    if (this.closing) return
+    this.closing = true
+    this.stopAll()
+  }
+
   stopAll(): void {
     for (const id of this.jobs.keys()) this.stop(id)
   }
 
   stopWorkspace(workspaceId: string): void {
+    const scope = new Set(this.resolveWorkspaceScope(workspaceId).workspaceIds)
     for (const [id, runtime] of this.jobs) {
-      if (runtime.job.workspaceId === workspaceId) this.stop(id)
+      if (scope.has(runtime.job.workspaceId)) this.stop(id)
     }
   }
 
   private transitionJob(id: string, status: BackgroundJobStatus, exitCode: number | null): void {
     const finishedAt = status === 'running' ? null : Date.now()
-    this.db
-      .prepare('UPDATE background_jobs SET status = ?, exit_code = ?, finished_at = ? WHERE id = ?')
-      .run(status, exitCode, finishedAt, id)
     const runtime = this.jobs.get(id)
+    if (!runtime || runtime.persisted) {
+      this.db
+        .prepare('UPDATE background_jobs SET status = ?, exit_code = ?, finished_at = ? WHERE id = ?')
+        .run(status, exitCode, finishedAt, id)
+    }
     if (runtime) {
       runtime.job = { ...runtime.job, status, exitCode, finishedAtMs: finishedAt }
       this.emitUpdate({ job: runtime.job })
@@ -274,6 +471,17 @@ export class BackgroundManager {
       .prepare("UPDATE background_jobs SET status = 'failed', finished_at = ? WHERE status IN ('pending', 'running')")
       .run(Date.now())
   }
+}
+
+function canonicalPath(value: string): string {
+  let resolved = resolve(value)
+  try {
+    if (existsSync(resolved)) resolved = realpathSync.native(resolved)
+  } catch {
+    /* keep resolved path when filesystem lookup fails */
+  }
+  const unified = resolved.replace(/\\/g, '/').replace(/\/+$/, '')
+  return process.platform === 'win32' ? unified.toLowerCase() : unified
 }
 
 function isInsideOrEqual(candidate: string, root: string): boolean {

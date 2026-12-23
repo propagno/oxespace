@@ -26,6 +26,7 @@ const ALLOWED_WORKFLOWS = new Set([
   'merge-train.yml',
   'nightly.yml',
   'release.yml',
+  'validation.yml',
   'visual.yml'
 ])
 
@@ -106,6 +107,48 @@ describe('OXE-434: GitHub Actions workflow & composite action governance', () =>
     for (const ghost of ['perf-bisect.yml', 'perf-probe.yml', 'oxe398-timing.yml', 'pty-rust-poc.yml', 'remote-verify.yml', 'fe-r12-skills-shots.yml', 'trace-docpreview.yml']) {
       expect(FORBIDDEN_WORKFLOW_PATTERN.test(ghost), ghost).toBe(true)
     }
+  })
+
+  it('checks the exact Rust candidate before running local code', () => {
+    const rust = loadWorkflow('nightly.yml').jobs?.['rust-qualification']
+    expect(rust).toMatchObject({
+      defaults: { run: { shell: 'bash' } },
+      env: { QUALIFICATION_SHA: '${{ inputs.rust_candidate_sha || github.sha }}', MODE: "${{ inputs.rust_mode || 'full' }}" }
+    })
+    const [checkout, verify] = rust?.steps ?? []
+    expect(checkout?.uses).toMatch(/^actions\/checkout@/)
+    expect(checkout).toMatchObject({ with: { 'persist-credentials': false, 'fetch-depth': 0 } })
+    expect(verify?.run).toContain('[[ "$QUALIFICATION_SHA" =~ ^[0-9a-f]{40}$ ]]')
+    expect(verify?.run).toContain('[[ "$MODE" == full || "$MODE" == stress ]]')
+    expect(verify?.run).toContain('git rev-parse --verify refs/remotes/origin/integration/stable-1619')
+    expect(verify?.run).toContain('[[ "$QUALIFICATION_SHA" == "$candidate" ]]')
+    expect(verify?.run).toContain('[[ "$(git rev-parse HEAD)" == "$QUALIFICATION_SHA" ]]')
+    expect(verify).not.toHaveProperty('continue-on-error')
+    expect(verify).not.toHaveProperty('if')
+  })
+
+  it('runs turn integrity and projection checks in every Rust mode', () => {
+    const steps = loadWorkflow('nightly.yml').jobs?.['rust-qualification']?.steps ?? []
+    const turns = steps.find(step => step.run?.includes('reports/turns.log'))
+    expect(turns).toMatchObject({ env: { OXE_STREAM_PROJECTION_BENCH: '1' } })
+    expect(turns).not.toHaveProperty('if')
+    expect(turns).not.toHaveProperty('continue-on-error')
+    expect(turns?.run).toContain('npx --no-install vitest run --maxWorkers=1')
+    expect(turns?.run?.match(/tests\/[^\s]+\.tsx?/g)).toEqual([
+      'tests/integration/project-brief.test.ts',
+      'tests/unit/thread-turn-git-baseline.test.ts',
+      'tests/unit/rust-chat.test.ts',
+      'tests/unit/diagnostics/resource-monitor-scoped.test.ts',
+      'tests/unit/chat-launch-timing.test.ts',
+      'tests/integration/search-native-admission.test.ts',
+      'tests/integration/thread-send-origin.native.test.ts',
+      'tests/integration/mcp-thread-handoff.test.ts',
+      'tests/integration/thread-faults.test.ts',
+      'tests/unit/thread-turn-finalize-and-queue.test.ts',
+      'tests/acceptance/f6/a21-steer-queued.native.test.ts',
+      'tests/unit/thread-stream-projection.test.ts',
+      'tests/unit/thread-markdown-streaming-shift.test.tsx'
+    ])
   })
 
   it('ships all expected composite actions with explicit shells on every run step', () => {
@@ -232,6 +275,23 @@ describe('OXE-434: GitHub Actions workflow & composite action governance', () =>
     const visual = loadWorkflow('visual.yml')
     expect((visual.jobs?.compare as { permissions?: Record<string, string> })?.permissions).toEqual({ contents: 'read' })
 
+    const rust = nightly.jobs?.['rust-qualification'] as Job & { if: string; strategy: { matrix: { include: unknown[] } } }
+    expect(nightly.permissions).toEqual({ contents: 'read' })
+    expect(rust).not.toHaveProperty('environment')
+    expect(rust).not.toHaveProperty('permissions')
+    const runner = readFileSync(join(ROOT, 'scripts', 'qualify-native-runner.sh'), 'utf8')
+    expect(runner).toContain(`GITHUB_WORKFLOW:-}" == '${nightly.name}'`)
+    expect(runner).toContain('GITHUB_JOB:-}" == \'rust-qualification\'')
+    expect(runner).toContain('GITHUB_REPOSITORY:-}" == \'propagno/oxespace\'')
+    expect(runner).toContain('GITHUB_ACTOR:-}" == \'propagno\'')
+    expect(runner).toContain('GITHUB_TRIGGERING_ACTOR:-}" == \'propagno\'')
+    expect(runner).toContain('"$(git rev-parse HEAD)" == "$QUALIFICATION_SHA"')
+    expect(rust.strategy.matrix.include).toHaveLength(5)
+    expect(rust.if.split(' && ')).toEqual([
+      "github.event_name == 'workflow_dispatch'", "inputs.suite == 'rust'", "github.ref == 'refs/heads/main'",
+      "github.repository == 'propagno/oxespace'", "github.actor == 'propagno'", "github.triggering_actor == 'propagno'"
+    ])
+
     // manual-ops.yml stays within GitHub's 10-input workflow_dispatch limit.
     const manualOps = loadWorkflow('manual-ops.yml')
     const manualInputs = (manualOps.on?.workflow_dispatch as { inputs?: Record<string, unknown> } | undefined)?.inputs ?? {}
@@ -243,6 +303,28 @@ describe('OXE-434: GitHub Actions workflow & composite action governance', () =>
 
     const vitestConfig = readFileSync(join(ROOT, 'vitest.config.ts'), 'utf8')
     expect(vitestConfig).toMatch(/retry:\s*process\.env\.CI\s*\?\s*1\s*:\s*0/)
+  })
+
+  it('requires packaging for native builders, verification and their tests', () => {
+    const run = loadWorkflow('ci.yml').jobs?.changes?.steps?.find(step => step.run?.includes('packaging=false'))?.run
+    const pattern = run?.match(/grep -Eq '([^']+)' <<<"\$files"; then packaging=true/)?.[1]
+    if (!pattern) throw new Error('Missing packaging classifier')
+    const packaging = new RegExp(pattern)
+    for (const path of [
+      'scripts/build-rust-daemon.mjs', 'scripts/build-chat-node.mjs', 'scripts/verify-packaged-native.cjs',
+      'tests/unit/packaged-native.test.ts', 'tests/unit/package-files.test.ts', 'tests/unit/checkpoint-counts.test.ts',
+      'tests/integration/rust-pty-daemon.test.ts', 'tests/helpers/checkpoint-counts.ts'
+    ]) expect(path).toMatch(packaging)
+    for (const path of ['scripts/build-chat-node.mjs.bak', 'docs/packaging.md']) expect(path).not.toMatch(packaging)
+  })
+
+  it.each(['win', 'linux'])('builds native artifacts only for manual install-over builds on %s', platform => {
+    const script = platform === 'win' ? 'install-over-win.ps1' : 'install-over-linux.sh'
+    const source = readFileSync(join(ROOT, 'scripts', 'ci', script), 'utf8')
+    expect(source).toMatch(/npm run build\s+npm run build:rust-daemon\s+npm run fix:native\s+npm run verify:native\s+npx electron-builder/)
+    const steps = loadWorkflow('manual-ops.yml').jobs?.['install-over-' + platform]?.steps
+    const builds = steps?.filter(step => step.run?.includes(script) && step.run.includes('build-candidate'))
+    expect(builds).toEqual([expect.objectContaining({ if: '!inputs.release_payload' })])
   })
 
   it('keeps ci.yml slimmed on composite actions with workflow_call, fast-gate, single build/OS, e2e-impacted, and 8W/4L shards', () => {
@@ -278,10 +360,10 @@ describe('OXE-434: GitHub Actions workflow & composite action governance', () =>
     expect(linShards).toHaveLength(4)
     expect(linShards.every(entry => entry.total === 4)).toBe(true)
 
-    // OXE-474: unit-shard uses shallow checkout + explicit v1.3.3 tag fetch so upgrade-rehearsal.native.test.ts never skips.
+    // OXE-474: unit-shard uses shallow checkout + explicit previous stable tag fetch so upgrade-rehearsal.native.test.ts never skips.
     const unitCheckout = (ci.jobs?.['unit-shard']?.steps?.[0] as { with?: { 'fetch-depth'?: unknown } } | undefined)?.with
     expect(Number(unitCheckout?.['fetch-depth'])).toBe(1)
-    expect((ci.jobs?.['unit-shard']?.steps ?? []).some(step => step.run?.includes('refs/tags/v1.3.3:refs/tags/v1.3.3'))).toBe(true)
+    expect((ci.jobs?.['unit-shard']?.steps ?? []).some(step => step.run?.includes('refs/tags/$STABLE:refs/tags/$STABLE'))).toBe(true)
 
     const e2eShards = (ci.jobs?.e2e as { strategy?: { matrix?: { shard?: number[] } } })?.strategy?.matrix?.shard ?? []
     expect(e2eShards).toEqual([1, 2, 3, 4])

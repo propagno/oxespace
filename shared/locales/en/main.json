@@ -34,6 +34,8 @@
         "fill": "Allow the agent to type into a field in the Browser?",
         "navigate": "Allow the agent to open another page in the Browser?",
         "scroll": "Allow the agent to scroll in the Browser?",
+        "pressKey": "Allow the agent to press a key in the Browser?",
+        "uploadFile": "Allow the agent to upload a workspace file in the Browser?",
         "other": "Allow the agent to {{action}} in the Browser?"
       },
       "actionDetail": "Page: {{page}}\nTarget: {{target}}\nThis may change real system data. Text values are not recorded in the operation history."
@@ -43,7 +45,26 @@
     "delegation": {
       "requester": {
         "live": "The conversation that delegated this task is still running; only it can control the task."
-      }
+      },
+      "branchNameRequired": "Enter a branch name.",
+      "invalidBranchRef": "“{{branch}}” is not a valid Git branch name.",
+      "unknownBranchPlaceholder": "Unknown branch template placeholder “{{placeholder}}”. Supported placeholders: reference, slug, shortId, date.",
+      "branchReferenceRequired": "This branch template requires a work item reference.",
+      "branchAlreadyCheckedOut": "Branch “{{branch}}” is already checked out at {{path}}.",
+      "destinationMustBeIsolated": "Choose an isolated worktree separate from the origin and main checkout.",
+      "worktreeUnavailable": "The destination worktree is locked or unavailable.",
+      "worktreeHasLocalChanges": "The destination worktree has uncommitted changes. Inspect it before reusing it.",
+      "branchNotFound": "Branch “{{branch}}” was not found in this repository.",
+      "branchAlreadyExists": "Branch “{{branch}}” already exists. Choose another name or use the existing branch.",
+      "sameProjectNoRoute": "Same-project delegation does not require a cross-project route.",
+      "crossProjectConsentRequired": "Authorize the destination repository and evidence sharing in Workspace settings first.",
+      "enableSettingsFirst": "Enable Agent delegation in both source and destination Workspace settings first.",
+      "previewExpired": "This checkout preview expired. Preview the branch and worktree again.",
+      "previewChanged": "The repository changed since this checkout was previewed. Preview it again.",
+      "branchOwnedByDelegation": "Branch “{{branch}}” is already owned by an active delegation. Open the existing task instead.",
+      "conversationStopped": "The delegated conversation stopped. Open it to inspect the error or resume its exact session.",
+      "appRestarted": "Application restarted. Inspect the preserved worktree before retrying.",
+      "operationUnconfirmed": "OXESpace restarted before the operation result was confirmed."
     },
     "mcp": {
       "quarantine": {
@@ -65,7 +86,7 @@
         "untrusted": "Not trusted yet. Review its command and trust it before testing."
       },
       "toolGroups": {
-        "unknownProject": "This folder is not a project OXESpace knows. Open it as a workspace or add it to OxeChat first.",
+        "unknownProject": "This folder is not a project OXESpace knows. Open it as a workspace or add it to Chat first.",
         "invalidYaml": "This project’s oxe.yaml is not valid YAML. Fix it by hand, then try again.",
         "notMapping": "This project’s oxe.yaml is not a list of settings. Fix it by hand, then try again.",
         "inlineThread": "thread is written on one line in oxe.yaml. Set the tool groups under thread.tools by hand.",
@@ -145,7 +166,7 @@
         "unknownWorkspace": "This workspace no longer exists."
       },
       "agent": {
-        "scriptUnsupported": "Choose the agent's own executable in Agent Settings: OxeChat does not start agents through .cmd, .ps1 or .bat scripts.",
+        "scriptUnsupported": "Choose the agent's own executable in Agent Settings: Chat does not start agents through .cmd, .ps1 or .bat scripts.",
         "nativeMissing": "The installed Codex is missing its native executable (codex.exe). Reinstall Codex, or choose codex.exe in Agent Settings."
       },
       "restore": {}
@@ -197,7 +218,8 @@
       },
       "pairing": {
         "failed": "$t(remotePairingFailure.{{reason}})",
-        "limit": "This computer already has {{max}} paired devices. Remove one before pairing another."
+        "limit": "This computer already has {{max}} paired devices. Remove one before pairing another.",
+        "noVpn": "Not reachable over a VPN yet. Turn on the VPN option and check that the VPN is connected."
       },
       "gateway": {
         "offline": "Turn on the connection before pairing a phone."
@@ -317,7 +339,7 @@
       "test": {
         "connected": "Connected"
       },
-      "startFailed": "OxeQuery did not start: {{reason}}",
+      "startFailed": "Query did not start: {{reason}}",
       "sql": {
         "copyProgram": "COPY … PROGRAM runs a shell command on the database server.",
         "doBlock": "DO runs code in the database; its effect is not known before it runs.",
@@ -346,7 +368,7 @@
     "approvals": {
       "title": {
         "agent": "Request from an agent",
-        "oxequery": "OxeQuery · request from an agent",
+        "oxequery": "Query · request from an agent",
         "previewAutomation": "Agent browser action",
         "crash": "OXESpace hit an unexpected error",
         "policyChange": "The project's rules changed outside OXESpace",
@@ -367,6 +389,8 @@
           "fill": "Wants to type into a field in the Browser",
           "navigate": "Wants to open another page in the Browser",
           "scroll": "Wants to scroll in the Browser",
+          "pressKey": "Wants to press a key in the Browser",
+          "uploadFile": "Wants to upload a workspace file in the Browser",
           "other": "Wants to {{action}} in the Browser"
         },
         "crash": "The app keeps running, but its state is no longer certain. Restart it to be safe.",
@@ -396,6 +420,7 @@
         "allowOnce": "Allow once",
         "allowSessionReads": "Allow reads on this connection for this run",
         "allowSessionWorkspaceReads": "Allow reads from this workspace for this session",
+        "allowOriginSession": "Allow on {{origin}} this session",
         "closeTab": "Close tab",
         "restart": "Restart",
         "keepWorking": "Keep working",
@@ -593,8 +618,8 @@
         "busy": "The local database was busy and a write had to wait."
       },
       "oxequery": {
-        "timeout": "An OxeQuery request ran out of time.",
-        "restartDeferred": "The OxeQuery worker stopped answering. Its restart waits for an open transaction or a running command."
+        "timeout": "A Query request ran out of time.",
+        "restartDeferred": "The Query worker stopped answering. Its restart waits for an open transaction or a running command."
       },
       "updater": {
         "failed": "An update could not be checked or installed."

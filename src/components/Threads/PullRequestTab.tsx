@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactElement } from 'react'
+import { GitMerge, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Badge, Button, copyText, TextArea, TextField, toast } from '../../ui'
+import { Badge, Button, ConfirmDialog, copyText, SegmentedControl, TextArea, TextField, toast } from '../../ui'
 import { Skeleton } from '../../ui/Display'
 import { Checkbox } from '../../ui/Field'
 import type { PullRequestInfo, PullRequestState } from '../../../shared/types/pull-request'
+import { GitHubReviewComposer, type InlineReviewThread } from '../GitHub/GitHubReviewComposer'
+import type { MergeStrategy } from '../GitHub/GitHubPrDetail'
 import {
   appendOnce, checkStateKey, checkTally, INSTALL_URL, LOGIN_COMMAND, prNumberLabel, prStateKey, splitDuration, summaryLines, VOTE_KEY, workItemLabel,
   type AgentSummary, type PrProvider, type SummaryLine
@@ -143,12 +146,39 @@ function PullRequestForm({ rootPath, branch, description, onOpened }: { rootPath
 
 function PullRequestCard({ provider, pr, onSend }: { provider: PrProvider; pr: PullRequestInfo; onSend?: (text: string) => void }): ReactElement {
   const { t } = useTranslation('thread')
+  const [strategy, setStrategy] = useState<MergeStrategy>('squash')
+  const [confirmMerge, setConfirmMerge] = useState(false)
+  const [threads, setThreads] = useState<InlineReviewThread[]>(() =>
+    pr.reviewers
+      .filter(r => r.vote === 'changes-requested' || r.vote === 'commented' || r.vote === 'approved-with-suggestions')
+      .map((reviewer, index) => ({
+        id: `rev-${index}`,
+        author: reviewer.name,
+        body: t(`prTab.vote.${VOTE_KEY[reviewer.vote]}`),
+        resolved: false,
+        replies: []
+      }))
+  )
   const tally = checkTally(pr.checks)
+  const failedChecks = pr.checks.filter(check => check.state === 'fail').length
   const duration = (seconds: number): string => {
     const parts = splitDuration(seconds)
     return parts.minutes ? t('prTab.duration.minutes', parts) : t('prTab.duration.seconds', parts)
   }
   const number = prNumberLabel(provider, pr.number)
+  const strategyLabel = t(`prTab.assistedMerge.${strategy}`)
+  const canMerge = prStateKey(provider, pr) === 'open'
+
+  const executeAssistedMerge = (): void => {
+    setConfirmMerge(false)
+    if (onSend) {
+      onSend(t('prTab.assistedMerge.prompt', { strategy: strategyLabel, number, head: pr.head, base: pr.base }))
+    } else {
+      openLink(pr.url, 'github')
+    }
+    toast({ intent: 'success', title: t('prTab.assistedMerge.dispatched', { strategy: strategyLabel, number }) })
+  }
+
   return (
     <>
       <section className="pr-tab-section">
@@ -165,10 +195,46 @@ function PullRequestCard({ provider, pr, onSend }: { provider: PrProvider; pr: P
         <div className="pr-tab-actions">
           <Button size="sm" onClick={() => openLink(pr.url, 'github')}>{t(`prTab.open.${provider}`)}</Button>
           <Button size="sm" disabled={!onSend} onClick={() => onSend?.(t('prTab.addressPrompt', { number }))}>{t('prTab.address')}</Button>
-          <span className="pr-tab-merge" title={t(`prTab.mergeTooltip.${provider}`)}>
-            <Button size="sm" variant="primary" disabled>{t(`prTab.merge.${provider}`)}</Button>
-          </span>
         </div>
+        {canMerge && (
+          <div className="pr-assisted-merge-bar" data-testid="pr-assisted-merge-bar">
+            <div className="pr-assisted-merge-head">
+              <ShieldCheck size={14} aria-hidden="true" />
+              <strong>{t('prTab.assistedMerge.title')}</strong>
+              <Badge intent={failedChecks > 0 ? 'danger' : tally.total > 0 && tally.passed === tally.total ? 'success' : 'neutral'}>
+                {failedChecks > 0
+                  ? t('prTab.assistedMerge.checksFailing', { failed: failedChecks })
+                  : tally.total > 0
+                    ? t('prTab.assistedMerge.checksSummary', tally)
+                    : t('prTab.assistedMerge.checksPending')}
+              </Badge>
+            </div>
+            <div className="pr-assisted-merge-controls">
+              <SegmentedControl<MergeStrategy>
+                label={t('prTab.assistedMerge.strategy')}
+                value={strategy}
+                onChange={setStrategy}
+                options={[
+                  { value: 'merge', label: t('prTab.assistedMerge.merge') },
+                  { value: 'squash', label: t('prTab.assistedMerge.squash') },
+                  { value: 'rebase', label: t('prTab.assistedMerge.rebase') }
+                ]}
+              />
+              <Button size="sm" variant="primary" icon={<GitMerge size={14} aria-hidden="true" />} data-testid="pr-assisted-merge-btn" onClick={() => setConfirmMerge(true)}>
+                {strategyLabel}
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+      <section className="pr-tab-section">
+        <h3 className="pr-tab-heading">{t('prTab.threads.title')}</h3>
+        <GitHubReviewComposer
+          threads={threads}
+          onReply={(threadId, body) => setThreads(prev => prev.map(item => item.id === threadId ? { ...item, replies: [...item.replies, { id: `${Date.now()}`, author: 'You', body }] } : item))}
+          onToggleResolve={threadId => setThreads(prev => prev.map(item => item.id === threadId ? { ...item, resolved: !item.resolved } : item))}
+          onAddThread={body => setThreads(prev => [...prev, { id: `t-${Date.now()}`, author: 'You', body, resolved: false, replies: [] }])}
+        />
       </section>
       <section className="pr-tab-section">
         <h3 className="pr-tab-heading">{t(`prTab.checks.${provider}`)}</h3>
@@ -190,6 +256,16 @@ function PullRequestCard({ provider, pr, onSend }: { provider: PrProvider; pr: P
           </li>)}
         </ul>}
       </section>
+      {confirmMerge && (
+        <ConfirmDialog
+          testId="pr-confirm-assisted-merge"
+          title={t('prTab.assistedMerge.confirmTitle', { strategy: strategyLabel, number })}
+          description={t('prTab.assistedMerge.confirmDetail', { strategy: strategyLabel, head: pr.head, base: pr.base })}
+          confirmLabel={t('prTab.assistedMerge.confirmAction', { strategy: strategyLabel })}
+          onConfirm={executeAssistedMerge}
+          onCancel={() => setConfirmMerge(false)}
+        />
+      )}
     </>
   )
 }

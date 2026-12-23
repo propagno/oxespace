@@ -156,12 +156,12 @@ describe('PQ-07·5 · semantic text in -fg tokens, no --ov-3, one environment pi
     expect(usesTok(css(badge, 'color'), 'intent-warning-fg')).toBe(true)
   })
 
-  test('[css] the warning line pairs --intent-warning-fg with --intent-warning-bg and --intent-warning-border', () => {
+  test('[css] the warning line uses Calm UI: --intent-warning-fg on --surface-raised with a 3px --intent-warning-solid bar', () => {
     const warning = document.createElement('p'); warning.className = 'oq-warning'
     const scope = document.createElement('div'); scope.className = 'oq-scope'; scope.append(warning); document.body.append(scope)
     expect(usesTok(css(warning, 'color'), 'intent-warning-fg')).toBe(true)
-    expect(usesTok(css(warning, 'background') ?? css(warning, 'background-color'), 'intent-warning-bg')).toBe(true)
-    expect(css(warning, 'border') ?? css(warning, 'border-color') ?? '').toMatch(new RegExp(`var\\(--intent-warning-border\\)`))
+    expect(usesTok(css(warning, 'background') ?? css(warning, 'background-color'), 'surface-raised')).toBe(true)
+    expect(css(warning, 'border-left') ?? '').toMatch(/3px solid var\(--intent-warning-solid\)/)
     scope.remove()
   })
 

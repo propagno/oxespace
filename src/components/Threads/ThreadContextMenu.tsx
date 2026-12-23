@@ -54,9 +54,11 @@ export function ThreadContextMenu({ onQuote }: { onQuote: (text: string) => void
       else if (selected && mouse.target.closest('.thread-timeline')) target = { kind: 'selection', text: selected }
       else if (message) {
         const actions = message.querySelectorAll<HTMLButtonElement>('.thread-message-actions button')
+        const copyBtn = message.querySelector<HTMLButtonElement>('.thread-message-actions button[data-action="copy"]') ?? actions[1] ?? null
+        const quoteBtn = message.querySelector<HTMLButtonElement>('.thread-message-actions button[data-action="quote"]') ?? (actions[0]?.dataset.action ? null : actions[0] ?? null)
         const body = message.querySelector<HTMLElement>('.thread-markdown, .thread-long-prompt-preview') ?? message
         const text = (body.innerText ?? body.textContent ?? '').trim()
-        if (text) target = { kind: 'message', text, quote: actions[0] ?? null, copy: actions[1] ?? null }
+        if (text) target = { kind: 'message', text, quote: quoteBtn, copy: copyBtn }
       }
       if (!target) return
       mouse.preventDefault()

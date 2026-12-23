@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronRight, Copy, Database, Download, FolderOpen, Pencil, Plus, Search, Star, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, Database, Download, FolderOpen, MoreHorizontal, Pencil, Plus, Search, Star, Trash2, Upload } from 'lucide-react'
 import type { OxeQueryConnection } from '../../../shared/types/oxequery'
 import { errorMessage, oq } from './client'
 import { organize } from './connection-list-model'
 import { useOxeQueryStore } from './oxequery.store'
 import { copyText } from './catalog'
-import { AnchoredMenu, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, SidebarFilter, SidebarGroup, SidebarRow, SidebarSection, type MenuEntry } from '../../ui'
+import { AnchoredMenu, Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, Menu, SidebarFilter, SidebarGroup, SidebarRow, SidebarSection, type MenuEntry } from '../../ui'
 import { exportConnections, importConnections } from './connection-transfer'
 
 /** The saved connections: favorites, recent, groups, search, and the actions on one connection. */
@@ -80,17 +80,7 @@ export function ConnectionList({ activeTab }: { activeTab: string }): ReactEleme
           </span>}
           onSelect={() => store().openConnection(connection)}
           actions={<>
-            {!connection.ephemeral && <>
-              <IconButton
-                size="sm"
-                className={connection.favorite ? 'oq-fav-on' : undefined}
-                aria-pressed={connection.favorite}
-                label={t(connection.favorite ? 'connections.unfavorite' : 'connections.favorite', { name: connection.name })}
-                title={t(connection.favorite ? 'connections.removeFavorite' : 'connections.addFavorite')}
-                data-on={connection.favorite || undefined}
-                icon={<Star size={12} aria-hidden="true" />}
-                onClick={() => void run(() => oq('connections.update', { id: connection.id, favorite: !connection.favorite }))}
-              />
+            {!connection.ephemeral && (
               <IconButton
                 size="sm"
                 label={t('connections.editNamed', { name: connection.name })}
@@ -98,20 +88,26 @@ export function ConnectionList({ activeTab }: { activeTab: string }): ReactEleme
                 icon={<Pencil size={12} aria-hidden="true" />}
                 onClick={() => store().openDialog(connection)}
               />
-              <IconButton
-                size="sm"
-                label={t('connections.duplicateNamed', { name: connection.name })}
-                title={t('connections.duplicate')}
-                icon={<Copy size={12} aria-hidden="true" />}
-                onClick={() => void run(() => oq('connections.duplicate', { id: connection.id }))}
-              />
-            </>}
-            <IconButton
-              size="sm"
-              label={t(connection.ephemeral ? 'connections.closeNamed' : 'connections.deleteNamed', { name: connection.name })}
-              title={t(connection.ephemeral ? 'common.close' : 'common.delete')}
-              icon={<Trash2 size={12} aria-hidden="true" />}
-              onClick={() => connection.ephemeral ? void remove(connection.id) : setPendingDelete({ id: connection.id, name: connection.name, ephemeral: false })}
+            )}
+            <Menu
+              label={t('contextMenu.connectionLabel', { name: connection.name })}
+              align="end"
+              items={[
+                ...(!connection.ephemeral ? [{
+                  label: t(connection.favorite ? 'connections.removeFavorite' : 'connections.addFavorite'),
+                  icon: <Star size={14} aria-hidden="true" />,
+                  onSelect: () => { void run(() => oq('connections.update', { id: connection.id, favorite: !connection.favorite })) }
+                }] : []),
+                ...connectionMenuItems(connection)
+              ]}
+              trigger={
+                <IconButton
+                  size="sm"
+                  label={t('contextMenu.connectionLabel', { name: connection.name })}
+                  title={t('contextMenu.connectionLabel', { name: connection.name })}
+                  icon={<MoreHorizontal size={13} aria-hidden="true" />}
+                />
+              }
             />
           </>}
         />
@@ -147,7 +143,7 @@ export function ConnectionList({ activeTab }: { activeTab: string }): ReactEleme
     {pendingDelete && <ConfirmDialog danger title={t('connections.deleteTitle', { name: pendingDelete.name })} confirmLabel={t('common.delete')} cancelLabel={t('common.cancel')}
       description={t('connections.deleteDescription')}
       onCancel={() => setPendingDelete(null)} onConfirm={() => void remove(pendingDelete.id)} />}
-    {connections.length === 0 && !connectionsError && <EmptyState compact title={t('connections.emptyTitle')} actions={<Button size="sm" onClick={() => store().openDialog(null)}>{t('connections.new')}</Button>}>{t('connections.emptyText')}</EmptyState>}
+    {connections.length === 0 && !connectionsError && <EmptyState compact title={<span className="oq-title-with-hint"><span>{t('connections.emptyTitle')}</span><InfoHint content={t('connections.emptyText')} /></span>} actions={<Button size="sm" onClick={() => store().openDialog(null)}>{t('connections.new')}</Button>} />}
     {search.trim() && sections.length === 0 && <p className="oq-muted" role="status">{t('common.noMatch', { text: search.trim() })}</p>}
     {sections.map(section => {
       const headed = sections.length > 1 || section.id === 'results' || section.id.startsWith('group:')

@@ -19,12 +19,12 @@ const toolsFile = join(root, 'tools.json')
 const tool = (name: string, description = 'does it'): McpToolDescriptor => ({ name, description, inputSchema: { type: 'object' } })
 const say = (...tools: McpToolDescriptor[]) => writeFileSync(toolsFile, JSON.stringify(tools))
 
-function setup() {
+function setup(fetchImpl?: import('../../electron/main/services/mcp-http-transport').McpFetch) {
   const db = openInMemoryDatabase()
   const profile = (db.prepare('SELECT id FROM shell_profiles LIMIT 1').get() as { id: string }).id
   db.prepare("INSERT INTO workspaces (id, name, root_path, layout, default_shell_profile_id) VALUES ('ws', 'ws', ?, '{}', ?)").run(root, profile)
   const events: McpServerHealthEvent[] = []
-  const manager = new McpManager(db, { emitHealth: event => events.push(event) })
+  const manager = new McpManager(db, { fetchImpl, emitHealth: event => events.push(event) })
   const add = (trusted = true, name = 'fake') => manager.create({
     workspaceId: 'ws', name, transport: 'stdio', trusted, enabled: true,
     config: { transport: 'stdio', command: process.execPath, args: [SERVER], env: { FAKE_MCP_TOOLS: toolsFile } }
@@ -212,8 +212,139 @@ describe('the agent\'s view', () => {
     expect(existsSync(join(root, '.mcp.json'))).toBe(true)
     const start = APP_MANAGE_TOOLS.find(entry => entry.descriptor.name === 'oxespace_mcp_servers_change')!
     const ctx = { workspaceId: 'ws', app: { mcpServers: manager }, executionId: 'e', executionToken: 't', executions: { authenticate: () => ({ id: 'e', owner: { kind: 'pane', id: 'p' }, workspaceId: 'ws', canonicalRoot: root, cwd: root }) }, workspaceServ: { get: () => ({ id: 'ws', rootPath: root, name: 'ws', isActive: true, panes: [] }), list: () => [] } }
-    const reply = JSON.parse((await start.handler({ action: 'start', serverId: server.id }, ctx as never)).content[0].text) as { ok: boolean; code?: string; error?: string }
+    const block = (await start.handler({ action: 'start', serverId: server.id }, ctx as never)).content[0]
+    if (block.type !== 'text') throw new Error('Expected a structured refusal in the text result')
+    const reply = JSON.parse(block.text) as { ok: boolean; code?: string; error?: string }
     expect(reply.ok).toBe(false)
     expect(JSON.stringify(reply)).toMatch(/quarantined|untrusted|approval/i)
+  }, 30_000)
+})
+
+describe('on-demand MCP sessions', () => {
+  test('coalesces concurrent checks on a warm runtime and checks again after completion', async () => {
+    const { db, manager, add } = setup()
+    try {
+      const { id } = add()
+      await manager.start(id)
+      const list = vi.spyOn(manager as unknown as { listTools: () => Promise<McpToolDescriptor[]> }, 'listTools')
+      const checks = await Promise.all(Array.from({ length: 8 }, () => manager.test(id)))
+      expect(checks.every(check => check.health === 'healthy')).toBe(true)
+      expect(list).toHaveBeenCalledOnce()
+      await manager.test(id)
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally { manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('identical server configs never share a probe across registered IDs', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const left = add(true, 'left')
+      const right = add(true, 'right')
+      const tests = await Promise.all([manager.test(left.id), manager.test(right.id)])
+      expect(tests.map(server => server.id)).toEqual([left.id, right.id])
+      expect(tests.every(server => server.health === 'healthy')).toBe(true)
+      expect(events.filter(event => event.status === 'starting').map(event => event.serverId).sort())
+        .toEqual([left.id, right.id].sort())
+    } finally { manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('a stopped SSE probe cannot trigger a fallback connection or a late health event', async () => {
+    const fetchImpl = vi.fn(async () => new Response('', { status: 500 }))
+    const { manager, db, events } = setup(fetchImpl)
+    try {
+      const { id } = manager.create({ workspaceId: 'ws', name: 'remote', transport: 'sse', trusted: true,
+        config: { transport: 'sse', url: 'https://mcp.example.com/sse', headers: {} } })
+      const check = manager.test(id)
+      await Promise.resolve()
+      expect(events.at(-1)?.status).toBe('starting')
+      manager.stopAll()
+      const afterStop = events.length
+      await expect(check).resolves.toMatchObject({ id, health: 'unhealthy', tools: [] })
+      expect(events).toHaveLength(afterStop)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally { manager.stopAll(); db.close() }
+  })
+
+  test('an obsolete probe cannot publish a result after a server edit or deletion', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const { id } = add()
+      const old = manager.test(id)
+      manager.update({ id, name: 'edited' })
+      const afterEdit = events.length
+      await old
+      expect(events).toHaveLength(afterEdit)
+      expect(manager.get(id)?.testedAtMs).toBeFalsy()
+      await manager.start(id)
+      const pending = manager.test(id)
+      await Promise.resolve()
+      manager.delete(id)
+      const afterDelete = events.length
+      await expect(pending).resolves.toMatchObject({ id, health: 'unhealthy', tools: [] })
+      expect(events).toHaveLength(afterDelete)
+      expect(manager.get(id)).toBeNull()
+    } finally { manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('a probe joins concurrent calls without restarting or closing their connection', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const { id } = add()
+      const call = () => manager.callTool({ serverId: id, toolName: 'read', arguments: {} })
+      const [probe] = await Promise.all([manager.test(id), call(), call(), manager.listResources(id)])
+      expect(probe.health).toBe('healthy')
+      await expect(manager.test(id)).resolves.toMatchObject({ health: 'healthy' })
+      await expect(call()).resolves.toEqual({})
+      expect(events.filter(event => event.status === 'starting')).toHaveLength(1)
+      // A warm probe still validates the tools and revokes the live connection on drift.
+      say(tool('read', 'Changed'), tool('write'))
+      await expect(manager.test(id)).resolves.toMatchObject({ trusted: false })
+      await expect(call()).rejects.toThrow(/Quarantined/)
+    } finally { manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('stopAll cancels a pending launch and its cleanup cannot evict a replacement', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const { id } = add()
+      const cancelled = manager.start(id)
+      manager.stopAll()
+      const next = manager.start(id)
+      await expect(cancelled).rejects.toThrow('MCP server stopped')
+      await next
+      await expect(manager.listResources(id)).resolves.toEqual([])
+      expect(events.filter(event => event.status === 'starting')).toHaveLength(1)
+    } finally { manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('stdio serialization failure clears the pending request and allows idle release', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const { id } = add()
+      await manager.start(id)
+      vi.useFakeTimers()
+      const circular: Record<string, unknown> = {}
+      circular.loop = circular
+      await expect(manager.callTool({ serverId: id, toolName: 'read', arguments: circular })).rejects.toThrow()
+      expect(vi.getTimerCount()).toBe(1)
+      vi.advanceTimersByTime(15 * 60_000)
+      expect(events.at(-1)?.status).toBe('unknown')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers(); manager.stopAll(); db.close() }
+  }, 30_000)
+
+  test('a completed idle period releases the connection and the next request reconnects', async () => {
+    const { db, manager, add, events } = setup()
+    try {
+      const { id } = add()
+      await manager.start(id)
+      vi.useFakeTimers()
+      await manager.listResources(id)
+      vi.advanceTimersByTime(15 * 60_000)
+      expect(events.at(-1)?.status).toBe('unknown')
+      vi.useRealTimers()
+      await expect(manager.listResources(id)).resolves.toEqual([])
+      expect(events.filter(event => event.status === 'starting')).toHaveLength(2)
+    } finally { vi.useRealTimers(); manager.stopAll(); db.close() }
   }, 30_000)
 })

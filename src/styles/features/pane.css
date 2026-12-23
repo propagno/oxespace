@@ -18,6 +18,14 @@
   isolation: isolate;
   transition: border-color var(--transition-fast);
 }
+/* OXE-566 · The hooks question never takes the terminal's rows: at most 40% of the pane, scrolled inside it. */
+.pane-container > .pane-hooks-notice {
+  flex: 0 1 auto;
+  max-height: 40%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .pane-container:focus-within {
   border-color: var(--bd-default);
 }
@@ -42,7 +50,7 @@
 .pane-branch-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
   color: var(--tx-secondary);
@@ -189,6 +197,22 @@
 @container (max-width: 240px) {
   .pane-header .pane-intent { min-width: 0; }
 }
+/* Ultra-narrow split panes (<175px): swap "Terminal N" to compact "TN" (via data-short-title) so sibling panes never
+   collapse to identical "Ter...", while preserving full accessible name & tooltip. Below 160px drop the leading icon. */
+@container (max-width: 175px) {
+  .pane-header .pane-intent-button[data-short-title] .pane-intent-text { display: none; }
+  .pane-header .pane-intent-button[data-short-title]::before {
+    content: attr(data-short-title);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pane-header .pane-intent-edit-hint { display: none; }
+}
+@container (max-width: 160px) {
+  .pane-header .pane-provider-mark { display: none; }
+}
 
 .pane-intent {
   min-width: min(8ch, 100%);
@@ -239,7 +263,7 @@
 .pane-intent-input {
   flex: 1;
   min-width: 0;
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-1-5);
   margin: -2px 0;
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-sm);
@@ -380,6 +404,6 @@
 
 .tile-btn.pane-editor-button span {
   font-size: var(--fs-2xs);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   line-height: 1;
 }

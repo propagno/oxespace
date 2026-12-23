@@ -39,6 +39,10 @@ function scheduleTrailing(rootPath: string, entry: CountEntry): void {
 function refresh(rootPath: string, force = false, trailing = false): void {
   const entry = entries.get(rootPath) ?? { value: null, fetchedAt: 0, inFlight: null }
   entries.set(rootPath, entry)
+  if (force && entry.trailing) {
+    clearTimeout(entry.trailing)
+    entry.trailing = null
+  }
   if (entry.inFlight) {
     if (force) entry.stale = true
     return
@@ -47,18 +51,20 @@ function refresh(rootPath: string, force = false, trailing = false): void {
   const git = typeof window !== 'undefined' ? window.oxe?.git : undefined
   if (!git?.changedCount) return
   entry.stale = false
-  entry.inFlight = git.changedCount({ rootPath })
-    .then((value) => { entry.value = typeof value === 'number' ? value : null })
-    .catch(() => { entry.value = null })
+  entry.inFlight = git.changedCount(force && !trailing ? { rootPath, refresh: true } : { rootPath })
+    .then((value) => { if (!entry.stale) entry.value = typeof value === 'number' ? value : null })
+    .catch(() => { if (!entry.stale) entry.value = null })
     .finally(() => {
       entry.inFlight = null
+      if (entry.stale) {
+        entry.stale = false
+        entry.fetchedAt = 0
+        if ((listeners.get(rootPath)?.size ?? 0) > 0) refresh(rootPath, true)
+        return
+      }
       entry.fetchedAt = Date.now()
       notify(rootPath)
       if (!trailing) scheduleTrailing(rootPath, entry)
-      if (entry.stale) {
-        entry.stale = false
-        if ((listeners.get(rootPath)?.size ?? 0) > 0) refresh(rootPath, true)
-      }
     })
 }
 
@@ -72,7 +78,9 @@ export function useChangedFilesCount(rootPath: string | null): number | null {
     if (!set) { set = new Set(); listeners.set(rootPath, set) }
     set.add(listener)
     refresh(rootPath)
-    const onFocus = (): void => refresh(rootPath, true)
+    const onFocus = (): void => {
+      if (set.values().next().value === listener) refresh(rootPath, true)
+    }
     window.addEventListener('focus', onFocus)
     return () => {
       window.removeEventListener('focus', onFocus)

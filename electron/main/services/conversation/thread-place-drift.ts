@@ -97,8 +97,12 @@ export async function headFollows(cwd: string, from: ThreadPlaceHead, to: Thread
   return isAncestor(cwd, from.commit, to.commit)
 }
 
+const OPERATION_MARKERS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'BISECT_LOG', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'] as const
+
 /** A rebase, merge, cherry-pick, revert or bisect in progress: the read waits until it ends (HML 704-4). */
 export async function operationInProgress(cwd: string): Promise<boolean> {
+  const gitDir = gitDirOf(cwd)
+  if (gitDir) return OPERATION_MARKERS.some(name => existsSync(join(gitDir, name)))
   let paths: string
   try {
     paths = await out(cwd, ['rev-parse', '--git-path', 'rebase-merge', '--git-path', 'rebase-apply', '--git-path', 'MERGE_HEAD',

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -430,6 +430,7 @@ function createWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     defaultShellProfileId: 'builtin-claude',
     autoStart: false,
     isActive: true,
+    color: null,
     editorVisible: false,
     editorExpanded: false,
     editorWidthPercent: 40,
@@ -459,7 +460,6 @@ function createWorkspace(overrides: Partial<Workspace> = {}): Workspace {
         agentName: null,
         displayName: 'Main',
         createdAt: null,
-        modelOverride: null,
         rootPath: null
       }
     ],
@@ -487,6 +487,42 @@ describe('OXE-300 CommandMenu reopen', () => {
       },
       semantic: { query: vi.fn().mockResolvedValue([]) }
     } as never
+  })
+
+  test('keeps only the latest queued content search and drops pending work on close', async () => {
+    const menu = (open: boolean) => (
+      <CommandMenu open={open} onOpenChange={vi.fn()} workspace={workspace} actions={[]} workspaces={[workspace]}
+        onSelectWorkspace={() => undefined} onSelectPane={() => undefined} />
+    )
+    const releases: (() => void)[] = []
+    const run = vi.fn(() => new Promise<void>(resolve => releases.push(resolve)))
+    window.oxe = { ...window.oxe, search: { ...window.oxe.search, run } } as never
+    const view = render(menu(true))
+    const input = await screen.findByPlaceholderText(/Search files and commands/i)
+    vi.useFakeTimers()
+    const type = async (value: string) => {
+      fireEvent.change(input, { target: { value } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(210) })
+    }
+    try {
+      await type('one')
+      await type('two')
+      await type('three')
+      expect(run).toHaveBeenCalledTimes(1)
+      await act(async () => { releases.shift()!() })
+      expect(run).toHaveBeenCalledTimes(2)
+      expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'three' }))
+      await type('four')
+      await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+      expect(run).toHaveBeenCalledTimes(3)
+      expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ query: 'four' }))
+      await type('five')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(run).toHaveBeenCalledTimes(3)
+      view.rerender(menu(false))
+      await act(async () => { for (const release of releases) release() })
+      expect(run).toHaveBeenCalledTimes(3)
+    } finally { vi.useRealTimers() }
   })
 
   test('reopening CommandMenu resets query and results cleanly without extra effect-driven state reset', async () => {

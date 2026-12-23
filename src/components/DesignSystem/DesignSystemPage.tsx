@@ -17,6 +17,11 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
 
 const SCHEME_LABELS: Record<ColorScheme, string> = {
   default: 'Minimal',
+  mandacaru: 'Mandacaru',
+  xingo: 'Xingó',
+  terracota: 'Terracota',
+  atalaia: 'Orla de Atalaia',
+  xilogravura: 'Xilogravura',
   obsidian: 'Obsidian',
   flexoki: 'Flexoki',
   nord: 'Nord',
@@ -173,7 +178,7 @@ function StatesGallery(): ReactElement {
     <h2 className={styles.sectionTitle}>Failed</h2>
     <Panel title="Pull requests"><ErrorState title="Could not load pull requests" message="GitHub did not answer. Check your connection and try again." detail="HTTP 502 from api.github.com" onRetry={() => {}} /></Panel>
     <Panel title="Branches"><ErrorState compact title="Could not list branches." onRetry={() => {}} /></Panel>
-    <Panel title="A whole view"><ErrorState brand title="Something went wrong while showing OxeQuery." message="The rest of OXESpace keeps working. Try again, and if it happens again, report it from the Help menu." detail="TypeError: rows is undefined" onRetry={() => {}} /></Panel>
+    <Panel title="A whole view"><ErrorState brand title="Something went wrong while showing Query." message="The rest of OXESpace keeps working. Try again, and if it happens again, report it from the Help menu." detail="TypeError: rows is undefined" onRetry={() => {}} /></Panel>
     <h2 className={styles.sectionTitle}>Succeeded</h2>
     <Panel title="Worktree"><SuccessState title="Worktree created" message="feat/login-redirect is ready in its own folder." actions={<Button size="sm" variant="primary">Open it</Button>} /></Panel>
     <h2 className={styles.sectionTitle}>Offline</h2>
@@ -293,7 +298,7 @@ function Primitives152Gallery(): ReactElement {
   </div>
 }
 
-/** The design system, rendered from its own source: tokens, scales and every primitive in both modes, all 8 schemes and surface styles. */
+/** The design system, rendered from its own source: tokens, scales and every primitive in both modes, all schemes and surface styles. */
 export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactElement {
   const [section, setSection] = useState<Section>('components')
   const [density, setDensity] = useState<'compact' | 'comfortable'>(() =>
@@ -320,12 +325,17 @@ export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactEle
     <ScaleVariables />
     <nav className={styles.nav} aria-label="Design system sections">
       <h1 className={styles.navTitle}><OxeLogo size={20} variant="compact" />Design system</h1>
+      <div className={styles.sectionPicker}>
+        <Select aria-label="Design system section" value={section}
+          options={SECTIONS.map(item => ({ value: item.id, label: item.label }))}
+          onChange={event => setSection(event.target.value as Section)} />
+      </div>
       {SECTIONS.map(item => <button key={item.id} type="button" className={styles.navItem} aria-current={item.id === section ? 'page' : undefined} onClick={() => setSection(item.id)}>{item.label}</button>)}
       <p className={styles.navFoot}>Tokens: src/design/tokens · Primitives: src/ui</p>
     </nav>
     <main className={styles.main}>
       <header className={styles.header}>
-        <div><h2 className={styles.title}>{current.label}</h2><p className={styles.lead}>Obsidian Minimal — the OXESpace design system. Everything here is rendered from the tokens and primitives the app uses, in light and dark mode across all 8 color schemes and Default/Pure surface styles.</p></div>
+        <div><h2 className={styles.title}>{current.label}</h2><p className={styles.lead}>OXESpace design system. Everything here is rendered from the tokens and primitives the app uses, in light and dark mode across all {COLOR_SCHEMES.length} color schemes and Default/Pure surface styles.</p></div>
         <div className={styles.headerControls}>
           <Select
             aria-label="Color scheme"
@@ -346,7 +356,7 @@ export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactEle
             onChange={setDensity}
             options={[{ value: 'compact', label: 'Compact' }, { value: 'comfortable', label: 'Comfortable' }]}
           />
-          <IconButton label="Close design system" icon={<X size={16} />} onClick={onClose} />
+          <IconButton className={styles.close} label="Close design system" icon={<X size={16} />} onClick={onClose} />
         </div>
       </header>
       {section === 'brand' ? <BrandSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'color' ? <ColorSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'type' ? <TypeSection /> : section === 'shape' ? <ShapeSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'motion' ? <MotionSection surface={surfaceStyle} scheme={colorScheme} /> : section === 'primitives' ? <BothModes surface={surfaceStyle} scheme={colorScheme}>{() => <Primitives152Gallery />}</BothModes> : section === 'states' ? <BothModes surface={surfaceStyle} scheme={colorScheme}>{() => <StatesGallery />}</BothModes> : <BothModes surface={surfaceStyle} scheme={colorScheme}>{() => <Gallery />}</BothModes>}

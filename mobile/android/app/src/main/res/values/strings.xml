@@ -35,7 +35,6 @@
     <string name="home_paired_title">Paired with %1$s</string>
     <string name="home_retry">Try again</string>
     <string name="home_revoked">%1$s removed this phone. Pair again to reconnect.</string>
-    <string name="home_same_wifi">Same Wi-Fi only: this phone talks straight to your computer.</string>
     <string name="home_save">Save</string>
     <string name="home_status_connected">Connected to %1$s</string>
     <string name="home_status_connecting">Connecting to %1$s…</string>
@@ -74,6 +73,28 @@
     <string name="live_agent_state_unknown">Not confirmed</string>
     <string name="live_agent_state_working">Working</string>
     <string name="live_back">Back</string>
+    <string name="live_caught_up">All caught up</string>
+    <string name="live_channel_busy">working</string>
+    <string name="live_channel_empty">No messages yet.</string>
+    <string name="live_channel_gone">This channel is no longer available on %1$s.</string>
+    <string name="live_channel_kind_assigned">assigned</string>
+    <string name="live_channel_kind_cancelled">cancelled</string>
+    <string name="live_channel_kind_failed">failed</string>
+    <string name="live_channel_kind_interrupted">interrupted</string>
+    <string name="live_channel_kind_note">note</string>
+    <string name="live_channel_kind_result">result</string>
+    <string name="live_channel_kind_transferred">handed over</string>
+    <string name="live_channel_lead">lead</string>
+    <string name="live_channel_older">Older messages are on the desktop.</string>
+    <plurals name="live_channel_open_tasks">
+        <item quantity="one">%1$d open task</item>
+        <item quantity="other">%1$d open tasks</item>
+    </plurals>
+    <string name="live_channel_person">You</string>
+    <string name="live_channel_read_only">Read only. Write in this channel on the desktop.</string>
+    <string name="live_channel_system">OXESpace</string>
+    <string name="live_channel_truncated">(cut)</string>
+    <string name="live_channels">Channels (beta)</string>
     <string name="live_connected_hint">Connected · same Wi-Fi</string>
     <string name="live_delegations">Delegations</string>
     <string name="live_delegation_state_accepted">Accepted</string>
@@ -86,7 +107,7 @@
     <string name="live_delegation_state_review">In review</string>
     <string name="live_delegation_state_starting">Starting</string>
     <string name="live_delegation_state_unknown">Not confirmed</string>
-    <string name="live_empty_requests">Nothing waiting for you.</string>
+    <string name="live_empty_requests">Requests from your agents appear here.</string>
     <string name="live_empty_tasks">No background jobs or delegations.</string>
     <string name="live_empty_terminals">No open terminals.</string>
     <string name="live_empty_threads">No conversations on %1$s yet.</string>
@@ -156,6 +177,7 @@
     <string name="pairing_bad_code_not_pairing">That isn\'t an OXESpace pairing code. Point the camera at the code in Settings › Devices.</string>
     <string name="pairing_bad_code_public_host">This code points outside your local network. OXESpace only pairs on the same Wi-Fi.</string>
     <string name="pairing_bad_code_unsupported_version">This code comes from a different version of OXESpace. Update the app or OXESpace on your computer.</string>
+    <string name="pairing_bad_code_vpn_host">This code points to your computer over a VPN. Turn on the VPN on this phone and Settings › Connect over a VPN, then scan again.</string>
     <string name="pairing_camera_denied">Camera access is off for OXESpace. Turn it on in the phone\'s settings to scan the pairing code.</string>
     <string name="pairing_camera_description">Camera view for scanning the pairing code</string>
     <string name="pairing_camera_needed">The camera reads the pairing code on your computer\'s screen. Nothing it sees leaves the phone.</string>
@@ -202,6 +224,7 @@
     <string name="request_allow_in">in %1$s s</string>
     <string name="request_answered">Answered.</string>
     <string name="request_by">Requested by</string>
+    <string name="request_closed_title">Request closed</string>
     <string name="request_decision_accept">Allow once</string>
     <string name="request_decision_cancel">Cancel request</string>
     <string name="request_decision_decline">Deny</string>
@@ -242,6 +265,8 @@
     <string name="request_truncated_question">Part of this question didn\'t fit on the phone. Answer it on your computer, where you can read all of it.</string>
     <string name="request_where">Where</string>
     <string name="settings_about_app">OXESpace for Android</string>
+    <string name="settings_about_colophon_origin">Crafted in Sergipe, Brazil</string>
+    <string name="settings_about_colophon_tap">Tap for a Sergipe verse</string>
     <string name="settings_about_same_wifi">Works while this phone and your computer are on the same Wi-Fi.</string>
     <string name="settings_about_title">About</string>
     <string name="settings_about_version">Version %1$s</string>
@@ -267,6 +292,13 @@
     <string name="settings_computer_unpair">Unpair this phone</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_palette_label">Sergipe palette</string>
+    <string name="settings_theme_scheme_atalaia">Atalaia</string>
+    <string name="settings_theme_scheme_default">Minimal</string>
+    <string name="settings_theme_scheme_mandacaru">Mandacaru</string>
+    <string name="settings_theme_scheme_terracota">Terracota</string>
+    <string name="settings_theme_scheme_xilogravura">Xilogravura</string>
+    <string name="settings_theme_scheme_xingo">Xingó</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_title">Appearance</string>
     <string name="settings_title">Settings</string>
@@ -320,7 +352,6 @@
     <string name="terminal_input_placeholder">Type in this terminal</string>
     <string name="terminal_input_send">Send</string>
     <string name="thread_analyzing">Analysing the request</string>
-    <string name="thread_answer_label">Agent\'s answer</string>
     <string name="thread_completed_completed">Turn finished</string>
     <string name="thread_completed_failed">Turn failed</string>
     <string name="thread_completed_interrupted">Turn interrupted</string>
@@ -372,6 +403,7 @@
         <item quantity="one">+%1$d more</item>
         <item quantity="other">+%1$d more</item>
     </plurals>
+    <string name="thread_offline_copy">Saved copy from %1$s. Reconnecting to the computer…</string>
     <string name="thread_plan_progress">Plan · %1$s of %2$s</string>
     <string name="thread_request_state_cancelled">cancelled</string>
     <string name="thread_request_state_expired">expired</string>

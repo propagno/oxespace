@@ -196,7 +196,7 @@ test('AG-09 in the app: the bell counts a request in a neutral count with its pl
     const entry = page.getByTestId('activity-item').filter({ hasText: 'Release notes' }).first()
     await expect(entry).toBeVisible()
     await expect(entry.locator('[data-ui="status-signal"][data-state="needs-you"]'), 'the needs-you sun leads the entry').toHaveCount(1)
-    await expect(entry.locator('[data-ui="activity-place"]')).toHaveText(`${project.displayName} · OxeChat`)
+    await expect(entry.locator('[data-ui="activity-place"]')).toHaveText(`${project.displayName} · Chat`)
     await page.screenshot({ path: test.info().outputPath('ag09-activity-bell.png') })
     await page.keyboard.press('Escape')
 

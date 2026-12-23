@@ -11,6 +11,21 @@ describe('FileSystemService', () => {
   let rootPath: string
   let service: FileSystemService
 
+  test('chat image previews enforce the smaller cap before reading and preserve ordinary binary reads', async () => {
+    const input = { workspaceId: 'test', rootPath, relativePath: 'example.png' }
+    await writeFile(join(rootPath, input.relativePath), 'payload')
+    const preview = await service.readBinary({ ...input, chatImage: 'preview' })
+    expect(preview.base64).toBe('')
+    expect(new URL(preview.previewUrl!).searchParams.get('w')).toBe('720')
+    expect((await service.readBinary(input)).base64).toBe(Buffer.from('payload').toString('base64'))
+    await writeFile(join(rootPath, input.relativePath), Buffer.alloc(6 * 1024 * 1024 + 1))
+    for (const chatImage of ['preview', 'inline'] as const) {
+      await expect(service.readBinary({ ...input, chatImage })).rejects.toThrow('Invalid project image')
+    }
+    const denied = new FileSystemService(() => null)
+    await expect(denied.readBinary({ ...input, chatImage: 'preview' })).rejects.toThrow()
+  })
+
   beforeEach(async () => {
     rootPath = await mkdtemp(join(tmpdir(), 'oxespace-fs-'))
     service = new FileSystemService()

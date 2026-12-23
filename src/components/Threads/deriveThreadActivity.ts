@@ -1,4 +1,5 @@
 import { redactSecrets } from '../../../shared/secrets'
+import { answerCandidate } from './threadTurnPresentation'
 import { threadToolSummary } from '../../../shared/threadToolSummary'
 import type { ThreadActivity } from '../../../shared/types/agents'
 import type { ThreadEvent, ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
@@ -289,9 +290,7 @@ export function deriveThreadActivity(
   const changedFiles = new Set(
     events.flatMap(event => event.type === 'tool' && event.files ? event.files.map(file => file.path) : [])
   ).size
-  const lastAssistant = [...events].reverse().find(
-    (event): event is Extract<ThreadEvent, { type: 'message' }> => event.type === 'message' && event.role === 'assistant' && Boolean(event.text.trim())
-  )
+  const lastAssistant = answerCandidate(events)
   const summary = lastAssistant ? firstSentence(lastAssistant.text, root, 200) : ''
   return {
     kind: changedFiles > 0 ? 'ready' : 'done',

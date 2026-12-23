@@ -8,6 +8,7 @@ import { THREAD_PLACE_LIMITS, type ThreadPlace, type ThreadPlaceHead, type Threa
 import { canonicalPath, sameRepository, staysLocal } from '../git-common-dir'
 import { execGit } from '../../utils/safe-git'
 import type { ThreadCheckpointService } from './thread-checkpoints'
+import { readHeadSync } from './thread-place-drift'
 
 /** One path of evidence: a file a tool wrote, a path it named (previousPath, a request), or a checkout the provider reported. */
 export interface PlaceEvidence { path: string; mode: 'write' | 'touch' | 'location'; kind?: ThreadFileChange['kind'] }
@@ -88,13 +89,15 @@ export class ThreadPlaceStore {
   /**
    * The places, root first; the root is made here the first time. `current` is read now.
    */
-  async list(thread: PlaceThread): Promise<ThreadPlaces> {
+  async list(thread: PlaceThread, onlyPlaceId?: string): Promise<ThreadPlaces> {
     await this.idle(thread.id)
     this.ensureRoot(thread)
     const rows = this.db.prepare(`SELECT * FROM thread_places WHERE thread_id = ?
       ORDER BY CASE kind WHEN 'root' THEN 0 ELSE 1 END, first_seen_at, rowid`).all(thread.id) as PlaceRow[]
     const filesOf = this.db.prepare('SELECT path, turn_id FROM thread_place_writes WHERE thread_id = ? AND place_id = ? ORDER BY at DESC, rowid DESC')
-    const places = await Promise.all(rows.map(async (row): Promise<ThreadPlace> => {
+    // A single diff must not resolve HEAD or load evidence for sibling worktrees.
+    const selected = onlyPlaceId === undefined ? rows : rows.filter(row => row.id === onlyPlaceId)
+    const places = await Promise.all(selected.map(async (row): Promise<ThreadPlace> => {
       const files = (filesOf.all(thread.id, row.id) as Array<{ path: string; turn_id: string | null }>).map(value => value.path)
       return {
         id: row.id, kind: row.kind, path: row.path, firstSeenAt: row.first_seen_at,
@@ -124,8 +127,15 @@ export class ThreadPlaceStore {
 
   private async apply(thread: PlaceThread, items: PlaceEvidence[], turn: PlaceTurn | null): Promise<void> {
     try { this.ensureRoot(thread) } catch { return }
+    const writes: Array<{ placeId: string; path: string; kind: string | undefined; turnId: string | null }> = []
     for (const item of items) {
-      try { await this.applyOne(thread, item, turn) } catch { /* The conversation may have been deleted meanwhile. */ }
+      try {
+        const write = await this.applyOne(thread, item, turn)
+        if (write) writes.push(write)
+      } catch { /* The conversation may have been deleted meanwhile. */ }
+    }
+    if (writes.length) {
+      try { this.writeBatch(thread.id, writes) } catch { /* The conversation may have been deleted meanwhile. */ }
     }
   }
 
@@ -140,43 +150,46 @@ export class ThreadPlaceStore {
       VALUES (?, ?, 'root', ?, ?, ?, ?, ?, NULL)`).run(thread.id, id, thread.rootPath, now, owned?.baseSha || null, branch, owned ? now : null).changes) this.changed(thread.id)
   }
 
-  private async applyOne(thread: PlaceThread, item: PlaceEvidence, turn: PlaceTurn | null): Promise<void> {
+  private async applyOne(thread: PlaceThread, item: PlaceEvidence, turn: PlaceTurn | null): Promise<{ placeId: string; path: string; kind: string | undefined; turnId: string | null } | null> {
     const target = this.locate(thread, item)
-    if (target === 'refused') { this.count(thread.id, 1, false); return }
-    if (!target) return
+    if (target === 'refused') { this.count(thread.id, 1, false); return null }
+    if (!target) return null
     const id = placeId(target.path)
     let row = this.row(thread.id, id)
     if (!row) {
-      if (!this.hasRoom(thread.id, target.kind)) { this.count(thread.id, 0, true); return }
+      if (!this.hasRoom(thread.id, target.kind)) { this.count(thread.id, 0, true); return null }
       if (this.db.prepare('INSERT OR IGNORE INTO thread_places (thread_id, id, kind, path, first_seen_at) VALUES (?, ?, ?, ?, ?)').run(thread.id, id, target.kind, target.path, Date.now()).changes) this.changed(thread.id)
       row = this.row(thread.id, id)
-      if (!row) return
+      if (!row) return null
     }
     if (turn && row.kind !== 'outside' && row.base_captured_at === null) await this.captureBase(thread.id, row, turn)
-    if (item.mode === 'write' && target.file) this.write(thread.id, id, target.file, item.kind, turn?.turnId ?? null)
+    if (item.mode === 'write' && target.file) return { placeId: id, path: target.file, kind: item.kind, turnId: turn?.turnId ?? null }
+    return null
   }
 
   /**
-   * The base at first touch (§2.3): the checkpoint this turn opened for that checkout, else one opened now while the
-   * turn still runs; the branch from symbolic-ref (null when detached); an unborn branch has a null commit.
+   * Prefer a checkpoint already open at first touch. For a new checkout, capture HEAD before
+   * opening the checkpoint: its asynchronous Git work may finish after another commit.
    */
   private async captureBase(threadId: string, row: PlaceRow, turn: PlaceTurn): Promise<void> {
-    const own = Promise.all([headCommit(row.path), headBranch(row.path)])
-    let opened = this.checkpoints.turnBase(threadId, turn.turnId, row.path)
+    const firstHead = currentOf(row.path)
+    const opened = this.checkpoints.turnBase(threadId, turn.turnId, row.path)
     if (!opened && turn.running()) {
       await this.openCheckpoint(threadId, turn.turnId, row.path).catch(() => undefined)
-      opened = this.checkpoints.turnBase(threadId, turn.turnId, row.path)
     }
-    const [commit, branch] = await own
+    const { commit = null, branch = null } = await firstHead ?? {}
     this.db.prepare(`UPDATE thread_places SET base_commit = ?, base_branch = ?, base_captured_at = ?, base_turn_id = ?
       WHERE thread_id = ? AND id = ? AND base_captured_at IS NULL`).run(opened ? opened.commit : commit, branch, Date.now(), turn.turnId, threadId, row.id)
   }
 
-  private write(threadId: string, placeId: string, path: string, kind: string | undefined, turnId: string | null): void {
+  private writeBatch(threadId: string, writes: ReadonlyArray<{ placeId: string; path: string; kind: string | undefined; turnId: string | null }>): void {
+    const now = Date.now()
     this.db.transaction(() => {
-      this.db.prepare(`INSERT INTO thread_place_writes (thread_id, place_id, path, kind, turn_id, at) VALUES (?, ?, ?, ?, ?, ?)
+      const insert = this.db.prepare(`INSERT INTO thread_place_writes (thread_id, place_id, path, kind, turn_id, at) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(thread_id, place_id, path) DO UPDATE SET kind = excluded.kind, turn_id = excluded.turn_id, at = excluded.at`)
-        .run(threadId, placeId, path, kind && WRITE_KINDS.has(kind) ? kind : 'update', turnId, Date.now())
+      for (const entry of writes) {
+        insert.run(threadId, entry.placeId, entry.path, entry.kind && WRITE_KINDS.has(entry.kind) ? entry.kind : 'update', entry.turnId, now)
+      }
       this.db.prepare(`DELETE FROM thread_place_writes WHERE thread_id = ? AND rowid NOT IN
         (SELECT rowid FROM thread_place_writes WHERE thread_id = ? ORDER BY at DESC, rowid DESC LIMIT ?)`).run(threadId, threadId, MAX_WRITES)
       this.db.prepare(`UPDATE thread_places SET writes = (SELECT COUNT(*) FROM thread_place_writes w WHERE w.thread_id = thread_places.thread_id AND w.place_id = thread_places.id)
@@ -287,6 +300,8 @@ const headBranch = (path: string): Promise<string | null> => gitLine(path, ['sym
 
 async function currentOf(path: string): Promise<ThreadPlaceHead | null> {
   if (!existsSync(path)) return null
+  const fast = readHeadSync(path)
+  if (fast) return fast
   const [commit, branch] = await Promise.all([headCommit(path), headBranch(path)])
   return { branch, commit }
 }

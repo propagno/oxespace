@@ -1,18 +1,16 @@
-import { Activity, ArrowLeft, ArrowUpCircle, Bell, Bot, GitBranch, History, Keyboard, KeyRound, Lock, Palette, Settings2, ShieldCheck, Smartphone, SquareTerminal, Wrench, X, type LucideIcon } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowUpCircle, Bell, Bot, Eye, GitBranch, History, Keyboard, KeyRound, Lock, Palette, Settings, Settings2, ShieldCheck, Smartphone, SquareTerminal, Wrench, X, type LucideIcon } from 'lucide-react'
 import { i18n } from '../../i18n'
-import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModalRoot, ModalSurface, ModalTitle } from '../../ui/Modal'
-import { EmptyState, IconButton, SegmentedControl, SettingRow, SettingsSection as SettingsGroup, Skeleton, TextField } from '../../ui'
+import { Button, IconButton, InfoHint, SegmentedControl, Select, Skeleton } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import type { SettingsModalProps, SettingsSection } from './SettingsModal'
 import { SETTINGS_PAGES } from '../Workspace/workspaceSettingsPages'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import { chunk, lazyFrom } from '../../lib/chunk'
 import type { ShellProfile, UpdateWorkspaceSettingsInput, Workspace } from '../../../shared/types/workspace'
-import { SeenSitesSetting } from './SeenSitesSetting'
-import { ExternalEditorSetting } from './ExternalEditorSetting'
-import { DataSettings } from './DataSettings'
+import { GeneralSettingsPage } from './GeneralSettingsPage'
 import { RISKY_SETTING_ROWS } from './riskyRows'
 import './SettingsCenter.css'
 import { useUIStore } from '../../store/ui.store'
@@ -22,7 +20,10 @@ import { useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { useTerminalStore } from '../../store/terminal.store'
 import { selectMcpServers, useMcpStore } from '../../store/mcp.store'
 import { useActivityStore } from '../../store/activity.store'
-import { useSettingsStore, VISITED_WORKSPACES_CAP_MAX, VISITED_WORKSPACES_CAP_MIN } from '../../store/settings.store'
+import { useSettingsStore } from '../../store/settings.store'
+import { DEFAULT_COLOR_SCHEME } from '../../design/mode'
+import { runThemeTransition } from '../../design/themeTransition'
+import { UI_SCALE_DEFAULT } from '../../../shared/uiScale'
 
 /**
  * The pages, one chunk preloaded at idle (src/lib/idlePreload.ts). The frame around them is in the boot bundle, so the
@@ -30,13 +31,15 @@ import { useSettingsStore, VISITED_WORKSPACES_CAP_MAX, VISITED_WORKSPACES_CAP_MI
  */
 export const SETTINGS_CHUNK = chunk(() => import('./settingsPages'))
 const SettingsContent = lazyFrom(SETTINGS_CHUNK, module => module.SettingsContent)
+const DataSettings = lazyFrom(SETTINGS_CHUNK, module => module.DataSettings)
 const WorkspaceSettingsModal = lazyFrom(SETTINGS_CHUNK, module => module.WorkspaceSettingsModal)
 const PolicySettings = lazyFrom(SETTINGS_CHUNK, module => module.PolicySettings)
 const AgentPermissionsSettings = lazyFrom(SETTINGS_CHUNK, module => module.AgentPermissionsSettings)
 const KeyboardSettings = lazyFrom(SETTINGS_CHUNK, module => module.KeyboardSettings)
 const DevicesSettings = lazyFrom(SETTINGS_CHUNK, module => module.DevicesSettings)
 const GitHubIntegrationSettings = lazyFrom(SETTINGS_CHUNK, module => module.GitHubIntegrationSettings)
-const retryPages = (): void => { for (const page of [SettingsContent, WorkspaceSettingsModal, PolicySettings, AgentPermissionsSettings, KeyboardSettings, DevicesSettings, GitHubIntegrationSettings]) page.retry() }
+const DelegationScopeSettings = lazyFrom(SETTINGS_CHUNK, module => module.DelegationScopeSettings)
+const retryPages = (): void => { for (const page of [SettingsContent, DataSettings, WorkspaceSettingsModal, PolicySettings, AgentPermissionsSettings, KeyboardSettings, DevicesSettings, GitHubIntegrationSettings, DelegationScopeSettings]) page.retry() }
 
 export type AppPage = 'general' | 'appearance' | 'providers' | 'policy' | 'agent-permissions' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'github' | 'privacy' | 'activity' | 'diagnostics' | 'about'
 export type SettingsDestination = { scope: 'application'; page: AppPage } | { scope: 'workspace'; workspaceId: string; page: typeof SETTINGS_PAGES[number]['id'] }
@@ -66,7 +69,7 @@ export const APPLICATION_SETTINGS_PAGES = [
   appPage('keyboard', Keyboard, 'Keyboard', 'Keyboard shortcuts and custom chords.', ['shortcuts', 'keybindings', 'chords', 'hotkeys']),
   appPage('terminal', SquareTerminal, 'Terminal', 'Default shell, scrollback buffer and font overrides.', ['shell', 'scrollback', 'cursor', 'powershell', 'bash', 'zsh']),
   appPage('mcp', Wrench, 'MCP servers and skills', 'Connected MCP servers, custom tools and agent skills.', ['mcp', 'tools', 'skills', 'servers', 'oxe.yaml']),
-  appPage('devices', Smartphone, 'Phone and devices', 'Linked mobile devices and companion app connections.', ['phone', 'mobile', 'android', 'mirror', 'qr', 'network', 'pairing']),
+  appPage('devices', Smartphone, 'Phone and devices', 'Linked mobile devices and companion app connections.', ['phone', 'mobile', 'android', 'mirror', 'qr', 'network', 'pairing', 'vpn', 'tailscale', 'wireguard', 'remote']),
   appPage('github', GitBranch, 'GitHub', 'GitHub CLI authentication and pull request integration.', ['github', 'gh', 'azure', 'azure devops', 'az', 'auth', 'login', 'git', 'pr', 'pull request']),
   appPage('privacy', Lock, 'Data and privacy', 'Usage count and data export', ['export', 'privacy', 'usage', 'count']),
   appPage('activity', History, 'Agent activity', 'What agents changed through OXESpace, and what you decided.', ['audit', 'outgoing', 'proxy', 'hosts', 'network', 'changes', 'containers']),
@@ -74,7 +77,7 @@ export const APPLICATION_SETTINGS_PAGES = [
   appPage('about', ArrowUpCircle, 'About', 'Version details, release notes and open-source licenses.', ['version', 'updates', 'release', 'changelog', 'licenses'])
 ] as const
 
-export type AppSectionId = 'general' | 'appearance' | 'agents' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'git' | 'data' | 'about'
+export type AppSectionId = 'general' | 'appearance' | 'agents' | 'security' | 'mcp' | 'terminal' | 'integrations' | 'data'
 
 function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[]) {
   return {
@@ -87,21 +90,18 @@ function appSection(id: AppSectionId, icon: LucideIcon, pages: readonly AppPage[
 }
 
 /**
- * Application settings sections, in order (BRD-23 + OXE-431). A section of several pages shows them as a choice above
- * the page; every page keeps its id, so deep links and saved destinations still land.
+ * Application settings sections, consolidated to 8 focused categories (v1.7).
+ * Every underlying page keeps its id so deep links and saved destinations continue to resolve.
  */
 export const APPLICATION_SETTINGS_SECTIONS = [
-  appSection('general', Settings2, ['general']),
+  appSection('general', Settings2, ['general', 'notifications']),
   appSection('appearance', Palette, ['appearance']),
-  appSection('agents', Bot, ['providers', 'policy', 'agent-permissions']),
-  appSection('notifications', Bell, ['notifications']),
-  appSection('keyboard', Keyboard, ['keyboard']),
-  appSection('terminal', SquareTerminal, ['terminal']),
+  appSection('agents', Bot, ['providers']),
+  appSection('security', ShieldCheck, ['policy', 'agent-permissions']),
   appSection('mcp', Wrench, ['mcp']),
-  appSection('devices', Smartphone, ['devices']),
-  appSection('git', GitBranch, ['github']),
-  appSection('data', Activity, ['privacy', 'activity', 'diagnostics']),
-  appSection('about', ArrowUpCircle, ['about'])
+  appSection('terminal', SquareTerminal, ['terminal', 'keyboard']),
+  appSection('integrations', Smartphone, ['devices', 'github']),
+  appSection('data', Activity, ['privacy', 'activity', 'diagnostics', 'about'])
 ] as const
 type AppSection = typeof APPLICATION_SETTINGS_SECTIONS[number]
 
@@ -163,6 +163,40 @@ export function restoreSettingsDestination(
 
 type Scope = 'app' | 'workspace'
 
+// A narrower placeholder only changes the input, so keep resize updates local.
+function SettingsSearch({ query, setQuery }: { query: string; setQuery: (value: string) => void }): ReactElement {
+  const { t } = useTranslation('settings')
+  const search = useRef<HTMLInputElement>(null)
+  const [shortSearch, setShortSearch] = useState(false)
+  // Ctrl+F (Cmd+F) reaches the search from anywhere in Settings; the field says so to assistive technology. Set when
+  // the field mounts: the dialog draws its content after the first effects run.
+  const searchRef = useCallback((input: HTMLInputElement | null) => {
+    search.current = input
+    if (!input) return
+    input.setAttribute('aria-keyshortcuts', 'Control+F Meta+F')
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      // Reserve 16em for the full hint, measured after icons and shortcuts.
+      setShortSearch(entry.contentRect.width < 16 * parseFloat(getComputedStyle(input).fontSize))
+    })
+    observer.observe(input)
+    return () => {
+      observer.disconnect()
+      search.current = null
+    }
+  }, [])
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault(); event.stopPropagation(); search.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', focusSearch, true)
+    return () => window.removeEventListener('keydown', focusSearch, true)
+  }, [])
+  return <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={shortSearch ? t('center.searchPlaceholderShort') : t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
+}
+
 export function SettingsCenter(props: SettingsModalProps & {
   workspaces: Workspace[]; initialWorkspaceId?: string; initialPage?: AppPage; shellProfiles: ShellProfile[]; allowWorkspaceScope?: boolean
   onSave: (input: UpdateWorkspaceSettingsInput) => Promise<void>
@@ -179,25 +213,30 @@ export function SettingsCenter(props: SettingsModalProps & {
   })
   const navigationWidth = useNavigationPrefs(state => state.width)
   const [query, setQuery] = useState('')
-  const search = useRef<HTMLInputElement>(null)
+  const [peeking, setPeeking] = useState(false)
+  const appearance = useSettingsStore(s => s.appearance)
+  const setAppearance = useSettingsStore(s => s.setAppearance)
+  const colorScheme = useSettingsStore(s => s.colorScheme)
+  const density = useSettingsStore(s => s.density)
+  const setDensity = useSettingsStore(s => s.setDensity)
+  const uiScale = useSettingsStore(s => s.uiScale)
+  const finishSound = useSettingsStore(s => s.finishSound)
+  const setFinishSound = useSettingsStore(s => s.setFinishSound)
+  const keyOverridesCount = useSettingsStore(s => Object.keys(s.keybindingOverrides).length)
+  const customCount = (appearance !== 'system' ? 1 : 0) + (colorScheme !== DEFAULT_COLOR_SCHEME ? 1 : 0) + (density !== 'compact' ? 1 : 0) + (uiScale !== UI_SCALE_DEFAULT ? 1 : 0) + (finishSound ? 1 : 0) + (keyOverridesCount > 0 ? 1 : 0)
+  const qLower = query.trim().toLowerCase()
+  const quickAction = qLower.length >= 2
+    ? /claro|escuro|dark|light|tema|theme/.test(qLower)
+      ? { label: appearance === 'dark' ? t('liveStudios.center.switchToLight') : t('liveStudios.center.switchToDark'), run: (e: React.MouseEvent<HTMLButtonElement>) => runThemeTransition(() => setAppearance(appearance === 'dark' ? 'light' : 'dark'), e) }
+      : /compact|confort|densid|density/.test(qLower)
+        ? { label: density === 'compact' ? t('liveStudios.center.useComfortable') : t('liveStudios.center.useCompact'), run: () => setDensity(density === 'compact' ? 'comfortable' : 'compact') }
+        : /som|sound|audio|notif/.test(qLower)
+          ? { label: finishSound ? t('liveStudios.center.muteSound') : t('liveStudios.center.enableSound'), run: () => setFinishSound(!finishSound) }
+          : null
+    : null
   const content = useRef<HTMLDivElement>(null)
   // The application page to return to when the scope goes back to App.
   const lastAppPage = useRef<AppPage>(destination.scope === 'application' ? destination.page : 'general')
-  // Ctrl+F (Cmd+F) reaches the search from anywhere in Settings; the field says so to assistive technology. Set when
-  // the field mounts: the dialog draws its content after the first effects run.
-  const searchRef = (input: HTMLInputElement | null): void => {
-    search.current = input
-    input?.setAttribute('aria-keyshortcuts', 'Control+F Meta+F')
-  }
-  useEffect(() => {
-    const focusSearch = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-        event.preventDefault(); event.stopPropagation(); search.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', focusSearch, true)
-    return () => window.removeEventListener('keydown', focusSearch, true)
-  }, [])
   useEffect(() => { if (content.current) content.current.scrollTop = 0 }, [destination])
   const requestedPage = useUIStore(state => state.settingsInitialPage)
   const prevRequestedPage = useRef(requestedPage)
@@ -226,6 +265,18 @@ export function SettingsCenter(props: SettingsModalProps & {
   }
   const close = (): void => props.onClose()
   const isMcpPanelOpen = useUIStore(state => state.isMcpPanelOpen)
+  // Switching modal mode remounts the surface and its trigger. Remember
+  // the transition here, outside the remounted subtree.
+  const returningFromMcp = useRef(false)
+  useEffect(() => {
+    if (isMcpPanelOpen) { returningFromMcp.current = true; return }
+    if (!returningFromMcp.current) return
+    const frame = requestAnimationFrame(() => {
+      returningFromMcp.current = false
+      document.querySelector<HTMLButtonElement>('.settings-center [data-mcp-manager-trigger]')?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isMcpPanelOpen])
   const mcpCount = useMcpStore(selectMcpServers(scopeWorkspace?.id ?? activeWorkspaceId)).length
   const activityCount = useActivityStore(state => state.items.length)
   const readyAgentsCount = (props.agentReadiness ?? []).filter(r => r.status === 'ready' || r.status === 'partial').length
@@ -247,13 +298,17 @@ export function SettingsCenter(props: SettingsModalProps & {
       onSelect: () => go({ scope: 'workspace', workspaceId: scopeWorkspace.id, page: page.id }),
       badge: 0
     }))
-    : APPLICATION_SETTINGS_SECTIONS.filter(section => matchesSection(section, query)).map(section => ({
-      key: `app-${section.id}`,
-      entry: { id: section.id, label: section.label, hint: section.hint, icon: section.icon },
-      current: currentSection?.id === section.id,
-      onSelect: () => { if (currentSection?.id !== section.id) go({ scope: 'application', page: section.pages[0] }) },
-      badge: sectionBadge(section)
-    }))
+    : APPLICATION_SETTINGS_SECTIONS.filter(section => matchesSection(section, query)).map(section => {
+      const matchedPage = query.trim() ? section.pages.find(page => matchesPage(appPageOf(page), query)) : undefined
+      const targetPage = matchedPage ?? section.pages[0]
+      return {
+        key: `app-${section.id}`,
+        entry: { id: section.id, label: section.label, hint: section.hint, icon: section.icon },
+        current: currentSection?.id === section.id && (!matchedPage || (destination.scope === 'application' && destination.page === matchedPage)),
+        onSelect: () => { if (currentSection?.id !== section.id || (matchedPage && destination.scope === 'application' && destination.page !== targetPage)) go({ scope: 'application', page: targetPage }) },
+        badge: sectionBadge(section)
+      }
+    })
   const caption = scope === 'workspace' && scopeWorkspace ? t('center.workspaceNamed', { name: scopeWorkspace.name }) : t('center.application')
   const renderNavButton = ({ key, entry: { icon: Icon, ...page }, current, onSelect, badge }: Entry): ReactElement => (
     <button
@@ -280,7 +335,7 @@ export function SettingsCenter(props: SettingsModalProps & {
   }
 
   return <ModalRoot open modal={!isMcpPanelOpen} onOpenChange={open => { if (!open && !hasChildDialogOpen()) close() }}>
-    <ModalSurface className="settings-center" style={{ '--settings-navigation-width': `${navigationWidth}px` } as CSSProperties} scrimClassName="settings-center-overlay" toasts aria-describedby={undefined}
+    <ModalSurface className="settings-center" data-peeking={peeking ? 'true' : undefined} style={{ '--settings-navigation-width': `${navigationWidth}px` } as CSSProperties} scrimClassName="settings-center-overlay" toasts aria-describedby={undefined}
       onEscapeKeyDown={event => {
         if (hasChildDialogOpen()) {
           event.preventDefault()
@@ -288,23 +343,37 @@ export function SettingsCenter(props: SettingsModalProps & {
         }
       }}
       onCloseAutoFocus={event => {
+        if (useUIStore.getState().isMcpPanelOpen || returningFromMcp.current) { event.preventDefault(); return }
         // Opened from a control (the gear, a menu): back to it. Opened from the keyboard inside a terminal: back to the pane.
         if (opener && !opener.closest('[data-testid="pane-container"]')) { event.preventDefault(); requestAnimationFrame(() => { if (opener.isConnected) opener.focus({ preventScroll: true }) }) }
         else if (returnPane.current) { event.preventDefault(); requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('oxe:focus-pane', { detail: { paneId: returnPane.current } }))) }
       }}
       onPointerDownOutside={event => event.preventDefault()}>
       <aside className="settings-center-nav">
-        <ModalTitle className="settings-center-title"><Settings2 size={16} />{t('center.title')}</ModalTitle>
+        <div className="settings-center-title">
+          <ModalTitle>
+            <Settings size={16} aria-hidden="true" />
+            <span>{t('center.title')}</span>
+          </ModalTitle>
+          {customCount > 0 ? <span className="settings-custom-pill" data-testid="settings-custom-count" aria-hidden="true">{customCount}</span> : null}
+        </div>
         {scopeWorkspace ? <div className="settings-scope-select" data-ui="settings-scope">
           <SegmentedControl<Scope> label={t('center.scope')} value={scope} onChange={chooseScope}
             options={[{ value: 'app', label: t('center.scopeApp') }, { value: 'workspace', label: scopeWorkspace.name }]} />
         </div> : null}
-        <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
-        <div className="settings-scope settings-compact-category"><span>{t('center.category')}</span>
-          <div className="settings-category-choices" role="group" aria-label={t('center.categoryGroup')}>
-            {entries.map(item => <button type="button" key={item.key} aria-pressed={item.current} onClick={item.onSelect}>{item.entry.label}</button>)}
-            {entries.length === 0 && <EmptyState compact title={t('center.noMatch')} />}
+        <SettingsSearch query={query} setQuery={setQuery} />
+        {quickAction ? (
+          <div className="settings-quick-inline" data-testid="settings-inline-action">
+            <Button size="sm" variant="secondary" onClick={quickAction.run}>{quickAction.label}</Button>
           </div>
+        ) : null}
+        <div className="settings-compact-category">
+          <Select aria-label={t('center.categoryGroup')} disabled={!entries.length}
+            value={entries.find(item => item.current)?.key ?? ''}
+            onChange={event => entries.find(item => item.key === event.currentTarget.value)?.onSelect()}>
+            <option value="" disabled>{t(entries.length ? 'center.category' : 'center.noMatch')}</option>
+            {entries.map(({ key, entry, badge }) => <option key={key} value={key}>{entry.label}{badge > 0 ? ` (${badge})` : ''}</option>)}
+          </Select>
         </div>
         <nav aria-label={t('center.categories')}>
           {entries.length > 0 && <>
@@ -319,10 +388,28 @@ export function SettingsCenter(props: SettingsModalProps & {
       </aside>
       <main className="settings-center-main">
         <header className="settings-center-toolbar">
-          <IconButton variant="ghost" className="settings-center-close" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
+          <IconButton
+            variant={peeking ? 'secondary' : 'ghost'}
+            className="settings-peek-btn"
+            data-testid="settings-peek-btn"
+            aria-pressed={peeking}
+            label={peeking ? t('liveStudios.center.backToSettings') : t('liveStudios.center.peekApp')}
+            title={t('liveStudios.center.peekTitle')}
+            icon={<Eye size={16} aria-hidden="true" />}
+            onClick={() => setPeeking(p => !p)}
+          />
+          <IconButton variant="ghost" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
         </header>
         <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
-          {destination.scope === 'workspace' ? workspace ? <WorkspaceSettingsModal key={workspace.id} embedded workspace={workspace} selectedPageId={destination.page}
+          {destination.scope === 'workspace' ? workspace ? destination.page === 'delegation' ? (
+            <section id="ws-page-delegation" className="settings-general" data-ui="settings-page">
+              <div className="settings-title-row">
+                <SettingsPageTitle>{SETTINGS_PAGES.find(p => p.id === 'delegation')?.label}</SettingsPageTitle>
+                <InfoHint field={SETTINGS_PAGES.find(p => p.id === 'delegation')?.label} content={SETTINGS_PAGES.find(p => p.id === 'delegation')?.description} />
+              </div>
+              <DelegationScopeSettings scopeId={workspace.id} currentRootPath={workspace.rootPath} currentName={workspace.name} />
+            </section>
+          ) : <WorkspaceSettingsModal key={workspace.id} embedded workspace={workspace} selectedPageId={destination.page}
             shellProfiles={props.shellProfiles} onSave={props.onSave} onClose={close}
             onOpenDiagnostics={() => go({ scope: 'application', page: 'diagnostics' })}
             onOpenTerminal={(paneId, targetWorkspaceId) => {
@@ -335,29 +422,28 @@ export function SettingsCenter(props: SettingsModalProps & {
             }} />
             : <section className="settings-general" data-ui="settings-page"><SettingsPageTitle>{t('center.workspaceClosed')}</SettingsPageTitle><p>{t('center.workspaceClosedHint')}</p></section>
             : <>
-              {currentSection && currentSection.pages.length > 1 ? <div className="settings-section-pages">
-                <SegmentedControl<AppPage> label={t('center.sectionPages')} value={destination.page} onChange={page => go({ scope: 'application', page })}
-                  options={currentSection.pages.map(id => ({ value: id, label: appPageOf(id).label }))} />
+              {currentSection && currentSection.pages.length > 1 ? <div className="settings-section-pages" role="tablist" aria-label={t('center.sectionPages')}>
+                {currentSection.pages.map(id => {
+                  const active = destination.page === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      className="settings-section-tab"
+                      aria-selected={active}
+                      onClick={() => go({ scope: 'application', page: id })}
+                    >
+                      {appPageOf(id).label}
+                    </button>
+                  )
+                })}
               </div> : null}
-              {destination.page === 'general' ? <GeneralSettings /> : destination.page === 'policy' ? <PolicySettings workspaceId={scopeWorkspace?.id} scope="application" /> : destination.page === 'agent-permissions' ? <AgentPermissionsSettings workspaceId={scopeWorkspace?.id ?? ''} /> : destination.page === 'keyboard' ? <KeyboardSettings /> : destination.page === 'devices' ? <DevicesSettings /> : destination.page === 'github' ? <GitHubIntegrationSettings /> : destination.page === 'privacy' ? <DataSettings /> : <SettingsContent {...props} section={destination.page as SettingsSection} onClose={close} />}
+              {destination.page === 'general' ? <GeneralSettingsPage /> : destination.page === 'policy' ? <PolicySettings workspaceId={scopeWorkspace?.id} scope="application" /> : destination.page === 'agent-permissions' ? <AgentPermissionsSettings workspaceId={scopeWorkspace?.id ?? ''} /> : destination.page === 'keyboard' ? <KeyboardSettings /> : destination.page === 'devices' ? <DevicesSettings /> : destination.page === 'github' ? <GitHubIntegrationSettings /> : destination.page === 'privacy' ? <DataSettings /> : <SettingsContent {...props} section={destination.page as SettingsSection} onClose={close} />}
               <footer className="settings-auto-apply-note" data-risky-count={RISKY_SETTING_ROWS.length}>{t('center.autoApplyNote')}</footer>
             </>}
         </Suspense></ErrorBoundary></div>
       </main>
     </ModalSurface>
   </ModalRoot>
-}
-
-function GeneralSettings(): ReactElement {
-  const cap = useSettingsStore(s => s.visitedWorkspacesCap)
-  const setCap = useSettingsStore(s => s.setVisitedWorkspacesCap)
-  const { t } = useTranslation('settings')
-  // BRD-06: every option is a SettingRow inside a SettingsSection (the single mould); no hand-made cards.
-  return <section className="settings-general" data-ui="settings-page"><SettingsPageTitle>{t('general.title')}</SettingsPageTitle><p>{t('general.description')}</p>
-    <SettingsGroup title={t('general.navigation')}>
-      <SettingRow htmlFor="workspace-cache-cap" label={t('general.cacheLabel')} description={t('general.cacheHint')}
-        control={<TextField id="workspace-cache-cap" className="settings-general-cap" type="number" min={VISITED_WORKSPACES_CAP_MIN} max={VISITED_WORKSPACES_CAP_MAX} value={cap} onChange={e => { const value = e.currentTarget.valueAsNumber; if (Number.isFinite(value)) setCap(value) }} />} />
-      <ExternalEditorSetting />
-    </SettingsGroup>
-    <SeenSitesSetting /></section>
 }

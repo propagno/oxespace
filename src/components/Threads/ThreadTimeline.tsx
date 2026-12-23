@@ -1,41 +1,89 @@
-import { useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { threadTiming } from '../../lib/threadTiming'
+import { sameRowKeys } from '../../store/threadStreamIdentity'
+import { memo, useState, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import { observeElementResize } from './sharedResizeObserver'
-import { useThreadVirtualizer, type ThreadVirtualItem } from './useThreadVirtualizer'
+import { useThreadVirtualizer } from './useThreadVirtualizer'
 
-function MeasuredTimelineRow({ item, onMeasure, children }: { item: ThreadVirtualItem; onMeasure: (key: string, index: number, size: number) => void; children: ReactNode }) {
+// SCROLL-PERF-FIX: memoize mounted virtual rows so shifting the scroll window by 1 row never re-reconciles
+// the other 15+ already-mounted Markdown/code/table rows. Receiving renderRow directly (not via ref) guarantees
+// that ThreadView state updates (e.g. account reconnect / onResend, copied state) re-render mounted rows immediately,
+// while pure scroll updates inside ThreadTimelineWindow keep the same renderRow reference and skip reconciliation.
+const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
+  rowKey,
+  index,
+  row,
+  onMeasure,
+  renderRow
+}: {
+  rowKey: string
+  index: number
+  row: T
+  onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
+  renderRow: (row: T, index: number) => ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    const measure = () => onMeasure(item.key, item.index, node.getBoundingClientRect().height)
-    measure()
-    return observeElementResize(node, measure)
-  }, [item.index, item.key, onMeasure])
-  return <div ref={ref} className="thread-virtual-row" data-thread-row={item.key} data-row-index={item.index}>{children}</div>
+    threadTiming?.count('rowMeasures')
+    onMeasure(rowKey, index, node.getBoundingClientRect().height, true)
+    const onResize = (entry: ResizeObserverEntry) => {
+      const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize
+      const height = box?.blockSize ?? entry.contentRect?.height ?? node.getBoundingClientRect().height
+      threadTiming?.count('rowMeasures')
+      onMeasure(rowKey, index, height, false)
+    }
+    return observeElementResize(node, onResize)
+  }, [index, rowKey, onMeasure])
+  return <div ref={ref} className="thread-virtual-row" data-thread-row={rowKey} data-row-index={index}>{renderRow(row, index)}</div>
+}) as <T>(props: {
+  rowKey: string
+  index: number
+  row: T
+  onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
+  renderRow: (row: T, index: number) => ReactNode
+}) => ReactNode
+
+// Estimates seed a key sequence once. ResizeObserver owns subsequent changes.
+// Cache only derived values, never publish speculative renders through refs.
+function createGeometryInputs<T extends { key: string }>() {
+  let prior: { rows: T[]; estimate?: (row: T) => number; keys: string[]; estimateAt: number | ((i: number) => number) } | undefined
+  return (rows: T[], estimate?: (row: T) => number) => {
+    const previous = prior
+    if (previous && previous.estimate === estimate && previous.keys.length === rows.length &&
+        (sameRowKeys(previous.rows, rows) || rows.every((row, i) => row.key === previous.keys[i]))) return previous
+    const keys = rows.map(row => row.key)
+    const estimateAt = estimate ? (index: number) => rows[index] ? estimate(rows[index]) : 132 : 132
+    prior = { rows, estimate, keys, estimateAt }
+    return prior
+  }
 }
 
-export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRef, followingRef, onViewportUpdateRef, scrollToRef, children }: {
+export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRef, followingRef, onViewportUpdateRef, scrollToRef, estimateRowSize, children }: {
   rows: T[]
   scrollRef: RefObject<HTMLElement | null>
   followingRef: MutableRefObject<boolean>
   onViewportUpdateRef?: MutableRefObject<(() => void) | null>
   /** Receives a function that scrolls a row index into view. */
   scrollToRef?: MutableRefObject<((index: number) => void) | null>
+  /** SCROLL-PERF-FIX: optional content-aware row height estimator to reduce initial layout compensation churn. */
+  estimateRowSize?: (row: T) => number
   children: (row: T, index: number) => ReactNode
 }) {
-  const keys = useMemo(() => rows.map(row => row.key), [rows])
-  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef)
+  const [inputs] = useState(() => createGeometryInputs<T>())
+  const { keys, estimateAt } = useMemo(() => inputs(rows, estimateRowSize), [inputs, rows, estimateRowSize])
+  const virtual = useThreadVirtualizer(keys, scrollRef, followingRef, estimateAt, !onViewportUpdateRef, estimateRowSize)
   useLayoutEffect(() => {
     if (!onViewportUpdateRef) return
-    onViewportUpdateRef.current = virtual.updateViewport
+    onViewportUpdateRef.current = virtual.scheduleViewportUpdate
     return () => { onViewportUpdateRef.current = null }
-  }, [onViewportUpdateRef, virtual.updateViewport])
+  }, [onViewportUpdateRef, virtual.scheduleViewportUpdate])
   useLayoutEffect(() => {
     if (!scrollToRef) return
     scrollToRef.current = virtual.scrollToIndex
     return () => { scrollToRef.current = null }
   }, [scrollToRef, virtual.scrollToIndex])
   return <div ref={virtual.spaceRef} className="thread-virtual-space" style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }} data-mounted-rows={virtual.mountedCount} data-total-rows={rows.length}>
-    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} item={item} onMeasure={virtual.measure}>{children(rows[item.index], item.index)}</MeasuredTimelineRow>)}
+    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} rowKey={item.key} index={item.index} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
   </div>
 }

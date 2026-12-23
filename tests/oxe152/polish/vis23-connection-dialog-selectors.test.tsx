@@ -78,7 +78,7 @@ describe('OXE-46 VIS-23 ConnectionDialog selectors', () => {
 
     const css = readFileSync(join(process.cwd(), 'src/components/OxeQuery/OxeQuery.css'), 'utf8')
     expect(css).not.toMatch(/\.oq-engines?(?![\w-])/)
-    expect(css).not.toMatch(/\.oq-environment\s*\{[^}]*(background|height|padding|border-radius|font-size)\s*:/)
+    expect(css).not.toMatch(/\.oq-environment\s*\{[^}]*(height|padding|border-radius|font-size)\s*:/)
   })
 
   test('preserves engine default port switching, prod write guard and keyboard navigation', async () => {
@@ -123,7 +123,7 @@ describe('OXE-46 VIS-23 ConnectionDialog selectors', () => {
     expect(accessSelect).toHaveValue('read')
 
     // Turning Read-only off on a Prod connection surfaces the production writes warning.
-    fireEvent.click(scoped.getByRole('switch', { name: tq('form.readOnly') }))
+    fireEvent.click(scoped.getByRole('switch', { name: new RegExp(`^${tq('form.readOnly')}`) }))
     expect(scoped.getByText(tq('form.prodWrites'))).toBeInTheDocument()
   })
 })

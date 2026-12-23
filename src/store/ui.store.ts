@@ -2,6 +2,12 @@ import { create } from 'zustand'
 import { holdFocusForPalette } from '../lib/paletteFocus'
 
 export type SidebarMode = 'code' | 'thread'
+export type ThreadSidebarTab = 'conversations' | 'agents'
+export type AgentStudioTarget =
+  | { kind: 'personal'; id: string }
+  | { kind: 'workspace'; id: string }
+  | { kind: 'create' }
+  | null
 
 function restoredCollapsedSidebars(): Record<SidebarMode, boolean> {
   try {
@@ -68,6 +74,8 @@ function savePanelScopePins(pins: Record<string, PanelScopePin>): void {
 export type SettingsPageId = 'general' | 'appearance' | 'providers' | 'policy' | 'agent-permissions' | 'notifications' | 'keyboard' | 'terminal' | 'mcp' | 'devices' | 'github' | 'privacy' | 'activity' | 'diagnostics' | 'about'
 
 interface UIState {
+  /** The user's wide layout survives temporary rail changes while zoomed. */
+  wideLayout?: Pick<UIState, 'collapsedSidebars' | 'isSidebarCollapsed' | 'oxequerySidebarCollapsed'>
   isNewWorkspaceOpen: boolean
   maximizedPaneId: string | null
   isSidebarCollapsed: boolean
@@ -91,6 +99,14 @@ interface UIState {
   /** The Schedules dialog (requests sent to an agent at a set time), opened from OxeChat's list. */
   isSchedulesOpen: boolean
   schedulesInitialTab: 'schedules' | 'review'
+  /** Personal OxeAgents Studio surface inside OxeChat. */
+  isOxeAgentsOpen: boolean
+  /** Active top-level tab inside the OxeChat sidebar (`Conversas | Agentes`). */
+  threadSidebarTab: ThreadSidebarTab
+  /** Active selection rendered inside AgentStudioCanvas. */
+  studioTarget: AgentStudioTarget
+  /** Preserved regular OxeChat conversation id while inspecting Agents. */
+  lastRegularSelectedId: string | null
   /** F2 experimental: render the recursive split-tree layout instead of the grid. */
   splitLayoutEnabled: boolean
   /** Web Preview is workspace-owned. Keeping this keyed prevents opening or
@@ -131,6 +147,9 @@ interface UIState {
   openUsage: () => void
   openSchedules: (tab?: 'schedules' | 'review') => void
   closeSchedules: () => void
+  openOxeAgents: () => void
+  closeOxeAgents: () => void
+  toggleOxeAgents: () => void
   closeUsage: () => void
   toggleSplitLayout: () => void
   openWebPreview: (workspaceId: string) => void
@@ -143,6 +162,10 @@ interface UIState {
   toggleSettings: () => void
   toggleSidebar: (mode?: SidebarMode) => void
   toggleOxeQuerySidebar: () => void
+  setThreadSidebarTab: (tab: ThreadSidebarTab) => void
+  setStudioTarget: (target: AgentStudioTarget) => void
+  setLastRegularSelectedId: (id: string | null) => void
+  openAgentInStudio: (target?: AgentStudioTarget) => void
 }
 
 export const useUIStore = create<UIState>((set, get) => ({
@@ -166,6 +189,10 @@ export const useUIStore = create<UIState>((set, get) => ({
   isUsageOpen: false,
   isSchedulesOpen: false,
   schedulesInitialTab: 'schedules',
+  isOxeAgentsOpen: false,
+  threadSidebarTab: 'conversations',
+  studioTarget: null,
+  lastRegularSelectedId: null,
   splitLayoutEnabled: true,
   webPreviewOpenByWorkspace: {},
   pendingWebPreviewByWorkspace: {},
@@ -197,6 +224,19 @@ export const useUIStore = create<UIState>((set, get) => ({
   openUsage: () => set({ isUsageOpen: true }),
   openSchedules: (tab = 'schedules') => set({ isSchedulesOpen: true, schedulesInitialTab: tab }),
   closeSchedules: () => set({ isSchedulesOpen: false, schedulesInitialTab: 'schedules' }),
+  openOxeAgents: () => set({ isOxeAgentsOpen: true, threadSidebarTab: 'agents' }),
+  closeOxeAgents: () => set({ isOxeAgentsOpen: false }),
+  toggleOxeAgents: () => set((s) => ({
+    isOxeAgentsOpen: !s.isOxeAgentsOpen,
+    threadSidebarTab: s.threadSidebarTab === 'agents' ? 'conversations' : 'agents'
+  })),
+  setThreadSidebarTab: (tab) => set({ threadSidebarTab: tab }),
+  setStudioTarget: (target) => set({ studioTarget: target }),
+  setLastRegularSelectedId: (id) => set({ lastRegularSelectedId: id }),
+  openAgentInStudio: (target) => set((state) => ({
+    threadSidebarTab: 'agents',
+    studioTarget: target !== undefined ? target : state.studioTarget
+  })),
   closeUsage: () => set({ isUsageOpen: false }),
   toggleSplitLayout: () => set((s) => ({ splitLayoutEnabled: !s.splitLayoutEnabled })),
   openWebPreview: (workspaceId) => set((state) => ({
@@ -230,6 +270,7 @@ export const useUIStore = create<UIState>((set, get) => ({
       [target]: !s.collapsedSidebars[target]
     }
     const isSidebarCollapsed = collapsedSidebars.code
+    if (s.wideLayout) return { collapsedSidebars, isSidebarCollapsed }
     try {
       localStorage.setItem('oxe.sidebar.collapsed.code', String(collapsedSidebars.code))
       localStorage.setItem('oxe.sidebar.collapsed.thread', String(collapsedSidebars.thread))
@@ -239,9 +280,32 @@ export const useUIStore = create<UIState>((set, get) => ({
   }),
   toggleOxeQuerySidebar: () => set((s) => {
     const oxequerySidebarCollapsed = !s.oxequerySidebarCollapsed
+    if (s.wideLayout) return { oxequerySidebarCollapsed }
     try {
       localStorage.setItem('oxe.sidebar.collapsed.data', String(oxequerySidebarCollapsed))
     } catch { /* optional preference */ }
     return { oxequerySidebarCollapsed }
   })
 }))
+
+/** Leave room for a 320 CSS px work area. matchMedia also observes Electron zoom. */
+export function watchSidebarFit(width: number): () => void {
+  const media = window.matchMedia?.(`(max-width: ${width + 320}px)`)
+  if (!media) return () => {}
+  const restore = (): void => {
+    const { wideLayout } = useUIStore.getState()
+    if (wideLayout) useUIStore.setState({ ...wideLayout, wideLayout: undefined })
+  }
+  const sync = (): void => {
+    if (!media.matches) return restore()
+    const { wideLayout, collapsedSidebars, isSidebarCollapsed, oxequerySidebarCollapsed } = useUIStore.getState()
+    if (wideLayout) return
+    useUIStore.setState({
+      wideLayout: { collapsedSidebars, isSidebarCollapsed, oxequerySidebarCollapsed },
+      collapsedSidebars: { code: true, thread: true }, isSidebarCollapsed: true, oxequerySidebarCollapsed: true
+    })
+  }
+  sync()
+  media.addEventListener('change', sync)
+  return () => { media.removeEventListener('change', sync); restore() }
+}

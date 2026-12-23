@@ -1,3 +1,6 @@
+import { enabledActions, extensionRead, previewSchema } from '../services/browser-preview/preview-contract'
+import { operationReads, operationsTool } from './operation-tools'
+import { capabilityRegistry, resultSchema } from './capability-registry'
 import type { BackgroundManager } from '../services/background.service'
 import type { FileSystemService } from '../services/file-system.service'
 import type { GitHubWorktreeApi } from '../../../shared/types/github'
@@ -9,6 +12,9 @@ import type {
 } from '../../../shared/types/mcp-internal'
 import { INTERNAL_MCP_ERROR_CODES } from '../../../shared/types/mcp-internal'
 import { handlers } from './tool-handlers'
+import { requirePreviewExecution } from './preview-scope'
+import { effectiveAccess } from '../../../shared/access-ceiling'
+import { isSameRootPath } from '../../../shared/utils/path'
 import type { WebPreviewBus } from './web-preview-bus'
 import type { WorktreeEventBus } from './worktree-event-bus'
 
@@ -24,6 +30,8 @@ import type { WorktreeEventBus } from './worktree-event-bus'
  * happens inline in each handler.
  */
 import { DELEGATION_TOOLS } from './delegation-tools'
+import { CHANNEL_TOOLS } from './channel-tools'
+import { OXE_AGENTS_MCP_TOOLS } from './oxe-agents-mcp-tools'
 import { createHash, randomUUID } from 'node:crypto'
 import { projectIdentity } from '../services/project-identity'
 import { execGit } from '../utils/safe-git'
@@ -40,16 +48,69 @@ import { AGENT_CHANGE_TOOLS, AGENT_READ_TOOLS } from './agent-tools'
 import { ANDROID_LIFECYCLE_TOOLS } from './android-lifecycle-tools'
 import { createToolsSearchEntry } from './tool-search-entry'
 
+/** The default ceiling is permissive for legacy callers. Only an explicit
+ * execution grant can opt a preview into Full Access. */
+function previewAuthority(ctx: ToolContext) {
+  const execution = requirePreviewExecution(ctx)
+  const workspace = execution.workspaceId.startsWith('thread:')
+    ? ctx.workspaceServ?.list?.().find(item => isSameRootPath(item.rootPath, execution.canonicalRoot, process.platform))
+    : ctx.workspaceServ.get(execution.workspaceId)
+  const access = effectiveAccess(workspace?.accessCeiling, effectiveAccess(execution.access ?? 'workspace-write', ctx.sessionAccess))
+  return { access, rootPath: workspace?.rootPath ?? execution.canonicalRoot }
+}
+
+/** Bind authority to each invocation, never to the shared automation instance or MCP arguments. */
+function previewContext(ctx: ToolContext): ToolContext {
+  const load = ctx.documentation
+  if (!load) return ctx
+  const bind = (verify: () => void, read: boolean) => {
+    const initial = previewAuthority(ctx)
+    if (!read && initial.access === 'read-only') throw Error('Preview action requires write access')
+    return (refresh = false) => {
+      verify()
+      if (ctx.signal?.aborted) throw Error('Preview authorization changed')
+      // Only reload workspace settings at authorization and dispatch boundaries.
+      if (refresh) {
+        const current = previewAuthority(ctx)
+        if (current.rootPath !== initial.rootPath || current.access !== initial.access) throw Error('Preview authorization changed')
+      }
+      return initial
+    }
+  }
+  return {
+    ...ctx,
+    documentation: async () => {
+      const { preview } = await load()
+      return {
+        preview: {
+          capture: (id, options, verify, owner) => preview.capture(id, options, bind(verify, true), owner),
+          run: (id, request, verify, owner) => {
+            const read = extensionRead(request.action) || ['inspect', 'status', 'console', 'network', 'downloads', 'tabs', 'wait'].includes(request.action)
+            return preview.run(id, request, bind(verify, read), owner)
+          }
+        }
+      }
+    }
+  }
+}
+
 export interface ToolContext {
   captureRoot?: string
   db?: import('../db').AppDatabase
   threads?: Promise<import('../services/conversation/thread-manager').ThreadManager>
   /** The browser preview automation (services/browser-preview, R0c). The field keeps its name: local-rpc-server passes it through. */
-  documentation?: () => Promise<{ preview: import('../services/browser-preview/preview-automation').PreviewAutomation }>
+  documentation?: () => Promise<{ preview: Pick<import('../services/browser-preview/preview-automation').PreviewAutomation, 'run' | 'capture'> }>
   delegation?: import('../services/delegation.service').DelegationService
   /** R7: the Teams UI and team MCP tools are gone. bootstrap.ts (outside R7's files) still forwards this; nothing here reads it. */
   team?: unknown
   executions?: import('../services/execution-registry').ExecutionRegistry
+  requestId?: string
+  operationId?: string
+  onApproval?: (approvalId: string) => void
+  signal?: AbortSignal
+  offered?: ReadonlySet<string>
+  recoveryTool?: string | null
+  operations?: import('./operation-tools').OperationAccess
   executionId?: string
   executionToken?: string
   /** OXE-327: Optional session access level for this caller; effective access is min(workspaceCeiling, sessionAccess). */
@@ -82,10 +143,17 @@ export interface ToolContext {
   askAndroidLifecycle?: (input: { action: 'avd_start' | 'apk_install' | 'app_launch'; device: string; target: string; owner: { kind: 'pane' | 'thread'; id: string } }) => Promise<boolean>
   /** OXE-109: opens the Android device panel in the window (IPC android:open-panel), when an agent asks for the device. */
   openAndroidPanel?(request: { workspaceId: string; serial: string }): void
+  /** Personal OxeAgents service (~/.oxespace/agents). */
+  oxeAgents?: import('../services/conversation/oxe-agents.service').OxeAgentsService
+  /** Opens a specific OxeAgent in the OxeAgents Studio tab and focuses the window. */
+  openOxeAgent?(request: import('../../../shared/types/oxe-agents').OxeAgentOpenRequest): void
+  /** Opens the Delegated Work create dialog pre-filled with a draft and focuses the window. */
+  openDelegationCreateDialog?(draft: import('../../../shared/types/delegation').DelegationCreateDraft): void
 }
 
 export interface ToolEntry {
   descriptor: InternalMcpToolDescriptor
+  actions?: Record<string, Pick<import('./domain-tool').DomainAction, 'level' | 'required' | 'properties' | 'requiredAccess'>>
   requiresWorkspace: boolean
   handler: (args: unknown, ctx: ToolContext) => Promise<InternalMcpToolCallResult>
   /** Characters of text the result may carry before it is cut; DEFAULT_TOOL_OUTPUT_LIMIT when absent. */
@@ -109,7 +177,7 @@ const TOOL_GROUP_PURPOSES = {
 const toolsEnable: ToolEntry = {
   descriptor: {
     name: 'oxespace_tools_enable',
-    description: 'Turn on a group of OXESpace tools for this session: orchestration, data, docs, preview, android, app, or code (a Code terminal\'s worktrees, tasks, agents and integrations). Read-only: it changes which tools you see, not what they may do; groups the project turned off stay off.',
+    description: 'Show a tool group for this session. Project exclusions and approvals still apply.',
     inputSchema: { type: 'object', properties: { group: { type: 'string', enum: [...TOOL_GROUP_NAMES, 'code'] } }, required: ['group'], additionalProperties: false },
     // True: it changes nothing outside the session; each tool it lists keeps its own level and approval.
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
@@ -140,7 +208,7 @@ export function discoveryTools(catalogue: () => ToolEntry[]): ToolEntry[] {
     inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
     requiresWorkspace: true,
     handler: async (args, ctx) => {
-      const requestId = randomUUID()
+      const requestId = ctx.requestId ?? randomUUID()
       const reply = (status: string, data: unknown, isError = false) => ({ content: [{ type: 'text' as const,
         text: JSON.stringify({ schemaVersion: 1, requestId, status, ...(isError ? { error: data } : { data }) }) }], ...(isError ? { isError: true } : {}) })
       if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)) {
@@ -159,7 +227,7 @@ export function discoveryTools(catalogue: () => ToolEntry[]): ToolEntry[] {
       const groupOf = (tool: string): string | null =>
         Object.entries(MCP_TOOL_GROUPS as Record<string, readonly string[]>).find(([, tools]) => tools.includes(tool))?.[0] ?? null
       if (name === 'oxespace_capabilities') return reply('ok', {
-        tools: catalogue().map(t => ({ name: t.descriptor.name, requiresWorkspace: t.requiresWorkspace, group: groupOf(t.descriptor.name) })),
+        tools: catalogue().filter(t => !ctx.offered || ctx.offered.has(t.descriptor.name)).map(t => ({ name: t.descriptor.name, requiresWorkspace: t.requiresWorkspace, group: groupOf(t.descriptor.name) })),
         workspaceId: execution.workspaceId,
         delegationServiceAvailable: Boolean(ctx.delegation),
         // Discovery must not wait for filesystem identity or Git on a busy host.
@@ -198,14 +266,14 @@ export function discoveryTools(catalogue: () => ToolEntry[]): ToolEntry[] {
 const projectContext: ToolEntry = {
   descriptor: {
     name: 'oxespace_project_context',
-    description: 'Read this checkout at a glance: its folder, Git branch and HEAD, the instruction files at its root (CLAUDE.md, AGENTS.md) and its top-level entries. Use oxespace_search for text and oxespace_git for history.',
-    inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 1000 } }, additionalProperties: false }
+    description: 'Read root path, entries, Git branch, HEAD and instruction files.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 1000, description: 'Filter top-level names.' }, offset: { type: 'integer', minimum: 0 } }, additionalProperties: false }
   },
   requiresWorkspace: true,
   handler: async (args, ctx) => {
     const reply = (status: string, data: unknown, isError = false) => ({ content: [{ type: 'text' as const,
       text: JSON.stringify({ schemaVersion: 1, status, ...(isError ? { error: data } : { data }) }) }], ...(isError ? { isError: true } : {}) })
-    if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => key !== 'query'))) {
+    if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => key !== 'query' && key !== 'offset'))) {
       return reply('error', { code: 'INVALID_ARGUMENTS', message: 'Pass {} or { "query": "<text>" }.', retryable: false }, true)
     }
     let execution
@@ -221,11 +289,14 @@ const projectContext: ToolEntry = {
       git(['ls-files', '--', 'CLAUDE.md', 'AGENTS.md']), git(['ls-tree', '--name-only', 'HEAD'])
     ])
     const lines = (text: string | null): string[] => text ? text.split(/\r?\n/).filter(Boolean) : []
+    const { query = '', offset = 0 } = (args ?? {}) as { query?: string; offset?: number }
+    const matches = lines(entries).filter(entry => entry.toLowerCase().includes(query.toLowerCase()))
+    const end = offset + 200
     return reply('ok', {
       checkout: cwd,
       git: branch === null ? { status: 'unavailable' } : { status: 'ok', branch, head },
       instructionFiles: lines(instructions),
-      topLevel: lines(entries).slice(0, 200),
+      topLevel: matches.slice(offset, end), truncated: matches.length > end, nextOffset: matches.length > end ? end : null,
       next: 'Read the instruction files first; search with oxespace_search and read history with oxespace_git.'
     })
   }
@@ -234,7 +305,11 @@ const projectContext: ToolEntry = {
 export const TOOL_REGISTRY: ToolEntry[] = [
   ...discoveryTools(() => TOOL_REGISTRY),
   projectContext,
+  operationsTool,
+  operationReads,
   ...DELEGATION_TOOLS,
+  ...CHANNEL_TOOLS,
+  ...OXE_AGENTS_MCP_TOOLS,
   ...THREAD_HANDOFF_TOOLS,
   ...OXEQUERY_TOOLS,
   ...GIT_TOOLS,
@@ -256,7 +331,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_list_panes',
-      description: 'List the panes (terminals) of the current workspace with status, agent and root path.',
+      description: 'List workspace panes, status, agent and root.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false }
     },
     requiresWorkspace: true,
@@ -311,7 +386,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_list_scripts',
-      description: 'List root package.json scripts plus `.ps1` and `.sh` scripts discovered in the current workspace tree.',
+      description: 'List package.json, .ps1 and .sh scripts.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false }
     },
     requiresWorkspace: true,
@@ -320,7 +395,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_run_script',
-      description: 'Run a script (returned by oxespace_list_scripts) as a background job. Returns the job id.',
+      description: 'Start a script after approval of command, directory and digest. Returns jobId.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -332,12 +407,12 @@ export const TOOL_REGISTRY: ToolEntry[] = [
       }
     },
     requiresWorkspace: true,
-    handler: gated('oxespace_run_script', 'write', handlers.runScript)
+    handler: async (args, ctx) => (await import('./script-approval')).runApprovedScript(args, ctx)
   },
   {
     descriptor: {
       name: 'oxespace_list_background_jobs',
-      description: 'List background jobs for the current workspace, optionally filtered by status.',
+      description: 'List workspace jobs by status.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -366,7 +441,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_get_job_output',
-      description: 'Read buffered stdout/stderr of a background job. Pass sinceOffset (from prior nextOffset) or delta: true to read only new output.',
+      description: 'Read job output. Use nextOffset as sinceOffset or delta for new output.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -384,54 +459,48 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_open_web_preview',
-      description: 'Queue a URL for the current Code or Thread Web Preview. Returns queued, not loaded; confirm with oxespace_preview_interact status/inspect. http(s) on localhost, *.localhost, 127.0.0.1 or [::1] opens directly; any other host waits for a person to approve that exact URL (call again with the same URL once approved). Other schemes, file: included, are refused. External sites also require External preview.',
+      description: 'Open HTTP(S) in Browser. Check oxespace_preview_interact status. Retry an external URL only after approval.',
       inputSchema: {
         type: 'object',
         properties: {
-          url: { type: 'string', description: 'The URL to preview (e.g., http://localhost:5173). Write the host plainly: another spelling of a local address asks first.' }
+          url: { type: 'string' }
         },
         required: ['url'],
         additionalProperties: false
       }
     },
     requiresWorkspace: true,
-    handler: handlers.openWebPreview
+    handler: async (args, ctx) => handlers.openWebPreview(args, { ...ctx, sessionAccess: previewAuthority(ctx).access })
   },
   {
     descriptor: {
       name: 'oxespace_capture_web_preview',
-      description: 'Capture the active opted-in Web Preview tab with private inputs redacted. Returns a PNG image; optional fileName also saves it under the OXESpace capture directory and returns the absolute path. With element, returns that saved element capture instead (no live preview needed).',
-      inputSchema: { type: 'object', properties: { fileName: { type: 'string', description: 'Optional PNG name such as aba-1.png; letters, digits, underscore and hyphen only.' }, element: { type: 'string', description: 'File name of an element capture named in a Web Preview message, such as element-x-1a2b.png.' } }, additionalProperties: false }
+      description: 'Capture masked PNG. fileName saves, element retrieves.',
+      inputSchema: { type: 'object', properties: { ...(enabledActions().length ? {targetToken:{type:'string'}} : {}), fileName: { type: 'string', description: 'PNG name [A-Za-z0-9_-]+.png' }, element: { type: 'string', description: 'Element capture filename' } }, additionalProperties: false }
     },
     requiresWorkspace: true,
-    handler: handlers.captureWebPreview
+    handler: (args, ctx) => handlers.captureWebPreview(args, previewContext(ctx))
   },
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Inspect, diagnose and manage the opted-in browser session. Page mutations need consent and expectedUrl.',
+      description: 'Prefer integrated Browser over external scripts. Check status, follow next, then inspect for refs and url (expectedUrl).' +
+        (enabledActions().length ? ' For video use mediaState, mediaPlay, mediaPause and mediaSeek (seconds). Extended actions need inspect targetToken, expectedUrl and unique operationId. Reinspect uncertain results.' : '') +
+        (enabledActions().includes('waitFor') ? ' Use exact role/name. With waitFor defer=true poll operationResult with same IDs and URL.' : ''),
       inputSchema: {
         type: 'object',
-        properties: {
-          action: { enum: ['inspect', 'status', 'console', 'network', 'tabs', 'newTab', 'selectTab', 'closeTab', 'click', 'fill', 'navigate', 'wait', 'scroll'] },
-          expectedUrl: { type: 'string' },
-          selector: { type: 'string' },
-          text: { type: 'string' },
-          url: { type: 'string' },
-          tabId: { type: 'string' },
-          deltaY: { type: 'number', minimum: -2000, maximum: 2000 }
-        },
+        properties: previewSchema(),
         required: ['action'],
         additionalProperties: false
       }
     },
     requiresWorkspace: true,
-    handler: handlers.previewInteract
+    handler: (args, ctx) => handlers.previewInteract(args, previewContext(ctx))
   },
   {
     descriptor: {
       name: 'oxespace_device_screenshot',
-      description: 'Capture a PNG screenshot from a connected Android device when Agents can see is enabled by the person and approved once per session.',
+      description: 'Android PNG requires Agents can see and session approval.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -470,8 +539,22 @@ export function activeTools(): ToolEntry[] {
   return TOOL_REGISTRY
 }
 
+const receiptSchema = {
+  ...resultSchema,
+  properties: { ...resultSchema.properties, data: {
+    type: 'object', properties: { ok: { type: 'boolean' }, schemaVersion: { type: 'integer' }, code: { type: 'string' }, result: { type: ['array', 'object'] } }
+  } },
+  required: ['operationId', 'data']
+}
+for (const entry of TOOL_REGISTRY) {
+  entry.descriptor.outputSchema = entry === operationsTool || entry === operationReads ? receiptSchema : resultSchema
+}
+export const capabilities = capabilityRegistry(TOOL_REGISTRY)
+const index = new Map(TOOL_REGISTRY.map(entry => [entry.descriptor.name, entry]))
+if (index.size !== TOOL_REGISTRY.length) throw new Error('Duplicate MCP binding')
+
 export function findTool(name: string): ToolEntry | null {
-  return activeTools().find((entry) => entry.descriptor.name === name) ?? null
+  return index.get(name) ?? null
 }
 
 /** Helper used by handlers to build a single text content block. */

@@ -1,5 +1,7 @@
-import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Plus, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
+import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
+import { useComposerLayout } from './useComposerLayout'
+import { lazy, memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Maximize2, Minimize2, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
 import {
@@ -17,6 +19,7 @@ import type { McpPickerTab } from '../MCP/McpToolPickerPopover'
 const LazyMcpToolPickerPopover = lazy(() => import('../MCP/McpToolPickerPopover').then(m => ({ default: m.McpToolPickerPopover })))
 const LazyMcpResourceChips = lazy(() => import('../MCP/McpResourceChips').then(m => ({ default: m.McpResourceChips })))
 import { useThreadStore } from '../../store/thread.store'
+import { validAttachment } from './composerRecovery'
 import { useMcpPickerStore } from '../../store/mcp-picker.store'
 import { useUIStore } from '../../store/ui.store'
 import { Button, ErrorState, IconButton, Menu, type MenuEntry } from '../../ui'
@@ -25,7 +28,6 @@ import { ComposerChips } from './ComposerChips'
 import { ComposerContextChips } from './ComposerContextChips'
 import { PreviewElementChips } from './PreviewElementChips'
 import { ThreadConfigurationBar } from './ThreadConfigurationBar'
-import { ThreadUsageRing } from './ThreadUsageRing'
 import { NO_CUSTOM_AGENTS, toThreadMode } from './useCustomAgents'
 import { THREAD_MESSAGE_MAX_CHARS } from '../../../shared/threadLimits'
 import './ThreadComposerChrome.css'
@@ -36,6 +38,13 @@ import { deriveComposerHintStatus } from './threadComposerState'
 import { useThreadPrefs } from '../../store/thread-prefs.store'
 import { altSendKeyLabel, isAltSendKey, isSendKey, sendKeyEvent, sendKeyLabel } from './sendKey'
 import { useThreadCommands } from './useThreadCommands'
+import { FloatingHoverCard } from '../Media/FloatingHoverCard'
+import { useThreadMediaGallery } from '../Media/ThreadMediaGalleryContext'
+
+const IMAGE_ATTACHMENT_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i
+function isImageAttachment(attachment: { mimeType?: string; name?: string }): boolean {
+  return Boolean(attachment.mimeType?.startsWith('image/') || (attachment.name && IMAGE_ATTACHMENT_EXT_RE.test(attachment.name)))
+}
 
 const CONTEXT_SOURCE_HINT = {
   changes: '@changes',
@@ -75,7 +84,7 @@ export interface CompactComposerChipsConfig {
 }
 
 /** The message box: text, attachments, context chips, commands, mentions, configuration and send/steer/stop. */
-export function ThreadComposerForm({ snapshot, pending, running, active, composerState, textarea, fileInput, commandsRef, openControl, compactChips, customAgents = NO_CUSTOM_AGENTS, workingSet, onControlClosed, onError, onSend, onUpload, onRemoveAttachment, onRemovePreviewElement, onInterrupt, onRunAction, onRunCommand, onSideChat, onAskInSideChat, onNewThread, onAccounts }: {
+export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, pending, running, active, composerState, textarea, fileInput, commandsRef, openControl, compactChips, customAgents = NO_CUSTOM_AGENTS, workingSet, onControlClosed, onError, onSend, onUpload, onRemoveAttachment, onRemovePreviewElement, stopping, onInterrupt, onRunAction, onRunCommand, onSideChat, onAskInSideChat, onNewThread, onAccounts }: {
   snapshot: ThreadSnapshot | null
   pending: boolean
   running: boolean
@@ -94,6 +103,7 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   onUpload: (files: File[]) => void
   onRemoveAttachment: (attachmentId: string) => void
   onRemovePreviewElement?: (elementId: string) => void
+  stopping?: boolean
   onInterrupt: () => void
   onRunAction: (run: () => Promise<unknown>) => Promise<void>
   onRunCommand: (text: string) => void
@@ -103,6 +113,7 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   onAccounts?: () => void
 }) {
   const { t } = useTranslation('thread')
+  const gallery = useThreadMediaGallery()
   const sendKey = useThreadPrefs(state => state.sendKey)
   const activeTurnSendAction = useThreadPrefs(state => state.activeTurnSendAction)
   const pasteThreshold = useThreadPrefs(state => state.pasteAsAttachmentThreshold)
@@ -111,13 +122,21 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   // Subscribing inside the composer isolates every keystroke, caret move, attachment and preview chip
   // from ThreadView so typing never re-renders the message timeline or header (OXE-348).
   const draft = useThreadStore(state => threadId ? state.drafts[threadId] ?? '' : '')
-  const attachments = useThreadStore(state => threadId ? state.attachments[threadId] ?? NO_ATTACHMENTS : NO_ATTACHMENTS)
+  const storedAttachments = useThreadStore(state => threadId ? state.attachments[threadId] ?? NO_ATTACHMENTS : NO_ATTACHMENTS)
+  // OXE-535: an entry that is not an attachment is never drawn (it threw on attachment.name and took the area down).
+  const attachments = useMemo(() => storedAttachments.every(value => validAttachment(value)) ? storedAttachments : storedAttachments.filter(validAttachment), [storedAttachments])
   const previewElements = useThreadStore(state => threadId ? state.previewElements[threadId] ?? NO_PREVIEW_ELEMENTS : NO_PREVIEW_ELEMENTS)
   const contextItems = useThreadStore(state => threadId ? state.contextItems[threadId] ?? NO_CONTEXT_ITEMS : NO_CONTEXT_ITEMS)
   const mcpResources = useMcpPickerStore(state => threadId ? state.mcpResourcesByThread[threadId] ?? NO_MCP_RESOURCES : NO_MCP_RESOURCES)
   const [mcpPickerTab, setMcpPickerTab] = useState<McpPickerTab | null>(null)
   const [caret, setCaret] = useState(0)
   const [dropActive, setDropActive] = useState(false)
+  const [expandedThread, setExpandedThread] = useState<string | null>(null)
+  const expanded = Boolean(threadId && expandedThread === threadId)
+  const context = snapshot?.thread.contextReport
+  const percent = context && context.windowTokens > 0 && Number.isFinite(context.percentage)
+    ? Math.min(100, Math.max(0, Math.round(context.percentage))) : null
+  const multiline = useComposerLayout(textarea, draft)
   const commands = useThreadCommands({ snapshot, draft, textarea, pending, run: onRunAction, onNewThread, onAccounts, onRunCommand, onSideChat, onError })
   useImperativeHandle(commandsRef, () => ({
     isOpen: () => commands.open,
@@ -178,15 +197,15 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   })
   const insertMention = (): void => insertToken('@')
 
-  const formRef = useRef<HTMLFormElement>(null)
+  const toolbarRef = useRef<HTMLElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [compactModel, setCompactModel] = useState(false)
   const [modeSaving, setModeSaving] = useState(false)
   const api = window.oxe?.thread
   useEffect(() => {
-    const node = formRef.current
+    const node = toolbarRef.current
     if (!node) return
-    const update = (width: number) => { if (width > 0) { setNarrow(width < 420); setCompactModel(width <= 560) } }
+    const update = (width: number) => { if (width > 0) { setNarrow(width < 490); setCompactModel(width <= 560) } }
     update(node.clientWidth)
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(entries => {
@@ -202,6 +221,7 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   useEffect(() => { const timer = stopTimer; return () => { if (timer.current) clearTimeout(timer.current) } }, [])
   const disarmStop = () => { if (stopTimer.current) clearTimeout(stopTimer.current); stopTimer.current = null; setStopArmed(false) }
   const escapeToStop = () => {
+    if (stopping) return
     if (stopArmed) { disarmStop(); onInterrupt(); return }
     setStopArmed(true)
     if (stopTimer.current) clearTimeout(stopTimer.current)
@@ -211,15 +231,14 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
   const totalLength = composerContentLength(draft, contextItems)
   const tooLong = totalLength > THREAD_MESSAGE_MAX_CHARS
   const hasContent = Boolean(draft.trim() || attachments.length || previewElements.length || contextItems.length || mcpResources.length)
-  const canSteer = Boolean(snapshot?.thread.capabilities?.features.steering?.enabled)
   const steerSupported = snapshot?.thread.capabilities?.features?.steering?.enabled !== false
   const primaryActiveAction: 'queue' | 'steer' = activeTurnSendAction === 'steer' && steerSupported ? 'steer' : 'queue'
   const oppositeActiveAction: 'queue' | 'steer' = primaryActiveAction === 'steer' ? 'queue' : (steerSupported ? 'steer' : 'queue')
   const hints = composerHints({
     status: deriveComposerHintStatus(snapshot?.thread, running, (snapshot?.pendingRequests?.length ?? 0) > 0),
-    canSteer
+    canSteer: primaryActiveAction === 'steer'
   })
-  const showSteer = (hints.steer && steerSupported) || (running && steerSupported && Boolean(draft.trim() || attachments.length || contextItems.length))
+  const showSteer = running && steerSupported && hasContent
   const handleAskInSideChat = (): void => {
     if (!snapshot || !onAskInSideChat) return
     const currentDraft = (useThreadStore.getState().drafts[snapshot.thread.id] ?? '').trim()
@@ -379,7 +398,7 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
     }
   }
 
-  return <form ref={formRef} className="thread-composer" data-ui="composer" data-state={composerState} data-drop-active={dropActive ? 'true' : undefined} aria-busy={pending}
+  return <form className="thread-composer" data-ui="composer" data-state={composerState} data-drop-active={dropActive ? 'true' : undefined} aria-busy={pending}
     onSubmit={e => { e.preventDefault(); if (!tooLong) onSend(running ? primaryActiveAction : 'queue') }}
     onDragEnter={handleDragEnter}
     onDragOver={handleDragOver}
@@ -387,98 +406,218 @@ export function ThreadComposerForm({ snapshot, pending, running, active, compose
     onDrop={handleDrop}>
     {commands.popup}
     {mentions.popup}
-    {workingSet}
-    {previewElements.length > 0 && onRemovePreviewElement && <PreviewElementChips elements={previewElements} disabled={pending} onRemove={onRemovePreviewElement} />}
-    {contextItems.length > 0 && <ComposerContextChips items={contextItems} disabled={pending} onRemove={removeContext} onInlinePaste={inlinePastedItem} />}
-    {mcpResources.length > 0 && threadId && <Suspense fallback={null}><LazyMcpResourceChips resources={mcpResources} disabled={pending} onRemove={resourceId => useMcpPickerStore.getState().removeMcpResource(threadId, resourceId)} /></Suspense>}
-    {attachments.length > 0 && <div className="thread-attachments" aria-label={t('composer.attachments')}>{attachments.map(attachment => <div key={attachment.id}><span>{attachment.name}</span><small>{t('message.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small><IconButton size="sm" label={t('composer.remove', { name: attachment.name })} title={t('composer.remove', { name: attachment.name })} disabled={pending} icon={<X size={12} aria-hidden="true" />} onClick={() => onRemoveAttachment(attachment.id)} /></div>)}</div>}
-    <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
-    <textarea ref={textarea} data-thread-composer="true" data-dialog-return aria-label={active ? t('composer.message') : t('composer.messageIn', { title: snapshot ? displayThreadTitle(snapshot.thread.title) : t('composer.conversation') })} {...commands.inputProps} placeholder={placeholder} value={draft} disabled={blocked}
-      onChange={e => { setCaret(e.target.selectionStart); commands.onChange(e.target.value, e.target.selectionStart) }} onSelect={e => { setCaret(e.currentTarget.selectionStart); commands.onSelect(e.currentTarget.selectionStart) }} onFocus={commands.onFocus} onBlur={commands.onBlur}
-      onPaste={handlePaste}
-      onKeyDown={e => {
-        if (mentions.onKeyDown(e)) return
-        if (commands.onKeyDown(e)) return
-        const keyEvent = sendKeyEvent(e)
-        if (running && isAltSendKey(keyEvent)) {
-          e.preventDefault()
-          if (!tooLong) onSend(oppositeActiveAction)
-        } else if (isSendKey(keyEvent, sendKey)) {
-          e.preventDefault()
-          if (!tooLong) onSend(running ? primaryActiveAction : 'queue')
-        } else if (e.key === 'Escape' && running) {
-          e.preventDefault()
-          e.stopPropagation()
-          escapeToStop()
-        }
-      }} />
-    <footer data-ui="composer-toolbar" data-width={narrow ? 'narrow' : 'full'}>
-      {!compactChips && <div className="thread-mode-toggle" data-ui="mode-switch" role="group" aria-label={t('config.mode')} title={t('config.modeTitle')}>
-        <Button variant="ghost" size="sm" data-ui="segment" aria-pressed={agentActive} disabled={!snapshot || modeSaving} onClick={() => void setMode(false)}>{t('config.agent')}</Button>
-        <Button variant="ghost" size="sm" data-ui="segment" data-mode="plan" aria-pressed={planning} disabled={!snapshot || modeSaving} onClick={() => void setMode(true)}>{t('config.plan')}</Button>
-      </div>}
-      {!compactChips && <Menu label={t('config.moreModes')} side="top" items={modeMenuItems} trigger={activeModeLabel
-        ? <Button type="button" variant="ghost" size="sm" className="thread-mode-more is-active" data-ui-mode={activeCustomAgent ? 'custom' : 'ask'} aria-label={`${t('config.moreModes')}: ${activeModeLabel}`} title={activeCustomAgent?.description || t('config.askHint')} disabled={!snapshot || modeSaving}><span className="thread-mode-active-name">{activeModeLabel}</span><ChevronDown size={12} aria-hidden="true" /></Button>
-        : <IconButton type="button" size="sm" variant="ghost" className="thread-mode-more" label={t('config.moreModes')} title={t('config.moreModesTitle')} disabled={!snapshot || modeSaving} icon={<ChevronDown size={12} aria-hidden="true" />} />} />}
-      <Menu label={t('composer.context')} side="top" items={[
-        { label: t('composer.mention'), icon: <AtSign size={14} />, onSelect: insertMention },
-        { label: t('composer.attach'), icon: <Paperclip size={14} />, disabled: attachments.length >= 8 || !api?.attach, onSelect: () => fileInput.current?.click() },
-        { type: 'separator' },
-        { label: t('composer.contextSources.changes'), hint: CONTEXT_SOURCE_HINT.changes, icon: <GitCompareArrows size={14} />, onSelect: () => attachContext(createChangesContextItem()) },
-        { label: t('composer.contextSources.terminal'), hint: CONTEXT_SOURCE_HINT.terminal, icon: <TerminalSquare size={14} />, onSelect: () => attachContext(createTerminalContextItem(resolveActiveTerminalPaneId(threadId))) },
-        { label: t('composer.contextSources.folder'), hint: CONTEXT_SOURCE_HINT.folder, icon: <Folder size={14} />, onSelect: () => insertToken('@folder:') },
-        { label: t('composer.contextSources.thread'), hint: CONTEXT_SOURCE_HINT.thread, icon: <MessageSquareText size={14} />, onSelect: () => insertToken('@thread:') },
-        { type: 'separator' },
-        { label: t('composer.commands'), icon: <Slash size={14} />, shortcut: 'Ctrl+/', disabled: blocked, onSelect: commands.show },
-        { label: t('mcpPicker.menuTools'), icon: <Wrench size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('tools') },
-        { label: t('mcpPicker.menuResources'), icon: <Database size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('resources') },
-        { label: t('moreActions.mcp'), icon: <Plug size={14} />, onSelect: () => useUIStore.getState().openMcpPanel() }
-      ]} trigger={<Button type="button" variant="ghost" size="sm" className="thread-context-trigger" aria-label={t('composer.context')} title={t('composer.addTitle')} disabled={!snapshot || pending} icon={<Plus size={14} aria-hidden="true" />}><span className="thread-context-label">{t('composer.context')}</span></Button>} />
-      {snapshot && mcpPickerTab !== null && <Suspense fallback={null}><LazyMcpToolPickerPopover workspaceId={snapshot.thread.workspaceId} threadId={snapshot.thread.id} snapshot={snapshot} open initialTab={mcpPickerTab} onOpenChange={open => { if (!open) setMcpPickerTab(null) }} onError={onError} trigger={<span aria-hidden="true" />} /></Suspense>}
-      <div className="thread-composer-right">
-        {compactChips
-          ? <ComposerChips {...compactChips} />
-          : snapshot && <ThreadConfigurationBar key={snapshot.thread.id} thread={snapshot.thread} narrow={narrow} compact={compactModel} openControl={openControl} onControlClosed={onControlClosed} onError={onError} onConfigured={value => useThreadStore.getState().updateSnapshot(value)} />}
-        {!narrow && snapshot && <ThreadUsageRing provider={snapshot.thread.provider} idle={!running} threadId={snapshot.thread.id} context={snapshot.thread.contextReport} promptCache={snapshot.thread.promptCache} />}
-        {showSteer && (
-          <IconButton
-            size="sm"
-            variant="ghost"
-            className="thread-command-trigger"
-            label={oppositeActiveAction === 'steer' ? t('composer.steer') : t('composer.queue')}
-            title={oppositeActiveAction === 'steer' ? t('composer.steerAltTitle', { key: altSendKeyLabel() }) : t('composer.queueTitle', { key: altSendKeyLabel() })}
-            disabled={pending || !hasContent}
-            onClick={() => onSend(oppositeActiveAction)}
-            icon={oppositeActiveAction === 'steer' ? <CornerDownLeft size={14} /> : <ArrowUp size={14} />}
-          />
-        )}
-        {running && (
-          <Menu
-            label={t('composer.sendOptions')}
-            align="end"
-            side="top"
-            items={activeSendMenuItems}
-            trigger={
-              <IconButton
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="thread-send-menu-trigger"
-                label={t('composer.sendOptions')}
-                title={t('composer.sendOptions')}
-                disabled={blocked}
-                icon={<ChevronDown size={13} aria-hidden="true" />}
-                data-testid="composer-send-options"
-              />
+    <div className="thread-composer-shell" data-ui="composer-shell">
+      {workingSet}
+      {previewElements.length > 0 && onRemovePreviewElement && <div className="thread-composer-chips-band"><PreviewElementChips elements={previewElements} disabled={pending} onRemove={onRemovePreviewElement} /></div>}
+      {contextItems.length > 0 && <div className="thread-composer-chips-band"><ComposerContextChips items={contextItems} disabled={pending} onRemove={removeContext} onInlinePaste={inlinePastedItem} /></div>}
+      {mcpResources.length > 0 && threadId && <div className="thread-composer-chips-band"><Suspense fallback={null}><LazyMcpResourceChips resources={mcpResources} disabled={pending} onRemove={resourceId => useMcpPickerStore.getState().removeMcpResource(threadId, resourceId)} /></Suspense></div>}
+      {attachments.length > 0 && (
+        <div className="thread-attachments" aria-label={t('composer.attachments')}>
+          {attachments.map(attachment => {
+            const memAttachment = attachment as ThreadAttachment & { dataUrl?: string; previewUrl?: string }
+            const inMemorySrc = memAttachment.dataUrl || memAttachment.previewUrl
+            const thumbSrc = inMemorySrc || (threadId ? attachmentMediaUrl(threadId, attachment.id, 160) : '')
+            const hoverSrc = inMemorySrc || (threadId ? attachmentMediaUrl(threadId, attachment.id, 960) : '')
+            const fullSrc = inMemorySrc || (threadId ? attachmentMediaUrl(threadId, attachment.id) : '')
+            if (isImageAttachment(attachment) && thumbSrc) {
+              return (
+                <FloatingHoverCard
+                  key={attachment.id}
+                  maxWidth={540}
+                  preferredSide="top"
+                  testId="composer-attachment-hover"
+                  content={() => (
+                    <div className="thread-attachment-hover">
+                      <AttachmentPreview src={hoverSrc} original={fullSrc} name={attachment.name} hover />
+                      <div className="thread-attachment-hover-footer">
+                        <span className="thread-attachment-hover-name">{attachment.name}</span>
+                      </div>
+                    </div>
+                  )}
+                >
+                  <div className="thread-attachment-tile" data-testid="composer-attachment-tile">
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="thread-attachment-tile-preview"
+                      aria-label={attachment.name}
+                      title={attachment.name}
+                      onClick={() => gallery?.openItem({
+                        id: `attachment:${attachment.id}`,
+                        kind: 'image',
+                        name: attachment.name,
+                        mediaUrl: fullSrc,
+                        thumbUrl: thumbSrc,
+                        previewUrl: hoverSrc,
+                        sizeBytes: attachment.bytes,
+                        mimeType: attachment.mimeType,
+                        source: 'attachment'
+                      })}
+                    >
+                      <AttachmentPreview src={thumbSrc} original={fullSrc} name={attachment.name} />
+                    </Button>
+                    <IconButton
+                      size="sm"
+                      className="thread-attachment-tile-remove"
+                      label={t('composer.remove', { name: attachment.name })}
+                      title={t('composer.remove', { name: attachment.name })}
+                      disabled={pending}
+                      icon={<X size={11} aria-hidden="true" />}
+                      onClick={event => { event.stopPropagation(); onRemoveAttachment(attachment.id) }}
+                    />
+                  </div>
+                </FloatingHoverCard>
+              )
             }
-          />
-        )}
-        {/* T57: a labelled button in the danger color, never a second accent circle next to Send. */}
-        {running && <Button size="sm" variant="danger" className="thread-stop" aria-label={t('composer.stop')} title={t('composer.stopTitle')} onClick={onInterrupt} icon={<Square size={12} fill="currentColor" aria-hidden="true" />}>{t('composer.stopShort')}</Button>}
-        <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={blocked || tooLong || !hasContent} icon={running && primaryActiveAction === 'steer' ? <CornerDownLeft size={15} /> : <ArrowUp size={16} />} />
+            return (
+              <div key={attachment.id}>
+                <span>{attachment.name}</span>
+                <small>{t('message.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small>
+                <IconButton size="sm" label={t('composer.remove', { name: attachment.name })} title={t('composer.remove', { name: attachment.name })} disabled={pending} icon={<X size={12} aria-hidden="true" />} onClick={() => onRemoveAttachment(attachment.id)} />
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+      <div className={multiline ? 'thread-composer-input-row is-multiline' : 'thread-composer-input-row'} data-expanded={expanded}>
+        <textarea ref={textarea} rows={1} data-thread-composer="true" data-dialog-return aria-label={active ? t('composer.message') : t('composer.messageIn', { title: snapshot ? displayThreadTitle(snapshot.thread.title) : t('composer.conversation') })} {...commands.inputProps} placeholder={placeholder} value={draft} disabled={blocked}
+          onChange={e => { setCaret(e.target.selectionStart); commands.onChange(e.target.value, e.target.selectionStart) }} onSelect={e => { setCaret(e.currentTarget.selectionStart); commands.onSelect(e.currentTarget.selectionStart) }} onFocus={commands.onFocus} onBlur={commands.onBlur}
+          onPaste={handlePaste}
+          onKeyDown={e => {
+            if (mentions.onKeyDown(e)) return
+            if (commands.onKeyDown(e)) return
+            const keyEvent = sendKeyEvent(e)
+            if (running && isAltSendKey(keyEvent)) {
+              e.preventDefault()
+              if (!tooLong) onSend(oppositeActiveAction)
+            } else if (isSendKey(keyEvent, sendKey)) {
+              e.preventDefault()
+              if (!tooLong) onSend(running ? primaryActiveAction : 'queue')
+            } else if (e.key === 'Escape' && running) {
+              e.preventDefault()
+              e.stopPropagation()
+              escapeToStop()
+            }
+          }} />
+        <IconButton
+          className="thread-composer-expand"
+          size="sm"
+          label={expanded ? t('composer.collapseInput') : t('composer.expandInput')}
+          aria-expanded={expanded}
+          disabled={!threadId}
+          icon={expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          onClick={() => {
+            setExpandedThread(expanded ? null : threadId ?? null)
+            textarea.current?.focus({ preventScroll: true })
+          }}
+        />
+        <Menu label={t('composer.context')} side="top" items={[
+          { label: t('composer.mention'), icon: <AtSign size={14} />, onSelect: insertMention },
+          { label: t('composer.attach'), icon: <Paperclip size={14} />, disabled: attachments.length >= 8 || !api?.attach, onSelect: () => fileInput.current?.click() },
+          { type: 'separator' },
+          { label: t('composer.contextSources.changes'), hint: CONTEXT_SOURCE_HINT.changes, icon: <GitCompareArrows size={14} />, onSelect: () => attachContext(createChangesContextItem()) },
+          { label: t('composer.contextSources.terminal'), hint: CONTEXT_SOURCE_HINT.terminal, icon: <TerminalSquare size={14} />, onSelect: () => attachContext(createTerminalContextItem(resolveActiveTerminalPaneId(threadId))) },
+          { label: t('composer.contextSources.folder'), hint: CONTEXT_SOURCE_HINT.folder, icon: <Folder size={14} />, onSelect: () => insertToken('@folder:') },
+          { label: t('composer.contextSources.thread'), hint: CONTEXT_SOURCE_HINT.thread, icon: <MessageSquareText size={14} />, onSelect: () => insertToken('@thread:') },
+          { type: 'separator' },
+          { label: t('composer.commands'), icon: <Slash size={14} />, shortcut: 'Ctrl+/', disabled: blocked, onSelect: commands.show },
+          { label: t('mcpPicker.menuTools'), icon: <Wrench size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('tools') },
+          { label: t('mcpPicker.menuResources'), icon: <Database size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('resources') },
+          { label: t('moreActions.mcp'), icon: <Plug size={14} />, onSelect: () => useUIStore.getState().openMcpPanel() }
+        ]} trigger={<IconButton type="button" size="sm" variant="ghost" className="thread-context-trigger" label={t('composer.context')} title={t('composer.addTitle')} disabled={!snapshot || pending} icon={<Paperclip size={16} aria-hidden="true" />} />} />
+        <footer ref={toolbarRef} data-ui="composer-toolbar" data-width={narrow ? 'narrow' : 'full'}>
+          {!compactChips && <div className="thread-mode-toggle" data-ui="mode-switch" role="group" aria-label={t('config.mode')} title={t('config.modeTitle')}>
+            <Button variant="ghost" size="sm" data-ui="segment" aria-pressed={agentActive} disabled={!snapshot || modeSaving} onClick={() => void setMode(false)}>{t('config.agent')}</Button>
+            <Button variant="ghost" size="sm" data-ui="segment" data-mode="plan" aria-pressed={planning} disabled={!snapshot || modeSaving} onClick={() => void setMode(true)}>{t('config.plan')}</Button>
+          </div>}
+          {!compactChips && <Menu label={t('config.moreModes')} testId="thread-mode-menu" side="top" compact items={modeMenuItems} trigger={activeModeLabel
+            ? <Button type="button" variant="ghost" size="sm" className="thread-mode-more is-active" data-ui-mode={activeCustomAgent ? 'custom' : 'ask'} aria-label={`${t('config.moreModes')}: ${activeModeLabel}`} title={activeCustomAgent?.description || t('config.askHint')} disabled={!snapshot || modeSaving}><span className="thread-mode-active-name">{activeModeLabel}</span><ChevronDown size={12} aria-hidden="true" /></Button>
+            : <IconButton type="button" size="sm" variant="ghost" className="thread-mode-more" label={t('config.moreModes')} title={t('config.moreModesTitle')} disabled={!snapshot || modeSaving} icon={<ChevronDown size={12} aria-hidden="true" />} />} />}
+          <div className="thread-composer-right">
+            {hasContent && !running && !pending && (
+              <span className="thread-draft-saved" data-testid="composer-draft-saved" role="status" aria-live="polite">
+                {t('composer.draftSaved')}
+              </span>
+            )}
+            {compactChips
+              ? <ComposerChips {...compactChips} />
+              : snapshot && <ThreadConfigurationBar key={snapshot.thread.id} thread={snapshot.thread} narrow={narrow} compact={compactModel} openControl={openControl} onControlClosed={onControlClosed} onError={onError} onConfigured={value => useThreadStore.getState().updateSnapshot(value)} />}
+          </div>
+        </footer>
+        <div className="thread-composer-actions">
+          {context && percent !== null && (
+            <span className="thread-composer-meter" role="meter" data-high={percent >= 90} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
+              aria-label={t('usage.contextLabel', { percent, used: formatNumber(context.usedTokens), total: formatNumber(context.windowTokens) })}
+              title={t('usage.contextLabel', { percent, used: formatNumber(context.usedTokens), total: formatNumber(context.windowTokens) })}>
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" strokeWidth="2" aria-hidden="true">
+                <circle cx="9" cy="9" r="7" className="thread-usage-ring-track" />
+                <circle cx="9" cy="9" r="7" pathLength="100" strokeDasharray={`${percent} 100`} transform="rotate(-90 9 9)" strokeLinecap="round" className="thread-usage-ring-value" />
+              </svg>
+            </span>
+          )}
+          {running ? (
+            <>
+              {showSteer && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  className="thread-command-trigger"
+                  label={oppositeActiveAction === 'steer' ? t('composer.steer') : t('composer.queue')}
+                  title={oppositeActiveAction === 'steer' ? t('composer.steerAltTitle', { key: altSendKeyLabel() }) : t('composer.queueTitle', { key: altSendKeyLabel() })}
+                  disabled={pending || !hasContent}
+                  onClick={() => onSend(oppositeActiveAction)}
+                  icon={oppositeActiveAction === 'steer' ? <CornerDownLeft size={14} /> : <ArrowUp size={14} />}
+                />
+              )}
+              <div className="thread-composer-send-group">
+                {hasContent && (
+                  <IconButton
+                    type="submit"
+                    size="sm"
+                    variant="primary"
+                    className="thread-send oxe-press"
+                    label={primarySubmitLabel}
+                    title={primarySubmitTitle}
+                    disabled={blocked || tooLong}
+                    icon={primaryActiveAction === 'steer' ? <CornerDownLeft size={15} /> : <ArrowUp size={16} />}
+                  />
+                )}
+                <Menu
+                  label={t('composer.sendOptions')}
+                  align="end"
+                  side="top"
+                  compact
+                  items={activeSendMenuItems}
+                  trigger={
+                    <IconButton
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="thread-send-menu-trigger"
+                      label={t('composer.sendOptions')}
+                      title={t('composer.sendOptions')}
+                      disabled={blocked}
+                      icon={<ChevronDown size={13} aria-hidden="true" />}
+                      data-testid="composer-send-options"
+                    />
+                  }
+                />
+              </div>
+              <span className="thread-composer-actions-divider" aria-hidden="true" />
+              {stopping
+                ? <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('live.stopping')} title={t('live.stopping')} loading icon={null} />
+                : <IconButton size="sm" variant="danger" className="thread-stop oxe-press" label={t('composer.stop')} title={t('composer.stopTitle')}
+                    onClick={() => { disarmStop(); onInterrupt() }} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />}
+            </>
+          ) : (
+            <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={blocked || tooLong || !hasContent} icon={<ArrowUp size={16} />} />
+          )}
+        </div>
       </div>
-    </footer>
+    </div>
+    {snapshot && mcpPickerTab !== null && <Suspense fallback={null}><LazyMcpToolPickerPopover workspaceId={snapshot.thread.workspaceId} threadId={snapshot.thread.id} snapshot={snapshot} open initialTab={mcpPickerTab} onOpenChange={open => { if (!open) setMcpPickerTab(null) }} onError={onError} trigger={<span aria-hidden="true" />} /></Suspense>}
     {running && stopArmed && <p className="thread-stop-hint" role="status">{t('composer.stopAgain')}</p>}
     {tooLong && <ErrorState compact title={t('composer.tooLong', { length: formatNumber(totalLength), limit: formatNumber(THREAD_MESSAGE_MAX_CHARS) })} />}
   </form>
-}
+})

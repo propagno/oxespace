@@ -67,11 +67,11 @@ describe('OXE-415 · MCP Catalog Asana v2, npx cold-start timeout, templates, ed
     ])
   })
 
-  it('gives package runners (npx/uvx/etc.) a 60s cold-start init timeout', () => {
-    expect(PACKAGE_RUNNER_INIT_TIMEOUT_MS).toBe(60_000)
+  it('gives package runners (npx/uvx/etc.) a 120s cold-start init timeout', () => {
+    expect(PACKAGE_RUNNER_INIT_TIMEOUT_MS).toBe(120_000)
     for (const cmd of ['npx', 'npx.cmd', 'C:\\Program Files\\nodejs\\npx.cmd', 'uvx', 'uvx.exe', 'bunx', 'pnpm', 'yarn', 'npm']) {
       expect(isPackageRunnerCommand(cmd), cmd).toBe(true)
-      expect(initTimeoutMsFor({ transport: 'stdio', command: cmd, args: ['-y', 'pkg'], env: {} }), cmd).toBe(60_000)
+      expect(initTimeoutMsFor({ transport: 'stdio', command: cmd, args: ['-y', 'pkg'], env: {} }), cmd).toBe(120_000)
     }
     expect(isPackageRunnerCommand('node')).toBe(false)
     expect(initTimeoutMsFor({ transport: 'stdio', command: 'node', args: ['server.js'], env: {} })).toBe(15_000)

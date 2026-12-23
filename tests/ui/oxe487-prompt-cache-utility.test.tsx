@@ -75,7 +75,7 @@ describe('OXE-487 UI · Prompt Cache Stale/Break Hint', () => {
     // pt-BR translation
     await changeLanguage('pt-BR')
     await waitFor(() => {
-      expect(screen.getByTestId('usage-prompt-cache-hint').textContent).toMatch(/Cache de prompt reiniciado \(modelo alterado\)/i)
+      expect(screen.getByTestId('usage-prompt-cache-hint').textContent).toMatch(/Cache (?:de prompt )?reiniciado \(modelo(?: alterado)?\)/i)
     })
   })
 

@@ -1,7 +1,6 @@
 package com.oxespace.mobile.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -23,11 +26,13 @@ import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
+import com.oxespace.mobile.ui.theme.OxeType
 
 /*
  * 1.5.0 F10 CR-A42. Test: ComponentsSnapshotTest.
- * Design: #627 playground/HANDOFF-MOBILE.md "Components": `Notice(intent, icon, title, text, actions)`, a 32 dp icon
- * tile, a title (Plex 700, 15 sp), the text, and actions stacked full width. Every problem and explanation (MG5).
+ * Design: #627 playground/HANDOFF-MOBILE.md "Components": `Notice(intent, icon, title, text, actions)`, a 4 dp
+ * left semantic accent bar on a soft tonal intent surface, a tonal icon badge, title, text, and actions stacked full
+ * width. Every problem and explanation (MG5).
  * The colours are the intent roles only (MG4: AttnUsageTest checks this file never reads the needs-you tokens).
  */
 
@@ -37,16 +42,16 @@ enum class NoticeIntent { INFO, SUCCESS, WARNING, DANGER }
 /** One full-width action under a Notice or an EmptyState. */
 data class NoticeAction(val label: String, val onClick: () -> Unit)
 
-private class NoticeColors(val background: Color, val border: Color, val solid: Color, val title: Color)
+private class NoticeColors(val background: Color, val solid: Color, val title: Color)
 
 @Composable
 private fun noticeColors(intent: NoticeIntent): NoticeColors {
     val c = Oxe.colors
     return when (intent) {
-        NoticeIntent.INFO -> NoticeColors(c.intentInfoBg, c.intentInfoBorder, c.intentInfoSolid, c.intentInfoFg)
-        NoticeIntent.SUCCESS -> NoticeColors(c.intentSuccessBg, c.intentSuccessBorder, c.intentSuccessSolid, c.intentSuccessFg)
-        NoticeIntent.WARNING -> NoticeColors(c.intentWarningBg, c.intentWarningBorder, c.intentWarningSolid, c.intentWarningFg)
-        NoticeIntent.DANGER -> NoticeColors(c.intentDangerBg, c.intentDangerBorder, c.intentDangerSolid, c.intentDangerFg)
+        NoticeIntent.INFO -> NoticeColors(c.intentInfoBg, c.intentInfoSolid, c.intentInfoFg)
+        NoticeIntent.SUCCESS -> NoticeColors(c.intentSuccessBg, c.intentSuccessSolid, c.intentSuccessFg)
+        NoticeIntent.WARNING -> NoticeColors(c.intentWarningBg, c.intentWarningSolid, c.intentWarningFg)
+        NoticeIntent.DANGER -> NoticeColors(c.intentDangerBg, c.intentDangerSolid, c.intentDangerFg)
     }
 }
 
@@ -73,26 +78,36 @@ fun Notice(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .clip(shape)
             .background(colors.background, shape)
-            .border(1.dp, colors.border, shape)
-            .padding(OxeSpace.space4),
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    color = colors.title,
+                    topLeft = Offset.Zero,
+                    size = Size(4.dp.toPx(), size.height),
+                )
+            }
+            .padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space3, bottom = OxeSpace.space3),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3), verticalAlignment = Alignment.Top) {
             Box(
-                modifier = Modifier.size(32.dp).background(colors.solid, RoundedCornerShape(OxeRadius.md)),
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(colors.solid.copy(alpha = 0.14f), RoundedCornerShape(OxeRadius.md)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon ?: noticeIcon(intent), contentDescription = null, tint = Oxe.colors.textOnSolid, modifier = Modifier.size(18.dp))
+                Icon(icon ?: noticeIcon(intent), contentDescription = null, tint = colors.title, modifier = Modifier.size(17.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
                 Text(
                     text = title,
                     color = colors.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
                 )
                 if (text != null) {
-                    Text(text = text, color = Oxe.colors.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                    Text(text = text, color = colors.title, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

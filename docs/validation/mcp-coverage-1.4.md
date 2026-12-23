@@ -120,9 +120,10 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | Id | Capability | MCP tools by level, or the decision |
 |---|---|---|
 | `context.discovery` | Discover tools, the caller's execution and the project context | **read**: `oxespace_capabilities`, `oxespace_tools_enable`, `oxespace_execution_context`, `oxespace_project_context` |
-| `code.workspaces` | List workspaces | **read**: `oxespace_list_workspaces` |
+| `context.operations` | Inspect owned operations | **read** list, status, result. **write** cancel. |
+| `code.workspaces` | List, create or activate workspaces | **read**: `oxespace_list_workspaces`, **confirm**: `oxespace_workspace_change#create`, `oxespace_workspace_change#activate` |
 | `code.workspace_settings` | Read the workspace's settings | **read**: `oxespace_settings#workspace` |
-| `code.workspace_admin` | Create, delete, reorder or switch workspaces; change their settings and panel layout | Excluded: The person's layout and preferences. Deleting a workspace is never exposed. |
+| `code.workspace_admin` | Delete or reorder workspaces; change their settings and panel layout | Excluded: The person's layout and preferences. Deleting a workspace is never exposed. |
 | `code.panes` | Panes, and agents started in panes | **read**: `oxespace_list_panes`<br>**write**: `oxespace_agents_change#start`<br>**confirm**: `oxespace_agents_change#close_pane` |
 | `code.agents` | Agents running in panes: state, output, prompt, stop a turn | **read**: `oxespace_agents#list`, `oxespace_agents#read`, `oxespace_agents#explain`, `oxespace_agents#wait`<br>**confirm**: `oxespace_agents_change#prompt`, `oxespace_agents_change#interrupt` |
 | `code.activity` | Activity center (the title-bar bell) | Excluded: A window-only list of the person's notifications. The states behind it are read with oxespace_agents list and oxespace_threads list. |
@@ -132,7 +133,7 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `code.pane_branch` | A pane's branch and the branch it started on (switched from) | Excluded: The person's pane header. Agents read the branch with oxespace_git branch. |
 | `code.agent_profiles` | Agent profiles an agent can delegate to | **read**: `oxespace_list_agents` |
 | `code.agent_profiles_admin` | Create, edit, delete or discover agent profiles | Excluded: A profile chooses an executable and arguments that run on this machine; the person edits it. |
-| `code.scripts` | Project scripts | **read**: `oxespace_list_scripts`<br>**write**: `oxespace_run_script` |
+| `code.scripts` | Project scripts | **read**: `oxespace_list_scripts`<br>**confirm**: `oxespace_run_script` |
 | `code.background_jobs` | Background jobs | **read**: `oxespace_list_background_jobs`, `oxespace_get_job_output`<br>**write**: `oxespace_stop_background_job` |
 | `code.background_cleanup` | Remove a finished job from the list | Excluded: Tidies the person's list; nothing for an agent to gain. |
 | `code.worktrees` | Git worktrees | **read**: `oxespace_list_worktrees`<br>**write**: `oxespace_create_worktree`<br>**confirm**: `oxespace_remove_worktree` |
@@ -175,7 +176,8 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `thread.time_travel` | Restore a conversation to a checkpoint, redo a restore, or branch from a checkpoint into a new worktree (F8) | **Forbidden**: Person-only (A30): Restore and Branch rewrite working-tree files or create a worktree and conversation for the person. |
 | `thread.place_actions` | Answer a branch drift; undo, restore or discard a place's changes; read a file of a place (F4) | **Forbidden**: Person-only (A14 Undo, A15): they change or restore files and branches for the person; the place read reaches outside the workspace roots (A17). |
 | `thread.session_admin` | Fork, delete, clean up or search CLI sessions | Excluded: Deletes or copies the person's CLI history across projects. Agents search with oxespace_memory_search, scoped to the project. |
-| `delegation.use` | Delegate a task and follow it | **read**: `oxespace_delegation_targets`, `oxespace_delegation_preflight`, `oxespace_delegation_status`, `oxespace_delegation_inbox`, `oxespace_delegation_result`, `oxespace_delegation_context`<br>**write**: `oxespace_delegate_task`, `oxespace_delegation_control`, `oxespace_delegation_update`, `oxespace_delegation_checkpoint`, `oxespace_delegation_message`, `oxespace_delegation_acknowledge` |
+| `thread.oxe_agents` | Personal OxeAgents: list, inspect, configure and open personal agents (`~/.oxespace/agents`) | **read**: `oxespace_oxeagents`<br>**write**: `oxespace_oxeagent_open` |
+| `delegation.use` | Delegate a task, follow details and message it (`delegation.create`, `delegation.status`, `delegation.preview`, `delegation.control`, `delegation.message`, `delegation.details`) | **read**: `oxespace_delegation_targets`, `oxespace_delegation_preflight`, `oxespace_delegation_status`, `oxespace_delegation_inbox`, `oxespace_delegation_result`, `oxespace_delegation_context`<br>**write**: `oxespace_delegate_task`, `oxespace_delegation_open`, `oxespace_delegation_control`, `oxespace_delegation_update`, `oxespace_delegation_checkpoint`, `oxespace_delegation_message`, `oxespace_delegation_acknowledge` |
 | `delegation.authorize` | Authorize delegation targets and adopt delegations | **Forbidden**: Raises access: decides where agents may start work. |
 | `work.plans` | Work plans: plan, status, result, message, cancel | **read**: `oxespace_work_status`, `oxespace_work_result`<br>**write**: `oxespace_work_plan`, `oxespace_work_message`, `oxespace_work_cancel` |
 | `oxequery.read` | Connections, schemas, read queries, plans, activity | **read**: `oxespace_db_connections`, `oxespace_db_describe`, `oxespace_db_explain`, `oxespace_db_activity`<br>**confirm**: `oxespace_db_query`, `oxespace_mongo_find`, `oxespace_mongo_aggregate` |
@@ -199,6 +201,9 @@ The window's own captures go through `browserPreview.captureClipboard`, `browser
 | `mcp_internal.tool_groups_admin` | Choose how a project offers each group of OXESpace tools | **Forbidden**: Raises what agents can reach. |
 | `settings.diagnostics` | Diagnostics snapshot, live measurements, problem bundles and reports | Excluded: Whole-app paths and logs, and measuring only while the panel is open; the person exports or clears them. |
 | `diagnostics.read` | Summary of the incident journal and a snapshot of the app | **read**: `oxespace_diagnostics` (app group): the same Markdown summary as the window's "Ask for an analysis". |
+| `channels.use` | Channels (beta): list, read and post in a channel of the project | **read**: `oxespace_channels`; **write**: `oxespace_channels_change` (orchestration group), `oxespace_channel_work` (a channel member's conversation only) |
+| `channels.admin` | Channels (beta): create, rename, archive, delete, pause chain, choose members and the lead, cancel the task of a member | Excluded: The person sets up who works in a channel; agents post into channels that exist. |
+| `media.preview` | Inline media preview, gallery index, reveal in folder, open externally, copy image and save-as (OXE-590) | Excluded: The person's visual media viewer and native desktop file actions (reveal, save-as, clipboard, open externally). |
 | `remote.devices_read` | Remote gateway status and paired phones | Excluded: The person's devices, shown in Settings › Devices; agents have no use for them. |
 | `remote.gateway_admin` | Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane | **Forbidden**: Opens a network surface and grants device access. |
 | `android.screenshot` | Capture a screenshot of an Android device when Agents can see is on | **read**: `oxespace_device_screenshot` |

@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { rgPath as BUNDLED_RG_PATH } from '@vscode/ripgrep'
+import { createRequire } from 'node:module'
+import { getActivePtyDaemonClient } from './terminal/daemon-pty'
 import type {
   SearchInput,
   SearchMatch,
@@ -29,13 +30,19 @@ const MAX_FILE_LIST = 10_000
 let cachedRgCommand: string | undefined
 let rgResolveInFlight: Promise<string | null> | null = null
 
-/** In a packaged app the module path points inside `app.asar`, but the binary
- *  is `asarUnpack`'d — rewrite to the unpacked location. No-op in dev. */
+/** Optional dev/test fallback: resolves `@vscode/ripgrep` only if installed.
+ *  Packaged builds use embedded ripgrep inside `oxe-pty-daemon` (`oxed-search`) and do not bundle `rg.exe`. */
 function bundledRgPath(): string | null {
-  const path = BUNDLED_RG_PATH.includes('app.asar')
-    ? BUNDLED_RG_PATH.replace('app.asar', 'app.asar.unpacked')
-    : BUNDLED_RG_PATH
-  return existsSync(path) ? path : null
+  try {
+    const req = createRequire(import.meta.url)
+    const mod = req('@vscode/ripgrep') as { rgPath?: string }
+    const raw = mod?.rgPath
+    if (!raw) return null
+    const path = raw.includes('app.asar') ? raw.replace('app.asar', 'app.asar.unpacked') : raw
+    return existsSync(path) ? path : null
+  } catch {
+    return null
+  }
 }
 
 function probe(command: string, args: string[]): Promise<boolean> {
@@ -138,6 +145,7 @@ function emptyResult(startedAt: number, error?: string): SearchResult {
 
 export class SearchService {
   private currentChild: ChildProcess | null = null
+  private readonly pendingLists = new Map<string, Promise<SearchFilesResult>>()
 
   /** Cancel any in-flight search (new search supersedes the old, or panel closed). */
   cancel(): void {
@@ -151,6 +159,34 @@ export class SearchService {
    *  Independent of the content search; capped and timeout-guarded. */
   async listFiles(rootPath: string): Promise<SearchFilesResult> {
     if (!existsSync(rootPath)) return { files: [], truncated: false, error: 'Search root does not exist' }
+    // Share concurrent scans only. A later request must see filesystem changes.
+    const pending = this.pendingLists.get(rootPath)
+    if (pending) {
+      const result = await pending
+      return { ...result, files: [...result.files] }
+    }
+    const scan = this.scanFiles(rootPath)
+    this.pendingLists.set(rootPath, scan)
+    try {
+      return await scan
+    } finally {
+      this.pendingLists.delete(rootPath)
+    }
+  }
+
+  private async scanFiles(rootPath: string): Promise<SearchFilesResult> {
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      try {
+        return await daemon.listFiles(rootPath, MAX_FILE_LIST)
+      } catch (error) {
+        // An overloaded daemon must not trigger an additional ripgrep process.
+        if (error instanceof Error && error.message === 'native_read_busy') {
+          return { files: [], truncated: false, error: error.message }
+        }
+        // Fall back to external ripgrep CLI when daemon is unavailable.
+      }
+    }
     const rg = await resolveRgCommand()
     if (!rg) return { files: [], truncated: false, error: 'ripgrep executable not found' }
 
@@ -208,6 +244,34 @@ export class SearchService {
 
     if (!input.query || input.query.trim().length === 0) return emptyResult(startedAt)
     if (!existsSync(input.rootPath)) return emptyResult(startedAt, 'Search root does not exist')
+
+    // Primary path: embedded ripgrep inside the Rust daemon (zero rg.exe spawn).
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      try {
+        const res = await daemon.searchFiles({
+          root: input.rootPath,
+          query: input.query,
+          caseSensitive: Boolean(input.caseSensitive),
+          isRegex: Boolean(input.isRegex),
+          includeIgnored: Boolean(input.includeIgnored),
+          globs: input.globs ?? []
+        })
+        return {
+          ...res,
+          files: res.files.map(file => ({
+            ...file,
+            truncated: file.matches.length >= MAX_MATCHES_PER_FILE
+          }))
+        }
+      } catch (error) {
+        // An overloaded daemon must not trigger an additional ripgrep process.
+        if (error instanceof Error && error.message === 'native_read_busy') {
+          return emptyResult(startedAt, error.message)
+        }
+        // Fall back to external ripgrep CLI when daemon is unavailable.
+      }
+    }
 
     const rg = await resolveRgCommand()
     if (!rg) return emptyResult(startedAt, 'ripgrep executable not found')

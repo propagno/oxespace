@@ -29,6 +29,8 @@ const MAX_LINE = 16384
 const COMPUTED_NAME = /[$`]|^\(|^<\(|^>\(/
 const OPAQUE = new Set(['variable_assignment', 'declaration_command', 'function_definition', 'unset_command'])
 
+// Parser.init caches one WASM instance. A fresh Parser would still use the damaged stack.
+let faulted = false
 let parser: Parser | null = null
 let loading: Promise<boolean> | null = null
 
@@ -36,17 +38,20 @@ let loading: Promise<boolean> | null = null
 function candidates(file: string, runtime: boolean): string[] {
   const dirs = [process.env.CODEGRAPH_ASSET_DIR, join(process.cwd(), 'out', 'main')].filter(Boolean) as string[]
   const fromAssets = dirs.map((dir) => (runtime ? join(dir, file) : join(dir, 'wasm', file)))
-  const modulePath = runtime ? ['node_modules', 'web-tree-sitter', file] : ['node_modules', 'tree-sitter-wasms', 'out', file]
+  const modulePath = runtime ? ['node_modules', 'web-tree-sitter', file] : ['node_modules', '@vscode', 'tree-sitter-wasm', 'wasm', file]
   // A packaged app keeps these modules unpacked next to the asar (electron-builder.yml), as real files.
   const resources = (process as { resourcesPath?: string }).resourcesPath
-  const unpacked = resources ? [join(resources, 'app.asar.unpacked', ...modulePath)] : []
-  return [...fromAssets, ...unpacked, join(process.cwd(), ...modulePath)]
+  if (resources && existsSync(join(resources, 'app.asar'))) {
+    return [join(resources, 'app.asar.unpacked', ...modulePath)]
+  }
+  return [...fromAssets, join(process.cwd(), ...modulePath)]
 }
 
 const firstExisting = (paths: string[]): string | undefined => paths.find((path) => existsSync(path))
 
 /** Loads the runtime and the bash grammar once. Resolves false, and leaves the text splitter in charge, if either is missing. */
 export function warmShellParser(): Promise<boolean> {
+  if (faulted) return Promise.resolve(false)
   loading ??= (async () => {
     try {
       const runtime = firstExisting(candidates('tree-sitter.wasm', true))
@@ -55,10 +60,16 @@ export function warmShellParser(): Promise<boolean> {
       await Parser.init({ locateFile: (file: string) => (file === 'tree-sitter.wasm' ? runtime : join(runtime, '..', file)) })
       const next = new Parser()
       next.setLanguage(await Language.load(grammar))
+      // The previous Bash scanner resolved isalpha lazily. A plain command never exercised it.
       parser = next
+      const probe = parseShell('case word in word) git status ;; esac')
+      if (!probe || probe.unanalysable || probe.commands[0] !== 'git status') {
+        quarantine()
+        return false
+      }
       return true
     } catch {
-      parser = null
+      quarantine()
       return false
     }
   })()
@@ -68,7 +79,23 @@ export function warmShellParser(): Promise<boolean> {
 export const shellParserReady = (): boolean => parser !== null
 
 /** Test hook: behave as if the grammar could not be loaded. */
-export function forgetShellParserForTests(): void { parser = null; loading = null }
+export function forgetShellParserForTests(): void {
+  parser?.delete()
+  parser = null
+  loading = null
+  faulted = false
+}
+
+function unanalysable(): ParsedShell {
+  return { commands: [], writes: [], unanalysable: true }
+}
+
+function quarantine(): ParsedShell {
+  // Do not re-enter damaged WASM, even for cleanup. Never fall back to a less strict approval.
+  faulted = true
+  parser = null
+  return unanalysable()
+}
 
 function visit(node: Node, out: ParsedShell): void {
   if (OPAQUE.has(node.type)) { out.unanalysable = true; return }
@@ -88,13 +115,20 @@ function visit(node: Node, out: ParsedShell): void {
 
 /** The simple commands and file writes of a line, or null when the grammar is not loaded. */
 export function parseShell(line: string): ParsedShell | null {
+  if (faulted) return unanalysable()
   if (!parser) return null
-  if (line.length > MAX_LINE) return { commands: [], writes: [], unanalysable: true }
-  const tree = parser.parse(line)
+  if (line.length > MAX_LINE) return unanalysable()
   const out: ParsedShell = { commands: [], writes: [], unanalysable: false }
-  if (!tree || tree.rootNode.hasError) return { ...out, unanalysable: true }
-  visit(tree.rootNode, out)
-  tree.delete()
+  try {
+    const tree = parser.parse(line)
+    if (!tree) return unanalysable()
+    if (tree.rootNode.hasError) out.unanalysable = true
+    else visit(tree.rootNode, out)
+    // Normal syntax errors still own a tree. A runtime fault instead retires the whole module.
+    tree.delete()
+  } catch {
+    return quarantine()
+  }
   if (out.commands.length === 0 && !out.unanalysable) out.unanalysable = true
   return out
 }

@@ -49,4 +49,15 @@ describe('modelChipName', () => {
     expect(modelChipName({ catalog: { ...codex, defaultModel: undefined, defaultKnown: false } })).toBeNull()
     expect(modelChipName({ catalog: { ...codex, defaultModel: undefined, defaultKnown: false }, reported: 'gpt-5.1-codex' })).toBe('GPT-5.1 Codex')
   })
+
+  it('resolves human-friendly labels for settings-overridden and Antigravity default models', () => {
+    const agy = {
+      models: [{ id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', description: '', efforts: ['low', 'medium', 'high'], isDefault: true }],
+      defaultModel: 'gemini-4-carbon',
+      defaultKnown: true
+    }
+    expect(modelChipName({ catalog: agy })).toBe('Gemini 4 Carbon')
+    expect(modelChipName({ catalog: agy, reported: 'gemini-4-carbon-medium' })).toBe('Gemini 4 Carbon')
+    expect(modelChipName({ catalog: { ...claude, defaultModel: 'claude-opus-5-5', defaultKnown: true } })).toBe('Opus 5.5')
+  })
 })

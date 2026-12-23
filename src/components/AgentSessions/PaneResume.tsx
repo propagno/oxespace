@@ -67,6 +67,7 @@ const StartFreshMenuItemView = lazyFrom(VIEW, module => module.StartFreshMenuIte
 const StartFreshConfirmView = lazyFrom(VIEW, module => module.StartFreshConfirm)
 const EnableResumeMenuItemView = lazyFrom(VIEW, module => module.EnableResumeMenuItem)
 const AgentSessionDetailsView = lazyFrom(VIEW, module => module.AgentSessionDetails)
+const PaneResumeOutcomeView = lazyFrom(VIEW, module => module.PaneResumeOutcome)
 const show = (node: ReactElement): ReactElement => <Suspense fallback={null}>{node}</Suspense>
 
 /** The pane header's sign of what became of its earlier session; nothing when none was recorded or it was started fresh. */
@@ -100,4 +101,10 @@ export function EnableResumeMenuItem(props: ComponentProps<typeof View.EnableRes
 /** "Agent session" in the pane's Details (opened later than the pane). */
 export function AgentSessionDetails(props: ComponentProps<typeof View.AgentSessionDetails>): ReactElement {
   return show(<AgentSessionDetailsView {...props} />)
+}
+
+/** Resume outcome row in Terminal Details (lazy-loaded with main's message catalog). */
+export function PaneResumeOutcome(props: ComponentProps<typeof View.PaneResumeOutcome>): ReactElement | null {
+  if (!props.resume || props.resume.outcome === 'nothingRecorded') return null
+  return show(<PaneResumeOutcomeView {...props} />)
 }

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
+import { MCP_COVERAGE } from '../../shared/mcp-coverage'
+import { createOxeApi } from '../../electron/preload/api'
 import {
   parseTaskReorderInput,
   parseTerminalResizeInput,
@@ -15,6 +17,20 @@ import {
 } from '../../electron/main/ipc/validation'
 
 describe('ipc contracts', () => {
+  test('the renderer can read scoped receipts on the stable wire channel, excluded from MCP tools', async () => {
+    const calls: unknown[][] = []
+    const api = createOxeApi({
+      invoke: async (...args) => { calls.push(args); return [] },
+      on: () => undefined,
+      removeListener: () => undefined
+    })
+    await api.agentActivity.mcpTimeline?.('thread-1')
+    expect(calls).toEqual([['agent-activity:mcp-timeline', 'thread-1']])
+    const matches = Object.values(MCP_COVERAGE).filter(rule => rule.ipc?.includes('mcpReceipts.timeline'))
+    expect(matches).toHaveLength(1)
+    expect(matches[0]).toHaveProperty('excluded')
+  })
+
   test('uses stable app update channel names, and has no semantic group (R2)', () => {
     expect(IPC_CHANNELS.app.getUpdateState).toBe('app:get-update-state')
     expect(IPC_CHANNELS.app.checkForUpdates).toBe('app:check-for-updates')

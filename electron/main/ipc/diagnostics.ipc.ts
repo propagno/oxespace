@@ -16,7 +16,12 @@ import type { IncidentJournal } from '../services/diagnostics/incident-journal'
 
 /** What the B8.3 measurements read from the rest of the app; each is optional, and missing ones read as zero. */
 export interface DiagnosticsSources {
-  terminals?: { counts(): { running: number; agents: number } }
+  idleDiagnostics?: () => readonly { threadId: string; reason: import('../../../shared/types/resources').IdleReason }[]
+  terminals?: {
+    counts(): { running: number; agents: number }
+    liveShellProcesses?(): readonly import('../services/diagnostics/agent-processes').ManagedShellRoot[]
+    ptyHostPid?(): number
+  }
   mcp?: { healthCounts(): { total: number; healthy: number; quarantined: number; failing: number } }
   agentProcessSampler?: DiagnosticsDependencies['agentProcessSampler']
   agentProcessRegistry?: DiagnosticsDependencies['agentProcessRegistry']
@@ -44,7 +49,7 @@ export function registerDiagnosticsIpc(
   }
   connectIncidentJournal(async () => {
     const { IncidentJournal } = await import('../services/diagnostics/incident-journal')
-    return new IncidentJournal(join(userData, 'diagnostics', 'incidents.json'), { onChanged: broadcast })
+    return IncidentJournal.open(join(userData, 'diagnostics', 'incidents.json'), { onChanged: broadcast })
   })
   const journal = async () => (await incidentRecorder()) as IncidentJournal | null
   const dependencies: DiagnosticsDependencies = {
@@ -55,6 +60,11 @@ export function registerDiagnosticsIpc(
     agentProcessSampler: sources.agentProcessSampler,
     agentProcessRegistry: sources.agentProcessRegistry,
     hibernateManagedAgent: sources.hibernateManagedAgent,
+    appRootPids: () => {
+      const hostPid = sources.terminals?.ptyHostPid?.() ?? 0
+      return hostPid > 1 ? [process.pid, hostPid] : [process.pid]
+    },
+    shellRoots: sources.terminals?.liveShellProcesses ? () => sources.terminals!.liveShellProcesses!() : undefined,
     enableAgentProcesses: sources.enableAgentProcesses,
     enableIdleReaperTimer: sources.enableIdleReaperTimer,
     databaseFile: resolveAppDatabasePath(),
@@ -151,6 +161,26 @@ export function registerDiagnosticsIpc(
   ipcMain.handle(IPC_CHANNELS.diagnostics.agentProcesses, async (_event, ...args: unknown[]) => {
     const request = agentProcessRequestInput(args)
     return (await load()).handleAgentProcesses(request)
+  })
+  ipcMain.handle(IPC_CHANNELS.diagnostics.resourceUsage, async (_event, ...args: unknown[]) => {
+    noInput(args)
+    const { resourceSnapshot } = await import('../services/diagnostics/resource-monitor')
+    const snapshot = await resourceSnapshot(sources.terminals?.liveShellProcesses?.() ?? [])
+    if (!sources.idleDiagnostics || !snapshot.groups.some(g => g.kind === 'agent' && g.threadId)) return snapshot
+    // Annotate registered roots only. Never expose unrelated conversations or mutate the shared snapshot.
+    const reasons = new Map(sources.idleDiagnostics().map(row => [row.threadId, row.reason]))
+    return { ...snapshot, groups: snapshot.groups.map(g => {
+      const reason = g.kind === 'agent' && g.threadId && reasons.get(g.threadId)
+      return reason ? { ...g, idleReason: reason } : g
+    }) }
+  })
+  ipcMain.handle(IPC_CHANNELS.diagnostics.killProcessGroup, async (_event, ...args: unknown[]) => {
+    const input = strictInput(args, ['groupId'], true)
+    if (typeof input.groupId !== 'string' || !input.groupId.trim() || input.groupId.length > 160) {
+      throw new Error('groupId must be a non-empty string')
+    }
+    const { killTrackedProcessGroup } = await import('../services/diagnostics/daemon-resources')
+    return killTrackedProcessGroup(input.groupId.trim())
   })
   return service
 }

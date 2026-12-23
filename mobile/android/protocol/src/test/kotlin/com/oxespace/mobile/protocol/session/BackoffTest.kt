@@ -28,10 +28,22 @@ class BackoffTest {
     @Test
     fun neverOverflowsOnVeryLongOutages() {
         val backoff = Backoff(baseMs = 1_000, maxMs = 60_000, random = Random(3))
-        assertTrue(backoff.delayMs(10_000) in 30_000L..60_000L)
+        assertTrue(backoff.delayMs(10_000) in 150_000L..300_000L)
         assertEquals(1_000L, Backoff(baseMs = 1_000, maxMs = 1_000, random = object : Random() {
             override fun nextBits(bitCount: Int) = 0
             override fun nextLong(until: Long) = until - 1
         }).delayMs(1))
+    }
+
+    @Test
+    fun aLongOutageSlowsDownToFiveMinutes() {
+        val backoff = Backoff(random = Random(11))
+        // Attempts 1–10 are the quick phase (up to a minute); then 2, 4 and at most 5 minutes.
+        assertTrue(backoff.delayMs(10) in 30_000L..60_000L)
+        val slow = listOf(11 to 120_000L, 12 to 240_000L, 13 to 300_000L, 50 to 300_000L)
+        for ((attempt, step) in slow) repeat(100) {
+            val wait = backoff.delayMs(attempt)
+            assertTrue("attempt $attempt: $wait", wait in step / 2..step)
+        }
     }
 }

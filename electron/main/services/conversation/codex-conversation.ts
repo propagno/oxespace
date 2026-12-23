@@ -1,6 +1,8 @@
-import { splitThreadPatch } from '../../../../shared/threadPatch'
 import { randomUUID } from 'node:crypto'
-import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequest, ThreadRequestResponse } from '../../../../shared/types/thread'
+import { listCodexModels } from './codex-model-list'
+import { recordRuntime } from '../runtime-diagnostics'
+import { markChat, markProvider } from './chat-timing'
+import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequestResponse } from '../../../../shared/types/thread'
 import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { parseThreadUsage, threadFailure, ThreadAgentError } from './thread-failure'
 import { codexSupportsSideFork, sideForkApprovalOverrides, sideForkApprovalPolicy, sideForkPolicyHonoured, uncoveredMcpServers } from './codex-side-fork'
@@ -9,57 +11,55 @@ import { THREAD_PROMPT_MAX_CHARS } from '../../../../shared/threadLimits'
 import { normalizeCodexTokenUsage } from './thread-context'
 import { readCodexRequestTokens, type TurnCost } from './thread-cost'
 import { ReasoningStream } from './reasoning-stream'
+import { fallbackModel, modelFallbackNotice, readCodexCatalog, refusedForModel, type CodexCatalogModel } from './codex-model-fallback'
+import {
+  CODEX_TOOL_ITEM_TYPES,
+  FINAL_PHASES,
+  SUPPORTED_HOST_REQUEST_METHODS,
+  accumulateTurnTokens,
+  activeFlagState,
+  buildCodexInput,
+  buildCodexRequestResponse,
+  buildSandboxPolicy,
+  buildTurnDiffEvent,
+  buildTurnStartParams,
+  codexApprovalPaths,
+  codexErrorText,
+  extractReasoningSummaryText,
+  extractUsageSnapshots,
+  formatCodexAppReadResult,
+  formatCodexCommandPanel,
+  formatCodexStatusReply,
+  formatCodexUsagePanel,
+  isEphemeralFieldUnsupportedError,
+  isForkMethodUnsupportedError,
+  mergeRateLimitUpdate,
+  parseCodexMcpCommand,
+  parseCodexModelPickerModels,
+  parseCodexPlanEvent,
+  parseCodexPluginsCommand,
+  parseCodexSubagentEvent,
+  parseCodexToolEvent,
+  record,
+  text,
+  toCodexThreadRequest,
+  toNativeSandbox
+} from './codex-conversation-helpers'
+
+export { codexApprovalPaths }
 
 // Codex can send a completed command or compaction item as one JSON-RPC frame.
 // Long native sessions have produced frames above 10 MiB; keep a finite ceiling
 // while bounding the fields retained in Thread events below.
 const MAX_CODEX_PROTOCOL_FRAME_BYTES = 32 * 1024 * 1024
+/** How long a send waits for a stopped turn's native end before trying anyway (OXE-520). */
+export const STOP_SETTLE_MS = 10_000
 
 export interface ConversationTransport {
   write(line: string): void
   onData(listener: (chunk: Uint8Array) => void): void
   onClose(listener: () => void): void
   close(): Promise<void>
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-}
-function text(value: unknown): string { return typeof value === 'string' ? value : '' }
-
-/**
- * The files a Codex file-change approval touches: `changes` is a list of `{ path }` (item/fileChange/requestApproval) or
- * an object keyed by path (applyPatchApproval). The permission policy needs them to see a protected file.
- */
-export function codexApprovalPaths(params: Record<string, unknown>): string[] {
-  const changes = params.changes
-  const paths = Array.isArray(changes) ? changes.map(value => text(record(value).path)) : changes && typeof changes === 'object' ? Object.keys(changes) : []
-  return paths.filter(Boolean).slice(0, 100).map(value => value.slice(0, 1000))
-}
-function subagentStatus(value: unknown): import('../../../../shared/types/thread').ThreadSubagent['status'] {
-  if (value === 'pendingInit') return 'pending'
-  if (value === 'running') return 'running'
-  if (value === 'interrupted') return 'interrupted'
-  if (value === 'completed') return 'completed'
-  if (value === 'errored') return 'failed'
-  if (value === 'shutdown') return 'closed'
-  return 'not-found'
-}
-function collabState(value: unknown, started: boolean): 'running' | 'completed' | 'failed' | 'interrupted' {
-  if (started || value === 'inProgress') return 'running'
-  if (value === 'failed') return 'failed'
-  if (value === 'interrupted') return 'interrupted'
-  return 'completed'
-}
-function dynamicToolOutput(value: unknown): string {
-  if (!Array.isArray(value)) return ''
-  return value.map(entry => {
-    const item = record(entry)
-    if (item.type === 'inputText') return text(item.text)
-    if (item.type === 'inputImage') return '[image output]'
-    if (item.type === 'inputAudio') return '[audio output]'
-    return ''
-  }).filter(Boolean).join('\n').slice(-65536)
 }
 
 /** The installed Codex cannot open a side chat: no `thread/fork`, or no ephemeral copy. */
@@ -75,13 +75,16 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private busy = false
   private disposed = false
   private model = ''
+  /** The catalog check of the configured model, which the first turn waits for (OXE-519). */
+  private modelCheck?: Promise<void>
+  /** A final answer or Stop waits for the native outcome before releasing the queue. */
+  private stopping?: { turnId: string; requested: boolean; ended: Promise<void>; end: () => void }
   private effort = ''
   private rootPath = ''
   private access: ThreadConfiguration['access'] = 'read-only'
   private networkAccess = false
   private approvalPolicy: NonNullable<ThreadConfiguration['approvalPolicy']> = 'on-request'
-  /** The access level as the app-server names it (`full-access` is `danger-full-access` there). */
-  private get nativeSandbox(): string { return this.access === 'full-access' ? 'danger-full-access' : this.access ?? 'read-only' }
+  private get nativeSandbox(): string { return toNativeSandbox(this.access) }
   private mode: ThreadConfiguration['mode'] = 'default'
   private usage?: ThreadUsage
   private usageRequest?: Promise<ThreadUsage>
@@ -92,9 +95,10 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private lastNativeSignalAt = 0
   private nativeSignalRevision = 0
   private terminalEvidence?: { turnId: string; state: 'completed' | 'failed'; revision: number }
-  private readonly recoveredTurns = new Set<string>()
-  private readonly reasoningSummaries = new Map<string, { text: string; emittedAt: number }>()
-  private readonly commandOutputs = new Map<string, { text: string; emittedAt: number }>()
+  private readonly settledTurns = new Set<string>()
+  private launch = 0
+  private readonly reasoningSummaries = new Map<string, { text: string; emittedAt: number; truncated?: boolean }>()
+  private readonly commandOutputs = new Map<string, { text: string; emittedAt: number; truncated?: boolean }>()
   private emit: (event: ThreadEvent) => void = () => {}
   /** The reasoning summaries kept in the history; `reasoningSummaries` only drives the live phase. */
   private readonly reasoning = new ReasoningStream(event => this.emit(event))
@@ -111,13 +115,26 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
 
   get closed(): boolean { return this.disposed }
 
+  /** No raw RPC, approvals, turn input or subscriptions leave this adapter. */
+  idleCatalog(session: string) {
+    if (!this.rpc || !session || this.threadId !== session || this.disposed || this.fork ||
+        this.busy || this.stopping || this.approvals.size || !this.isRuntimeCurrent()) return undefined
+    return listCodexModels(this.rpc)
+  }
+
+  async canReuse(): Promise<boolean> {
+    if (this.isRuntimeCurrent()) return true
+    if (this.stopping) await this.waitForNativeEnd()
+    return this.busy
+  }
+
   /**
    * `fork` (side chat, B1.2 / OXE-466): start as an ephemeral copy of the session (`mode: 'fork'`) or a fresh
    * ephemeral read-only session (`mode: 'ephemeral'`, for cross-provider / terminal side chats). `lookups` are the
    * OXESpace read-only tools that may run there without asking; every other MCP tool asks (see codex-side-fork.ts).
    * `platform` decides the approval policy of the copy (every shell command asks on Windows); it defaults to this one.
    */
-  constructor(private readonly transport: ConversationTransport, private readonly fork?: { ephemeral: true; mode?: 'fork' | 'ephemeral'; lookups?: readonly string[]; platform?: NodeJS.Platform }) {}
+  constructor(private readonly transport: ConversationTransport, private readonly fork?: { ephemeral: true; mode?: 'fork' | 'ephemeral'; lookups?: readonly string[]; platform?: NodeJS.Platform }, private readonly isRuntimeCurrent: () => boolean = () => true) {}
 
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
     if (this.rpc || this.disposed) throw new Error('Conversation adapter cannot be started twice')
@@ -148,7 +165,9 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       void this.dispose()
     })
     try {
+      markChat('initializing')
       const handshake = record(await rpc.request('initialize', { clientInfo: { name: 'oxespace', title: 'OXESpace', version: '0.13.0' }, capabilities: { experimentalApi: true } }))
+      markChat('initialized')
       const serverInfo = record(handshake.serverInfo)
       const providerVersion = text(serverInfo.version) || text(handshake.version) || text(handshake.userAgent)
       const protocolVersion = text(handshake.protocolVersion)
@@ -173,10 +192,18 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         ...(context.model ? { model: context.model } : {}), ...(context.reasoningEffort ? { effort: context.reasoningEffort } : {})
       }))
       this.threadId = text(record(response.thread).id)
+      markChat('session')
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
-      if (this.access === 'workspace-write' && this.networkAccess) await rpc.request('thread/settings/update', { threadId: this.threadId, sandboxPolicy: { type: 'workspaceWrite', writableRoots: [this.rootPath], networkAccess: true, excludeTmpdirEnvVar: false, excludeSlashTmp: false } })
+      // OXE-519: a model the account's catalog does not list is replaced before the first turn; the start does not wait.
+      if (this.model) this.modelCheck = readCodexCatalog(rpc).then(catalog => {
+        const fallback = fallbackModel(this.model, catalog)
+        if (!fallback || this.disposed) return
+        this.useModel(fallback)
+        this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
+      })
+      if (this.access === 'workspace-write' && this.networkAccess) await rpc.request('thread/settings/update', { threadId: this.threadId, sandboxPolicy: buildSandboxPolicy(this.access, this.rootPath, true) })
       emit({ type: 'session', nativeSessionId: this.threadId })
       emit({ type: 'configuration', model: this.model || undefined, reasoningEffort: this.effort || undefined, access: this.access, networkAccess: this.networkAccess, approvalPolicy: this.approvalPolicy, confirmed: true })
     } catch (error) {
@@ -202,8 +229,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         approvalPolicy: this.approvalPolicy, sandbox: this.nativeSandbox, config: approvals.config, ...(context.model ? { model: context.model } : {}) }))
     } catch (error) {
       // The provider's own words travel in the failure detail; the message is OXESpace's summary.
-      const message = [error instanceof Error ? error.message : String(error), error instanceof ThreadAgentError ? error.failure.detail ?? '' : ''].join(' ')
-      if (/method not found|unknown (?:variant|method)|not supported|unsupported|unknown field/i.test(message)) throw new CodexForkUnsupportedError(message)
+      if (isForkMethodUnsupportedError(error)) throw new CodexForkUnsupportedError(codexErrorText(error))
       throw error
     }
     const thread = record(response.thread)
@@ -252,8 +278,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     try {
       response = record(await rpc.request('thread/start', { ...baseParams, ephemeral: true }))
     } catch (error) {
-      const message = [error instanceof Error ? error.message : String(error), error instanceof ThreadAgentError ? error.failure.detail ?? '' : ''].join(' ')
-      if (!/unknown field|unknown variant|unexpected field/i.test(message)) throw error
+      if (!isEphemeralFieldUnsupportedError(error)) throw error
       this.ephemeralUnconfirmed = true
       response = record(await rpc.request('thread/start', baseParams))
     }
@@ -286,9 +311,11 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   }
 
   async send(input: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Promise<void> {
+    if (this.stopping) await this.waitForNativeEnd()
     if (!this.rpc || !this.threadId || this.disposed) throw new Error('Conversation is not connected')
     if (this.busy) throw new Error('A conversation turn is already running')
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
+    const launch = ++this.launch
     this.busy = true
     this.turnTokens = undefined
     this.turnError = undefined
@@ -300,20 +327,79 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         await this.rpc.request('thread/compact/start', { threadId: this.threadId })
         return
       }
-      const result = record(await this.rpc.request('turn/start', {
-        threadId: this.threadId, input: this.input(input, skill, attachments),
-        ...(this.model ? { model: this.model } : {}), ...(this.effort ? { effort: this.effort } : {}),
-        ...(this.mode === 'plan' ? { collaborationMode: { mode: 'plan', settings: { model: this.model, reasoning_effort: this.effort || null, developer_instructions: null } } } : {})
-      }))
-      if (this.busy) {
-        this.turnId = text(record(result.turn).id)
-        if (this.turnId) this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
+      const rpc = this.rpc
+      const check = this.modelCheck
+      this.modelCheck = undefined
+      if (check) await check
+      const turnStart = (): Promise<unknown> => {
+        markProvider(this, 'turnRequest')
+        return rpc.request('turn/start', buildTurnStartParams(
+          this.threadId,
+          buildCodexInput(input, skill, attachments),
+          this.model,
+          this.effort,
+          this.mode
+        ))
       }
+      // OXE-519: a turn refused for its model was not accepted, so it is sent once more on a model the account lists.
+      const result = record(await turnStart().catch(async error => {
+        const fallback = refusedForModel(error) ? fallbackModel(this.model, await readCodexCatalog(rpc), true) : null
+        if (!fallback || this.disposed || !this.busy || launch !== this.launch) throw error
+        this.useModel(fallback)
+        this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
+        return turnStart()
+      }))
+      this.acceptStart(result, launch)
     } catch (error) {
+      if (launch !== this.launch || !this.busy) return
       const failure = error instanceof ThreadAgentError ? error.failure : threadFailure({ message: error instanceof Error ? error.message : '' })
       this.fail(failure)
       throw new ThreadAgentError(failure)
     }
+  }
+
+  private async waitForNativeEnd(): Promise<void> {
+    if (!this.stopping) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([this.stopping.ended, new Promise(resolve => { timer = setTimeout(resolve, STOP_SETTLE_MS) })])
+    clearTimeout(timer)
+  }
+
+  private acceptStart(result: Record<string, unknown>, launch: number): void {
+    if (!this.busy || launch !== this.launch || this.turnId) return
+    this.turnId = text(record(result.turn).id)
+    if (!this.turnId) return
+    this.settledTurns.delete(this.turnId)
+    this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
+  }
+
+  private awaitTerminal(turnId: string, requested = false): void {
+    if (this.disposed) return
+    if (this.stopping) {
+      if (requested) this.stopping.requested = true
+      return
+    }
+    let end = (): void => {}
+    this.stopping = { turnId, requested, ended: new Promise<void>(resolve => { end = resolve }), end: () => end() }
+  }
+  private endStop(): void { this.stopping?.end(); this.stopping = undefined }
+
+  private settleTurn(status: 'completed' | 'failed' | 'interrupted'): void {
+    if (this.stopping?.requested && status !== 'interrupted') {
+      recordRuntime('turn-interrupt', { thread: this.threadId, turn: this.turnId, state: status })
+    }
+    this.endStop()
+    if (this.turnId) this.settledTurns.add(this.turnId)
+    if (this.settledTurns.size > 32) this.settledTurns.delete(this.settledTurns.values().next().value!)
+    this.turnId = ''
+    this.busy = false
+  }
+
+  private useModel(model: CodexCatalogModel): void {
+    const from = this.model
+    this.model = model.id
+    if (this.effort && model.efforts.length && !model.efforts.includes(this.effort)) this.effort = model.defaultEffort ?? ''
+    this.emit(modelFallbackNotice(from, model.id))
   }
 
   /** Read-only observation. Never starts/resumes a session or retries an input. */
@@ -333,8 +419,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         // newly acknowledged execution. The active owned runtime is stronger
         // evidence than that journal projection.
         if (this.busy && expected === this.turnId && liveStatus.type === 'active') {
-          const flags = liveStatus.activeFlags
-          return { state: Array.isArray(flags) && flags.some(flag => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput') ? 'awaiting-input' : 'running', source: 'codex-app-server', observedAt: Date.now(), nativeTurnId: expected, detail: 'The connected provider confirms that the acknowledged turn is active.' }
+          return { state: activeFlagState(liveStatus.activeFlags), source: 'codex-app-server', observedAt: Date.now(), nativeTurnId: expected, detail: 'The connected provider confirms that the acknowledged turn is active.' }
         }
         const result = record(await this.rpc.request('thread/turns/list', { threadId: this.threadId, limit: 20, sortDirection: 'desc', itemsView: 'notLoaded' }))
         const turn = (Array.isArray(result.data) ? result.data.map(record) : []).find(value => value.id === expected)
@@ -351,8 +436,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         }
         if (status === 'completed' || status === 'interrupted' || status === 'failed') return { state: status, source: 'codex-app-server', observedAt: Date.now(), nativeTurnId: expected, detail: 'Turn outcome confirmed by the provider. This check does not import missing output.' }
         if (status !== 'inProgress') return unknown('The provider returned an unrecognized turn state.')
-        const flags = record(thread.status).activeFlags
-        return { state: Array.isArray(flags) && flags.some(flag => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput') ? 'awaiting-input' : 'running', source: 'codex-app-server', observedAt: Date.now(), nativeTurnId: expected, detail: 'The provider confirms that this turn is still active.' }
+        return { state: activeFlagState(record(thread.status).activeFlags), source: 'codex-app-server', observedAt: Date.now(), nativeTurnId: expected, detail: 'The provider confirms that this turn is still active.' }
       }
       if (record(thread.status).type === 'idle') return { state: 'idle', source: 'codex-app-server', observedAt: Date.now(), detail: 'The provider reports an idle session. No pending input was resent.' }
       return unknown('There is no acknowledged turn ID to reconcile with this session.')
@@ -366,38 +450,38 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (this.disposed || !this.busy || this.turnId !== nativeTurnId || this.approvals.size || evidence?.turnId !== nativeTurnId || evidence.state !== state || evidence.revision !== this.nativeSignalRevision) return false
     // No awaits: persistence failure leaves the adapter busy and retryable.
     commit()
-    this.busy = false
-    this.turnId = ''
+    this.settleTurn(state)
     this.turnError = undefined
     this.terminalEvidence = undefined
     this.endReasoning()
     this.commandOutputs.clear()
-    this.recoveredTurns.add(nativeTurnId)
-    if (this.recoveredTurns.size > 32) this.recoveredTurns.delete(this.recoveredTurns.values().next().value!)
     return true
   }
 
   async steer(input: string, attachments: ThreadAttachment[] = []): Promise<void> {
     if (!this.rpc || !this.threadId || !this.turnId || !this.busy) throw Error('There is no active turn to steer')
-    await this.rpc.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.turnId, input: this.input(input, undefined, attachments), clientUserMessageId: randomUUID() })
+    await this.rpc.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.turnId, input: buildCodexInput(input, undefined, attachments), clientUserMessageId: randomUUID() })
   }
 
   async enqueue(item: ThreadQueuedInput, attachments: ThreadAttachment[] = []): Promise<string | undefined> {
     if (!this.rpc || !this.threadId) throw Error('Conversation is not connected')
-    const result = record(await this.rpc.request('thread/queue/add', { threadId: this.threadId, clientUserMessageId: item.id, input: this.input(item.text, undefined, attachments) }))
+    const result = record(await this.rpc.request('thread/queue/add', { threadId: this.threadId, clientUserMessageId: item.id, input: buildCodexInput(item.text, undefined, attachments) }))
     return text(result.queuedSubmissionId) || text(record(result.queuedSubmission).id) || undefined
   }
 
   async startQueued(nativeId?: string): Promise<void> {
+    if (this.stopping) await this.waitForNativeEnd()
     if (!this.rpc || this.busy) throw Error('Conversation is not ready to start queued input')
+    const launch = ++this.launch
     this.busy = true
     this.turnTokens = undefined
     this.endReasoning()
     this.commandOutputs.clear()
     try {
       const result = record(await this.rpc.request('thread/queue/start', { threadId: this.threadId, queuedSubmissionId: nativeId ?? null }))
-      this.turnId = text(record(result.turn).id)
+      this.acceptStart(result, launch)
     } catch (error) {
+      if (launch !== this.launch || !this.busy) return
       this.busy = false
       throw error
     }
@@ -405,7 +489,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
 
   async updateQueued(nativeId: string, item: ThreadQueuedInput, attachments: ThreadAttachment[] = []): Promise<void> {
     if (!this.rpc) throw Error('Conversation is not connected')
-    await this.rpc.request('thread/queue/update', { threadId: this.threadId, queuedSubmissionId: nativeId, input: this.input(item.text, undefined, attachments) })
+    await this.rpc.request('thread/queue/update', { threadId: this.threadId, queuedSubmissionId: nativeId, input: buildCodexInput(item.text, undefined, attachments) })
   }
 
   async deleteQueued(nativeId: string): Promise<void> {
@@ -418,15 +502,6 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     await this.rpc.request('thread/queue/reorder', { threadId: this.threadId, queuedSubmissionIds: nativeIds })
   }
 
-  private input(textValue: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Record<string, unknown>[] {
-    return [{ type: 'text', text: textValue },
-      ...(skill ? [{ type: 'skill', ...skill }] : []),
-      ...attachments.map(attachment => {
-        if (!attachment.path) throw Error('Attachment is unavailable')
-        return { type: 'localImage', path: attachment.path, detail: 'auto' }
-      })]
-  }
-
   private reply(text: string): void {
     this.busy = false
     this.emit({ type: 'message', id: randomUUID(), role: 'assistant', text })
@@ -437,21 +512,25 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     const match = input.trim().match(/^\/(model|status|review)(?:\s+([\s\S]*))?$/)
     if (!match || !this.rpc) return false
     if (match[1] === 'status') {
-      this.reply(`**Model:** ${this.model || 'Native default'}\n\n**Reasoning effort:** ${this.effort || 'Native default'}\n\n**Directory:** ${this.rootPath}\n\n**Sandbox:** ${this.access}\n\n**Network:** ${this.networkAccess ? 'allowed' : 'blocked'}\n\n**Approvals:** ${this.approvalPolicy}\n\n**Native thread:** ${this.threadId}`)
+      this.reply(formatCodexStatusReply({
+        model: this.model, effort: this.effort, rootPath: this.rootPath,
+        access: this.access, networkAccess: this.networkAccess, approvalPolicy: this.approvalPolicy, threadId: this.threadId
+      }))
       return true
     }
     if (match[1] === 'review') {
+      const launch = this.launch
       const result = record(await this.rpc.request('review/start', {
         threadId: this.threadId, delivery: 'inline', target: match[2]?.trim() ? { type: 'custom', instructions: match[2].trim() } : { type: 'uncommittedChanges' }
       }))
-      if (this.busy) this.turnId = text(record(result.turn).id)
+      this.acceptStart(result, launch)
       return true
     }
     const result = record(await this.rpc.request('model/list', { limit: 100, includeHidden: false }))
     const models = (Array.isArray(result.data) ? result.data : []).map(record)
     if (!match[2]?.trim()) {
       this.busy = false
-      this.emit({ type: 'model-picker', id: randomUUID(), selectedModel: this.model, selectedEffort: this.effort, models: models.filter(model => !model.hidden && /^[a-z0-9][a-z0-9._:/-]*$/i.test(text(model.model) || text(model.id))).slice(0, 100).map(model => ({ id: text(model.model) || text(model.id), label: text(model.displayName).slice(0, 120) || text(model.model), description: text(model.description).slice(0, 500), efforts: (Array.isArray(model.supportedReasoningEfforts) ? model.supportedReasoningEfforts : []).map(value => text(record(value).reasoningEffort)).filter(value => /^[a-z0-9_-]+$/i.test(value)), defaultEffort: text(model.defaultReasoningEffort) })) })
+      this.emit({ type: 'model-picker', id: randomUUID(), selectedModel: this.model, selectedEffort: this.effort, models: parseCodexModelPickerModels(models) })
       this.emit({ type: 'completed', status: 'completed' })
       return true
     }
@@ -471,6 +550,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (!this.busy) return
     if (!this.turnId || !this.rpc) throw new Error('Turn has not been acknowledged yet; retry cancellation shortly')
     const turnId = this.turnId
+    this.awaitTerminal(turnId, true)
     // app-server may acknowledge turn/start before its execution becomes
     // interruptible. Retry only that explicit race and never follow a new turn.
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -479,7 +559,10 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId })
         return
       } catch (error) {
-        if (!(error instanceof ThreadAgentError) || error.failure.detail !== 'no active turn to interrupt' || attempt === 4) throw error
+        if (!(error instanceof ThreadAgentError) || error.failure.detail !== 'no active turn to interrupt' || attempt === 4) {
+          if (this.stopping?.turnId === turnId) this.endStop()
+          throw error
+        }
         await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt))
       }
     }
@@ -493,7 +576,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     await this.rpc.request('thread/settings/update', { threadId: this.threadId,
       ...(configuration.model ? { model: configuration.model } : {}),
       effort: configuration.reasoningEffort ?? null,
-      ...((configuration.access || configuration.networkAccess !== undefined) ? { sandboxPolicy: access === 'full-access' ? { type: 'dangerFullAccess' } : access === 'workspace-write' ? { type: 'workspaceWrite', writableRoots: [this.rootPath], networkAccess, excludeTmpdirEnvVar: false, excludeSlashTmp: false } : { type: 'readOnly' } } : {}),
+      ...((configuration.access || configuration.networkAccess !== undefined) ? { sandboxPolicy: buildSandboxPolicy(access, this.rootPath, networkAccess) } : {}),
       ...(configuration.approvalPolicy ? { approvalPolicy } : {}) })
     if (configuration.model) this.model = configuration.model
     this.effort = configuration.reasoningEffort ?? ''
@@ -517,39 +600,29 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (name === 'archive') { await this.rpc.request('thread/archive', { threadId: this.threadId }); return { kind: 'applied', title: 'Conversation archived' } }
     if (name === 'delete') { await this.rpc.request('thread/delete', { threadId: this.threadId }); return { kind: 'applied', title: 'Conversation deleted' } }
     if (name === 'mcp' && argument) {
-      const [action, value, extra] = argument.trim().split(/\s+/)
-      if (extra || !['reload', 'login'].includes(action) || action === 'login' && !value) throw Error('Use /mcp reload or /mcp login <server>')
-      if (action === 'reload') {
+      const parsed = parseCodexMcpCommand(argument)
+      if (parsed.action === 'reload') {
         await this.rpc.request('config/mcpServer/reload', {})
         return { kind: 'applied', title: 'MCP configuration reloaded' }
       }
-      if (!/^[a-z0-9][a-z0-9._:-]{0,199}$/i.test(value)) throw Error('Invalid MCP server name')
-      const result = record(await this.rpc.request('mcpServer/oauth/login', { name: value, threadId: this.threadId }, 60_000))
+      const result = record(await this.rpc.request('mcpServer/oauth/login', { name: parsed.server, threadId: this.threadId }, 60_000))
       const authorizationUrl = text(result.authorizationUrl)
       if (!/^https?:\/\//i.test(authorizationUrl)) throw Error('The MCP server did not return an authorization URL')
-      this.pendingOauth.add(value)
-      return { kind: 'panel', title: `Connect ${value}`, text: 'Continue authorization in your browser. This conversation will receive the provider completion event.', externalUrl: authorizationUrl }
+      this.pendingOauth.add(parsed.server)
+      return { kind: 'panel', title: `Connect ${parsed.server}`, text: 'Continue authorization in your browser. This conversation will receive the provider completion event.', externalUrl: authorizationUrl }
     }
     if (name === 'plugins' && argument) {
-      const [action, value, extra] = argument.trim().split(/\s+/)
-      if (extra || !['install', 'uninstall', 'reconcile'].includes(action) || action !== 'reconcile' && !value) throw Error('Use /plugins install <name>, /plugins uninstall <id> or /plugins reconcile')
-      if (value && !/^[a-z0-9][a-z0-9._:/@-]{0,199}$/i.test(value)) throw Error('Invalid plugin identifier')
-      if (action === 'install') await this.rpc.request('plugin/install', { pluginName: value, installAttemptId: randomUUID() }, 60_000)
-      else if (action === 'uninstall') await this.rpc.request('plugin/uninstall', { pluginId: value }, 60_000)
+      const parsed = parseCodexPluginsCommand(argument)
+      if (parsed.action === 'install') await this.rpc.request('plugin/install', { pluginName: parsed.value, installAttemptId: randomUUID() }, 60_000)
+      else if (parsed.action === 'uninstall') await this.rpc.request('plugin/uninstall', { pluginId: parsed.value }, 60_000)
       else await this.rpc.request('plugin/reconcile', { reason: 'Requested from OXESpace Thread' }, 60_000)
-      return { kind: 'applied', title: action === 'install' ? 'Plugin installed' : action === 'uninstall' ? 'Plugin uninstalled' : 'Plugins reconciled' }
+      return { kind: 'applied', title: parsed.action === 'install' ? 'Plugin installed' : parsed.action === 'uninstall' ? 'Plugin uninstalled' : 'Plugins reconciled' }
     }
     if (name === 'apps' && argument) {
       const appId = argument.trim()
       if (!/^[a-z0-9][a-z0-9._:/-]{0,199}$/i.test(appId)) throw Error('Invalid app identifier')
       const result = record(await this.rpc.request('app/read', { appIds: [appId], includeTools: true, threadId: this.threadId }))
-      const entries = result.data ?? result.apps
-      const rows = (Array.isArray(entries) ? entries : []).map(value => {
-        const entry = record(value)
-        const tools = Array.isArray(entry.tools) ? entry.tools.length : Object.keys(record(entry.tools)).length
-        return { label: text(entry.name) || text(entry.id) || appId, detail: `${tools} tools${entry.enabled === false ? ' · disabled' : ''}` }
-      })
-      return { kind: 'panel', title: 'Connected app', rows }
+      return formatCodexAppReadResult(result, appId)
     }
     const methods: Record<string, [string, unknown]> = {
       usage: ['account/rateLimits/read', {}], mcp: ['mcpServerStatus/list', { limit: 100, threadId: this.threadId }],
@@ -562,29 +635,10 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     const operation = methods[name]
     if (!operation) throw Error(`/${name} is not supported by this adapter`)
     if (name === 'fork' && this.busy) throw Error('Finish the active turn first')
-    if (name === 'usage') {
-      const usage = await this.readUsage()
-      return { kind: 'panel', title: 'Usage limits', usage, rows: usage.windows.map(window => ({ label: window.label, detail: `${window.usedPercent}% used${window.resetsAt ? ` · resets ${new Date(window.resetsAt).toLocaleString()}` : ' · reset not provided'}` })) }
-    }
+    if (name === 'usage') return formatCodexUsagePanel(await this.readUsage())
     const result = record(await this.rpc.request(operation[0], operation[1], ['mcp', 'plugins'].includes(name) ? 60_000 : undefined))
     if (name === 'fork') return { kind: 'navigate', threadId: text(record(result.thread).id) }
-    // Render only explicitly selected public fields, never raw provider payloads/configuration.
-    const rows: NonNullable<ThreadCommandResult['rows']> = []
-    if (name === 'debug-config' || name === 'memories') {
-      const configuration = record(result.config ?? result.value ?? result)
-      const visible = ['model', 'model_reasoning_effort', 'approval_policy', 'sandbox_mode', 'memory_mode'].flatMap(key => configuration[key] === undefined ? [] : [{ label: key, detail: String(configuration[key]).slice(0, 500) }])
-      return { kind: 'panel', title: name === 'debug-config' ? 'Effective configuration' : 'Memory configuration', rows: visible }
-    }
-    const entries = result.data ?? result.plugins ?? result.marketplaces ?? result.hooks ?? result.features ?? result.terminals
-    for (const value of Array.isArray(entries) ? entries : []) {
-      const entry = record(value)
-      const detail = name === 'mcp'
-        ? `${Object.keys(record(entry.tools)).length} tools · ${Array.isArray(entry.resources) ? entry.resources.length : 0} resources · ${Array.isArray(entry.resourceTemplates) ? entry.resourceTemplates.length : 0} templates`
-        : text(entry.description) || text(entry.authStatus) || text(entry.status) || text(entry.command) || (entry.enabled === false ? 'Disabled' : entry.enabled === true ? 'Enabled' : '')
-      rows.push({ label: text(entry.name) || text(entry.id) || 'Integration', detail })
-    }
-    const titles: Record<string, string> = { mcp: 'MCP servers', apps: 'Connected apps', plugins: 'Plugins', hooks: 'Hooks', experimental: 'Experimental features', ps: 'Background processes' }
-    return { kind: 'panel', title: titles[name] ?? 'Provider integrations', rows }
+    return formatCodexCommandPanel(name, result)
   }
 
   async approve(requestId: string, decision: 'accept' | 'decline'): Promise<void> {
@@ -594,19 +648,9 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   async respondRequest(requestId: string, response: ThreadRequestResponse): Promise<void> {
     const pending = this.approvals.get(requestId)
     if (!pending || !this.rpc || this.disposed) throw new Error('Request is no longer pending')
-    let result: unknown
-    if (pending.method === 'item/tool/requestUserInput') {
-      result = { answers: Object.fromEntries(Object.entries(response.answers ?? {}).map(([id, answers]) => [id, { answers }])) }
-    } else if (pending.method === 'item/permissions/requestApproval') {
-      if (!response.permissions) {
-        result = { permissions: {}, scope: 'turn' }
-      } else result = { permissions: response.permissions, scope: response.scope ?? 'turn' }
-    } else if (pending.method === 'mcpServer/elicitation/request') {
-      result = { action: response.decision ?? (response.content ? 'accept' : 'decline'), ...(response.content ? { content: response.content } : {}) }
-    } else result = { decision: response.decision ?? 'decline' }
+    const { result, kind } = buildCodexRequestResponse(pending.method, response)
     this.rpc.respond(pending.rpcId, result)
     this.approvals.delete(requestId)
-    const kind = pending.method === 'item/tool/requestUserInput' ? 'question' : pending.method === 'mcpServer/elicitation/request' ? 'elicitation' : 'approval'
     this.emit({ type: 'request-resolved', id: requestId, ...requestOutcome(kind, response), resolvedAt: Date.now() })
     this.emit({ type: 'approval-resolved', id: requestId })
   }
@@ -614,6 +658,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   async dispose(): Promise<void> {
     if (this.disposed) return
     this.disposed = true
+    this.endStop()
     if (this.ephemeralUnconfirmed && this.threadId && this.rpc) {
       await this.rpc.request('thread/delete', { threadId: this.threadId }, 2_000).catch(() => {})
     }
@@ -632,8 +677,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     const request = this.rpc.request('account/rateLimits/read', {}, 8000).then(result => {
       const usage = parseThreadUsage(result)
       if (!this.disposed) {
-        const response = record(result), all = record(response.rateLimitsByLimitId), limit = record(response.rateLimits)
-        this.usageSnapshots = Object.keys(all).length ? Object.fromEntries(Object.entries(all).slice(0, 20).map(([id, value]) => [id, record(value)])) : { [text(limit.limitId) || 'account']: limit }
+        this.usageSnapshots = extractUsageSnapshots(result)
         this.usage = usage
       }
       return usage
@@ -648,8 +692,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     const failure = typeof error === 'string' ? threadFailure({ message: error }) : error
     if (typeof error === 'string') failure.usageUnavailable = true
     if (this.usage) failure.usage = this.usage
-    this.busy = false
-    this.turnId = ''
+    this.settleTurn('failed')
     this.endReasoning()
     this.commandOutputs.clear()
     this.approvals.clear()
@@ -667,17 +710,9 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     const params = record(message.params)
     if (this.disposed) return
     if (message.method === 'account/rateLimits/updated') {
-      const update = record(params.rateLimits)
-      const keys = Object.keys(this.usageSnapshots)
-      const id = text(update.limitId) || (keys.length === 1 ? keys[0] : 'account')
-      if (!this.usageSnapshots[id] && keys.length >= 20) return
-      const previous = this.usageSnapshots[id] ?? {}, merged = { ...previous }
-      for (const [key, value] of Object.entries(update)) {
-        if (value === null || value === undefined) continue
-        merged[key] = ['primary', 'secondary', 'individualLimit', 'workspaceLimit'].includes(key) ? { ...record(previous[key]), ...record(value) } : value
+      if (mergeRateLimitUpdate(this.usageSnapshots, record(params.rateLimits))) {
+        this.usage = parseThreadUsage({ rateLimitsByLimitId: this.usageSnapshots })
       }
-      this.usageSnapshots[id] = merged
-      this.usage = parseThreadUsage({ rateLimitsByLimitId: this.usageSnapshots })
       return
     }
     if (message.method === 'mcpServer/oauthLogin/completed') {
@@ -689,7 +724,18 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       return
     }
     if (params.threadId !== this.threadId) return
-    if (this.recoveredTurns.has(text(params.turnId) || text(record(params.turn).id))) return
+    if (this.settledTurns.has(text(params.turnId)) || this.settledTurns.has(text(record(params.turn).id))) {
+      // A late item may settle an existing unknown result. Never let it reach
+      // live buffers, native activity signals or the current turn's reducer.
+      const item = record(params.item)
+      if (message.method === 'item/completed' && this.settledTurns.has(text(params.turnId))
+        && text(item.id) && CODEX_TOOL_ITEM_TYPES.has(text(item.type))
+        && ['completed', 'failed', 'declined'].includes(text(item.status))) {
+        const result = parseCodexToolEvent(text(item.id), item, params, false)
+        if (result.type === 'tool') this.emit({ ...result, reconcileOnly: true })
+      }
+      return
+    }
     if (params.turnId && this.turnId && params.turnId !== this.turnId) return
     this.nativeSignalRevision++
     if (this.busy && Date.now() - this.lastNativeSignalAt >= 2_000) {
@@ -700,11 +746,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       const report = normalizeCodexTokenUsage(params.tokenUsage, this.model)
       if (report) this.emit({ type: 'context-usage', report })
       const request = this.busy ? readCodexRequestTokens(record(params.tokenUsage).last) : null
-      if (request) this.turnTokens = {
-        inputTokens: (this.turnTokens?.inputTokens ?? 0) + (request.inputTokens ?? 0),
-        outputTokens: (this.turnTokens?.outputTokens ?? 0) + (request.outputTokens ?? 0),
-        cacheReadTokens: (this.turnTokens?.cacheReadTokens ?? 0) + (request.cacheReadTokens ?? 0)
-      }
+      this.turnTokens = accumulateTurnTokens(this.turnTokens, request)
       return
     }
     if (message.method === 'error') {
@@ -712,9 +754,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       return
     }
     if (message.method === 'turn/diff/updated') {
-      const turnId = text(params.turnId)
-      const files = splitThreadPatch(text(params.diff))
-      if (turnId) this.emit({ type: 'turn-diff', id: `turn-diff:${turnId}`, turnId, files: files.slice(0, 100).map(file => files.length > 100 ? { ...file, truncated: true } : file) })
+      const event = buildTurnDiffEvent(params)
+      if (event) this.emit(event)
     }
     else if (message.method === 'item/reasoning/summaryTextDelta' && this.busy) {
       const id = text(params.itemId)
@@ -735,26 +776,26 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       const delta = text(params.delta)
       if (!id || !delta) return
       const previous = this.commandOutputs.get(id) ?? { text: '', emittedAt: 0 }
-      const output = { text: (previous.text + delta).slice(-65_536), emittedAt: previous.emittedAt }
+      const output = { truncated: previous.truncated || previous.text.length + delta.length > 65536, text: (previous.text + delta).slice(-65_536), emittedAt: previous.emittedAt }
       const now = Date.now()
       if (now - output.emittedAt >= 750) {
         output.emittedAt = now
-        this.emit({ type: 'tool', id, name: 'commandExecution', state: 'running', detail: '', output: output.text, turnId: text(params.turnId) })
+        this.emit({ type: 'tool', id, name: 'commandExecution', state: 'running', detail: '', output: output.text, ...(output.truncated ? { outputTruncated: true } : {}), turnId: text(params.turnId) })
       }
       this.commandOutputs.set(id, output)
     }
-    else if (message.method === 'turn/plan/updated' && Array.isArray(params.plan)) {
-      const turnId = text(params.turnId)
-      this.emit({ type: 'plan', id: `plan:${turnId}`, turnId, explanation: text(params.explanation).slice(0, 12000), steps: params.plan.slice(0, 100).map(value => {
-        const step = record(value)
-        return { label: text(step.step).slice(0, 2000), status: step.status === 'completed' ? 'completed' as const : step.status === 'inProgress' ? 'inProgress' as const : 'pending' as const }
-      }).filter(step => Boolean(step.label)) })
+    else if (message.method === 'turn/plan/updated') {
+      const event = parseCodexPlanEvent({ ...params, turnId: params.turnId || this.turnId })
+      if (event) this.emit(event)
     }
     else if (message.method === 'turn/started') {
+      if (!this.busy || this.turnId === text(record(params.turn).id)) return
       this.turnId = text(record(params.turn).id)
+      if (this.stopping && this.stopping.turnId !== this.turnId) this.endStop()
       if (this.turnId) this.emit({ type: 'turn-accepted', nativeTurnId: this.turnId, at: Date.now() })
     }
     else if (message.method === 'item/agentMessage/delta') {
+      markProvider(this, 'delta')
       this.emit({ type: 'delta', id: text(params.itemId), text: text(params.delta) })
     } else if (message.method === 'item/started' || message.method === 'item/completed') {
       const item = record(params.item)
@@ -766,61 +807,41 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
           this.emit({ type: 'activity', id: `reasoning:${id}`, phase: 'reasoning', at: Date.now() })
         } else {
           // The completed item carries the whole summary, also when no delta streamed.
-          const parts = Array.isArray(item.summary) ? item.summary.map(value => typeof value === 'string' ? value : text(record(value).text)).filter(Boolean) : []
-          this.reasoning.complete(`reasoning:${id}`, parts.join('\n\n') || undefined)
+          this.reasoning.complete(`reasoning:${id}`, extractReasoningSummaryText(item.summary))
           if (summary) this.emit({ type: 'activity', id: `reasoning:${id}`, phase: 'reasoning', at: Date.now(), summary })
         }
       } else if (item.type === 'agentMessage' && message.method === 'item/completed') {
-        this.emit({ type: 'message', id, role: 'assistant', text: text(item.text) })
+        this.emit({ type: 'message', id, role: 'assistant', text: text(item.text),
+          ...(FINAL_PHASES.has(text(item.phase)) ? { phase: 'final' as const } : item.phase === 'commentary' ? { phase: 'intermediate' as const } : {}) })
+        // Show the final text now. Only the native terminal notification can commit success.
+        if (FINAL_PHASES.has(text(item.phase)) && this.busy && this.turnId && !this.approvals.size) this.awaitTerminal(this.turnId)
       } else if (item.type === 'collabAgentToolCall') {
-        const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.filter(value => typeof value === 'string') as string[] : []
-        const states = record(item.agentsStates)
-        const agents = Object.entries(states).map(([threadId, value]) => {
-          const state = record(value)
-          const message = text(state.message).slice(0, 4000)
-          return { threadId, status: subagentStatus(state.status), ...(message ? { message } : {}) }
-        })
-        for (const threadId of receivers) if (!agents.some(agent => agent.threadId === threadId)) agents.push({ threadId, status: message.method === 'item/started' ? 'running' : 'pending' })
-        this.emit({ type: 'subagent', id, action: text(item.tool) || 'agent', state: collabState(item.status, message.method === 'item/started'),
-          senderThreadId: text(item.senderThreadId) || undefined, receiverThreadIds: receivers, agents,
-          prompt: text(item.prompt).slice(0, 16000) || undefined, model: text(item.model) || undefined, reasoningEffort: text(item.reasoningEffort) || undefined,
-          turnId: text(params.turnId), ...(message.method === 'item/started' ? { startedAt: Date.now() } : { completedAt: Date.now() }) })
-      } else if (['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'contextCompaction'].includes(text(item.type))) {
+        this.emit(parseCodexSubagentEvent(id, item, params, message.method === 'item/started'))
+      } else if (CODEX_TOOL_ITEM_TYPES.has(text(item.type))) {
         // Each command carries the directory it ran in; a worktree the agent moved into shows up here.
         if (item.type === 'commandExecution' && message.method === 'item/started' && text(item.cwd)) this.emit({ type: 'location', cwd: text(item.cwd) })
-        const failed = item.status === 'failed' || item.status === 'declined' || item.success === false || typeof item.exitCode === 'number' && item.exitCode !== 0 || Boolean(item.error)
-        this.emit({ type: 'tool', id, name: text(item.type),
-          state: message.method === 'item/started' ? 'running' : failed ? 'failed' : 'completed',
-          detail: (text(item.command) || [text(item.namespace), text(item.tool)].filter(Boolean).join('/') || text(record(item.error).message) || (Array.isArray(item.changes) ? item.changes.map(value => text(record(value).path)).join('\n') : '')).slice(0, 65536),
-          output: (text(item.aggregatedOutput) || this.commandOutputs.get(id)?.text || dynamicToolOutput(item.contentItems)).slice(-65536), ...(typeof item.exitCode === 'number' ? { exitCode: item.exitCode } : {}), turnId: text(params.turnId),
-          ...(item.type === 'fileChange' && Array.isArray(item.changes) ? { files: item.changes.slice(0, 100).map(value => {
-            const change = record(value), kind = record(change.kind), move = text(kind.move_path)
-            return { path: move || text(change.path), ...(move ? { previousPath: text(change.path) } : {}),
-              kind: move ? 'rename' as const : kind.type === 'add' ? 'add' as const : kind.type === 'delete' ? 'delete' as const : 'update' as const,
-              source: 'native-patch' as const, authorship: 'provider' as const, state: message.method === 'item/started' ? 'running' as const : failed ? 'failed' as const : 'completed' as const,
-              ...(typeof change.diff === 'string' ? { patch: change.diff } : {}), ...(item.changes instanceof Array && item.changes.length > 100 ? { truncated: true } : {}) }
-          }).filter(file => Boolean(file.path)) } : {}),
-          ...(message.method === 'item/started' ? { startedAt: Date.now() } : { completedAt: Date.now() }) })
+        this.emit(parseCodexToolEvent(id, item, params, message.method === 'item/started', this.commandOutputs.get(id)?.text, this.commandOutputs.get(id)?.truncated))
       }
     } else if (message.method === 'serverRequest/resolved') {
-      const id = String(params.requestId)
-      if (this.approvals.delete(id)) {
+      const id = [...this.approvals].find(([, pending]) => String(pending.rpcId) === String(params.requestId))?.[0]
+      if (id && this.approvals.delete(id)) {
         this.emit({ type: 'request-resolved', id, state: 'resolved' })
         this.emit({ type: 'approval-resolved', id })
       }
     }
     else if (message.method === 'turn/completed') {
+      if (!this.busy && !this.stopping) return
       const turn = record(params.turn)
       const status = turn.status
       if (this.turnId && turn.id && turn.id !== this.turnId) return
+      if (!this.turnId) this.turnId = text(turn.id) || text(params.turnId)
       if (status !== 'completed' && status !== 'interrupted') {
         this.fail(turn.error ? threadFailure(turn.error) : this.turnError ?? threadFailure({}))
         return
       }
-      this.busy = false
+      this.settleTurn(status)
       this.endReasoning()
       this.commandOutputs.clear()
-      this.turnId = ''
       this.approvals.clear()
       this.emitTurnTokens()
       this.emit({ type: 'completed', status })
@@ -843,7 +864,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     }
     const legacyThread = params.conversationId
     const belongs = params.threadId === this.threadId || legacyThread === this.threadId
-    if (belongs && this.recoveredTurns.has(text(params.turnId))) {
+    if (belongs && this.settledTurns.has(text(params.turnId))) {
       this.rpc.rejectRequest(message.id)
       return
     }
@@ -854,36 +875,17 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.emit({ type: 'tool', id: text(params.callId) || `dynamic-tool:${message.id}`, name: tool, state: 'failed', detail: 'Provider requested an unregistered dynamic host tool.', output: 'The call was rejected without executing code.', completedAt: Date.now(), turnId: text(params.turnId) })
       return
     }
-    const supported = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval',
-      'item/tool/requestUserInput', 'mcpServer/elicitation/request', 'applyPatchApproval', 'execCommandApproval'].includes(method)
-    if (!belongs || !this.busy || (params.turnId !== undefined && this.turnId && params.turnId !== this.turnId) || !supported) {
+    if (!belongs || !this.busy || (params.turnId !== undefined && this.turnId && params.turnId !== this.turnId) || !SUPPORTED_HOST_REQUEST_METHODS.has(method)) {
       this.rpc.rejectRequest(message.id)
       return
     }
-    const id = String(message.id)
+    const request = toCodexThreadRequest(String(message.id), method, params)
+    if ([...this.approvals.values()].some(pending => pending.rpcId === message.id)) return
+    // A late click on an older revision must never address a reused native RPC id.
+    const id = request.artifactReview ? randomUUID() : request.id
+    request.id = id
     this.approvals.set(id, { rpcId: message.id, method, params })
-    const request = this.toRequest(id, method, params)
     this.emit({ type: 'request', id, request })
     if (request.kind === 'approval') this.emit({ type: 'approval', id, title: request.title, detail: request.detail ?? '' })
-  }
-
-  private toRequest(id: string, method: string, params: Record<string, unknown>): ThreadRequest {
-    const command = (text(params.command) || (Array.isArray(params.command) ? params.command.filter((value): value is string => typeof value === 'string').join(' ') : '')).slice(0, 12000)
-    const reason = text(params.reason).slice(0, 2000)
-    const detail = command || reason || text(params.message).slice(0, 12000)
-    if (method === 'item/tool/requestUserInput') return {
-      id, nativeId: id, nativeMethod: method, kind: 'question', title: 'Input required', detail, generation: 0, createdAt: Date.now(), state: 'pending',
-      turnId: text(params.turnId), questions: (Array.isArray(params.questions) ? params.questions : []).slice(0, 20).map(value => {
-        const question = record(value)
-        return { id: text(question.id), header: text(question.header).slice(0, 80), question: text(question.question).slice(0, 2000), secret: question.isSecret === true,
-          options: (Array.isArray(question.options) ? question.options : []).slice(0, 20).map(option => ({ label: text(record(option).label).slice(0, 200), description: text(record(option).description).slice(0, 500) })) }
-      }).filter(question => Boolean(question.id && question.question)) }
-    if (method === 'item/permissions/requestApproval') return { id, nativeId: id, nativeMethod: method, kind: 'permissions', title: 'Additional permissions', detail: detail || 'The agent requests additional access.', generation: 0, createdAt: Date.now(), state: 'pending', turnId: text(params.turnId), requestedPermissions: record(params.permissions) }
-    if (method === 'mcpServer/elicitation/request') return { id, nativeId: id, nativeMethod: method, kind: 'elicitation', title: text(params.serverName) || 'MCP input required', detail, generation: 0, createdAt: Date.now(), state: 'pending', turnId: text(params.turnId), schema: record(params.requestedSchema), url: text(params.url) || undefined }
-    type RequestDecision = NonNullable<ThreadRequest['availableDecisions']>[number]
-    const available = (Array.isArray(params.availableDecisions) ? params.availableDecisions : []).filter((value): value is RequestDecision => typeof value === 'string' && ['accept', 'acceptForSession', 'decline', 'cancel'].includes(value))
-    const fileChange = method.includes('file') || method === 'applyPatchApproval'
-    const paths = fileChange ? codexApprovalPaths(params) : []
-    return { id, nativeId: id, nativeMethod: method, kind: 'approval', toolName: fileChange ? 'fileChange' : 'command', title: fileChange ? 'Approve file changes' : 'Approve command', detail: detail || 'The agent requests your permission.', ...(command ? { command } : {}), ...(paths.length ? { paths } : {}), ...(reason ? { reason } : {}), ...(text(params.cwd) ? { cwd: text(params.cwd).slice(0, 1000) } : {}), generation: 0, createdAt: Date.now(), state: 'pending', turnId: text(params.turnId), availableDecisions: available.length ? available : ['accept', 'decline'] }
   }
 }

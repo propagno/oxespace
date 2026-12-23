@@ -1,3 +1,6 @@
+import { computeTurnWaterfall } from '../src/components/Threads/turnWaterfall'
+import { ThreadDeltaStream, streamPosition } from '../electron/main/services/conversation/thread-delta-stream'
+import { validThreadEvent, MESSAGE_LIMIT } from '../shared/threadExecution'
 import { describe, expect, it } from 'vitest'
 import { reduceThreadEvent, type ReduceContext } from '../electron/main/services/conversation/kernel/event-reducer'
 import type { ThreadSnapshot } from '../shared/types/thread'
@@ -9,6 +12,41 @@ const ctx = (over: Partial<ReduceContext> = {}): ReduceContext => ({
   needsVerifiedDiff: false,
   needsCheckpoint: false,
   ...over
+})
+describe('execution contracts', () => {
+  it('rejects unknown tags and unsafe offsets', () => {
+    expect(validThreadEvent({ type: '__proto__' })).toBe(false)
+    expect(validThreadEvent({ type: 'delta', id: 'a', text: 'x', offset: -1 })).toBe(false)
+  })
+
+  it('orders indexed deltas per turn, ignores redelivery, preserves UTF-16 boundaries and original size', () => {
+    const s = snapshot(), stream = new ThreadDeltaStream(() => {}, () => 0)
+    const push = (offset: number, text: string) => {
+      const event = stream.ordered(s, { type: 'delta', id: 'm', offset, text }, streamPosition(s, 'm'))
+      if (event) reduceThreadEvent(s, event, ctx())
+    }
+    push(2, 'cd')
+    push(2, 'cd')
+    push(0, 'ab')
+    push(0, 'ab')
+    expect(s.events.at(-1)).toMatchObject({ text: 'abcd' })
+    push(4, 'x'.repeat(MESSAGE_LIMIT - 5) + '😀')
+    const message = s.events.at(-1)
+    expect(message).toMatchObject({ originalLength: MESSAGE_LIMIT + 1, textTruncated: true })
+    expect(message?.type === 'message' && message.text.length).toBe(MESSAGE_LIMIT - 1)
+  })
+
+  it('isolates parallel tools and attempts, and settles only once', () => {
+    const s = snapshot()
+    const call = { type: 'tool', name: 'Read', state: 'running', id: 'id', detail: 'a' } as const
+    for (const agentId of ['a','b']) reduceThreadEvent(s, { ...call, agentId }, ctx())
+    reduceThreadEvent(s, { ...call, agentId: 'a', state: 'cancelled' }, ctx())
+    reduceThreadEvent(s, { ...call, agentId: 'a', state: 'completed' }, ctx())
+    reduceThreadEvent(s, { ...call, agentId: 'a', attempt: 2 }, ctx())
+    reduceThreadEvent(s, { type: 'completed', status: 'interrupted' }, ctx())
+    expect(s.events.filter(e => e.type === 'tool').map(e => e.state)).toEqual(['cancelled','unknown','unknown'])
+    expect(reduceThreadEvent(s, { type: 'completed', status: 'completed' }, ctx())).toEqual({ save: null, before: [], after: [] })
+  })
 })
 
 function snapshot(over: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
@@ -23,6 +61,66 @@ function snapshot(over: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
 const kinds = (effects: { kind: string }[]): string[] => effects.map(e => e.kind)
 
 describe('reduceThreadEvent', () => {
+  it('keeps acceptance and first nonblank text separate across compaction, steering and final replacement', () => {
+    const s = snapshot()
+    const turn = s.turns![0]
+    turn.startedAt = 0
+    s.events.push({ type: 'activity', phase: 'connecting', id: 'activity:turn-1:connecting', at: 100 })
+    const accepted = reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 1000 }, ctx())
+    expect(accepted.save?.eventsFrom).toBe(2)
+    expect(turn.acceptedAt).toBe(1000)
+    reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 1200 }, ctx())
+    s.events.push({ type: 'tool', name: 'contextCompaction', id: 'c', state: 'completed', detail: '', startedAt: 1200, completedAt: 62200 },
+      { type: 'message', role: 'user', id: 'steer', phase: 'steer', text: 'more' },
+      { type: 'activity', phase: 'responding', id: 'responding', at: 62300 })
+    reduceThreadEvent(s, { type: 'delta', id: 'a', text: ' ' }, ctx())
+    const timing = { connectMs: 900, compactionMs: 61000, firstActivityMs: 1200 }
+    expect(computeTurnWaterfall(s.events, turn)).toEqual(timing)
+    reduceThreadEvent(s, { type: 'delta', id: 'a', text: 'yes' }, ctx({ now: () => 63500 }))
+    reduceThreadEvent(s, { type: 'message', role: 'assistant', phase: 'final', id: 'a', text: 'yes' }, ctx({ now: () => 64000 }))
+    const replay: ThreadSnapshot = JSON.parse(JSON.stringify(s))
+    expect(computeTurnWaterfall(replay.events, replay.turns![0])).toEqual({ ...timing, firstTextMs: 63500 })
+  })
+
+  it('distinguishes a local ACP dispatch from a confirmed provider receipt', () => {
+    const s = snapshot()
+    s.thread.provider = 'antigravity'
+    s.turns![0].startedAt = 100
+    reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 900 }, ctx())
+    expect(computeTurnWaterfall(s.events, s.turns![0])).toEqual({ dispatchMs: 800 })
+    expect(s.turns![0].dispatchedAt).toBe(900)
+    expect(s.turns![0].acceptedAt).toBeUndefined()
+  })
+
+  it('records a late acknowledgement once without regressing the operation to acknowledged', () => {
+    const s = snapshot()
+    s.turns![0].nativeId = 'n'
+    const result = reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 900 }, ctx())
+    expect(result.before).toEqual([])
+    expect(s.turns![0].acceptedAt).toBe(900)
+    expect(reduceThreadEvent(s, { type: 'turn-accepted', nativeTurnId: 'n', at: 950 }, ctx()).save).toBeNull()
+    expect(s.turns![0].acceptedAt).toBe(900)
+  })
+
+  it('counts concurrent tools once and omits unknown historical text timings', () => {
+    const s = snapshot()
+    for (const start of [100, 300, 600]) s.events.push({ type: 'tool', id: String(start), name: 'Read', detail: '', state: 'completed', startedAt: start, completedAt: start + 400 })
+    s.events.push({ type: 'message', id: 'old', role: 'assistant', text: 'done' })
+    expect(computeTurnWaterfall(s.events, s.turns![0])).toEqual({ toolsMs: 900 })
+  })
+
+  it('projects consecutive unkeyed legacy results but ignores duplicate and foreign completions', () => {
+    const s = snapshot({ turns: [], events: [] })
+    const failure = { type: 'completed', status: 'failed', errorCode: 'usage' } as const
+    reduceThreadEvent(s, failure, ctx())
+    expect(reduceThreadEvent(s, failure, ctx())).toEqual({ save: null, before: [], after: [] })
+    expect(reduceThreadEvent(s, { type: 'completed', status: 'completed', turnId: 'other' }, ctx()).save).toBeNull()
+    expect(s.thread.lastFailureCode).toBe('usage')
+    reduceThreadEvent(s, { type: 'completed', status: 'completed' }, ctx())
+    expect(s.thread.lastFailureCode).toBeUndefined()
+    expect(s.events).toHaveLength(2)
+  })
+
   it('keeps the model the session reported, for the model chip', () => {
     const s = snapshot()
     reduceThreadEvent(s, { type: 'session', nativeSessionId: 'n-1', model: 'claude-fable-5-2' }, ctx())
@@ -78,6 +176,27 @@ describe('reduceThreadEvent', () => {
     expect(s.events.find(e => e.type === 'request')).toMatchObject({ request: { state: 'accepted', resolvedAt: 1000 } })
     reduceThreadEvent(s, { type: 'request-resolved', id: 'other', state: 'accepted' }, ctx({ pendingRequestCount: () => 2 }))
     expect(s.thread.status).toBe('approval')
+  })
+
+  // OXE-585: a background agent's prompt outlives its turn.
+  it.each(['completed', 'failed', 'interrupted'] as const)('keeps child requests actionable after a %s parent until the last decision', status => {
+    const s = snapshot()
+    s.events.push({ type: 'request', id: 'bg', request: { id: 'bg', nativeId: 'bg', nativeMethod: 'can_use_tool:Bash', kind: 'approval', title: 'Run', generation: 1, createdAt: 0, state: 'pending', taskId: 'count' } })
+    reduceThreadEvent(s, { type: 'completed', status }, ctx({ pendingRequestCount: () => 2 }))
+    expect(s.thread.status).toBe('approval')
+    expect(s.turns?.[0].status).toBe(status)
+    expect(s.thread.lastTurnStatus).toBe(status)
+    reduceThreadEvent(s, { type: 'request-resolved', id: 'another', state: 'resolved', resolution: 'declined' }, ctx({ pendingRequestCount: () => 1 }))
+    expect(s.thread.status).toBe('approval')
+    expect(s.events.find(e => e.type === 'request')).toMatchObject({ request: { state: 'pending' } })
+    reduceThreadEvent(s, { type: 'request-resolved', id: 'bg', state: 'resolved', resolution: 'approved' }, ctx({ pendingRequestCount: () => 0 }))
+    expect(s.thread.status).toBe(status === 'completed' ? 'idle' : status)
+    reduceThreadEvent(s, { type: 'approval-resolved', id: 'bg' }, ctx({ pendingRequestCount: () => 0 }))
+    expect(s.thread.status).toBe(status === 'completed' ? 'idle' : status)
+    // A failed turn keeps saying so when a later prompt is answered.
+    s.thread.status = 'failed'
+    reduceThreadEvent(s, { type: 'request-resolved', id: 'other', state: 'cancelled', resolution: 'connection-lost' }, ctx({ pendingRequestCount: () => 0 }))
+    expect(s.thread.status).toBe('failed')
   })
 
   it('merges a tool result into its call without losing the original name', () => {

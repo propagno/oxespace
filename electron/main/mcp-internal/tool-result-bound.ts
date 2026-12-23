@@ -1,3 +1,5 @@
+import { open, mkdir, lstat } from 'node:fs/promises'
+import { ActionRefused } from '../services/agent-actions/agent-actions'
 import { mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -119,7 +121,7 @@ export function toolOutputSaver(root: string, tool: string, now = Date.now()): (
   return text => {
     mkdirSync(root, { recursive: true })
     const file = join(root, `${tool.replace(/[^\w-]/g, '_')}-${now}-${randomUUID().slice(0, 8)}.txt`)
-    writeFileSync(file, text, { encoding: 'utf8', flag: 'wx' })
+    writeFileSync(file, text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
     return file
   }
 }
@@ -138,4 +140,46 @@ export function pruneToolOutputs(root: string, now = Date.now()): number {
     } catch { /* already gone */ }
   }
   return removed
+}
+
+export const MAX_RETAINED_BYTES = 16 * 1024 * 1024
+const DEFAULT_PAGE_BYTES = 3500
+
+export async function retainToolOutput(root: string, full: string): Promise<string> {
+  if (Buffer.byteLength(full) > MAX_RETAINED_BYTES) throw new Error('Result exceeds retention budget.')
+  await mkdir(root, { recursive: true })
+  const ref = randomUUID()
+  const file = await open(join(root, ref + '.txt'), 'wx', 0o600)
+  try { await file.writeFile(full, 'utf8') } finally { await file.close() }
+  return ref
+}
+
+/** The caller only supplies an operation id. Its authorized ledger record supplies the file key. */
+export async function readPage(root: string | undefined, ref: string, offset: number, pageBytes = DEFAULT_PAGE_BYTES) {
+  if (!root || !/^[a-f0-9-]{36}$/.test(ref)) throw new ActionRefused('Result unavailable.', 'not-found')
+  const path = join(root, ref + '.txt')
+  const info = await lstat(path).catch(() => undefined)
+  if (!info?.isFile() || info.size > MAX_RETAINED_BYTES || Date.now() - info.mtimeMs > TOOL_OUTPUT_RETENTION_MS) {
+    throw new ActionRefused('Result expired or unavailable.', 'not-found')
+  }
+  const file = await open(path, 'r')
+  try {
+    const current = await file.stat()
+    if (current.dev !== info.dev || current.ino !== info.ino || current.size !== info.size) throw new ActionRefused('Result unavailable.', 'not-found')
+    // Offsets are UTF-8 byte positions. Resuming at the previous boundary never splits a character.
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > info.size) throw new ActionRefused('Invalid offset.', 'invalid')
+    if (!Number.isSafeInteger(pageBytes) || pageBytes < 4 || pageBytes > 30_000) throw new ActionRefused('Invalid page size.', 'invalid')
+    const buffer = Buffer.alloc(pageBytes)
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, offset)
+    if (bytesRead && (buffer[0] & 192) === 128) throw new ActionRefused('Invalid UTF-8 boundary.', 'invalid')
+    let text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buffer.subarray(0, bytesRead), { stream: true })
+    // Reserve space for the JSON envelope. Control characters can expand sixfold.
+    while (Buffer.byteLength(JSON.stringify(text)) > 30_000) {
+      let cut = Math.floor(text.length * 0.9)
+      if ((text.charCodeAt(cut) & 0xfc00) === 0xdc00) cut--
+      text = text.slice(0, cut)
+    }
+    const end = offset + Buffer.byteLength(text)
+    return { available: true, untrusted: true, text, offset, totalBytes: info.size, nextOffset: end < info.size ? end : null }
+  } finally { await file.close() }
 }

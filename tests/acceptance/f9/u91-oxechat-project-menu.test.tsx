@@ -29,7 +29,7 @@ describe("U9.1 · OxeChat's project menu", () => {
   test('the project menu is Project settings, New section…, Open in OxeCode and Remove project…, with no Team', async () => {
     const menu = await openProjectMenu()
     const items = within(menu).getAllByRole('menuitem').map(item => item.textContent?.trim())
-    expect(items).toEqual(['Project settings', 'New section…', 'Open in OxeCode', 'Remove project…'])
+    expect(items).toEqual(['Project settings', 'New section…', 'Open in Code', 'Remove project…'])
     expect(items.join(' ')).not.toMatch(/Team/)
   }, 30_000)
 

@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path'
 import type { AgentHookAgent, AgentHooksStatus } from '../../../../shared/types/agent-hooks'
 import { readJson, writePrivateJson } from '../private-json'
 import { claudeEventPlan, codexEventPlan, parseVersion, type HookEventPlan } from './events'
+import { shellSafeInvocation } from '../../utils/windows-command-line'
 
 export const STATUS_HOOK_FILE = 'oxespace-status-hook.cjs'
 const BACKUP_SUFFIX = '.oxespace-status.bak'
@@ -37,10 +38,12 @@ const DEFAULT_TARGETS: Record<AgentHookAgent, () => string> = {
 function defaultProbeClaudeVersion(): Promise<string | null> {
   return new Promise((resolve) => {
     try {
+      // PATHEXT finds an npm `claude.cmd` only through cmd.exe: one escaped line, no argument array (OXE-544).
+      const run = shellSafeInvocation('claude', ['--version'], process.platform === 'win32')
       execFile(
-        'claude',
-        ['--version'],
-        { timeout: 5000, windowsHide: true, shell: process.platform === 'win32' },
+        run.file,
+        run.args,
+        { timeout: 5000, windowsHide: true, shell: run.shell },
         (error, stdout, stderr) => resolve(error ? null : parseVersion(`${stdout}\n${stderr}`))
       )
     } catch {
@@ -81,10 +84,11 @@ export class AgentHookInstaller {
 
   private handler(agent: AgentHookAgent): Record<string, unknown> {
     const script = this.scriptPath
-    // Claude takes exec form on Windows (no shell quoting); Codex gets a
-    // PowerShell command string there; POSIX takes a sh command string.
+    // Claude Code takes a single `command` string on all platforms (separate `args` is ignored on Windows);
+    // keep `node` unquoted so it runs identically in PowerShell, cmd.exe, and POSIX shells.
     if (this.platform === 'win32' && agent === 'claude-code') {
-      return { type: 'command', command: 'node', args: [script, agent] }
+      const escapedScript = script.replace(/"/g, '\\"')
+      return { type: 'command', command: `node "${escapedScript}" ${agent}` }
     }
     const prefix = this.platform === 'win32' ? '& ' : ''
     return { type: 'command', command: `${prefix}node ${quote(script, this.platform)} ${agent}` }

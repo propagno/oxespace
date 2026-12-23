@@ -19,6 +19,9 @@ describe('ThreadSessionSupervisor', () => {
       const failure = supervisor.failed('thread', `failure ${attempt}`, attempt * 100 + 1)
       expect(failure.attempt).toBe(attempt)
     }
+    const degraded = supervisor.get('thread')!
+    expect(supervisor.nativeSignal('thread', 900)).toEqual({ ...degraded, lastNativeSignalAt: 900 })
+    expect(supervisor.nativeSignal('thread', 800).lastNativeSignalAt).toBe(900)
     expect(supervisor.canAttempt('thread', 1_000)).toBe(false)
     expect(supervisor.canAttempt('thread', supervisor.get('thread')!.nextRetryAt)).toBe(true)
   })

@@ -24,6 +24,8 @@ export interface QuitDrainResult {
   exited: number
   /** Terminals still running at the deadline. */
   pending: number
+  /** The RPC deadline expired independently of whether all shells exited. */
+  daemonTimeout?: boolean
   ms: number
 }
 
@@ -38,7 +40,7 @@ export interface QuitDrainOptions<P> {
 
 /** The terminals whose exit has not reached JS yet. */
 export class PtyExitDrain<P extends object> {
-  private readonly open = new Map<P, { done: Promise<void>; settle: () => void }>()
+  private readonly open = new Map<P, { done: Promise<void>; settle: () => void; hostWalk?: Promise<void> }>()
 
   /** A process just started: its exit is now awaited by [drain]. */
   track(pty: P): void {
@@ -55,6 +57,17 @@ export class PtyExitDrain<P extends object> {
     entry.settle()
   }
 
+  waitForHost(pty: P, walk: Promise<void>): void {
+    const entry = this.open.get(pty)
+    if (entry) entry.hostWalk = walk
+    void walk.catch(() => undefined)
+  }
+
+  /** After daemon disconnect the pipe can no longer deliver the last exits. */
+  settleWhere(exited: (pty: P) => boolean): void {
+    for (const pty of this.open.keys()) if (exited(pty)) this.settle(pty)
+  }
+
   get size(): number {
     return this.open.size
   }
@@ -67,17 +80,28 @@ export class PtyExitDrain<P extends object> {
     if (!waiting.length) return { exited: 0, pending: 0, ms: 0 }
     const graceMs = options.graceMs ?? QUIT_DRAIN_GRACE_MS
     const deadlineMs = Math.max(graceMs, options.deadlineMs ?? QUIT_DRAIN_DEADLINE_MS)
+    let draining = true
     const grace = setTimeout(() => {
-      for (const [pty] of waiting) {
-        if (!this.open.has(pty)) continue
-        try { options.forceKill(pty) } catch { /* already gone */ }
+      for (const [pty, entry] of waiting) {
+        const retry = (): void => {
+          if (!draining || this.open.get(pty) !== entry) return
+          try { options.forceKill(pty) } catch { /* already gone */ }
+        }
+        // Let the host snapshot its descendants before releasing any ConPTY.
+        if (entry.hostWalk) void entry.hostWalk.then(retry, retry)
+        else retry()
       }
     }, graceMs)
+    grace.unref?.()
     let deadline: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       Promise.all(waiting.map(([, entry]) => entry.done)),
-      new Promise<void>(resolve => { deadline = setTimeout(resolve, deadlineMs) })
+      new Promise<void>(resolve => {
+        deadline = setTimeout(resolve, deadlineMs)
+        deadline.unref?.()
+      })
     ])
+    draining = false
     clearTimeout(grace)
     if (deadline) clearTimeout(deadline)
     const pending = waiting.filter(([pty]) => this.open.has(pty)).length

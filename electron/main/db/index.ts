@@ -13,7 +13,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
  *  pre-migration backup (only back up when an upgrade will actually run).
  *  Exported so the migrations test can catch a constant that drifts from the
  *  version the SQL actually sets. */
-export const LATEST_DB_VERSION = 114
+export const LATEST_DB_VERSION = 123
 /** How many pre-migration backups to retain. */
 const MAX_DB_BACKUPS = 3
 
@@ -22,6 +22,22 @@ export type AppDatabase = DatabaseHandle
 export interface OpenedDatabase {
   db: AppDatabase
   previousVersion: number
+}
+
+/**
+ * OXE-505 · Migrations that must run outside the transaction a brand-new database is built in. Each changes a
+ * connection PRAGMA (SQLite ignores `PRAGMA foreign_keys` inside a transaction): 001, 003, 004 and 009 start with
+ * `PRAGMA foreign_keys = ON`, and 059 (migrateThreadProjects) turns foreign keys off around its table rebuild. They run
+ * exactly as they always have. tests/integration/db-fresh-migration-transaction.native.test.ts fails when a migration
+ * that is not listed here changes a PRAGMA (other than user_version), runs VACUUM, ATTACH/DETACH or its own
+ * transaction statements.
+ */
+export const MIGRATIONS_OUTSIDE_FRESH_TRANSACTION: readonly number[] = [1, 3, 4, 9, 59]
+
+/** The two hooks a fresh build gives runMigrations: open the transaction, and commit it before a listed migration. */
+export interface FreshMigrationTransaction {
+  open(): void
+  close(): void
 }
 
 export function resolveAppDatabasePath(): string {
@@ -71,6 +87,7 @@ function openAndMigrate(databasePath: string): OpenedDatabase {
   const db = new Database(databasePath)
   try {
     db.pragma('journal_mode = WAL')
+    db.pragma('synchronous = NORMAL')
     db.pragma('foreign_keys = ON')
     // Back up before an upgrade so a bad migration or corruption can't silently
     // lose every workspace. Only when an existing DB is actually behind.
@@ -83,7 +100,10 @@ function openAndMigrate(databasePath: string): OpenedDatabase {
     if (fromVersion > 0 && fromVersion < LATEST_DB_VERSION) {
       backupBeforeMigration(db, databasePath, fromVersion)
     }
-    runMigrations(db)
+    // OXE-505: a brand-new database is built in transactions instead of one commit per statement; an existing one
+    // upgrades exactly as before, one migration at a time.
+    if (fromVersion === 0) migrateFreshDatabase(db)
+    else runMigrations(db)
     return { db, previousVersion: fromVersion }
   } catch (err) {
     try { db.close() } catch { /* ignore */ }
@@ -150,7 +170,32 @@ export function openInMemoryDatabase(): AppDatabase {
   return db
 }
 
-export function runMigrations(db: AppDatabase): void {
+/**
+ * OXE-505 · Builds a brand-new database (user_version 0): every migration from 010 on runs inside one transaction,
+ * committed before 059 and reopened after it, so the 100-odd migrations cost a handful of commits instead of one per
+ * statement. The schema, user_version and seeded rows are the same as runMigrations alone gives (the native test
+ * compares both). On any failure the open transaction is rolled back and the same error is thrown: the file is left
+ * at the last migration committed outside it (at most 009 or 059), never half way through one.
+ */
+export function migrateFreshDatabase(db: AppDatabase): void {
+  let open = false
+  const transaction: FreshMigrationTransaction = {
+    open: () => { if (!open) { db.exec('BEGIN'); open = true } },
+    close: () => { if (open) { db.exec('COMMIT'); open = false } }
+  }
+  try {
+    runMigrations(db, transaction)
+    transaction.close()
+  } catch (error) {
+    if (open) {
+      open = false
+      try { db.exec('ROLLBACK') } catch { /* SQLite may have rolled back already; the migration error is the one to report */ }
+    }
+    throw error
+  }
+}
+
+export function runMigrations(db: AppDatabase, fresh?: FreshMigrationTransaction): void {
   let currentVersion = db.pragma('user_version', { simple: true }) as number
   const startingVersion = currentVersion
 
@@ -198,6 +243,8 @@ export function runMigrations(db: AppDatabase): void {
     db.exec(readMigration('009_agent_workflows.sql'))
     currentVersion = db.pragma('user_version', { simple: true }) as number
   }
+  // OXE-505: a fresh build's transaction opens here, after the last of 001–009 (MIGRATIONS_OUTSIDE_FRESH_TRANSACTION).
+  fresh?.open()
 
   if (currentVersion < 10) {
     db.exec(readMigration('010_copilot_shell_profile.sql'))
@@ -498,7 +545,12 @@ export function runMigrations(db: AppDatabase): void {
   else if (startingVersion < 58) {
     db.transaction(() => db.exec(readMigration('058_workbench_default.sql')))()
   }
-  if (startingVersion < 59) migrateThreadProjects(db)
+  if (startingVersion < 59) {
+    // 059 turns foreign keys off around its rebuild, which SQLite ignores inside a transaction: it runs outside one.
+    fresh?.close()
+    migrateThreadProjects(db)
+    fresh?.open()
+  }
   if (startingVersion < 60) db.transaction(() => db.exec(readMigration('060_native_history_pages.sql')))()
   if (startingVersion < 61) db.transaction(() => db.exec(readMigration('061_persistent_teams.sql')))()
   if (startingVersion < 62) db.transaction(() => db.exec(readMigration('062_team_delivery.sql')))()
@@ -567,6 +619,18 @@ export function runMigrations(db: AppDatabase): void {
   })()
   if (startingVersion < 113) db.transaction(() => db.exec(readMigration('113_pane_agent_sessions_antigravity.sql')))()
   if (startingVersion < 114) db.transaction(() => db.exec(readMigration('114_delegation_session_bindings_antigravity.sql')))()
+  if (startingVersion < 115) db.transaction(() => db.exec(readMigration('115_provider_accounts.sql')))()
+  if (startingVersion < 116) db.transaction(() => db.exec(readMigration('116_channels.sql')))()
+  if (startingVersion < 117) db.transaction(() => db.exec(withoutExistingColumns(db, readMigration('117_schedule_custom_agent.sql'))))()
+  if (startingVersion < 118) db.transaction(() => db.exec(withoutExistingColumns(db, readMigration('118_channels_agents_and_access.sql'))))()
+  if (startingVersion < 119) db.transaction(() => db.exec(readMigration('119_mcp_operations.sql')))()
+  if (startingVersion < 120) db.transaction(() => db.exec(readMigration('120_mcp_budget.sql')))()
+  if (startingVersion < 121) db.transaction(() => db.exec(readMigration('121_thread_execution.sql')))()
+  if (startingVersion < 122) db.transaction(() => db.exec(readMigration('122_thread_execution_integrity.sql')))()
+  if (startingVersion < 123) db.transaction(() => db.exec(withoutExistingColumns(db, readMigration('123_thread_turn_revision.sql'))))()
+  if (hasTable(db, 'conversation_operations')) {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_conversation_operations_thread_kind_created ON conversation_operations(thread_id, kind, created_at DESC)')
+  }
 }
 
 /** Rebuild the parent without cascading its children or rewriting their IDs. */

@@ -54,10 +54,14 @@
   "nav": {
     "applicationView": "Application view",
     "modeTitle": {
-      "code": "OxeCode: terminals and agents in your workspaces",
-      "thread": "OxeChat: conversations with an agent",
-      "data": "OxeQuery: databases",
+      "code": "Code: terminals and agents in your workspaces",
+      "thread": "Chat: conversations with an agent",
+      "agents": "OxeAgents: personal routine agents",
+      "data": "Query: databases",
       "pods": "OxePod: containers"
+    },
+    "modes": {
+      "agents": "OxeAgents"
     },
     "primary": "Primary navigation",
     "switchToLight": "Switch to light mode",
@@ -85,6 +89,13 @@
     "approvalsWaiting": "Approvals waiting for you"
   },
   "menu": {
+    "oxespace": "OXESpace",
+    "workspace": "Workspace",
+    "window": "Window",
+    "version": "Version {{version}}",
+    "zoomIn": "Zoom In",
+    "zoomOut": "Zoom Out",
+    "zoomReset": "Reset Zoom",
     "file": "File",
     "settings": "Settings",
     "exit": "Exit",
@@ -98,7 +109,7 @@
     "notInTerminal": "Not available in a terminal",
     "readOnlyFile": "This view is read only",
     "needsTextField": "Place the cursor in a text field first",
-    "needsWorkspace": "Open a workspace in OxeCode first",
+    "needsWorkspace": "Open a workspace in Code first",
     "view": "View",
     "appearance": "Appearance",
     "density": "Density",
@@ -209,9 +220,10 @@
         "shortcuts": "Show keyboard shortcuts"
       },
       "view": {
-        "code": "Show OxeCode",
-        "thread": "Show OxeChat",
-        "data": "Show OxeQuery",
+        "code": "Show Code",
+        "thread": "Show Chat",
+        "agents": "Show OxeAgents",
+        "data": "Show Query",
         "pods": "Show OxePod"
       },
       "oxepod": {
@@ -301,6 +313,7 @@
     "loadingEllipsis": "Loading…",
     "tryAgain": "Try again",
     "details": "Details",
+    "detailsFor": "Details about {{field}}",
     "cancel": "Cancel",
     "undo": "Undo",
     "close": "Close",
@@ -362,8 +375,8 @@
     "join": "{{first}} and {{last}}",
     "ready_one": "{{names}} is ready",
     "ready_other": "{{names}} are ready",
-    "readyBoth": "OxeCode and OxeChat can use it.",
-    "readyCodeOnly": "OxeCode can run it. OxeChat needs Claude Code or Codex.",
+    "readyBoth": "Code and Chat can use it.",
+    "readyCodeOnly": "Code can run it. Chat needs Claude Code or Codex.",
     "checking": "Checking for agent CLIs…",
     "checkingDetail": "Looking for the commands on your PATH.",
     "partial_one": "{{names}} was found but not ready",
@@ -387,8 +400,8 @@
       "otherWays": "Other ways to start",
       "elsewhere": "Or start somewhere else",
       "open": {
-        "thread": "Open OxeChat",
-        "data": "Open OxeQuery",
+        "thread": "Open Chat",
+        "data": "Open Query",
         "pods": "Open OxePod"
       }
     },
@@ -417,9 +430,9 @@
     "skip": "Skip for now",
     "folder": "First folder and first answer",
     "firstAnswer": "First answer {{duration}} after you started. This stays on this computer.",
-    "folderHint": "Open a folder and ask an agent something: in an OxeChat conversation, or in an OxeCode workspace terminal.",
-    "addProject": "Add an OxeChat project",
-    "newWorkspace": "New OxeCode workspace",
+    "folderHint": "Open a folder and ask an agent something: in a Chat conversation, or in a Code workspace terminal.",
+    "addProject": "Add a Chat project",
+    "newWorkspace": "New Code workspace",
     "githubBefore": "Pull requests and issues need the GitHub CLI signed in",
     "githubAfter": "OXESpace checks it once a project is open.",
     "copy": "Copy command",
@@ -441,8 +454,9 @@
       "conversationStep": "First conversation",
       "newConversation": "New conversation",
       "waitsForAgent": "Opens once an agent is connected",
-      "openAlone": "Or open <code>OxeCode</code> or <query>OxeQuery</query> on their own",
-      "heroTitle": "Agents that work in your code and show every step"
+      "openAlone": "Or open <code>Code</code> or <query>Query</query> on their own",
+      "heroTitle": "Agents that work in your code and show every step",
+      "themeLabel": "Sergipe atmosphere"
     }
   },
   "usage": {
@@ -492,6 +506,12 @@
     "unread_one": "Activity, {{count}} unread",
     "unread_other": "Activity, {{count}} unread",
     "markAll": "Mark all as read",
+    "filter": {
+      "all": "All",
+      "unread": "Unread"
+    },
+    "allCaughtUp": "All caught up",
+    "viewAll": "View all activity",
     "empty": "Nothing yet",
     "emptyHint": "Finished turns, requests that need you and updates show up here.",
     "group": {
@@ -640,18 +660,19 @@
       "steerEmpty": "Say what to tell the agent: /steer and your message.",
       "noTurn": "No turn is running in the open conversation.",
       "failed": "That did not run: {{reason}}",
-      "noWorkspace": "Open a workspace in OxeCode first: a terminal belongs to one."
+      "noWorkspace": "Open a workspace in Code first: a terminal belongs to one."
     },
     "sections": { "actions": "Actions", "goTo": "Go to", "openBeside": "Open beside" },
     "destinations": {
       "oxechat": "Conversations and delegated work",
       "oxecode": "Workspaces, terminals and changes",
+      "oxeagents": "Personal routine agents, memory and skills",
       "oxequery": "Databases, SQL and MongoDB",
       "settings": "Settings",
       "settingsHint": "Application and workspace preferences",
       "approvals": "Approvals",
       "approvalsHint": "Requests waiting for your decision",
-      "conversation": "OxeChat conversation"
+      "conversation": "Chat conversation"
     },
     "footer": { "navigate": "navigate", "run": "run", "close": "close" },
     "keys": { "escape": "Esc" },
@@ -686,8 +707,8 @@
     "fallback": {
       "pending": "Needs you",
       "deny": "Deny on request card",
-      "steer": "Steer in OxeChat",
-      "stop": "Stop in OxeChat",
+      "steer": "Steer in Chat",
+      "stop": "Stop in Chat",
       "new": "New conversation",
       "terminal": "New terminal",
       "theme": "Appearance",
@@ -696,9 +717,9 @@
     "catalog": {
       "pending": "See requests waiting for your answer",
       "deny": "Decline the waiting request in this workspace",
-      "steer": "Send a steering note in OxeChat",
-      "stop": "Stop the active turn in OxeChat",
-      "new": "Start a new conversation in OxeChat",
+      "steer": "Send a steering note in Chat",
+      "stop": "Stop the active turn in Chat",
+      "new": "Start a new conversation in Chat",
       "terminal": "Open a new terminal pane",
       "theme": "Switch light or dark appearance",
       "skill": "Run an enabled skill in the focused agent pane"
@@ -713,7 +734,7 @@
       "openWorkspace": "Open {{workspace}}"
     },
     "confirmStop": {
-      "message": "Stop the active turn in OxeChat?",
+      "message": "Stop the active turn in Chat?",
       "cancel": "Cancel",
       "stop": "Stop"
     }
@@ -795,7 +816,8 @@
         "events": "Show conversation events",
         "rules": "Show approval rules",
         "undo-last-turn": "Undo the last turn’s file changes",
-        "accounts": "Manage agent accounts"
+        "accounts": "Manage agent accounts",
+        "channels": "Open channels (beta)"
       },
       "new-workspace": "Create a workspace…",
       "workspace-settings": "Open workspace settings",
@@ -853,12 +875,12 @@
         "privacy": "Settings: Data | Open data settings"
       },
       "oxequery": {
-        "open": "Open OxeQuery",
+        "open": "Open Query",
         "newConnection": "New database connection",
         "newDatabase": "New local database",
         "newQuery": "New query tab",
         "newTable": "New table",
-        "settings": "OxeQuery settings",
+        "settings": "Query settings",
         "activity": "Agent activity on databases"
       },
       "oxepod": {
@@ -915,7 +937,7 @@
       "linearDetail": "Issues, boards and worktree from issue",
       "balanceDetail": "Restore equal sizes within each split",
       "splitLayoutDetail": "Recursive resizable panes (default on)",
-      "usageDetail": "Claude, Codex & Copilot quota + resets",
+      "usageDetail": "Connected AI engine quotas & resets",
       "designSystemDetail": "Tokens and components in light and dark",
       "appearanceDetail": "Applies to the whole application",
       "densityDetail": "Workspace density",
@@ -929,7 +951,7 @@
       "restored_other": "Restored {{count}} files",
       "undoFailed": "Could not undo the last turn",
       "undoFailedDetail": "A file changed after the turn.",
-      "addProject": "Add OxeChat project…",
+      "addProject": "Add Chat project…",
       "switchProject": "Switch to project {{project}}",
       "resume": "Resume a session",
       "rename": "Rename conversation",
@@ -990,7 +1012,8 @@
     "system": "System",
     "loading": "Reading the build details",
     "unavailable": "The build details are not available in this version.",
-    "license": "Open source under the MIT license.",
+    "license": "Crafted in Sergipe, Brazil · Open source under the MIT license.",
+    "easterEggHint": "Click the Mandacaru for a Sergipe note",
     "links": "Links",
     "link": {
       "repository": "Source code",
@@ -1036,7 +1059,7 @@
     "workAgentIn": "Terminal agent · {{workspace}}",
     "workJobIn": "Background job · {{workspace}}",
     "workTurn": "Conversation with a turn in progress",
-    "inEditor": "OxeCode editor · {{folder}}"
+    "inEditor": "Code editor · {{folder}}"
   },
   "links": {
     "refused": "This link was not opened",

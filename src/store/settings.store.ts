@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { colorSchemePreference, surfaceStylePreference, type Appearance, type ColorScheme, type SurfaceStyle } from '../design/mode'
+import { colorSchemePreference, DEFAULT_COLOR_SCHEME, surfaceStylePreference, type Appearance, type ColorScheme, type SurfaceStyle } from '../design/mode'
 import { isLanguagePreference, type LanguagePreference } from '../../shared/i18n'
 import { motionPreference, type MotionPreference } from '../design/motion'
 import type { UiDensity } from '../../shared/types/workspace'
@@ -117,7 +117,7 @@ export const useSettingsStore = create<SettingsState>()(
       setAppearance: (appearance) => set({ appearance }),
       surfaceStyle: 'default',
       setSurfaceStyle: (surfaceStyle) => set({ surfaceStyle: surfaceStylePreference(surfaceStyle) }),
-      colorScheme: 'default',
+      colorScheme: DEFAULT_COLOR_SCHEME,
       setColorScheme: (colorScheme) => set({ colorScheme: colorSchemePreference(colorScheme) }),
       language: 'system',
       setLanguage: (language) => set({ language }),
@@ -138,7 +138,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'oxe-settings',
-      version: 11,
+      version: 12,
       migrate: (persisted) => {
         const s = (persisted ?? {}) as Partial<SettingsState>
         return {

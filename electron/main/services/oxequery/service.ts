@@ -105,7 +105,7 @@ export function toErrorInfo(error: unknown): OxeQueryErrorInfo {
   }
   if (error instanceof ContainerRuntimeError) return { code: error.code, message: error.message }
   if (error instanceof ConnectionInputError || error instanceof PreferenceInputError || error instanceof MongoInputError || error instanceof LibraryInputError || error instanceof WorkspaceInputError) return { code: 'invalid', message: error.message }
-  return { code: 'failed', message: error instanceof Error ? error.message.slice(0, 400) : 'OxeQuery failed.' }
+  return { code: 'failed', message: error instanceof Error ? error.message.slice(0, 400) : 'Query failed.' }
 }
 
 export interface OxeQueryServiceOptions {
@@ -644,7 +644,7 @@ export class OxeQueryService {
       case 'mongo.indexes': return this.requireEngine(input.connectionId, 'mongodb', connection => this.worker.call('mongo.indexes', connection, {
         database: str(input.database, 'Database', 255), collection: str(input.collection, 'Collection', 255)
       }))
-      default: throw new OxeQueryError('invalid', 'Unknown OxeQuery operation.')
+      default: throw new OxeQueryError('invalid', 'Unknown Query operation.')
     }
   }
 

@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join } from 'node:path'
 import type { AppDatabase } from '../db/index'
+import { windowsCmdLine } from '../utils/windows-command-line'
 import {
   BUILTIN_PROVIDERS,
+  FIRST_RUN_PROVIDERS,
   type AgentProfile,
   type AgentProvider,
   type AgentReadiness,
@@ -188,6 +190,15 @@ export class AgentService {
       .map((row) => mapReadiness(row, commandByProvider.get(row.provider as AgentProvider) ?? row.provider))
   }
 
+  /** The onboarding cards must not start unrelated CLI trees or publish a partial health check. */
+  async discoverFirstRun(): Promise<AgentReadiness[]> {
+    const cached = this.getCachedReadiness()
+    const visible = new Set<AgentProvider>(FIRST_RUN_PROVIDERS)
+    if (cached.length) return cached.filter(row => visible.has(row.provider))
+    const profiles = this.probedProfiles().filter(profile => visible.has(profile.provider))
+    return Promise.all(profiles.map(profile => this.checkProvider(profile.provider, profile.command)))
+  }
+
   async discover(forceRefresh = false): Promise<AgentReadiness[]> {
     if (!forceRefresh) {
       const cached = this.getCachedReadiness()
@@ -250,7 +261,8 @@ async function runCommand(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<string> {
   if (process.platform === 'win32' && WINDOWS_SCRIPT_EXTENSIONS.has(extname(command).toLowerCase())) {
-    return await exec(command, args, {
+    // A `.cmd` shim runs through cmd.exe: one escaped line (a path with spaces stays one word), no argument array (OXE-544).
+    return await exec(windowsCmdLine(command, args), [], {
       timeout: 2000,
       encoding: 'utf8',
       shell: true,

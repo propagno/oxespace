@@ -82,13 +82,13 @@ export class AgentActions {
     this.now = deps.now ?? Date.now
   }
 
-  async run<T>(actor: ActionActor, request: ActionRequest, perform: () => Promise<T>): Promise<T> {
+  async run<T>(actor: ActionActor, request: ActionRequest, perform: () => Promise<T>, reportUnchanged?: () => Promise<T>): Promise<T> {
     if (request.level === 'read') return perform()
     if (!actor.authenticated) {
       throw new ActionRefused(
         request.brokerRisk === 'read'
-          ? 'Cross-workspace reads require an authenticated OXESpace session (an OxeCode pane) and explicit user authorization.'
-          : 'This action changes OXESpace, so it must come from an agent running inside OXESpace (an OxeCode pane or an OxeChat conversation).',
+          ? 'Cross-workspace reads require an authenticated OXESpace session (a Code pane) and explicit user authorization.'
+          : 'This action changes OXESpace, so it must come from an agent running inside OXESpace (a Code pane or a Chat conversation).',
         'no-execution'
       )
     }
@@ -106,7 +106,12 @@ export class AgentActions {
       const broker = this.deps.broker
       const brokerScope = request.brokerScope ?? `${request.tool}|${request.target ?? ''}`
       const brokerRisk = request.brokerRisk ?? 'action'
-      const state = broker
+      const unchanged = reportUnchanged && request.tool === 'oxespace_threads_change' &&
+        (request.action === 'rename' || request.action === 'configure') &&
+        request.workspaceCeiling === 'full-access' && request.sessionAccess === 'full-access' &&
+        brokerRisk === 'action' && !request.risk && !request.notes?.length &&
+        broker?.canReportUnchanged(actor.key, brokerScope, `${request.tool}.${request.action}`, hash)
+      const state = unchanged ? { state: 'unchanged' as const } : broker
         ? await broker.require(actor.key, brokerScope, {
           actor: actor.label, tool: `${request.tool}.${request.action}`, risk: brokerRisk, text,
           kind: 'mcp-confirm', requester, level: request.risk ?? 'medium', title: mainMessage('approvals.title.agent', {}),
@@ -130,7 +135,8 @@ export class AgentActions {
         this.deps.audit?.record({ ...base, decision: 'pending', outcome: 'skipped', errorCode: 'approval-pending' })
         throw new ActionRefused('Waiting for the person to approve this request in OXESpace. Ask them to approve it, then call this tool again with exactly the same arguments.', 'approval-pending')
       }
-      decision = 'approved'
+      if (state.state === 'unchanged' && reportUnchanged) perform = reportUnchanged
+      else decision = 'approved'
     }
     const started = this.now()
     try {

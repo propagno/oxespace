@@ -19,6 +19,8 @@ const MAX_POSITION = 10_000_000
 
 const slashes = (path: string): string => path.replace(/\\/g, '/')
 const isAbsolute = (path: string): boolean => /^(?:[a-z]:)?\//i.test(path) || path.startsWith('//')
+// Reject URI schemes with 2+ characters before ":" (e.g. node:assert/strict, http:foo/bar, mailto:a/b) while keeping 1-letter Windows drives (C:\...).
+const HAS_URI_SCHEME = /^[a-z][a-z0-9+.-]+:/i
 // Windows drive and UNC paths compare without case; POSIX paths with it.
 const comparable = (path: string): string => /^[a-z]:\//i.test(path) || path.startsWith('//') ? path.toLowerCase() : path
 
@@ -113,8 +115,13 @@ export function stripMarkdownPathWrappers(text: string): string {
 export function parseProjectPath(text: string, root: string): ProjectPath | null {
   const trimmed = stripMarkdownPathWrappers(text)
   if (!trimmed || trimmed.length > 4096 || /\s/.test(trimmed) || trimmed.includes('://') || /[*`]/.test(trimmed) || /^[-~$%@]/.test(trimmed)) return null
+  // Reject pure numbers, durations/units (e.g. "231.0s", "119.1s", "1.6.3"), numeric ratios ("182/182", "1251/1252"), and MIME types ("video/mp4", "image/png").
+  if (/^\d+(?:\.\d+)*(?:[a-z]{1,3})?$/i.test(trimmed)) return null
+  if (/^\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(trimmed)) return null
+  if (/^(?:application|audio|font|image|message|model|multipart|text|video)\/[a-z0-9.+-]+$/i.test(trimmed)) return null
   const split = splitPosition(trimmed)
   if (!split) return null
+  if (HAS_URI_SCHEME.test(split.path)) return null
   const path = slashes(split.path)
   let relative: string[] | null
   if (isAbsolute(path)) {

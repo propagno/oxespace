@@ -1,3 +1,4 @@
+import { observePlaces } from './placesReads'
 import { useEffect, useState } from 'react'
 import type { GitDiff } from '../../../shared/types/git'
 import type { ThreadPlace, ThreadPlaceDiff, ThreadPlaceDrift, ThreadPlaceDriftAnswer, ThreadPlaceKind, ThreadPlaces, ThreadPlaceWrite } from '../../../shared/types/thread-places'
@@ -129,19 +130,15 @@ export function useOwnWorktreeFileCount(threadId: string | undefined, worktreePa
     if (!threadId || !worktreePath) return
     const api = placesBridge()
     if (!api?.places || !api.placeDiff) return
-    let alive = true
-    const read = async (): Promise<void> => {
+    return observePlaces(api, threadId, async (places, readDiff, signal) => {
       try {
-        const result = await api.places!(threadId)
+        const result = await places
+        if (signal.aborted) return
         const own = result.places.find(place => place.kind === 'worktree' && samePlacePath(place.path, worktreePath))
-        if (!own) { if (alive) setCount({ key, files: 0 }); return }
-        const diff = await api.placeDiff!(threadId, own.id)
-        if (alive) setCount({ key, files: groupFileCount(placeGroups(diff)) })
-      } catch { /* The last count stays; the panel says what failed. */ }
-    }
-    void read()
-    const off = api.onPlacesChanged?.(event => { if (event.threadId === threadId) void read() })
-    return () => { alive = false; off?.() }
+        const diff = own && await readDiff(own.id)
+        if (!signal.aborted) setCount({ key, files: groupFileCount(placeGroups(diff)) })
+      } catch { /* The last count stays. The panel says what failed. */ }
+    })
   }, [threadId, worktreePath, key])
   return key && count?.key === key ? count.files : null
 }

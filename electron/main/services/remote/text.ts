@@ -1,6 +1,7 @@
 import { REMOTE_TEXT_LIMITS } from '../../../../shared/remote/protocol'
 import { REDACTED, redactSecrets, SECRET_PATTERNS } from '../../../../shared/secrets'
 import { normalizeRootPath, rootPathKey } from '../../../../shared/utils/path'
+import { possibleSecretStart } from './secret-prefix'
 
 /**
  * What text goes through before it reaches a phone (C5 payloads): the app's redactor for secrets, absolute paths
@@ -91,6 +92,7 @@ export interface PathRoots { roots: readonly string[]; platform?: string }
  * that climbs out with `..`.
  */
 export function underRoot(path: string, roots: readonly string[], platform: string = process.platform): string | undefined {
+  if (roots.length === 0) return undefined
   const target = normalized(path), key = rootPathKey(target, platform)
   let best: string | undefined, bestLength = -1
   for (const root of roots) {
@@ -113,17 +115,46 @@ export function underRoot(path: string, roots: readonly string[], platform: stri
  * every other one becomes `…`, whatever its top-level directory, drive or server.
  */
 export function scrubPaths(text: string, roots: readonly string[], platform: string = process.platform): string {
+  if (!text) return text
+  if (!text.includes('/') && !text.includes('\\') && !text.includes(':')) return text
   // OXE-20: slash commands (isSlashCommand) are kept; registered roots are checked first, so `/work` still becomes `.`.
   return text.replace(ABSOLUTE, (token: string) => {
     const trailing = TRAILING.exec(token)?.[0] ?? ''
     const path = trailing ? token.slice(0, -trailing.length) : token
     if (!path) return token
     if (/^(?:file:|~)/i.test(path)) return PATH_PLACEHOLDER + trailing
-    const inside = underRoot(path, roots, platform)
+    const inside = roots.length > 0 ? underRoot(path, roots, platform) : undefined
     if (inside === undefined && isSlashCommand(path)) return token
     if (inside === undefined) return PATH_PLACEHOLDER + trailing
     return (inside === '.' ? '.' : `./${inside}`) + trailing
   })
+}
+
+export type NativeRemoteScrubber = (text: string, roots: readonly string[]) => Promise<string | null>
+
+let nativeRemoteTextScrubber: NativeRemoteScrubber | null = null
+
+/** Registers an optional native scrubber hook so bootstrap can route large payloads through Rust without coupling `remote/`. */
+export function setNativeRemoteTextScrubber(fn: NativeRemoteScrubber | null): void {
+  nativeRemoteTextScrubber = fn
+}
+
+/**
+ * Async variant of `scrubPaths` that delegates to the registered native scrubber when present,
+ * falling back cleanly to synchronous `scrubPaths` on `null` or error.
+ */
+export async function scrubPathsAsync(text: string, roots: readonly string[], platform: string = process.platform): Promise<string> {
+  if (!text) return text
+  const scrubber = nativeRemoteTextScrubber
+  if (scrubber) {
+    try {
+      const scrubbed = await scrubber(text, roots)
+      if (typeof scrubbed === 'string') return scrubbed
+    } catch {
+      // Fall back to synchronous TypeScript path scrubbing.
+    }
+  }
+  return scrubPaths(text, roots, platform)
 }
 
 /**
@@ -242,6 +273,12 @@ export function escapeSafeCut(text: string, at: number): number {
   return at
 }
 
+/** Where the output's last word starts when it may be a path still being printed (it names a folder), else its end. */
+function pathInProgress(text: string): number {
+  const start = text.search(/\S*$/)
+  return start < text.length && /[\\/]/.test(text.slice(start)) ? start : text.length
+}
+
 export class TerminalWindow {
   private held = ''
 
@@ -255,7 +292,9 @@ export class TerminalWindow {
   /** Adds raw output; returns what may be sent now, filtered. With `final`, everything held is released. */
   take(raw: string, final = false): { text: string; redacted: number } {
     const all = this.held + raw
-    const at = final ? all.length : this.safeCut(all)
+    let at = final ? all.length : this.safeCut(all)
+    // Blank lines alone never go ahead of a held word: the phone gets them with it (a newline then `after` stays one event).
+    if (at < all.length && !all.slice(0, at).trim()) at = 0
     this.held = all.slice(at)
     if (!at) return { text: '', redacted: 0 }
     return this.filter(all.slice(0, at))
@@ -275,11 +314,13 @@ export class TerminalWindow {
   }
 
   /**
-   * The last place to cut before the window, where filtering both sides apart gives what filtering them together
-   * gives: no secret and no path is cut there. Each refusal moves the cut to the blank before it.
+   * The last place to cut, where filtering both sides apart gives what filtering them together gives: no secret and
+   * no path is cut there. Each refusal moves the cut to the blank before it. OXE-518: only what may still become a
+   * secret (secret-prefix.ts, the redactor's own patterns) or a path is held, at most the window; everything before
+   * it goes out at once, so plain output no longer waits for the hold timeout.
    */
   private safeCut(text: string): number {
-    let at = Math.max(0, text.length - this.window)
+    let at = Math.max(0, text.length - this.window, Math.min(possibleSecretStart(text), pathInProgress(text)))
     const whole = at > 0 ? this.filter(text).text : ''
     for (let attempt = 0; attempt < 64 && at > 0; attempt += 1) {
       const code = text.charCodeAt(at - 1)

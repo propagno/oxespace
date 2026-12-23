@@ -14,7 +14,7 @@ export type ThreadAttentionKind = 'finished' | 'needs-approval' | 'failed'
 
 export interface ThreadAttentionInput {
   previous: ThreadStatus | undefined
-  current: Pick<ConversationThread, 'status' | 'lastTurnStatus'>
+  current: Pick<ConversationThread, 'status' | 'lastTurnStatus'> & { queue?: readonly unknown[] }
   /** The thread is on screen in a focused window. */
   viewing: boolean
 }
@@ -35,7 +35,7 @@ export function decideThreadAttention({ previous, current, viewing }: ThreadAtte
   let kind: ThreadAttentionKind | null = null
   if (current.status === 'approval') kind = 'needs-approval'
   else if (current.status === 'failed') kind = 'failed'
-  else if (current.status === 'idle' && (previous === 'running' || previous === 'approval') && current.lastTurnStatus === 'completed') {
+  else if (current.status === 'idle' && (previous === 'running' || previous === 'approval') && current.lastTurnStatus === 'completed' && !(current.queue && current.queue.length > 0)) {
     kind = 'finished'
   }
   if (!kind) return NONE

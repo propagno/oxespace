@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ThreadTurnUsage, ThreadUsageBucket, ThreadUsageSummary } from '../../../shared/types/thread'
 import { formatThreadCost } from './threadCost'
 import { useTranslation } from 'react-i18next'
-import { EmptyState, ErrorState, Select, LoadingState } from '../../ui'
+import { EmptyState, ErrorState, InfoHint, Select, LoadingState } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { formatDateTime, formatNumber } from '../../utils/formatTime'
 import { i18n } from '../../i18n'
@@ -89,8 +89,7 @@ export default function ThreadUsagePanel({ threadId }: { threadId: string }) {
       <Select aria-label={t('spending.period')} value={days} onChange={event => setDays(Number(event.target.value))}>{PERIODS.map(value => <option key={value} value={value}>{t('spending.lastDays', { count: value })}</option>)}</Select>
     </div>
     {!summary ? <LoadingState label={t('spending.loading')} /> : <>
-      <p className="thread-usage-total"><strong>{usageLabel(summary.total)}</strong></p>
-      <p>{t('spending.note')}</p>
+      <p className="thread-usage-total"><strong>{usageLabel(summary.total)}</strong><InfoHint content={t('spending.note')} /></p>
       {summary.turns && <Turns turns={summary.turns} />}
       <Buckets title={t('spending.byDay')} buckets={summary.byDay} metric={metric} />
       <Buckets title={t('spending.byModel')} buckets={summary.byModel} metric={metric} />

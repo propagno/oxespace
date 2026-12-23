@@ -47,7 +47,7 @@
     "startDesktop": "Abra o Docker Desktop e espere até ele dizer que está em execução.",
     "startPodman": "Inicie a máquina com <code>podman machine start</code>.",
     "checksAgain": "Esta página verifica de novo sozinha.",
-    "install": "Instale o Docker Desktop, o Docker Engine ou o Podman. O OxeQuery usa a ferramenta de linha de comando deles, então o que funciona no seu terminal funciona aqui.",
+    "install": "Instale o Docker Desktop, o Docker Engine ou o Podman. O Query usa a ferramenta de linha de comando deles, então o que funciona no seu terminal funciona aqui.",
     "checkAgain": "Verificar de novo",
     "checking": "Verificando…"
   },
@@ -87,7 +87,7 @@
     "stopTitle": "Parar {{name}}?",
     "restartTitle": "Reiniciar {{name}}?",
     "databaseWarning": "Este é um contêiner de banco de dados; as conexões abertas e as consultas em execução são interrompidas.",
-    "managedVolume": "Ele foi criado pelo OxeQuery; os dados ficam guardados num volume nomeado."
+    "managedVolume": "Ele foi criado pelo Query; os dados ficam guardados num volume nomeado."
   },
   "tab": {
     "logs": "Logs",
@@ -140,11 +140,11 @@
     "where": "{{engine}} em {{host}}:{{port}}",
     "unpublished": "A porta do banco não está publicada, então nada fora do motor chega a ele. Recrie o contêiner com uma porta publicada (por exemplo -p 5432:5432).",
     "saved": "Salvo como a conexão {{name}}.",
-    "open": "Abrir no OxeQuery",
-    "connect": "Conectar no OxeQuery",
+    "open": "Abrir no Query",
+    "connect": "Conectar no Query",
     "startFirst": "Inicie o contêiner para conectar a ele.",
     "failed": "Não foi possível preparar a conexão",
-    "password": "O OxeQuery pede a senha e a guarda no cofre; os agentes nunca a veem."
+    "password": "O Query pede a senha e a guarda no cofre; os agentes nunca a veem."
   },
   "about": {
     "title": "Sobre",

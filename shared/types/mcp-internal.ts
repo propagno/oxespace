@@ -62,6 +62,7 @@ export interface InternalMcpToolDescriptor {
     required?: string[]
     additionalProperties?: boolean
   }
+  outputSchema?: { type: 'object'; properties: Record<string, unknown>; required: string[] }
   /** MCP tool annotations: hints for the client, never a substitute for the server's own checks. */
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }
 }
@@ -73,6 +74,7 @@ export type InternalMcpContentBlock =
 
 export interface InternalMcpToolCallResult {
   content: InternalMcpContentBlock[]
+  structuredContent?: Record<string, unknown>
   isError?: boolean
 }
 

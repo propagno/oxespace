@@ -46,7 +46,8 @@ describe('AppUpdateIndicator', () => {
     render(<AppUpdateIndicator />)
 
     await user.click(screen.getByRole('button', { name: /Restart to update/i }))
-    expect(screen.getByText(/OXESpace 0\.2\.11/i)).toBeInTheDocument()
+    expect(screen.getByText('OXESpace')).toBeInTheDocument()
+    expect(screen.getByText('v0.2.11')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Restart now/i }))
     expect(window.oxe.app.quitAndInstall).toHaveBeenCalled()
   })

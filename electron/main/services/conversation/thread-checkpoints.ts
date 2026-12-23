@@ -1,15 +1,28 @@
+import { CheckpointLimitError, checkpointFailure } from './checkpoint-failure'
+import { recordRuntime } from '../runtime-diagnostics'
+import { lowHeadroom } from '../resource-pressure'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { AppDatabase } from '../../db'
 import type { ThreadFileHunk } from '../../../../shared/types/thread'
 import { diffLines, joinLines, revertHunk, splitLines, type LineHunk } from '../../../../shared/lineDiff'
+import { CheckpointCounts } from './checkpoint-counts'
 import { execGit } from '../../utils/safe-git'
+import { threadGitStatus } from './thread-git-status'
 import { canonicalPath } from '../git-common-dir'
+import { getActivePtyDaemonClient } from '../terminal/daemon-pty'
+import type { PtyDaemonFileHashEntry } from '../terminal/pty-daemon-protocol'
 import { protectedConfigKind } from './kernel/protected-config'
 
 const FILE_LIMIT = 2 * 1024 * 1024
 const CHECKPOINT_LIMIT = 32 * 1024 * 1024
+/**
+ * Guard against branch switches, checkouts or massive working trees turning turn checkpointing into hundreds or
+ * thousands of sequential `git show` spawns (which otherwise block turn finalization and message sending for minutes).
+ */
+const MAX_CHECKPOINT_FILES = 200
+const CHECKPOINT_WORK_BUDGET_MS = 5_000
 
 export interface ThreadCheckpointSummary {
   id: string
@@ -57,18 +70,29 @@ interface CheckpointFileRow {
 export class ThreadCheckpointService {
   constructor(private readonly db: AppDatabase) {}
 
-  async begin(input: { threadId: string; turnId: string; rootPath: string; label?: string }): Promise<string> {
+  async begin(input: { threadId: string; turnId: string; rootPath: string; label?: string; statusOutput?: string; baseCommit?: string }): Promise<string> {
     const root = await canonicalRoot(input.rootPath)
     const id = randomUUID(), createdAt = Date.now()
-    const baseCommit = await gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
-    const beforePaths = await statusPaths(root)
+    const [baseCommit, beforePaths] = await Promise.all([
+      input.baseCommit ?? gitText(root, ['rev-parse', '--verify', 'HEAD']).catch(() => ''),
+      input.statusOutput !== undefined ? Promise.resolve(parseStatusPaths(input.statusOutput)) : statusPaths(root)
+    ])
+    if (beforePaths.size > MAX_CHECKPOINT_FILES) {
+      throw new CheckpointLimitError('file-count', `Checkpoint skipped: ${beforePaths.size} modified files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
+    }
+    const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
     let bytes = 0
     const images = new Map<string, FileImage>()
-    for (const path of beforePaths) {
-      const image = await readImage(root, path)
-      bytes += image.content?.byteLength ?? 0
-      if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
-      images.set(path, image)
+    const pathList = [...beforePaths]
+    for (let offset = 0; offset < pathList.length; offset += 8) {
+      if (Date.now() > deadline) throw new CheckpointLimitError('timeout', 'Checkpoint capture exceeded the time budget')
+      const batch = pathList.slice(offset, offset + 8)
+      const results = await Promise.all(batch.map(path => readImage(root, path).then(image => ({ path, image }))))
+      for (const { path, image } of results) {
+        bytes += image.content?.byteLength ?? 0
+        if (bytes > CHECKPOINT_LIMIT) throw new CheckpointLimitError('total-size', 'Checkpoint exceeds the 32 MiB safety limit')
+        images.set(path, image)
+      }
     }
     this.db.transaction(() => {
       this.db.prepare(`INSERT INTO conversation_checkpoints
@@ -83,27 +107,43 @@ export class ThreadCheckpointService {
     return id
   }
 
-  async finalize(checkpointId: string): Promise<ThreadCheckpointSummary> {
+  async finalize(checkpointId: string, precomputedStatus?: string): Promise<ThreadCheckpointSummary> {
     const checkpoint = this.row(checkpointId)
     if (checkpoint.state !== 'open') return this.summary(checkpoint)
     try {
       const root = await canonicalRoot(checkpoint.root_path)
       const paths = new Set<string>(JSON.parse((this.db.prepare('SELECT before_paths_json FROM conversation_checkpoints WHERE id = ?').get(checkpointId) as { before_paths_json: string }).before_paths_json))
-      const [status, diff] = await Promise.all([statusPaths(root), checkpoint.base_commit ? gitNameDiff(root, checkpoint.base_commit) : Promise.resolve([])])
+      const [status, diff] = await Promise.all([
+        precomputedStatus !== undefined ? Promise.resolve(parseStatusPaths(precomputedStatus)) : statusPaths(root),
+        checkpoint.base_commit ? gitNameDiff(root, checkpoint.base_commit) : Promise.resolve([])
+      ])
       for (const path of status) paths.add(path)
       for (const path of diff) paths.add(path)
+      if (paths.size > MAX_CHECKPOINT_FILES) {
+        throw new CheckpointLimitError('file-count', `Checkpoint skipped: ${paths.size} changed files exceed the ${MAX_CHECKPOINT_FILES}-file safety limit`)
+      }
 
+      const deadline = Date.now() + CHECKPOINT_WORK_BUDGET_MS
       const existing = new Map((this.db.prepare('SELECT path, pre_exists, pre_content, pre_hash, post_exists, post_hash FROM conversation_checkpoint_files WHERE checkpoint_id = ?').all(checkpointId) as CheckpointFileRow[]).map(row => [row.path, row]))
       const files: Array<{ path: string; pre: FileImage; post: FileImage }> = []
       let bytes = [...existing.values()].reduce((sum, row) => sum + (row.pre_content?.byteLength ?? 0), 0)
-      for (const path of paths) {
-        const prior = existing.get(path)
-        const post = await readImage(root, path)
-        const pre = prior ? imageFromRow(prior, 'pre') : checkpoint.base_commit ? await gitImage(root, checkpoint.base_commit, path, post) : { exists: false }
-        if (!pre.exists && !post.exists) continue
-        bytes += prior ? 0 : pre.content?.byteLength ?? 0
-        if (bytes > CHECKPOINT_LIMIT) throw Error('Checkpoint exceeds the 32 MiB safety limit')
-        files.push({ path, pre, post })
+      const pathList = [...paths]
+      const CONCURRENCY = 8
+      for (let i = 0; i < pathList.length; i += CONCURRENCY) {
+        if (Date.now() > deadline) throw new CheckpointLimitError('timeout', 'Checkpoint finalization exceeded the time budget')
+        const batch = pathList.slice(i, i + CONCURRENCY)
+        const resolved = await Promise.all(batch.map(async path => {
+          const prior = existing.get(path)
+          const post = await readImage(root, path)
+          const pre = prior ? imageFromRow(prior, 'pre') : checkpoint.base_commit ? await gitImage(root, checkpoint.base_commit, path, post) : { exists: false }
+          return { path, prior, pre, post }
+        }))
+        for (const { path, prior, pre, post } of resolved) {
+          if (!pre.exists && !post.exists) continue
+          bytes += prior ? 0 : pre.content?.byteLength ?? 0
+          if (bytes > CHECKPOINT_LIMIT) throw new CheckpointLimitError('total-size', 'Checkpoint exceeds the 32 MiB safety limit')
+          files.push({ path, pre, post })
+        }
       }
       this.db.transaction(() => {
         if (this.row(checkpointId).state !== 'open') return
@@ -117,6 +157,8 @@ export class ThreadCheckpointService {
         this.db.prepare("UPDATE conversation_checkpoints SET state = 'ready', finalized_at = ?, error = NULL WHERE id = ? AND state = 'open'").run(Date.now(), checkpointId)
       })()
     } catch (error) {
+      recordRuntime('checkpoint-failed', { thread: checkpoint.thread_id, turn: checkpoint.turn_id ?? undefined,
+        state: checkpointFailure(error), kind: 'checkpoint-finalize' })
       this.db.prepare("UPDATE conversation_checkpoints SET state = 'failed', finalized_at = ?, error = ? WHERE id = ?")
         .run(Date.now(), errorMessage(error), checkpointId)
     }
@@ -196,15 +238,149 @@ export class ThreadCheckpointService {
     if (checkpoint.state === 'open' || checkpoint.state === 'failed') return []
     const root = await canonicalRoot(checkpoint.root_path)
     const files = this.db.prepare('SELECT path, pre_exists, pre_content, pre_hash, post_exists, post_hash FROM conversation_checkpoint_files WHERE checkpoint_id = ? ORDER BY path').all(checkpointId) as CheckpointFileRow[]
-    const states: CheckpointFileStatus[] = []
-    for (const file of files) {
-      const current = await readImage(root, file.path).catch(() => undefined)
-      const state: CheckpointFileState = current && matches(current, imageFromRow(file, 'pre')) ? 'reverted'
-        : current && current.exists === Boolean(file.post_exists) && current.hash === (file.post_hash ?? undefined) ? 'pending'
-          : 'modified'
-      states.push({ path: file.path, root: checkpoint.root_path, state, preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists), ...(state === 'pending' && current ? turnLines(file, current) : {}) })
+    // Batch-hash all checkpoint files through the Rust daemon when available,
+    // avoiding Node.js file reads for reverted/modified files.
+    let hashMap: Map<string, PtyDaemonFileHashEntry> | null = null
+    if (files.length > 0) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const entries = await daemon.hashFiles(root, files.map(file => file.path))
+          hashMap = new Map(entries.map(entry => [entry.path, entry]))
+        } catch {
+          hashMap = null
+        }
+      }
     }
-    return states
+    return evaluateCheckpointFiles(root, checkpoint.root_path, files, hashMap)
+  }
+
+  /**
+   * Batched per-file standing for multiple turns of a conversation in one SQLite query
+   * and bounded daemon `hashFiles` batches (plus deduplicated disk reads) per unique checkout root.
+   */
+  async turnsFileStates(threadId: string, turnIds: string[]): Promise<Record<string, CheckpointFileStatus[]>> {
+    const uniqueTurnIds = [...new Set(turnIds.filter(Boolean))]
+    const result: Record<string, CheckpointFileStatus[]> = {}
+    for (const turnId of uniqueTurnIds) result[turnId] = []
+    if (!uniqueTurnIds.length) return result
+
+    const placeholders = uniqueTurnIds.map(() => '?').join(', ')
+    const rows = this.db.prepare(`
+      SELECT c.id AS checkpoint_id, c.turn_id, c.root_path, c.state, c.created_at,
+             f.path, f.pre_exists, f.pre_hash, f.post_exists, f.post_hash
+      FROM conversation_checkpoints c
+      LEFT JOIN conversation_checkpoint_files f ON f.checkpoint_id = c.id
+      WHERE c.thread_id = ? AND c.turn_id IN (${placeholders})
+      ORDER BY c.created_at DESC, c.id DESC, f.path ASC
+    `).all(threadId, ...uniqueTurnIds) as Array<{
+      checkpoint_id: string
+      turn_id: string
+      root_path: string
+      state: ThreadCheckpointSummary['state']
+      created_at: number
+      path: string | null
+      pre_exists: number | null
+      pre_hash: string | null
+      post_exists: number | null
+      post_hash: string | null
+    }>
+
+    const byTurn = new Map<string, Array<{ id: string; rootPath: string; state: ThreadCheckpointSummary['state']; files: CheckpointFileRow[] }>>()
+    const byCheckpoint = new Map<string, { id: string; rootPath: string; state: ThreadCheckpointSummary['state']; files: CheckpointFileRow[] }>()
+    for (const row of rows) {
+      let cp = byCheckpoint.get(row.checkpoint_id)
+      if (!cp) {
+        cp = { id: row.checkpoint_id, rootPath: row.root_path, state: row.state, files: [] }
+        byCheckpoint.set(row.checkpoint_id, cp)
+        let list = byTurn.get(row.turn_id)
+        if (!list) { list = []; byTurn.set(row.turn_id, list) }
+        list.push(cp)
+      }
+      if (row.path !== null) {
+        cp.files.push({
+          path: row.path,
+          pre_exists: row.pre_exists ?? 0,
+          pre_content: null,
+          pre_hash: row.pre_hash,
+          post_exists: row.post_exists ?? 0,
+          post_hash: row.post_hash
+        })
+      }
+    }
+
+    const active: Array<{ turnId: string; checkpointId: string; rootPath: string; files: CheckpointFileRow[] }> = []
+    for (const [turnId, list] of byTurn) {
+      const selected = list.find(cp => cp.files.length > 0) ?? list[0]
+      if (!selected || selected.state === 'open' || selected.state === 'failed' || selected.files.length === 0) continue
+      active.push({ turnId, checkpointId: selected.id, rootPath: selected.rootPath, files: selected.files })
+    }
+    if (!active.length) return result
+
+    const canonicalByRawRoot = new Map<string, string | null>()
+    const pathsByRoot = new Map<string, Set<string>>()
+    for (const item of active) {
+      if (!canonicalByRawRoot.has(item.rootPath)) {
+        canonicalByRawRoot.set(item.rootPath, await canonicalRoot(item.rootPath).catch(() => null))
+      }
+      const root = canonicalByRawRoot.get(item.rootPath)
+      if (!root) continue
+      let set = pathsByRoot.get(root)
+      if (!set) { set = new Set(); pathsByRoot.set(root, set) }
+      for (const file of item.files) set.add(file.path)
+    }
+
+    const hashByRoot = new Map<string, Map<string, PtyDaemonFileHashEntry> | null>()
+    const daemon = getActivePtyDaemonClient()
+    if (daemon) {
+      const pendingRoots = pathsByRoot.entries()
+      const hashRoot = async ([root, pathSet]: [string, Set<string>]): Promise<void> => {
+        if (!pathSet.size) return
+        try {
+          const entries = await daemon.hashFiles(root, [...pathSet])
+          hashByRoot.set(root, new Map(entries.map(entry => [entry.path, entry])))
+        } catch {
+          hashByRoot.set(root, null)
+        }
+      }
+      const worker = async (): Promise<void> => {
+        for (const entry of pendingRoots) await hashRoot(entry)
+      }
+      if (pathsByRoot.size < 2 || lowHeadroom()) await worker()
+      else await Promise.all([worker(), worker()])
+    }
+
+    // Only cache disk reads for paths referenced by >= 2 turns (avoids retaining hundreds of file buffers in memory).
+    const pathCounts = new Map<string, number>()
+    for (const item of active) {
+      const root = canonicalByRawRoot.get(item.rootPath)
+      if (!root) continue
+      for (const file of item.files) {
+        const key = `${root}\0${file.path}`
+        pathCounts.set(key, (pathCounts.get(key) ?? 0) + 1)
+      }
+    }
+    const imageCache = new Map<string, Promise<FileImage | undefined>>()
+    const cachedRead = (root: string, filePath: string): Promise<FileImage | undefined> => {
+      const key = `${root}\0${filePath}`
+      if ((pathCounts.get(key) ?? 0) < 2) return readImage(root, filePath).catch(() => undefined)
+      let pending = imageCache.get(key)
+      if (!pending) {
+        pending = readImage(root, filePath).catch(() => undefined)
+        imageCache.set(key, pending)
+      }
+      return pending
+    }
+
+    const preContentStmt = this.db.prepare('SELECT pre_content FROM conversation_checkpoint_files WHERE checkpoint_id = ? AND path = ?')
+    for (const item of active) {
+      const root = canonicalByRawRoot.get(item.rootPath)
+      if (!root) continue
+      const loadPreContent = (filePath: string): Buffer | null =>
+        (preContentStmt.get(item.checkpointId, filePath) as { pre_content: Buffer | null } | undefined)?.pre_content ?? null
+      result[item.turnId] = await evaluateCheckpointFiles(root, item.rootPath, item.files, hashByRoot.get(root) ?? null, cachedRead, loadPreContent)
+    }
+    return result
   }
 
   /**
@@ -316,21 +492,70 @@ async function canonicalRoot(rootPath: string): Promise<string> {
   return resolve(await realpath(resolve(rootPath)))
 }
 
+async function evaluateCheckpointFiles(
+  root: string,
+  rawRoot: string,
+  files: CheckpointFileRow[],
+  hashMap: Map<string, PtyDaemonFileHashEntry> | null,
+  readCurrent: (root: string, filePath: string) => Promise<FileImage | undefined> = (r, p) => readImage(r, p).catch(() => undefined),
+  loadPreContent?: (filePath: string) => Buffer | null
+): Promise<CheckpointFileStatus[]> {
+  const withPre = (file: CheckpointFileRow): CheckpointFileRow =>
+    file.pre_content || !file.pre_exists || !loadPreContent ? file : { ...file, pre_content: loadPreContent(file.path) }
+  const states: CheckpointFileStatus[] = []
+  const counts = new CheckpointCounts()
+  for (const file of files) {
+    const hashed = hashMap?.get(file.path)
+    if (hashed && (!hashed.exists || hashed.bytes <= FILE_LIMIT)) {
+      const currentHash = hashed.sha256 ?? undefined
+      const preMatches = hashed.exists === Boolean(file.pre_exists) && (!hashed.exists || currentHash === (file.pre_hash ?? undefined))
+      if (preMatches) {
+        states.push({ path: file.path, root: rawRoot, state: 'reverted', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) })
+        continue
+      }
+      const postMatches = hashed.exists === Boolean(file.post_exists) && (!hashed.exists || currentHash === (file.post_hash ?? undefined))
+      if (!postMatches) {
+        states.push({ path: file.path, root: rawRoot, state: 'modified', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) })
+        continue
+      }
+      if (!hashed.exists) {
+        const target: CheckpointFileStatus = { path: file.path, root: rawRoot, state: 'pending', preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) }
+        states.push(target)
+        const flush = turnLines(counts, target, withPre(file), { exists: false })
+        if (flush) await flush
+        continue
+      }
+    }
+    const current = await readCurrent(root, file.path)
+    const state: CheckpointFileState = current && matches(current, imageFromRow(file, 'pre')) ? 'reverted'
+      : current && current.exists === Boolean(file.post_exists) && current.hash === (file.post_hash ?? undefined) ? 'pending'
+        : 'modified'
+    const target: CheckpointFileStatus = { path: file.path, root: rawRoot, state, preExists: Boolean(file.pre_exists), postExists: Boolean(file.post_exists) }
+    states.push(target)
+    if (state === 'pending' && current) {
+      const flush = turnLines(counts, target, withPre(file), current)
+      if (flush) await flush
+    }
+  }
+  await counts.flush()
+  return states
+}
+
 function safeRelative(path: string): string {
   const value = path.replaceAll('\\', '/').replace(/^\.\//, '')
-  if (!value || isAbsolute(value) || value === '..' || value.startsWith('../') || value.includes('/../') || value.includes('\0')) throw Error('Checkpoint contains an unsafe path')
-  if (value.split('/').some(segment => segment.toLowerCase() === '.git')) throw Error('Checkpoint refuses .git path')
+  if (!value || isAbsolute(value) || value === '..' || value.startsWith('../') || value.includes('/../') || value.includes('\0')) throw new CheckpointLimitError('unsafe-path', 'Checkpoint contains an unsafe path')
+  if (value.split('/').some(segment => segment.toLowerCase() === '.git')) throw new CheckpointLimitError('unsafe-path', 'Checkpoint refuses .git path')
   return value
 }
 
 async function resolveSafe(root: string, path: string): Promise<string> {
   const rel = safeRelative(path), target = resolve(root, rel)
   const fromRoot = relative(root, target)
-  if (!fromRoot || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) throw Error('Checkpoint path escapes the project')
+  if (!fromRoot || fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) throw new CheckpointLimitError('unsafe-path', 'Checkpoint path escapes the project')
   let cursor = root
   for (const part of fromRoot.split(sep).slice(0, -1)) {
     cursor = resolve(cursor, part)
-    try { if ((await lstat(cursor)).isSymbolicLink()) throw Error('Checkpoint path crosses a symbolic link') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    try { if ((await lstat(cursor)).isSymbolicLink()) throw new CheckpointLimitError('unsafe-path', 'Checkpoint path crosses a symbolic link') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
   return target
 }
@@ -340,22 +565,20 @@ async function resolveSafe(root: string, path: string): Promise<string> {
  * content now. The working tree's diff counts every line changed since the last commit, so a second turn that added
  * one line to a file read "+2". Nothing for a binary side, a content that was not kept, or too many edits to compare.
  */
-function turnLines(file: CheckpointFileRow, current: FileImage): { additions?: number; deletions?: number } {
+function turnLines(counts: CheckpointCounts, target: CheckpointFileStatus, file: CheckpointFileRow, current: FileImage): void | Promise<void> {
   const before = !file.pre_exists ? '' : file.pre_content ? text(Buffer.from(file.pre_content)) : null
   const after = !current.exists ? '' : current.content ? text(current.content) : null
-  if (before === null || after === null) return {}
-  const hunks = diffLines(splitLines(before), splitLines(after))
-  if (!hunks) return {}
-  return { additions: hunks.reduce((sum, hunk) => sum + hunk.newLines.length, 0), deletions: hunks.reduce((sum, hunk) => sum + hunk.oldLines.length, 0) }
+  if (before === null || after === null) return
+  return counts.add(target, before, after)
 }
 
 async function readImage(root: string, path: string): Promise<FileImage> {
   const target = await resolveSafe(root, path)
   try {
     const stat = await lstat(target)
-    if (stat.isSymbolicLink()) throw Error(`Checkpoint refuses symbolic link: ${path}`)
-    if (!stat.isFile()) throw Error(`Checkpoint only supports files: ${path}`)
-    if (stat.size > FILE_LIMIT) throw Error(`Checkpoint file exceeds 2 MiB: ${path}`)
+    if (stat.isSymbolicLink()) throw new CheckpointLimitError('unsafe-path', `Checkpoint refuses symbolic link: ${path}`)
+    if (!stat.isFile()) throw new CheckpointLimitError('file-type', `Checkpoint only supports files: ${path}`)
+    if (stat.size > FILE_LIMIT) throw new CheckpointLimitError('file-size', `Checkpoint file exceeds 2 MiB: ${path}`)
     const content = await readFile(target)
     return { exists: true, content, hash: hash(content) }
   } catch (error) {
@@ -394,9 +617,8 @@ function hunkId(path: string, hunk: LineHunk): string {
 function matches(a: FileImage, b: FileImage): boolean { return a.exists === b.exists && (!a.exists || a.hash === b.hash) }
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error) }
 
-async function statusPaths(root: string): Promise<Set<string>> {
-  const output = await gitBuffer(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
-  const records = output.toString('utf8').split('\0').filter(Boolean), paths = new Set<string>()
+function parseStatusPaths(raw: string): Set<string> {
+  const records = raw.split('\0').filter(Boolean), paths = new Set<string>()
   for (let index = 0; index < records.length; index++) {
     const record = records[index]
     if (record.length < 4) continue
@@ -406,8 +628,12 @@ async function statusPaths(root: string): Promise<Set<string>> {
   return paths
 }
 
+async function statusPaths(root: string): Promise<Set<string>> {
+  return parseStatusPaths(await threadGitStatus(root))
+}
+
 async function gitNameDiff(root: string, baseCommit: string): Promise<Set<string>> {
-  const output = await gitBuffer(root, ['diff', '--name-only', '-z', baseCommit, 'HEAD', '--'])
+  const output = await gitBuffer(root, ['diff', '--relative', '--name-only', '-z', baseCommit, 'HEAD', '--', '.'])
   return new Set(output.toString('utf8').split('\0').filter(Boolean).map(safeRelative))
 }
 
@@ -420,9 +646,9 @@ async function gitNameDiff(root: string, baseCommit: string): Promise<Set<string
  */
 async function gitImage(root: string, commit: string, path: string, post: FileImage): Promise<FileImage> {
   try {
-    const spec = `${commit}:${safeRelative(path)}`
+    const spec = `${commit}:./${safeRelative(path)}`
     const raw = await gitBuffer(root, ['show', spec])
-    if (raw.byteLength > FILE_LIMIT) throw Error(`Checkpoint file exceeds 2 MiB: ${path}`)
+    if (raw.byteLength > FILE_LIMIT) throw new CheckpointLimitError('file-size', `Checkpoint file exceeds 2 MiB: ${path}`)
     const crlf = (content?: Buffer) => Boolean(content?.includes('\r\n'))
     // Only a CRLF result over an LF blob can mean a converted checkout; anything else keeps the blob (one git call).
     const filtered = post.exists && crlf(post.content) && !crlf(raw) ? await gitBuffer(root, ['cat-file', '--filters', spec]).catch(() => raw) : raw

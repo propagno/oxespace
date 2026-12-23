@@ -1,18 +1,22 @@
-import type { ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Check, Maximize2, Minimize2, Monitor, Moon, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { LANGUAGES, isLanguagePreference, resolveLanguage } from '../../../shared/i18n'
 import type { UiDensity } from '../../../shared/types/workspace'
 import { UI_SCALE_STEPS, UI_SCALE_DEFAULT } from '../../../shared/uiScale'
-import { COLOR_SCHEMES, type Appearance, type ColorScheme, type SurfaceStyle } from '../../design/mode'
+import { type Appearance, type ColorScheme, type SurfaceStyle } from '../../design/mode'
+import { getThemeIdentity } from '../../design/themeIdentity'
+import { runThemeTransition } from '../../design/themeTransition'
 import { useColorMode } from '../../design/useColorMode'
 import type { MotionPreference } from '../../design/motion'
 import { systemLocale } from '../../i18n'
 import { useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { Button, Card, SegmentedControl, Select } from '../../ui'
+import { ThemeSignatureGlyph } from '../Branding/ThemeSignatureGlyph'
+import { Button, Card, InfoHint, SegmentedControl, Select } from '../../ui'
+import { AppearanceLiveStage } from './AppearanceLiveStage'
 import styles from './AppearanceSettings.module.css'
 
 const MODES: Array<{ id: Appearance; icon: typeof Sun }> = [
@@ -31,7 +35,7 @@ const DENSITY_ICONS: Record<UiDensity, ReactElement> = {
 }
 
 function Preview({ mode, surface, scheme }: { mode: Appearance; surface: SurfaceStyle; scheme: ColorScheme }): ReactElement {
-  const half = (tone: 'light' | 'dark') => <div className={styles.half} data-mode={tone} data-surface={surface} data-scheme={scheme}><div className={styles.side} /><div className={styles.body}><span className={styles.line} /><span className={styles.line} /></div></div>
+  const half = (tone: 'light' | 'dark') => <div className={styles.half} data-mode={tone} data-surface={surface} data-scheme={scheme} />
   return <div className={styles.preview} data-preview={mode} aria-hidden="true">{mode === 'system' ? <>{half('light')}{half('dark')}</> : half(mode)}</div>
 }
 
@@ -43,7 +47,7 @@ function ModeOptions({ labelledBy }: { labelledBy?: string }): ReactElement {
   const surfaceStyle = useSettingsStore(state => state.surfaceStyle)
   const colorScheme = useSettingsStore(state => state.colorScheme)
   return <div className={styles.options} role="radiogroup" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : t('appearance.title')}>
-    {MODES.map(({ id, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={appearance === id} className={styles.option} onClick={() => setAppearance(id)}>
+    {MODES.map(({ id, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={appearance === id} className={styles.option} onClick={event => runThemeTransition(() => setAppearance(id), event)}>
       <Preview mode={id} surface={surfaceStyle} scheme={colorScheme} />
       <span className={styles.label}><Icon size={14} aria-hidden="true" />{t(`appearance.mode.${id}.label`)}{appearance === id && <Check size={14} aria-hidden="true" />}</span>
       <span className={styles.hint}>{t(`appearance.mode.${id}.hint`)}</span>
@@ -51,42 +55,59 @@ function ModeOptions({ labelledBy }: { labelledBy?: string }): ReactElement {
   </div>
 }
 
-/** Official kepano/obsidian-minimal color scheme picker with live swatch previews. */
+const SCHEME_GROUPS: ReadonlyArray<{ id: 'oxespace' | 'classics'; schemes: readonly ColorScheme[] }> = [
+  { id: 'oxespace', schemes: ['mandacaru', 'xingo', 'terracota', 'atalaia', 'xilogravura'] },
+  { id: 'classics', schemes: ['default', 'obsidian', 'flexoki', 'nord', 'catppuccin', 'dracula', 'gruvbox', 'solarized'] }
+]
+
+/** OXESpace signature and classic Minimal color scheme picker with live swatch previews. */
 function ColorSchemeOptions(): ReactElement {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
+  const isEnglish = i18n.language.toLowerCase().startsWith('en')
   const colorScheme = useSettingsStore(state => state.colorScheme)
   const setColorScheme = useSettingsStore(state => state.setColorScheme)
   const surfaceStyle = useSettingsStore(state => state.surfaceStyle)
   const activeMode = useColorMode()
   return <section className={styles.group} aria-labelledby="appearance-scheme-title">
-    <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
-    <p className={styles.hint}>{t('appearance.scheme.hint')}</p>
-    <div className={styles.schemes} role="radiogroup" aria-labelledby="appearance-scheme-title">
-      {COLOR_SCHEMES.map(id => (
-        <Card
-          key={id}
-          interactive
-          padding="sm"
-          role="radio"
-          aria-checked={colorScheme === id}
-          className={styles.schemeCard}
-          onClick={() => setColorScheme(id)}
-        >
-          <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true">
-            <span className={styles.schemeSide} />
-            <span className={styles.schemeCanvas}>
-              <span className={styles.schemeDot} />
-              <span className={styles.schemeLines}>
-                <span className={styles.schemeLine} />
-                <span className={styles.schemeLineMuted} />
-              </span>
-            </span>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
+      <InfoHint field={t('appearance.scheme.title')} content={t('appearance.scheme.hint')} />
+    </div>
+    <div className={styles.schemeGroups} role="radiogroup" aria-labelledby="appearance-scheme-title">
+      {SCHEME_GROUPS.map(group => (
+        <div key={group.id} className={styles.schemeSubgroup} data-scheme-group={group.id}>
+          <h4 className={styles.schemeSubgroupTitle}>{t(`appearance.scheme.groups.${group.id}`)}</h4>
+          <div className={styles.schemes}>
+            {group.schemes.map(id => {
+              const identity = getThemeIdentity(id)
+              const optionLabel = t(`appearance.scheme.options.${id}`)
+              return (
+                <Card
+                  key={id}
+                  interactive
+                  padding="sm"
+                  role="radio"
+                  aria-label={optionLabel}
+                  aria-checked={colorScheme === id}
+                  className={styles.schemeCard}
+                  data-signature={identity ? 'true' : undefined}
+                  onClick={event => runThemeTransition(() => setColorScheme(id), event)}
+                >
+                  <div className={styles.schemePreview} data-mode={activeMode} data-surface={surfaceStyle} data-scheme={id} aria-hidden="true" />
+                  <span className={styles.schemeLabel}>
+                    <span className={styles.schemeTitle}>
+                      {identity && <ThemeSignatureGlyph scheme={identity.id} size={14} blooming={colorScheme === id} className={styles.schemeGlyph} />}
+                      <span>{optionLabel}</span>
+                    </span>
+                    {colorScheme === id && <Check size={14} className="oxe-confirm" aria-hidden="true" />}
+                  </span>
+                  {identity && <span className={styles.schemeSubtitle}>{isEnglish ? identity.subtitleEn : identity.subtitle}</span>}
+                  {identity && <span className={styles.schemeOrigin}>{identity.origin}</span>}
+                </Card>
+              )
+            })}
           </div>
-          <span className={styles.schemeLabel}>
-            <span>{t(`appearance.scheme.options.${id}`)}</span>
-            {colorScheme === id && <Check size={14} aria-hidden="true" />}
-          </span>
-        </Card>
+        </div>
       ))}
     </div>
   </section>
@@ -129,8 +150,10 @@ function ScaleAndDensity(): ReactElement {
       <SegmentedControl label={t('appearance.scale.title')} value={String(scale)} options={SCALE_OPTIONS} onChange={value => setUiScale(Number(value))} />
     </section>
     <section className={styles.group} aria-labelledby="appearance-density-title">
-      <h3 id="appearance-density-title" className={styles.groupTitle}>{t('appearance.density.title')}</h3>
-      <p className={styles.hint}>{t('appearance.density.hint')}</p>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <h3 id="appearance-density-title" className={styles.groupTitle}>{t('appearance.density.title')}</h3>
+        <InfoHint field={t('appearance.density.title')} content={t('appearance.density.hint')} />
+      </div>
       <SegmentedControl label={t('appearance.density.title')} value={density} options={densityOptions} onChange={setDensity} />
       {ownDensity.length > 0 && <p className={styles.override} data-testid="workspace-density-override">
         <span>{t('appearance.density.workspaceOverride', { count: ownDensity.length })}</span>
@@ -142,8 +165,10 @@ function ScaleAndDensity(): ReactElement {
       </p>}
     </section>
     <section className={styles.group} aria-labelledby="appearance-motion-title">
-      <h3 id="appearance-motion-title" className={styles.groupTitle}>{t('appearance.motion.title')}</h3>
-      <p className={styles.hint}>{t(`appearance.motion.${motion}.hint`)}</p>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <h3 id="appearance-motion-title" className={styles.groupTitle}>{t('appearance.motion.title')}</h3>
+        <InfoHint field={t('appearance.motion.title')} content={t(`appearance.motion.${motion}.hint`)} />
+      </div>
       <SegmentedControl label={t('appearance.motion.title')} value={motion} options={motionOptions} onChange={setMotion} />
     </section>
   </>
@@ -159,9 +184,24 @@ function LanguagePicker(): ReactElement {
     ...LANGUAGES.map(id => ({ value: id, label: t(`common:languageName.${id}`) }))
   ]
   return <section className={styles.group}>
-    <Select label={t('appearance.language.title')} hint={t('appearance.language.hint')} options={languages} value={language} data-testid="settings-language"
-      onChange={event => { if (isLanguagePreference(event.target.value)) setLanguage(event.target.value) }} />
+    <Select
+      label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{t('appearance.language.title')}<InfoHint field={t('appearance.language.title')} content={t('appearance.language.hint')} /></span>}
+      options={languages}
+      value={language}
+      data-testid="settings-language"
+      onChange={event => { if (isLanguagePreference(event.target.value)) setLanguage(event.target.value) }}
+    />
   </section>
+}
+
+// Mount the preview on the next frame without rendering all the controls again.
+function DeferredAppearanceStage(): ReactElement {
+  const [stageReady, setStageReady] = useState(false)
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setStageReady(true))
+    return () => window.cancelAnimationFrame(frame)
+  }, [])
+  return stageReady ? <AppearanceLiveStage /> : <div className={styles.stageSlot} aria-hidden="true" />
 }
 
 /**
@@ -173,6 +213,7 @@ export function AppearanceSettings({ global = false }: { global?: boolean }): Re
   const { t } = useTranslation('settings')
   if (!global) return <ModeOptions />
   return <div className={styles.stack}>
+    <DeferredAppearanceStage />
     <section className={styles.group} aria-labelledby="appearance-mode-title">
       <h3 id="appearance-mode-title" className={styles.groupTitle}>{t('appearance.mode.title')}</h3>
       <ModeOptions labelledBy="appearance-mode-title" />

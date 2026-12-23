@@ -35,7 +35,6 @@
     <string name="home_paired_title">Pareado com %1$s</string>
     <string name="home_retry">Tentar de novo</string>
     <string name="home_revoked">%1$s removeu este celular. Pareie de novo para reconectar.</string>
-    <string name="home_same_wifi">Só na mesma Wi-Fi: este celular fala direto com o seu computador.</string>
     <string name="home_save">Salvar</string>
     <string name="home_status_connected">Conectado a %1$s</string>
     <string name="home_status_connecting">Conectando a %1$s…</string>
@@ -75,6 +74,29 @@
     <string name="live_agent_state_unknown">Não confirmado</string>
     <string name="live_agent_state_working">Trabalhando</string>
     <string name="live_back">Voltar</string>
+    <string name="live_caught_up">Tudo em dia</string>
+    <string name="live_channel_busy">trabalhando</string>
+    <string name="live_channel_empty">Nenhuma mensagem ainda.</string>
+    <string name="live_channel_gone">Este canal não está mais disponível em %1$s.</string>
+    <string name="live_channel_kind_assigned">atribuído</string>
+    <string name="live_channel_kind_cancelled">cancelado</string>
+    <string name="live_channel_kind_failed">falhou</string>
+    <string name="live_channel_kind_interrupted">interrompido</string>
+    <string name="live_channel_kind_note">aviso</string>
+    <string name="live_channel_kind_result">resultado</string>
+    <string name="live_channel_kind_transferred">repassado</string>
+    <string name="live_channel_lead">líder</string>
+    <string name="live_channel_older">As mensagens mais antigas estão no desktop.</string>
+    <plurals name="live_channel_open_tasks">
+        <item quantity="one">%1$d tarefa aberta</item>
+        <item quantity="other">%1$d tarefas abertas</item>
+        <item quantity="many">%1$d tarefas abertas</item>
+    </plurals>
+    <string name="live_channel_person">Você</string>
+    <string name="live_channel_read_only">Só leitura. Escreva neste canal no desktop.</string>
+    <string name="live_channel_system">OXESpace</string>
+    <string name="live_channel_truncated">(cortado)</string>
+    <string name="live_channels">Canais (beta)</string>
     <string name="live_connected_hint">Conectado · mesma Wi-Fi</string>
     <string name="live_delegations">Delegações</string>
     <string name="live_delegation_state_accepted">Aceita</string>
@@ -87,7 +109,7 @@
     <string name="live_delegation_state_review">Em revisão</string>
     <string name="live_delegation_state_starting">Iniciando</string>
     <string name="live_delegation_state_unknown">Não confirmado</string>
-    <string name="live_empty_requests">Nada esperando por você.</string>
+    <string name="live_empty_requests">Os pedidos dos seus agentes aparecem aqui.</string>
     <string name="live_empty_tasks">Nenhuma tarefa em segundo plano nem delegação.</string>
     <string name="live_empty_terminals">Nenhum terminal aberto.</string>
     <string name="live_empty_threads">Ainda não há conversas em %1$s.</string>
@@ -159,6 +181,7 @@
     <string name="pairing_bad_code_not_pairing">Esse não é um código de pareamento do OXESpace. Aponte a câmera para o código em Configurações › Dispositivos.</string>
     <string name="pairing_bad_code_public_host">Esse código aponta para fora da sua rede local. O OXESpace só pareia na mesma Wi-Fi.</string>
     <string name="pairing_bad_code_unsupported_version">Esse código vem de outra versão do OXESpace. Atualize o app ou o OXESpace no computador.</string>
+    <string name="pairing_bad_code_vpn_host">Esse código aponta para o seu computador por uma VPN. Ligue a VPN neste celular e Configurações › Conectar por VPN, e leia de novo.</string>
     <string name="pairing_camera_denied">O acesso à câmera está desligado para o OXESpace. Ligue nas configurações do celular para ler o código de pareamento.</string>
     <string name="pairing_camera_description">Imagem da câmera para ler o código de pareamento</string>
     <string name="pairing_camera_needed">A câmera lê o código de pareamento na tela do computador. Nada do que ela vê sai do celular.</string>
@@ -205,6 +228,7 @@
     <string name="request_allow_in">em %1$s s</string>
     <string name="request_answered">Respondido.</string>
     <string name="request_by">Pedido por</string>
+    <string name="request_closed_title">Pedido encerrado</string>
     <string name="request_decision_accept">Permitir uma vez</string>
     <string name="request_decision_cancel">Cancelar pedido</string>
     <string name="request_decision_decline">Negar</string>
@@ -245,6 +269,8 @@
     <string name="request_truncated_question">Parte desta pergunta não coube no celular. Responda no computador, onde dá para ler tudo.</string>
     <string name="request_where">Onde</string>
     <string name="settings_about_app">OXESpace para Android</string>
+    <string name="settings_about_colophon_origin">Feito em Sergipe, Brasil</string>
+    <string name="settings_about_colophon_tap">Toque para um verso sergipano</string>
     <string name="settings_about_same_wifi">Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi.</string>
     <string name="settings_about_title">Sobre</string>
     <string name="settings_about_version">Versão %1$s</string>
@@ -270,6 +296,13 @@
     <string name="settings_computer_unpair">Desparear este celular</string>
     <string name="settings_theme_dark">Escuro</string>
     <string name="settings_theme_light">Claro</string>
+    <string name="settings_theme_palette_label">Paleta Sergipana</string>
+    <string name="settings_theme_scheme_atalaia">Atalaia</string>
+    <string name="settings_theme_scheme_default">Minimal</string>
+    <string name="settings_theme_scheme_mandacaru">Mandacaru</string>
+    <string name="settings_theme_scheme_terracota">Terracota</string>
+    <string name="settings_theme_scheme_xilogravura">Xilogravura</string>
+    <string name="settings_theme_scheme_xingo">Xingó</string>
     <string name="settings_theme_system">Sistema</string>
     <string name="settings_theme_title">Aparência</string>
     <string name="settings_title">Configurações</string>
@@ -326,7 +359,6 @@
     <string name="terminal_input_placeholder">Digite neste terminal</string>
     <string name="terminal_input_send">Enviar</string>
     <string name="thread_analyzing">Analisando o pedido</string>
-    <string name="thread_answer_label">Resposta do agente</string>
     <string name="thread_completed_completed">Turno concluído</string>
     <string name="thread_completed_failed">Turno falhou</string>
     <string name="thread_completed_interrupted">Turno interrompido</string>
@@ -384,6 +416,7 @@
         <item quantity="other">+%1$d outros</item>
         <item quantity="many">+%1$d outros</item>
     </plurals>
+    <string name="thread_offline_copy">Cópia salva de %1$s. Reconectando ao computador…</string>
     <string name="thread_plan_progress">Plano · %1$s de %2$s</string>
     <string name="thread_request_state_cancelled">cancelado</string>
     <string name="thread_request_state_expired">expirou</string>

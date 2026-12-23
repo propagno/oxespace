@@ -51,6 +51,8 @@ export interface Schedule {
   provider: ThreadProvider
   /** The agent's model, or null for the agent's own default. */
   model: string | null
+  /** Optional custom or personal agent binding (e.g. "personal:<slug>"). */
+  customAgentId?: string | null
   access: ScheduleAccess
   prompt: string
   rule: ScheduleRule
@@ -186,6 +188,7 @@ export interface ScheduleInput {
   rootPath: string
   provider: ThreadProvider
   model?: string | null
+  customAgentId?: string | null
   access: ScheduleAccess
   prompt: string
   rule: ScheduleRule

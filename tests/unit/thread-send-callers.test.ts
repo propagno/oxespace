@@ -17,6 +17,8 @@ const MAY_SAY_TYPED = [
   'src/components/Threads/ThreadView.tsx'
 ]
 const CALL_SITES = [
+  // OxeAgents Studio quick-launch prompt (Onda 3): programmatic send right after binding a personal agent thread.
+  'src/app/oxeAgentsLaunch.ts send 2',
   // Read-only review with another agent (OXE-323): programmatic review prompt.
   'src/components/Changes/reviewWithAgent.ts send 2',
   // The command bar's /steer: what was typed in it.
@@ -24,11 +26,15 @@ const CALL_SITES = [
   // The command bar's "agent: text": what was typed in it.
   'src/components/CommandBar/CommandBarHost.tsx send 1',
   'src/components/CommandBar/CommandBarHost.tsx sendTyped 1',
+  // Front C · Channels (beta): the channel API's own send (`channel:send`), not thread send; the channel service routes
+  // the text to members inside its envelope, and it never takes the typed path that may run a desktop command.
+  'src/components/Channels/ChannelsDialog.tsx send 1',
   // The new conversation screen's opening message (OXE-168): send, right after the conversation is created.
   'src/components/Threads/NewConversationScreen.tsx send 1',
   // Delivery note and failure card: stored text.
   'src/components/Threads/ThreadMessageRow.tsx send 1',
-  'src/components/Threads/ThreadTimelineEntry.tsx send 1',
+  // The failure card's retry, and the stopped turn's Continue (OXE-532): "continue", sent on the person's click.
+  'src/components/Threads/ThreadTimelineEntry.tsx send 2',
   // send: the composer, the sign-in strip's Retry (legacy failures), the sign-in failure
   // card's Try again once the account is connected again (LOGIN A, OXE-388), and declarative
   // custom-agent handoff auto-send (OXE-481): programmatic send, never sendTyped. Typed: the composer only.

@@ -15,7 +15,9 @@ function fixture(db = openInMemoryDatabase()) {
   const adapters: AgentConversationAdapter[] = []
   const starts: (string | null)[] = []
   const factory = vi.fn(async () => {
-    const adapter: AgentConversationAdapter = { capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
+    const adapter: AgentConversationAdapter = {
+      evidence: { transport: 'idle-test', verified: 'fixture' },
+      capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
       start: vi.fn(async (context, emit) => { starts.push(context.nativeSessionId); callbacks.push(emit); if (!context.nativeSessionId) emit({ type: 'session', nativeSessionId: 'native-1' }) }),
       send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }
     adapters.push(adapter); return adapter
@@ -34,6 +36,120 @@ function fixture(db = openInMemoryDatabase()) {
 }
 
 describe('idle conversation suspension', () => {
+  it('does not keep a CLI alive through native heartbeats, monitor polls or a read', async () => {
+    const f = fixture(), id = f.create()
+    await f.turn(id)
+    const before = f.manager.idleDiagnostics()[0]
+    expect(before).toMatchObject({ threadId: id, reason: 'recent', lastActivitySource: 'provider' })
+    const later = before.lastActivityAt! + 15 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later - 1)
+    try {
+      f.callbacks[0]({ type: 'native-signal', at: Date.now() })
+      expect(f.manager.read(id).thread.connection?.lastNativeSignalAt).toBe(later - 1)
+      const read = vi.spyOn(f.manager, 'read')
+      expect(f.manager.idleDiagnostics()).toEqual([before])
+      expect(f.manager.idleDiagnostics(later)).toEqual([{ ...before, reason: 'eligible' }])
+      expect(read).not.toHaveBeenCalled()
+      expect(await f.manager.suspendIdle(later)).toEqual([id])
+      expect(f.manager.idleDiagnostics()).toEqual([])
+    } finally { clock.mockRestore(); await f.manager.stop() }
+  })
+
+  it('forgets retained connection diagnostics only for a deleted conversation', async () => {
+    const f = fixture()
+    const { sessions } = f.manager as unknown as { sessions: { get(id: string): unknown } }
+    const id = f.create(), retained = f.create()
+    try {
+      await f.turn(id)
+      await f.turn(retained)
+      expect(sessions.get(id)).toBeDefined()
+      expect(sessions.get(retained)).toBeDefined()
+      await f.manager.command(id, '/delete confirm')
+      expect(sessions.get(id)).toBeUndefined()
+      expect(sessions.get(retained)).toBeDefined()
+    } finally { await f.manager.stop() }
+  })
+
+  it('holds unprojected background work, then closes five idle chats without a second close', async () => {
+    const f = fixture()
+    const ids = Array.from({ length: 5 }, () => f.create())
+    for (const id of ids) await f.turn(id)
+    const now = Date.now() + LATER
+    let pending = true
+    for (const adapter of f.adapters) adapter.hasPendingBackground = () => pending
+    expect(await f.manager.suspendIdle(now)).toEqual([])
+    expect(f.manager.idleDiagnostics(now).map(row => row.reason)).toEqual(ids.map(() => 'background'))
+    pending = false
+    expect(await f.manager.suspendIdle(now)).toEqual(ids)
+    await f.manager.stop()
+    for (const adapter of f.adapters) expect(adapter.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('resumes once per send across thirty suspension cycles and rejects late callbacks', async () => {
+    const f = fixture(), id = f.create()
+    try {
+      for (let cycle = 0; cycle < 30; cycle++) {
+        await f.turn(id)
+        if (cycle) f.callbacks[cycle - 1]({ type: 'subagent', id: 'late', action: 'stale', state: 'running', receiverThreadIds: ['late'], agents: [] })
+        expect(await f.manager.suspendIdle(Date.now() + LATER)).toEqual([id])
+        expect(f.adapters[cycle].dispose).toHaveBeenCalledOnce()
+        expect(f.adapters[cycle].send).toHaveBeenCalledOnce()
+      }
+      expect(f.starts).toEqual([null, ...Array(29).fill('native-1')])
+    } finally { await f.manager.stop() }
+  }, 30_000)
+
+  it('does not mark a failed close as a successful suspension', async () => {
+    const f = fixture(), id = f.create()
+    await f.turn(id)
+    vi.mocked(f.adapters[0].dispose).mockRejectedValueOnce(Error('close failure'))
+    expect(await f.manager.suspendIdle(Date.now() + LATER)).toEqual([])
+    expect(f.manager.read(id).thread.connection?.suspendedAt).toBeUndefined()
+    await f.manager.stop()
+  })
+
+  it('drains an already detached idle adapter before shutdown returns', async () => {
+    const f = fixture()
+    const id = f.create()
+    await f.turn(id)
+    let release!: () => void
+    vi.mocked(f.adapters[0].dispose).mockReturnValueOnce(new Promise<void>(resolve => { release = resolve }))
+    const sweep = f.manager.suspendIdle(Date.now() + LATER)
+    expect(f.adapters[0].dispose).toHaveBeenCalledOnce()
+    expect(f.manager.idleDiagnostics()).toEqual([{ threadId: id, reason: 'closing' }])
+    let stopped = false
+    const stop = f.manager.stop().then(() => { stopped = true })
+    try {
+      await new Promise(resolve => setImmediate(resolve))
+      expect(stopped).toBe(false)
+    } finally {
+      release()
+      await Promise.all([sweep, stop])
+    }
+    expect(f.adapters[0].dispose).toHaveBeenCalledOnce()
+  })
+
+  it('does not dispose an adapter twice when another sweep finishes first', async () => {
+    const f = fixture()
+    const first = f.create(), second = f.create()
+    await f.turn(first)
+    await f.turn(second)
+    let release!: () => void
+    const closing = new Promise<void>(resolve => { release = resolve })
+    vi.mocked(f.adapters[0].dispose).mockReturnValueOnce(closing)
+    const now = Date.now() + LATER
+    const sweep = f.manager.suspendIdle(now)
+    try {
+      expect(await f.manager.suspendIdle(now)).toEqual([second])
+      // Reconnect and become idle again before the first sweep resumes.
+      await f.turn(second)
+    } finally { release() }
+    expect(await sweep).toEqual([first])
+    expect(f.adapters[1].dispose).toHaveBeenCalledOnce()
+    expect(f.adapters[2].dispose).not.toHaveBeenCalled()
+    await f.manager.stop()
+  })
+
   it('closes the agent process of an idle conversation and resumes the same session with the next message', async () => {
     const f = fixture(), id = f.create()
     await f.turn(id)
@@ -63,8 +179,13 @@ describe('idle conversation suspension', () => {
     f.callbacks.at(-1)!({ type: 'subagent', id: 'task', action: 'Background command', state: 'running', receiverThreadIds: ['task'], agents: [] })
 
     const granted = f.create()
-    await f.turn(granted)
+    await f.manager.send(granted, 'Request approval')
+    f.callbacks.at(-1)!({ type: 'approval', id: 'request-1', title: 'Approve command', detail: 'npm test' })
     await f.manager.respond(granted, 'request-1', { decision: 'acceptForSession' })
+    expect(f.adapters.at(-1)!.approve).toHaveBeenCalledWith('request-1', 'accept')
+    f.callbacks.at(-1)!({ type: 'approval-resolved', id: 'request-1' })
+    f.callbacks.at(-1)!({ type: 'completed', status: 'completed' })
+    await vi.waitFor(() => expect(f.manager.read(granted).thread.status).toBe('idle'))
 
     expect(await f.manager.suspendIdle(Date.now() + LATER)).toEqual([])
     expect(f.adapters.every(adapter => !vi.mocked(adapter.dispose).mock.calls.length)).toBe(true)

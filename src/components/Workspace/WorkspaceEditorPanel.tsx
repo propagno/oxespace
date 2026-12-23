@@ -42,7 +42,7 @@ export function WorkspaceEditorPanel({ isExpanded, onCollapse, onToggleExpanded,
       close={<IconButton label={tc('workspace.panel.collapse')} title={tc('workspace.panel.collapse')} icon={<ChevronsRight size={14} aria-hidden="true" />} onClick={onCollapse} />}
     >
       <div className="workspace-editor-content">
-        <EditorPane workspaceId={workspace.id} rootPath={scope.rootPath} />
+        <EditorPane workspaceId={workspace.id} rootPath={scope.rootPath} hideSidebarTitle />
       </div>
     </DockPanel>
   )

@@ -1,9 +1,9 @@
-import { app } from 'electron'
 import log from 'electron-log/main.js'
 import { broadcastOxePodEvent, registerOxePodIpc } from '../../ipc/oxepod.ipc'
 import { describeStartupFailure } from '../oxequery/startup-failure'
 import type { AppDatabase } from '../../db'
 import type { OxePodService } from './service'
+import { onceBeforeQuit } from '../../before-quit'
 
 export interface OxePodHandle {
   /** OxePod, loaded by the first caller: the window, OxeQuery (in process) or an agent's container tool. */
@@ -32,6 +32,6 @@ export function startOxePod(db?: AppDatabase): OxePodHandle {
     return loading
   }
   registerOxePodIpc(load, describeStartupFailure)
-  app.once('before-quit', () => { ready?.dispose() })
+  onceBeforeQuit(() => { ready?.dispose() })
   return { load, peek: () => ready }
 }

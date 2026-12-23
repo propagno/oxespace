@@ -186,8 +186,8 @@ test('the editor opens a file in Changes, where any branch can be picked against
 
     await togglePanel(page, 'Files')
     const editor = page.getByTestId('workspace-editor-panel')
-    await editor.getByRole('tree', { name: 'Files' }).getByRole('treeitem', { name: 'src' }).click()
-    await editor.getByRole('tree', { name: 'Files' }).getByRole('treeitem', { name: 'app.ts' }).click()
+    await editor.getByRole('tree', { name: /Files|Editor/ }).getByRole('treeitem', { name: 'src' }).click()
+    await editor.getByRole('tree', { name: /Files|Editor/ }).getByRole('treeitem', { name: 'app.ts' }).click()
     await editor.getByTestId('editor-open-in-changes').click()
 
     const panel = page.getByTestId('changes-panel')

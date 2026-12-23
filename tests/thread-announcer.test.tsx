@@ -18,6 +18,17 @@ describe('threadAnnouncement', () => {
 })
 
 describe('ThreadAnnouncer', () => {
+  it('discards a delayed approval when switching threads', () => {
+    vi.useFakeTimers()
+    const thread = (id: string, status: ConversationThread['status']) => ({ id, status }) as ConversationThread
+    const view = render(<ThreadAnnouncer thread={thread('a', 'idle')} pendingRequests={0} />)
+    view.rerender(<ThreadAnnouncer thread={thread('a', 'running')} pendingRequests={0} />)
+    act(() => { vi.advanceTimersByTime(25) })
+    view.rerender(<ThreadAnnouncer thread={thread('a', 'approval')} pendingRequests={1} />)
+    view.rerender(<ThreadAnnouncer thread={thread('b', 'idle')} pendingRequests={0} />)
+    act(() => { vi.advanceTimersByTime(2500) })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
   it('is silent on open, then throttles to the latest state', () => {
     vi.useFakeTimers()
     const thread = (status: ConversationThread['status'], lastTurnStatus?: ConversationThread['lastTurnStatus']) => ({ id: 't', status, lastTurnStatus }) as ConversationThread
@@ -34,4 +45,23 @@ describe('ThreadAnnouncer', () => {
     act(() => { vi.advanceTimersByTime(1000) })
     expect(screen.getByRole('status')).toHaveTextContent('The agent finished.')
   })
+})
+
+it('renews identical live text for a new request but not a rerender', () => {
+  vi.useFakeTimers()
+  const thread = { id: 'one', status: 'approval' } as ConversationThread
+  const card = (key: string) => <ThreadAnnouncer thread={{ ...thread }} pendingRequests={1} requestKey={key} />
+  const view = render(<ThreadAnnouncer thread={{ ...thread, status: 'running' }} pendingRequests={0} />)
+  view.rerender(card('first'))
+  act(() => { vi.advanceTimersByTime(1) })
+  const region = screen.getByRole('status')
+  const first = region.firstChild
+  expect(first).toBeTruthy()
+  view.rerender(card('first'))
+  act(() => { vi.advanceTimersByTime(2100) })
+  expect(region.firstChild).toBe(first)
+  view.rerender(card('second'))
+  act(() => { vi.advanceTimersByTime(1) })
+  expect(region.firstChild).not.toBe(first)
+  expect(region.textContent).toBe(first!.textContent)
 })

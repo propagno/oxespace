@@ -28,4 +28,24 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-    labels: [dependencies, ci]
+    labels: [dependencies]
+  - package-ecosystem: cargo
+    directory: /native
+    schedule:
+      interval: weekly
+      day: tuesday
+    open-pull-requests-limit: 3
+    groups:
+      rust-compatible:
+        update-types: [minor, patch]
+    labels: [dependencies]
+  - package-ecosystem: gradle
+    directory: /mobile/android
+    schedule:
+      interval: weekly
+      day: wednesday
+    open-pull-requests-limit: 3
+    groups:
+      android-compatible:
+        update-types: [minor, patch]
+    labels: [dependencies]

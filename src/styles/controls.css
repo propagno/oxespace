@@ -66,7 +66,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 :where(
   .bg-jobs-panel-empty, .changes-empty, .git-control-empty, .github-empty, .github-empty-center, .github-empty-inline,
   .github-actions-v2-empty, .github-changes-empty, .linear-empty,
-  .thread-review-empty, .editor-empty, .editor-browser-empty, .worktree-menu-empty,
+  .editor-empty, .editor-browser-empty, .worktree-menu-empty,
   .workspace-list-empty, .sidebar-empty-state
 ) {
   color: var(--tx-muted);
@@ -81,20 +81,22 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 input[type="range"] { min-height: var(--control-sm); }
 input[type="search"] { min-height: var(--control-md); }
 
-.empty-state .empty-state-alt { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-2); color: var(--tx-muted); font-size: var(--fs-xs); }
+.empty-state .empty-state-alt { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; max-width: 100%; gap: var(--space-1); margin-top: var(--space-2); color: var(--tx-muted); font-size: var(--fs-xs); }
+.empty-state-alt > button { flex: none; }
 
 /* Side-panel headers: the workspace name shortens instead of wrapping onto two lines. */
 .workspace-editor-title { min-width: 0; }
 .workspace-editor-title > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Right-panel tabs stay on one row; labels shorten instead of wrapping the "more" button underneath. */
-.workspace-panel-stack-tabs { flex-wrap: nowrap; overflow: hidden; }
-.workspace-panel-stack-tabs { container-type: inline-size; }
-.workspace-panel-stack-tabs [role="tab"] { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); overflow: hidden; padding-inline: var(--space-2); }
+/* Right-panel tabs stay on one row; labels shorten instead of wrapping the "more" button underneath, while keeping the active tab's close button visible. */
+.workspace-panel-stack-tabs { flex-wrap: nowrap; overflow: hidden; container-type: inline-size; }
+.workspace-panel-stack-tabs [role="tab"] { flex: 0 1 auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); overflow: hidden; padding-inline: var(--space-2) var(--space-1); }
+.workspace-panel-stack-tabs [role="tab"][aria-selected="true"] { flex: 0 0 auto; }
 .workspace-panel-stack-tabs [role="tab"] > svg { flex: none; }
 .workspace-panel-stack-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Too narrow for words: icons, with the name in the tooltip. */
-@container (max-width: 380px) { .workspace-panel-stack-tab-label { display: none; } }
+/* Too narrow for words: inactive tabs collapse to icons while the active tab keeps its label and close button. */
+@container (max-width: 360px) { .workspace-panel-stack-tabs [role="tab"]:not([aria-selected="true"]) .workspace-panel-stack-tab-label { display: none; } }
+@container (max-width: 260px) { .workspace-panel-stack-tab-label { display: none; } }
 .workspace-panel-stack-tabs .workspace-panel-stack-more { flex: none; margin-left: 0; }
 
 /* Where two scrollbars meet, no stray square. */

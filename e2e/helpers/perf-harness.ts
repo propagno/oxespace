@@ -7,7 +7,7 @@
  */
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -52,7 +52,12 @@ export const PERF_BUDGETS_MS: Record<string, number> = {
   // One streamed event (delta read) to painted: 142-150 ms, of which 100 ms is App.tsx's deliberate
   // thread:changed coalescing window. 250 ms gives the remaining ~45 ms of read, render and two frames
   // more than 3x headroom.
-  'thread 5k: streaming append': 250
+  'thread 5k: streaming append': 250,
+  'thread 5k: keystroke→paint while streaming': 50,
+  'thread 12k: scroll frame': 50,
+  'thread 12k: keystroke→paint': 50,
+  'thread 12k: keystroke→paint while streaming': 50,
+  'thread 12k: streaming append': 250
 }
 
 export const DEFAULT_INTERACTION_BUDGET_MS = 500
@@ -162,7 +167,7 @@ export function report(op: string, xs: number[]): void {
 
 export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfAppHandle> {
   ensureOutJunction()
-  const root = join(tmpdir(), `oxe-perf-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = mkdtempSync(join(tmpdir(), 'oxe-perf-'))
   const mockNative = options.mockNative ?? true
   const app = await launchForPerf({
     ...process.env,
@@ -258,8 +263,20 @@ export async function timePanelToggle(
     )
   }
 
-  const menu = page.getByRole('menu', { name: 'Panels' })
-  const item = menu.getByRole('menuitemcheckbox', { name: label, exact: true })
+  const matcher = label === 'Changes'
+    ? /^Changes\b/
+    : label === 'Commit & pull request'
+      ? /^(Commit & pull request|Git)$/
+      : label === 'Files'
+        ? /^(Files|Editor)$/
+        : new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+  const barButton = page.locator('[data-ui="panel-group"], .workspace-topbar-actions').getByRole('button', { name: matcher }).first()
+  if (await barButton.isVisible().catch(() => false)) {
+    return await timeDomToggle(page, () => barButton.click(), `[data-testid="${panelTestId}"]`, wantVisible)
+  }
+
+  const menu = page.getByRole('menu', { name: /Panels|More tools/ })
+  const item = menu.getByRole('menuitemcheckbox', { name: matcher })
   // Opening the menu is setup, not the measured interaction. Right after a workspace opens the rail can
   // still move while terminals mount, and the menu follows it; reopen it once if it went away.
   for (let attempt = 0; ; attempt++) {
@@ -363,6 +380,22 @@ export async function installLongThreadReadPath(
       }
     })
     ipcMain.handle('thread:send', (_event, _id, text: string) => {
+      // Synthetic same-message IPC stream, in addition to the append-only workload.
+      if (text.startsWith('same-id-')) {
+        let row = list.at(-1)!
+        if (row.id !== 'live-answer') {
+          row = { type: 'message', role: 'assistant', id: 'live-answer', text: '' }
+          list.push(row)
+          revisions.push(++revision)
+        }
+        const at = String(row.text).length
+        row.text = String(row.text) + text
+        _event.sender.send('thread:stream', { threadId: thread.id, chunks: [{ id: row.id, at, text }] })
+        const count = Number(g.liveSampleCount ?? 0) + 1
+        g.liveSampleCount = count
+        if (count % 4 === 1) { revisions[list.length - 1] = ++revision; changed() }
+        return
+      }
       list.push({ type: 'message', id: `stream-${list.length}`, role: 'assistant', text })
       revisions.push(++revision)
       thread.status = 'running'

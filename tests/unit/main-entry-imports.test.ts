@@ -82,7 +82,7 @@ describe('main entry static imports', () => {
   test('reaches the modules boot does need', () => {
     expect(files).toContain('electron/main/db/index.ts')
     expect(files).toContain('electron/main/services/terminal.service.ts')
-    expect(files).toContain('electron/main/mcp-internal/tool-registry.ts')
+    expect(files).toContain('electron/main/bootstrap/core-services.ts')
     expect(files.size).toBeGreaterThan(100)
   })
 

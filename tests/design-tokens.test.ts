@@ -43,13 +43,13 @@ describe('design tokens', () => {
     expect('sun' in SCALE_SPECS).toBe(false)
     expect(SCALE_SPECS.slate.hue).toBe(235)
     expect(SCALE_SPECS.slate.chroma).toBeLessThanOrEqual(0.095)
-    // Exact Minimal dark default & light default surface geometry.
+    // Exact OLED / Pitch-Black Obsidian dark default & light default surface geometry.
     const darkDefault = surfaceColorRoles('dark', 'default')
-    expect(darkDefault['surface-canvas']).toBe('#262626')
-    expect(darkDefault['surface-chrome']).toBe('#212121')
-    expect(darkDefault['surface-raised']).toBe('#2e2e2e')
-    expect(darkDefault['surface-overlay']).toBe('#363636')
-    expect(darkDefault['text-primary']).toBe('#d1d1d1')
+    expect(darkDefault['surface-canvas']).toBe('#050507')
+    expect(darkDefault['surface-chrome']).toBe('#0e0f12')
+    expect(darkDefault['surface-raised']).toBe('#141519')
+    expect(darkDefault['surface-overlay']).toBe('#1a1b20')
+    expect(darkDefault['text-primary']).toBe('#f0f1f5')
     const lightDefault = surfaceColorRoles('light', 'default')
     expect(lightDefault['surface-canvas']).toBe('#ffffff')
     expect(lightDefault['surface-chrome']).toBe('#f5f5f5')
@@ -62,8 +62,12 @@ describe('design tokens', () => {
     expect(RADIUS).toEqual({ sm: '4px', md: '6px', lg: '8px', xl: '12px', full: '999px' })
     expect(CHROME['measure-prose']).toBe('44rem')
     expect(CHROME['measure-chat']).toBe('1080px')
-    // All 8 official Minimal schemes present and emitted as compact diff-only CSS blocks.
-    expect(COLOR_SCHEMES).toEqual(['default', 'obsidian', 'flexoki', 'nord', 'catppuccin', 'dracula', 'gruvbox', 'solarized'])
+    // All 5 signature OXESpace schemes + 8 classic Minimal schemes present and emitted as compact diff-only CSS blocks.
+    expect(COLOR_SCHEMES).toEqual([
+      'default',
+      'mandacaru', 'xingo', 'terracota', 'atalaia', 'xilogravura',
+      'obsidian', 'flexoki', 'nord', 'catppuccin', 'dracula', 'gruvbox', 'solarized'
+    ])
     const css = tokensCss()
     expect(css).toContain("[data-mode='light'][data-surface='pure']")
     expect(css).toContain("[data-mode='dark'][data-surface='pure']")

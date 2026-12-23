@@ -1,7 +1,21 @@
 {
+  "presentation": {
+    "title": "Execution details",
+    "summary": "Minimal",
+    "normal": "Standard",
+    "verbose": "Detailed",
+    "debug": "Debug",
+    "inspect": "Inspect execution events",
+    "steer": "Follow-up in this turn",
+    "clipped": "Partial message ({{count}} UTF-16 units received)",
+    "blocked": "Blocked",
+    "skipped": "Skipped",
+    "failed": "Failed",
+    "cancelled": "Cancelled"
+  },
   "accounts": {
     "needProject": "Add a project first",
-    "needProjectText": "Agent accounts are checked inside an OxeChat project.",
+    "needProjectText": "Agent accounts are checked inside a Chat project.",
     "title": "Agent accounts",
     "description": "Use your subscription with the native agent.",
     "note": "Credentials stay with Claude Code, Codex and Antigravity. Reconnecting changes the native account also used by your CLI sessions.",
@@ -35,6 +49,46 @@
       "awaitingBrowser": "Complete sign-in in your browser.",
       "connecting": "Connecting…",
       "disconnected": "Connect your subscription to send messages."
+    },
+    "multi": {
+      "canvasLabel": "Account routing",
+      "canvasTitle": "Switch accounts. Keep the conversation.",
+      "addAccount": "Add account",
+      "addAccountTitle": "Add isolated account",
+      "providerLabel": "Provider",
+      "labelInput": "Account name",
+      "labelPlaceholder": "Work, Personal, Studio…",
+      "createAction": "Create account",
+      "signIn": "Sign in",
+      "defaultName": "Default",
+      "defaultBadge": "Default",
+      "setDefault": "Set as default",
+      "remove": "Remove",
+      "isolatedTag": "Isolated folder",
+      "ready": "Ready",
+      "inThisThread": "In this conversation",
+      "signedOut": "Not signed in",
+      "activeThreadTarget": "Active conversation target",
+      "defaultTarget": "Default route",
+      "reassurance": "Native sign-in in an isolated folder — OXESpace never reads your tokens.",
+      "switchAccountAria": "Switch account (current: {{label}})",
+      "switchAccountTitle": "Account: {{label}} — click to switch",
+      "sameProviderGroup": "{{provider}} accounts",
+      "otherProvidersGroup": "Continue with another provider",
+      "switchedTitle": "Conversation ready on {{label}}",
+      "switchedDescription": "Context handoff summary prepared — your files on disk stay untouched.",
+      "switchFailed": "Could not switch account for this conversation.",
+      "createdHint": "Account \"{{label}}\" created. Click Sign in to authenticate in your browser."
+    },
+    "pool": {
+      "label": "Several accounts of a provider",
+      "off": "Off",
+      "fillFirst": "Fill first",
+      "spread": "Spread",
+      "offHint": "Each conversation stays on its account. A limit stops it or moves it to a backup model.",
+      "fillFirstHint": "New conversations use the accounts in order, passing over one near its limit. A limit moves the conversation to the next account of the same model.",
+      "spreadHint": "New conversations go to the least used account. A limit moves the conversation to the least used other account of the same model.",
+      "failed": "Could not save how accounts are used."
     }
   },
   "actionFailure": {
@@ -121,7 +175,7 @@
       "completed": "Done"
     },
     "interrupted": "Interrupted",
-    "interruptedHint": "The app closed while this was running. It may or may not have taken effect. Continue asks the agent to check first; nothing is run again automatically.",
+    "interruptedHint": "The app closed before confirmation. Continue checks the result first. Nothing runs again automatically.",
     "continue": "Continue",
     "dismiss": "Dismiss",
     "interruptedHandled": {
@@ -130,6 +184,7 @@
     }
   },
   "announce": {
+    "backgroundRunning": "Turn ended. Background work is still running.",
     "needsInput": "The agent needs your input.",
     "needsInputMany": "The agent needs your input on {{count}} requests.",
     "working": "The agent is working.",
@@ -158,9 +213,12 @@
     "directory": "In {{path}}",
     "exact": "Exact command or request",
     "copied": "Copied",
-    "copyExact": "Copy exact text"
+    "copyExact": "Copy exact text",
+    "exactFolded": "Exact text"
   },
   "commandDialog": {
+    "resumeUnavailable": "Could not confirm the session. Check the ID, directory and provider.",
+    "linkedWithoutHistory": "Session linked. The provider supplied no previous messages on this computer.",
     "surface": {
       "rename": "The new name appears in the session list and conversation header.",
       "sessions": "Choose a saved conversation or provider session in this project.",
@@ -170,7 +228,7 @@
       "spending": "What this conversation, its project and all projects cost.",
       "delegations": "Work delegated from this project to other worktrees."
     },
-    "noSavedConversation": "This delegation has no saved OxeChat conversation. Open Delegated Work for recovery options.",
+    "noSavedConversation": "This delegation has no saved Chat conversation. Open Delegated Work for recovery options.",
     "rename": "Rename conversation",
     "openBrowser": "Open in browser",
     "copyFailed": "Could not copy text.",
@@ -204,6 +262,7 @@
     "noNative": "No native sessions found for this provider and directory.",
     "exactTitle": "Open an exact native session",
     "exactHint": "Use a Claude, Codex or Antigravity session ID from this directory. OXESpace verifies its provider and path before linking it.",
+    "copyNativeId": "Copy native session ID",
     "nativeId": "Native session ID",
     "openSession": "Open session",
     "noDelegations": "No delegated work in this project.",
@@ -230,7 +289,11 @@
       "generation": "Generation",
       "operation": "Operation",
       "hooks": "Hooks"
-    }
+    },
+    "resumeHelp": "Native sessions are listed by start time and model: terminal, pane and workspace IDs are not provider session IDs.",
+    "loadingSessions": "Loading sessions…",
+    "noSessionsTitle": "No previous sessions found",
+    "noSessionsDescription": "No saved conversations, delegated sessions, or {{provider}} sessions were found in this project yet."
   },
   "commands": {
     "local": {
@@ -346,7 +409,7 @@
     "newUnavailable": "New conversation is unavailable.",
     "accountsUnavailable": "Agent accounts are unavailable.",
     "nothingToStop": "There is no running turn to stop.",
-    "notIntegrated": "/{{name}} is not integrated with OxeChat yet.",
+    "notIntegrated": "/{{name}} is not integrated with Chat yet.",
     "title": "Commands & skills",
     "refresh": "Refresh commands",
     "list": "Conversation commands",
@@ -362,7 +425,7 @@
       "help": "Show available commands and skills",
       "accounts": "Connect your Claude, Codex or Antigravity account",
       "settings": "Open settings",
-      "capabilities": "Show verified OxeChat capabilities",
+      "capabilities": "Show verified Chat capabilities",
       "delegations": "Open delegated work",
       "delegation": "Open delegated work",
       "rules": "Permission rules that answer approvals, and the decisions recorded",
@@ -423,9 +486,22 @@
     "pastedMeta": "{{lines}} lines · {{chars}} chars",
     "insertIntoMessage": "Insert into message",
     "outsideWorkspace": "outside",
+    "expandInput": "Expand message field",
+    "collapseInput": "Collapse message field",
+    "draftSaved": "Draft saved",
     "contextSources": {
-      "changes": "Git changes",
+      "groupCrossMode": "Cross-mode context",
+      "groupFiles": "Files (@file)",
+      "changes": "Git diff (@diff)",
       "changesHint": "Working tree diff and status",
+      "diff": "Git diff",
+      "diffHint": "Repository changes and hunks",
+      "db": "Database (Query)",
+      "dbHint": "Connected Query schemas and tables",
+      "preview": "Web Preview (Console/DOM)",
+      "previewHint": "Web Preview console errors and DOM state",
+      "container": "Container logs",
+      "containerHint": "Recent logs from running containers",
       "terminal": "Terminal output",
       "terminalHint": "Active terminal screen snapshot",
       "terminalActive": "Active terminal",
@@ -600,12 +676,12 @@
     "unpushed_one": "{{count}} commit that is not pushed",
     "unpushed_other": "{{count}} commits that are not pushed",
     "unreadable": "Git could not be read in this worktree, so it is not known whether it holds work.",
-    "keepHint": "Keeping leaves the worktree and its branch on disk. Open it in OxeCode to commit or push, then clean it up from the Worktrees panel.",
+    "keepHint": "Keeping leaves the worktree and its branch on disk. Open it in Code to commit or push, then clean it up from the Worktrees panel.",
     "archiveAndRemove": "Archive and remove worktree",
     "deleteAndRemove": "Delete and remove worktree",
     "archiveAndKeep": "Archive and keep worktree",
     "deleteAndKeep": "Delete and keep worktree",
-    "openInCode": "Open in OxeCode",
+    "openInCode": "Open in Code",
     "discard": "Discard work and remove…",
     "discardTitle": "Discard the work in this worktree?",
     "discardDescription": "Uncommitted changes and new files in the worktree on branch {{branch}} are deleted for good. Commits stay on the branch.",
@@ -694,7 +770,7 @@
     "chooseFolder": "Choose a project folder.",
     "addFailed": "Could not add this project.",
     "addTitle": "Add project",
-    "addDescription": "Choose a folder to make it available to your OxeChat conversations.",
+    "addDescription": "Choose a folder to make it available to your Chat conversations.",
     "adding": "Adding…",
     "add": "Add project",
     "folder": "Project folder",
@@ -702,9 +778,12 @@
     "pickerFailed": "Could not open the folder picker.",
     "choosing": "Choosing…",
     "browse": "Browse",
-    "addHint": "The project will appear in the OxeChat sidebar. You can choose Claude or Codex when creating a conversation."
+    "addHint": "The project will appear in the Chat sidebar. You can choose Claude or Codex when creating a conversation."
   },
   "dockChanges": {
+    "turnScope": "This turn",
+    "sessionScope": "Conversation",
+    "backgroundCount": "{{count}} in background",
     "undoFailed": "Could not undo this change.",
     "label": "Changes not reviewed yet",
     "files_one": "{{count}} file changed",
@@ -798,6 +877,12 @@
     "retryKeep": "Retry without undoing",
     "checking": "Checking usage…",
     "refresh": "Refresh usage",
+    "continueOnAccount": "Continue on another account",
+    "continueOnAccountSingle": "Continue on {{label}}",
+    "continueOnAccountMenuLabel": "Choose an account to continue",
+    "continueOnAccountToastTitle": "Conversation ready on {{label}}",
+    "continueOnAccountToastBody": "Handoff summary is ready — your files on disk remain untouched.",
+    "continueOnAccountFailed": "Could not continue this conversation on the selected account.",
     "minutes": "{{value}}m",
     "hours": "{{value}}h",
     "days": "{{value}}d",
@@ -812,7 +897,7 @@
       "sandbox": "The agent could not run an operation in its sandbox.",
       "network": "The connection to the agent failed or timed out.",
       "configuration": "The agent rejected the configuration or could not start.",
-      "model": "This model is not available for your account. Choose another model in the model picker below the message box, or change the default model in the provider’s own settings."
+      "model": "This model is not available in the current provider session. Check the CLI version and active account, then reopen the model picker."
     },
     "window": {
       "weekly": "Weekly",
@@ -913,7 +998,22 @@
       "container": "Container",
       "other": "Step"
     },
-    "truncated": "Cut"
+    "truncated": "Cut",
+    "thought": "Thought {{duration}}",
+    "holds": {
+      "command_one": "{{count}} command",
+      "command_other": "{{count}} commands",
+      "read_one": "{{count}} read",
+      "read_other": "{{count}} reads",
+      "search_one": "{{count}} search",
+      "search_other": "{{count}} searches",
+      "edit_one": "{{count}} edit",
+      "edit_other": "{{count}} edits",
+      "other_one": "{{count}} other action",
+      "other_other": "{{count}} other actions",
+      "backgroundTask_one": "{{count}} background task",
+      "backgroundTask_other": "{{count}} background tasks"
+    }
   },
   "grid": {
     "resize": "Resize the columns",
@@ -933,7 +1033,7 @@
     "unpin": "Unpin conversation",
     "mcp": "MCP servers",
     "textSize": "Text size",
-    "textSizeValue": "OxeChat text size",
+    "textSizeValue": "Chat text size",
     "smaller": "Smaller text",
     "larger": "Larger text",
     "resetSize": "Reset text size",
@@ -969,6 +1069,17 @@
     "add": "Add to message"
   },
   "live": {
+    "hideBackground": "Hide tracking",
+    "showBackground": "Show background work",
+    "stopRequested": "Stop requested",
+    "stopTasks_one": "Stop 1 task",
+    "stopTasks_other": "Stop {{count}} tasks",
+    "stopTitle_one": "Stop 1 background task?",
+    "stopTitle_other": "Stop {{count}} background tasks?",
+    "stopDescription": "The provider will be asked to interrupt the listed tasks. Changes already made will remain.",
+    "stopFailed_one": "Could not stop this task",
+    "stopFailed_other": "Could not stop {{count}} tasks",
+    "targetsChanged": "The task list changed. Cancel and review the remaining tasks.",
     "runningCommand": "Running command",
     "runningCommandDetail": "Running command: {{detail}}",
     "runningACommand": "Running a command",
@@ -994,6 +1105,10 @@
     "confirmsActive": "Provider confirms execution is active",
     "waitingProviderInput": "Provider is waiting for input",
     "waitingConfirmed": "Waiting for a confirmed provider update",
+    "dispatched": "Request sent",
+    "compacting": "Compacting context",
+    "accepted": "Provider received request",
+    "stepElapsed": "Step elapsed {{time}}",
     "slowTitle": "This step is taking much longer than the same step took earlier in this conversation",
     "slow": " · taking longer than usual",
     "turnTitle": "Total time for this turn, including previous commands and waiting for input",
@@ -1001,6 +1116,9 @@
     "turn": "Turn · {{time}}",
     "stopping": "Stopping…",
     "stopWaiting": "Stop waiting",
+    "stopUnavailable": "Cannot stop this turn. Restart OXESpace to reconnect.",
+    "stopTimeout": "Stop not confirmed. Check the turn and try again.",
+    "runningFor": "Running for {{time}}",
     "mayBeActive": "Execution may still be active.",
     "checking": "Checking provider state…",
     "confirmsActiveFull": "Provider confirms execution is active.",
@@ -1013,7 +1131,8 @@
       "interrupted": "interrupted"
     },
     "seconds": "{{seconds}}s",
-    "minutes": "{{minutes}}m {{seconds}}s"
+    "minutes": "{{minutes}}m {{seconds}}s",
+    "waitingBackgroundNamed": "Waiting for the background task: {{name}}"
   },
   "markdown": {
     "code": "Code",
@@ -1052,6 +1171,21 @@
       "important": "Important",
       "warning": "Warning",
       "caution": "Caution"
+    },
+    "runConfirm": {
+      "title": "Run this command in a terminal?",
+      "description": "It comes from the answer, not from you: read it before it runs. Nothing is sent until you choose.",
+      "where": "Send to",
+      "codeTerminal": "Active Code terminal: {{workspace}} · {{terminal}}",
+      "noCodeTerminal": "Active Code terminal (none open in this folder)",
+      "terminalNumber": "Terminal {{number}}",
+      "threadTerminal": "This conversation's terminal {{number}} (opens if needed)",
+      "run": "Run",
+      "paste": "Paste without running",
+      "pasteHint": "Writes the command in the terminal without Enter; you run it there",
+      "guarded": "This command changes the files that steer agents (instructions, MCP settings or hooks). It is only pasted: read it and run it yourself.",
+      "holdWaiting": "Run is available in {{seconds}} s",
+      "holdReady": "Run is available. Enter does not press it."
     }
   },
   "mcpDiagnose": {
@@ -1079,7 +1213,8 @@
     },
     "needsAuth": {
       "title": "Needs sign-in",
-      "hint": "claude.ai connectors sign in at claude.ai, under Settings › Connectors."
+      "hint": "claude.ai connectors sign in at claude.ai, under Settings › Connectors.",
+      "settingsConnectors": "Settings › Connectors"
     },
     "other": {
       "title": "Disabled or unknown"
@@ -1087,11 +1222,25 @@
     "empty": "The provider reported no MCP servers for this conversation.",
     "group": "{{title}}: {{count}}"
   },
+  "standaloneEmpty": {
+    "heading": "What shall we work on today?",
+    "briefFallback": "Give your agent a task. The conversation is saved here.",
+    "startersLabel": "Suggestions to get started",
+    "starter1": "Plan the next delivery",
+    "starter2": "Summarize today's priorities",
+    "starter3": "Write a draft"
+  },
   "message": {
     "showLess": "Show less",
     "showFull": "Show full message",
     "taskNotice": "Background task {{status}}",
     "taskNoticeSummary": "Background task {{status}}: {{summary}}",
+    "taskState": {
+      "completed": "completed",
+      "failed": "failed",
+      "stopped": "stopped",
+      "finished": "finished"
+    },
     "recovered": "Recovered questions — answer not confirmed",
     "final": "Final response",
     "attachments": "Message attachments",
@@ -1099,10 +1248,13 @@
     "bytes": "{{bytes}} bytes attached",
     "bytesTruncated": "{{bytes}} bytes attached (truncated)",
     "truncated": "truncated",
+    "fromAgent": "From agent {{name}}, not you",
+    "fromDelegation": "Written by OXESpace for a delegated task",
     "brief": "Project brief attached",
     "suggested": "Suggested replies",
     "suggestedHint": "Choose a reply to review before sending",
     "quote": "Quote in reply",
+    "forkFromHere": "Fork from here",
     "copiedLabel": "Message copied",
     "copyFinal": "Copy final response",
     "copyResponse": "Copy response",
@@ -1111,8 +1263,11 @@
     "kilobytes": "{{size}} KB",
     "copyPrompt": "Copy prompt",
     "editPrompt": "Edit prompt",
+    "undoIncomplete": "The checkpoint is incomplete. Editing the message will keep the file changes.",
     "undoTurnChanges": "Undo this turn's changes",
-    "promptEdited": "Edited · resent below"
+    "promptEdited": "Edited · resent below",
+    "authorYou": "You",
+    "authorAgent": "{{agent}}, response"
   },
   "modelPicker": {
     "title": "Choose model",
@@ -1160,7 +1315,10 @@
         "label": "Suggest next steps",
         "prompt": "Suggest the three improvements most worth making here next, with where each would change."
       }
-    }
+    },
+    "modelLabel": "Model",
+    "modelDefault": "Provider default",
+    "modelNoCatalog": "The list of models appears after the first conversation with this agent."
   },
   "outcome": {
     "answered": "Answer sent to agent",
@@ -1183,7 +1341,9 @@
     "requests": "Requests",
     "browser": "Browser",
     "git": "Commit & pull request",
-    "files": "Files",
+    "files": "Editor",
+    "schedules": "Review Queue / Schedules",
+    "integration": "Integration",
     "search": "Find in files",
     "worktrees": "Worktrees",
     "background": "Background activity",
@@ -1266,12 +1426,28 @@
     "generalLabel": "General plan feedback",
     "generalPlaceholder": "Overall note or guidance for revising the plan…",
     "requestChanges": "Request changes",
-    "requestChangesCount": "Request changes ({{count}})"
+    "requestChangesCount": "Request changes ({{count}})",
+    "keepPlanning": "Keep planning",
+    "keepPlanningCount_one": "Keep planning ({{count}} comment)",
+    "keepPlanningCount_other": "Keep planning ({{count}} comments)",
+    "keepPlanningHint": "Sends your comments to the agent and stays in Plan mode",
+    "implement": "Implement",
+    "implementHint": "Approves the plan; the agent asks as the conversation's access says",
+    "implementManual": "Implement (approve each edit)",
+    "implementManualHint": "Approves the plan; each edit and command waits for your approval",
+    "implementAcceptEdits": "Implement and accept edits",
+    "implementAcceptEditsHint": "Approves the plan; file edits in the project are accepted, commands still ask",
+    "implementFullAccess": "Implement (full access)",
+    "implementFullAccessHint": "Approves the plan; with full access the agent runs without asking",
+    "decidedImplement": "Plan approved",
+    "decidedKeepPlanning": "Kept planning",
+    "followedWith_one": "Followed with {{count}} comment",
+    "followedWith_other": "Followed with {{count}} comments"
   },
   "projectSettings": {
     "saveFailed": "Could not save project settings.",
-    "title": "OxeChat project · {{name}}",
-    "description": "These settings apply to this OxeChat project. OxeCode workspace settings are separate.",
+    "title": "Chat project · {{name}}",
+    "description": "Code workspace settings are separate.",
     "directory": "Project directory",
     "unavailable": "This directory is unavailable. Choose its new location to resume work.",
     "relinkMissing": "Relink missing directory",
@@ -1281,7 +1457,7 @@
     "newDirectoryPlaceholder": "Absolute path to the project",
     "relink": "Relink directory",
     "delegation": "Agent delegation",
-    "allow": "Allow agents in this OxeChat project to delegate work",
+    "allow": "Allow agents in this Chat project to delegate work",
     "optIn": "Each destination also needs its own opt-in. Cross-project transfers require a separate authorization.",
     "destination": "Destination directory",
     "destinationPlaceholder": "Absolute path to another local repository",
@@ -1327,8 +1503,26 @@
     "minutes": "{{minutes}}m {{seconds}}s",
     "seconds": "{{seconds}}s"
   },
+  "queryOutput": {
+    "table": "Query results",
+    "preview": "Showing the first {{rows}} rows and {{columns}} columns",
+    "raw": "View original output"
+  },
   "explore": {
-    "summary": "Explored {{files}} files and {{searches}} searches · {{duration}}",
+    "reading": "Reading",
+    "searching": "Searching",
+    "listing": "Listing",
+    "listed": "Listed",
+    "running": "Exploring the project",
+    "listed_one": "Listed {{count}} directory",
+    "listed_other": "Listed {{count}} directories",
+    "summaryBoth": "Explored {{files}} and {{searches}}",
+    "summaryFiles": "Read {{files}}",
+    "summarySearches": "Ran {{searches}}",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "searches_one": "{{count}} search",
+    "searches_other": "{{count}} searches",
     "read": "Read",
     "searched": "Searched",
     "lines": "L{{from}}–{{to}}",
@@ -1398,9 +1592,12 @@
     "resetCommand": "Reset",
     "commandEdited": "Edited",
     "commandEmpty": "Enter a command before approving.",
-    "commandRiskEscalated": "Edited command raised the risk level."
+    "commandRiskEscalated": "Edited command raised the risk level.",
+    "allowThisSession": "Allow in this session",
+    "allowThisSessionHint": "This conversation only, until it ends or the app closes. No project rule is saved."
   },
   "requests": {
+    "jumpTo": "Go to request {{position}}",
     "waitingMany": "{{count}} requests are waiting for your answer",
     "carouselCounter": "{{current}} / {{total}}",
     "previous": "Previous request",
@@ -1419,7 +1616,10 @@
     "hide": "Hide",
     "label": "Pending agent requests",
     "orphaned": "The provider is waiting for input, but its request is unavailable. Refresh the request or stop the turn using the stop button.",
-    "refresh": "Refresh request"
+    "refresh": "Refresh request",
+    "position": "Request {{current}} of {{total}}",
+    "positionLabel": "Pending requests in this conversation",
+    "positionHint": "Alt+↑ and Alt+↓ move between pending requests"
   },
   "resumeData": {
     "firstThousand": "Showing sessions from the first 1,000 tasks. Search the complete history in Delegated Work.",
@@ -1493,6 +1693,15 @@
       "costReported_one": "Reported cost so far: {{cost}} in {{count}} turn.",
       "costReported_other": "Reported cost so far: {{cost}} in {{count}} turns.",
       "capturedAt": "Reported at {{time}}.",
+      "waterfall": "Last turn: {{parts}}",
+      "waterfallPrep": "prep {{time}}",
+      "waterfallConnect": "connect {{time}}",
+      "waterfallDispatch": "to dispatch {{time}}",
+      "waterfallFirstActivity": "to first activity {{time}}",
+      "waterfallFirstText": "to first text {{time}}",
+      "waterfallCompaction": "compaction {{time}}",
+      "waterfallTools": "tools {{time}}",
+      "waterfallTotal": "total {{time}}",
       "empty": "No context report yet",
       "emptyHint": "The agent reports it with its first reply.",
       "compact": "Compact",
@@ -1514,7 +1723,15 @@
       "calls_other": "{{count}} calls",
       "failed_one": "{{count}} failed",
       "failed_other": "{{count}} failed",
-      "none": "No tools used yet."
+      "none": "No tools used yet.",
+      "names": {
+        "fileChange": "File edits",
+        "commandExecution": "Commands",
+        "mcpToolCall": "Integration calls",
+        "contextCompaction": "Context compaction",
+        "webSearch": "Web search",
+        "imageView": "Image views"
+      }
     },
     "outputs": {
       "files": "Changed files",
@@ -1559,6 +1776,10 @@
     "openFailed": "Could not open conversation.",
     "actionsFor": "Actions for {{name}}",
     "openToSide": "Open to the side",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "movedPosition": "{{name}}, position {{position}} of {{total}} in this list",
+    "orderUnsaved": "Couldn’t save the conversation order. It may reset when you reopen the sidebar.",
     "renameMenu": "Rename conversation…",
     "pin": "Pin conversation",
     "unpin": "Unpin conversation",
@@ -1568,9 +1789,9 @@
     "addProject": "Add project",
     "accounts": "Accounts",
     "agentAccounts": "Agent accounts",
-    "region": "OxeChat sidebar",
+    "region": "Chat sidebar",
     "draft": "draft",
-    "width": "OxeChat sidebar width",
+    "width": "Chat sidebar width",
     "conversations": "Conversations",
     "filter": "Filter conversations",
     "filterPlaceholder": "Filter…",
@@ -1583,16 +1804,22 @@
       "working": "Working",
       "emptyNeedsYou": "Nothing needs you right now",
       "emptyWorking": "Nothing is working right now",
-      "showAll": "Show all"
+      "showAll": "Show all",
+      "short": {
+        "all": "All",
+        "needsYou": "Needs you",
+        "working": "Working"
+      }
     },
     "meta": {
       "unconfirmed": "Unconfirmed",
       "readOnly": "Read-only"
     },
     "childConversations": "Child conversations of {{name}}",
-    "projectsRegion": "OxeChat projects",
+    "projectsRegion": "Chat projects",
     "loading": "Loading conversations…",
     "projects": "Projects",
+    "personalSpace": "Agents",
     "compact": "Compact conversation list",
     "comfortableSpacing": "Use comfortable spacing",
     "compactSpacing": "Use compact spacing",
@@ -1601,8 +1828,8 @@
     "newIn": "New conversation in this project",
     "projectActions": "{{name}} project actions",
     "projectSettings": "Project settings",
-    "openInCode": "Open in OxeCode",
-    "openInCodeFailed": "Could not open project in OxeCode.",
+    "openInCode": "Open in Code",
+    "openInCodeFailed": "Could not open project in Code.",
     "removeProjectMenu": "Remove project…",
     "showMore_one": "Show {{count}} more",
     "showMore_other": "Show {{count}} more",
@@ -1621,7 +1848,7 @@
     "removeProject": {
       "title": "Remove this project?",
       "confirm": "Remove project",
-      "description": "Remove “{{name}}” from the OxeChat sidebar? Its conversations, files and OxeCode workspaces remain. Restore this project individually from Removed projects or add its folder again."
+      "description": "Remove “{{name}}” from the Chat sidebar? Its conversations, files and Code workspaces remain. Restore this project individually from Removed projects or add its folder again."
     },
     "restartToDelete": "Restart the updated application to delete conversations.",
     "archivedCount": "Archived · {{count}}",
@@ -1734,6 +1961,17 @@
     "projectsFailed": "Could not load project directories.",
     "catalogFailed": "Could not load conversations."
   },
+  "agentRoster": {
+    "title": "Session agents",
+    "primary": "Primary",
+    "child": "Subagent {{number}}",
+    "summary": "Active subagents: {{active}} of {{total}}",
+    "active": "In progress ({{count}})",
+    "history": "History ({{count}})",
+    "parent": "Parent: {{id}}",
+    "waiting": "Needs input",
+    "idle": "Idle"
+  },
   "subagent": {
     "actions": {
       "spawnAgent": "Started agent",
@@ -1776,7 +2014,26 @@
       "viewDetails": "View details",
       "runningSummary": "Working in background…",
       "noOutput": "No output reported."
-    }
+    },
+    "kind": {
+      "agent": "Background agent",
+      "command": "Background command"
+    },
+    "status": {
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "interrupted": "Stopped",
+      "unknown": "Not confirmed"
+    },
+    "output": "Result",
+    "taskId": "Task ID {{id}}",
+    "groups": {
+      "running": "Running",
+      "finished": "Finished"
+    },
+    "showMoreFinished": "Show {{count}} more",
+    "showLessFinished": "Show fewer"
   },
   "terminal": {
     "tab": "Terminal {{number}}",
@@ -1799,6 +2056,9 @@
     "usageUnavailable": "Usage unavailable",
     "interrupted": "Interrupted",
     "contextCompacted": "Context compacted",
+    "stoppedByYou": "Stopped by you",
+    "continue": "Continue",
+    "continueTitle": "Send \"continue\" to the agent in this conversation",
     "noPublicMessages": "No public messages in this section. Continue loading earlier messages if available."
   },
   "turnReview": {
@@ -1808,8 +2068,6 @@
     "files_one": "{{count}} file",
     "files_other": "{{count}} files",
     "in": " · in {{folder}}",
-    "allTitle": "Show every change on the branch, not only this turn's",
-    "all": "All changes",
     "loading": "Loading this turn’s changes…",
     "notRecorded": "This turn’s changes were not recorded for review, so they cannot be shown as a diff here. It reported these files:",
     "none": "No file changes were recorded for this turn.",
@@ -1819,7 +2077,7 @@
     "deleted": "Deleted",
     "added": "Added",
     "backToBefore": "This file is back to how it was before the turn.",
-    "editedAfter": "This file was edited after the turn, so the turn’s own change can no longer be shown on its own. Use All changes to see the file as it is."
+    "editedAfter": "This file was edited after the turn, so the turn’s own change can no longer be shown on its own. Use Compare branches to review the current file."
   },
   "planOnly": {
     "hint": "In Read only, {{agent}} plans but does not carry the plan out. To run it, change access to Can edit and ask it to go ahead.",
@@ -1830,7 +2088,10 @@
     "doneNoNumbers": "Conversation compacted."
   },
   "turnTiming": {
-    "completedBackground": "Turn finished · {{count}} background pending",
+    "expand": "Show details",
+    "collapse": "Hide details",
+    "recovered": "Recovered failures · {{count}}",
+    "uncertain": "Turn ended",
     "completedWarnings": "Finished with warnings",
     "completed": "Finished",
     "failed": "Failed",
@@ -1874,15 +2135,17 @@
     "connectAgent": "Connect an agent",
     "restartForCommands": "Restart the updated application to use integrated commands.",
     "unsupportedImage": "{{name}} is not a supported image.",
+    "attachFailed": "Couldn't attach the image.",
     "cliOwns": "The native CLI owns this conversation. Recover it before sending a message.",
     "inspectImage": "Please inspect the attached image.",
     "exported": "Conversation exported",
     "importFailed": "Could not import conversation.",
     "loadEarlier": "Load earlier messages",
+    "loadEarlierBatch": "Load earlier messages (up to {{count}} events)",
     "opening": "Opening conversation…",
     "openingBody": "Loading the selected conversation.",
     "welcomeTitle": "Start your first conversation",
-    "welcomeBody": "Describe what you want done. The agent gets its own branch and worktree, and everything it runs, queries or changes stays with the conversation.",
+    "welcomeBody": "Describe what you want done. Work directly in the project folder or enable an isolated worktree, and everything the agent runs, queries or changes stays with the conversation.",
     "newConversation": "New conversation",
     "providerAccounts": "Agent accounts",
     "sendingMessage": "Sending message",
@@ -1890,6 +2153,7 @@
     "kilobytes": "{{size}} KB",
     "sending": "Sending…",
     "latest": "Latest messages",
+    "newActivity": "New activity",
     "latestCount": "Latest messages · {{count}}",
     "signIn": "Sign in to {{provider}}",
     "reconnect": "Reconnect",
@@ -1899,7 +2163,7 @@
     "retryAfter": "You can retry after {{time}}.",
     "recoverBody": "Recover the saved conversation to continue here.",
     "recover": "Recover conversation",
-    "serviceUnavailable": "OxeChat service unavailable. Restart the updated application.",
+    "serviceUnavailable": "Chat service unavailable. Restart the updated application.",
     "dismissError": "Dismiss error",
     "retry": "Retry"
   },
@@ -1954,7 +2218,7 @@
     "cancel": "Cancel run"
   },
   "workbench": {
-    "label": "OxeChat workbench",
+    "label": "Chat workbench",
     "panels": "Workbench panels",
     "select": "Select workbench panel: {{panel}}",
     "restore": "Restore workbench panel",
@@ -1963,6 +2227,9 @@
     "maximizeTitle": "Maximize",
     "close": "Close workbench panel",
     "loadingChanges": "Loading changes…",
+    "compare": {
+      "branches": "Compare branches"
+    },
     "loadingGit": "Loading Git…",
     "loadingFiles": "Loading files…",
     "loadingSearch": "Loading search…",
@@ -1983,7 +2250,10 @@
       "terminal": "Terminal",
       "requests": "Requests",
       "noPlan": "No plan steps recorded in this conversation yet.",
-      "noRequests": "No pending or recent requests in this conversation."
+      "noRequests": "No pending or recent requests in this conversation.",
+      "planCount": "{{name}}, {{done}} of {{total}}",
+      "requestsCount_one": "{{name}}, {{count}} pending",
+      "requestsCount_other": "{{name}}, {{count}} pending"
     }
   },
   "notify": {
@@ -2182,6 +2452,7 @@
     "switched": "On {{branch}}, switched from {{from}}"
   },
   "collision": {
+    "sharedFiles": "Files edited in other conversations ({{count}})",
     "alsoEditedBy": "Also edited by {{title}}",
     "more_one": "and {{count}} more",
     "more_other": "and {{count}} more",
@@ -2194,7 +2465,7 @@
   "terminalTab": {
     "agent": "Agent's",
     "yours": "Yours",
-    "open": "Open in OxeCode",
+    "open": "Open in Code",
     "empty": "No terminals in this conversation's places yet."
   },
   "threadTabs": {
@@ -2273,6 +2544,32 @@
     "merge": {
       "github": "Merge",
       "azure": "Complete"
+    },
+    "assistedMerge": {
+      "title": "Assisted merge",
+      "strategy": "Merge strategy",
+      "merge": "Merge",
+      "squash": "Squash",
+      "rebase": "Rebase",
+      "checksSummary": "CI: {{passed}}/{{total}} passing",
+      "checksFailing": "{{failed}} check(s) failing",
+      "checksPending": "Waiting on CI checks",
+      "confirmTitle": "Confirm {{strategy}} for {{number}}?",
+      "confirmDetail": "This will {{strategy}} {{head}} into {{base}}. Confirm that CI checks and reviews are ready.",
+      "confirmAction": "Confirm {{strategy}}",
+      "dispatched": "{{strategy}} request for {{number}} sent",
+      "prompt": "Perform a {{strategy}} of pull request {{number}} ({{head}} -> {{base}}) via CLI after verifying checks."
+    },
+    "threads": {
+      "title": "Review discussions",
+      "empty": "No active review discussions.",
+      "replyPlaceholder": "Reply inline…",
+      "reply": "Reply",
+      "resolve": "Resolve discussion",
+      "reopen": "Reopen",
+      "resolved": "Resolved",
+      "addNote": "Add review comment",
+      "addNotePlaceholder": "Write a review comment or suggestion for this PR…"
     },
     "description": "Description",
     "summary": {
@@ -2385,8 +2682,8 @@
     "export": "Export",
     "archive": "Archive",
     "delete": "Delete…",
-    "openInCode": "Open in OxeCode",
-    "openWorktreeInCode": "Open the worktree in OxeCode"
+    "openInCode": "Open in Code",
+    "openWorktreeInCode": "Open the worktree in Code"
   },
   "composerModel": {
     "idle": "Ask, or type / for commands",
@@ -2422,6 +2719,7 @@
   },
   "f7": {
     "card": {
+      "inspectCommand": "Inspect full command",
       "needsApproval": "{{agent}} needs your approval",
       "defaultAgent": "Agent",
       "allow": "Allow",
@@ -2459,13 +2757,16 @@
       "previewLabel": "Selected request impact",
       "decidedToday": "Decided today",
       "noDecided": "No approvals decided today.",
-      "activeHeading": "Active across OxeChat & OxeCode · {{count}}",
+      "activeHeading": "Active across Chat & Code · {{count}}",
       "noActive": "No active agents right now.",
       "allClear": "Requests outside an agent's permissions wait here and on your paired phone. Database writes stay on this computer.",
       "heading": "Approvals",
       "subtitle_one": "{{count}} waiting · J and K move · D denies",
       "subtitle_other": "{{count}} waiting · J and K move · D denies",
       "subtitleClear": "0 waiting · All clear",
+      "allowed": "Allowed",
+      "denied": "Denied",
+      "session": "For session",
       "allClearTitle": "All clear",
       "approvalRules": "Approval rules",
       "openTask": "Open the task",
@@ -2600,7 +2901,7 @@
     "pausedNotice": "All schedules are paused. Nothing runs until you turn this off; what was due meanwhile counts as missed.",
     "emptyTitle": "No schedules yet",
     "emptyDetail": "A schedule asks an agent the same thing every day, every few hours, on a cron expression, or on a repository event.",
-    "needProject": "Add a project to OxeChat first: a schedule runs in a project.",
+    "needProject": "Add a project to Chat first: a schedule runs in a project.",
     "off": "Off",
     "done": "Done",
     "stoppedAfterFailures": "Stopped by OXESpace",
@@ -2650,7 +2951,7 @@
       "name": "Give the schedule a name.",
       "prompt": "Write what to ask.",
       "provider": "Choose an agent.",
-      "project": "Choose a project OxeChat still has.",
+      "project": "Choose a project Chat still has.",
       "access": "Choose Read only or Can edit.",
       "time": "Choose a time.",
       "days": "Choose at least one day.",
@@ -2696,9 +2997,87 @@
       "applied": "Changes from {{name}} applied to main checkout",
       "discarded": "Discarded automation worktree for {{name}}",
       "changedFiles": "Changed files",
-      "noDiff": "No file changes were recorded in this run."
+      "noDiff": "No file changes were recorded in this run.",
+      "approve": "Approve & create PR",
+      "evidence": {
+        "label": "Verification evidence",
+        "typecheck": "typecheck",
+        "tests": "tests",
+        "lint": "lint",
+        "passed": "passed",
+        "pending": "not reported",
+        "failed": "failed"
+      },
+      "loadingDiff": "Loading Monaco diff…"
     },
-    "footnote": "Schedules run only while OXESpace is open. They never run with full access or without approvals, and an agent cannot create one."
+    "footnote": "Schedules run only while OXESpace is open. They never run with full access or without approvals, and an agent cannot create one.",
+    "persona": "Agent",
+    "personaDefault": "No agent (default)"
+  },
+  "personas": {
+    "heading": "Agents",
+    "newPersona": "New agent",
+    "editNamed": "Configure {{name}}",
+    "sourcePersonal": "Personal agent",
+    "sourceWorkspace": "Repository agent",
+    "cockpitTitle": "How can {{persona}} help in {{folder}}?",
+    "pillPrefix": "Agent: {{name}}",
+    "noAgent": "Agents",
+    "noneOption": "No agent (direct conversation)",
+    "emptySidebar": "No agents created yet",
+    "briefAndSkills": "Brief & Skills ({{count}})",
+    "briefHeading": "BRIEF.md",
+    "briefEmpty": "No custom instructions configured for this agent.",
+    "skillsHeading": "Active skills",
+    "skillsEmpty": "No linked skills yet.",
+    "editAction": "Configure agent",
+    "groupCustom": "Your agents",
+    "editor": {
+      "newTitle": "New agent",
+      "editTitle": "Configure agent",
+      "description": "Configure identity, BRIEF.md, memory, skills and routines to reuse across Chat.",
+      "identitySection": "Identity",
+      "briefSection": "Instructions (BRIEF.md)",
+      "briefHint": "Injected at the start of every conversation",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Frontend Architect",
+      "providerLabel": "Default engine",
+      "roleLabel": "Role / Focus",
+      "rolePlaceholder": "e.g. UX, performance and component architecture",
+      "briefLabel": "BRIEF.md",
+      "briefPlaceholder": "Describe how this agent should reason, respond, and validate deliverables...",
+      "skillsLabel": "Initial skills",
+      "skillsPlaceholder": "Add a skill (e.g. a11y-audit)",
+      "addSkill": "Add",
+      "removeSkill": "Remove {{skill}}",
+      "mascotLabel": "Use Sergipe mascot",
+      "mascotHint": "Choose a silhouette, accent color and expression to identify this agent.",
+      "mascotToggle": "Enable visual mascot",
+      "mascotEmptyTitle": "Mascot disabled",
+      "mascotEmptyBody": "Turn on the switch above to customize a Sergipe mascot for this agent.",
+      "customizeMascot": "Mascot",
+      "save": "Save changes",
+      "create": "Create agent",
+      "saving": "Saving…",
+      "delete": "Delete agent",
+      "saved": "Agent \"{{name}}\" saved",
+      "deleted": "Agent \"{{name}}\" removed",
+      "saveFallback": "Local bridge unavailable — agent kept for this session only.",
+      "close": "Close",
+      "tabsLabel": "Agent sections",
+      "notesCount_one": "{{count}} note",
+      "notesCount_other": "{{count}} notes",
+      "skillsCount_one": "{{count}} skill",
+      "skillsCount_other": "{{count}} skills",
+      "charsCount": "{{count}} chars",
+      "tabs": {
+        "general": "General",
+        "mascot": "Mascot",
+        "memory": "Memory",
+        "skills": "Skills",
+        "routines": "Routines"
+      }
+    }
   },
   "parallel": {
     "title": "New parallel conversation in {{title}}",
@@ -2709,5 +3088,350 @@
     "region": "Handoff actions",
     "proceedFrom": "Proceed from {{name}}",
     "implementPlan": "Implement in Agent"
+  },
+  "oxeAgents": {
+    "title": "My Agents",
+    "openLabel": "Open My Agents",
+    "newAgent": "New agent",
+    "startChat": "Start conversation",
+    "openConversation": "Open conversation",
+    "noProjectNotice": "Add a project first to start a conversation with this agent.",
+    "sidebar": {
+      "tabsLabel": "Switch between conversations and agents",
+      "conversationsTab": "Conversations",
+      "agentsTab": "Agents",
+      "agentsActiveBadge_one": "{{count}} active agent",
+      "agentsActiveBadge_other": "{{count}} active agents",
+      "filterPlaceholder": "Filter agents…",
+      "filterLabel": "Filter agents",
+      "myAgents": "My Agents",
+      "workspaceAgents": "Workspace",
+      "emptyPersonal": "No personal agents created yet",
+      "refreshPersonal": "Refresh personal agents",
+      "loadFailed": "Could not load personal agents.",
+      "missingPersonal": "Agent conversations are saved, but no personal agents were found. Restore the agent files and refresh this list.",
+      "emptyFiltered": "No matching agents",
+      "scopePersonalShort": "Personal",
+      "scopeActiveShort": "Active project",
+      "manageInStudio": "Manage in Agent Studio",
+      "composerNoAgent": "Agent",
+      "composerNoneOption": "No agent (direct conversation)",
+      "composerSelectLabel": "Select agent"
+    },
+    "status": {
+      "ready": "Ready",
+      "working_one": "{{count}} working",
+      "working_other": "{{count}} working",
+      "needsYou": "Needs you",
+      "done": "Done"
+    },
+    "canvas": {
+      "region": "Agent Studio",
+      "emptyTitle": "Select or create an agent",
+      "emptyDescription": "Configure identity, instructions, scope, memory, skills, and routines in one place.",
+      "conversationsBtn": "Conversations ({{count}})",
+      "backToConfig": "Configuration",
+      "newConversation": "New conversation",
+      "tabsLabel": "Agent sections",
+      "tabIdentity": "Identity & Brief",
+      "tabExecution": "Execution & Scope",
+      "tabMemory": "Memory",
+      "tabSkills": "Skills",
+      "tabRoutines": "Routines",
+      "conversationsTitle": "{{name}}'s conversations",
+      "conversationsEmpty": "No conversations started with this agent yet.",
+      "createTitle": "New agent",
+      "createSubtitle": "Create a personal agent in ~/.oxespace/agents with identity, engine, scope, and instructions.",
+      "createSubmit": "Create agent"
+    },
+    "identity": {
+      "nameLabel": "Name",
+      "namePlaceholder": "Agent name",
+      "roleLabel": "Role / Specialty",
+      "rolePlaceholder": "e.g. Design Engineer, Architecture Reviewer, Researcher",
+      "mascotLabel": "Sergipe mascot",
+      "changeFace": "Change mascot",
+      "briefLabel": "Brief (Routine and personality)",
+      "briefHint": "Saved to BRIEF.md in the agent folder and applied at the start of every conversation.",
+      "briefPlaceholder": "Describe the daily routine, tone, priorities, and guardrails for this agent…",
+      "homePathLabel": "Agent folder",
+      "homePathHint": "Dedicated space for this agent's conversations, memory, and skills.",
+      "deleteAgent": "Delete agent",
+      "deleteTitle": "Delete \"{{name}}\"?",
+      "deleteDescription": "The folder ~/.oxespace/agents/{{slug}}, memory notes, and skills will be permanently removed.",
+      "revert": "Revert",
+      "save": "Save",
+      "saveChanges": "Save changes",
+      "saved": "Saved",
+      "shortcutsLabel": "Agent shortcuts"
+    },
+    "execution": {
+      "engineCard": "Engine & Model",
+      "engineLabel": "AI Engine",
+      "accountLabel": "Account (optional)",
+      "accountDefault": "Default engine account",
+      "modelLabel": "Model (optional)",
+      "modelDefault": "Engine default",
+      "modelPlaceholder": "e.g. claude-sonnet-4-5",
+      "scopeCard": "Workspace Scope",
+      "scopeActiveTitle": "Active project",
+      "scopeActiveDesc": "Uses the open Chat project when starting a conversation.",
+      "scopeFixedTitle": "Fixed project",
+      "scopeFixedDesc": "Always starts in a specific repository or folder.",
+      "scopePersonalTitle": "Personal space (~/.oxespace/agents)",
+      "scopePersonalDesc": "Dedicated folder outside repositories for routines and notes.",
+      "fixedProjectLabel": "Default project",
+      "fixedProjectPlaceholder": "Select a project…",
+      "autonomyCard": "Autonomy & Policy",
+      "modeLabel": "Execution mode",
+      "modeAgent": "Agent",
+      "modePlan": "Plan",
+      "modeAsk": "Ask",
+      "modeAgentHint": "Runs tools and edits following approval policy.",
+      "modePlanHint": "Focuses on analysis and structured planning before any change.",
+      "modeAskHint": "Read-only — answers questions without editing files.",
+      "policySummaryTitle": "Active policy (read-only)",
+      "policyNoRules": "No additional restrictions in policy.json.",
+      "policyRulesCount_one": "{{count}} rule in policy.json",
+      "policyRulesCount_other": "{{count}} rules in policy.json",
+      "policyDeniedCount_one": "{{count}} deny",
+      "policyDeniedCount_other": "{{count}} denies",
+      "openPolicySettings": "Open policy in Settings",
+      "capabilitiesCard": "Memory & Capabilities Summary",
+      "memoryUsage": "Memory used",
+      "activeSkillsCount_one": "{{count}} active skill",
+      "activeSkillsCount_other": "{{count}} active skills",
+      "routinesSummaryNone": "No scheduled routines",
+      "routinesSummaryNext": "Next: {{name}}",
+      "routinesSummaryCount_one": "{{count}} routine",
+      "routinesSummaryCount_other": "{{count}} routines"
+    },
+    "workspace": {
+      "badgeReadOnly": "Read-only",
+      "sourceLabel": "Source file",
+      "instructionsLabel": "Instructions",
+      "instructionsEmpty": "No instructions defined in this file.",
+      "handoffsLabel": "Declarative handoffs",
+      "openInCode": "Open file in Code"
+    },
+    "config": {
+      "tabsLabel": "Agent settings",
+      "tabSettings": "Settings"
+    },
+    "memory": {
+      "sectionsLabel": "Memory sections",
+      "notesTab": "Notes ({{count}})",
+      "aboutTab": "About you",
+      "budgetLabel": "{{used}} of {{max}}",
+      "budgetAria": "Memory budget",
+      "markdownToggle": "Markdown",
+      "emptyTitle": "No saved notes yet",
+      "emptyBody": "Add reminders, preferences, or recurring context for this agent.",
+      "removeNote": "Remove note {{index}}",
+      "newNoteLabel": "New memory note",
+      "newNotePlaceholder": "Something this agent should remember…",
+      "addNote": "Add note",
+      "aboutHint": "Personal preferences, timezone, writing style, or standing context.",
+      "aboutPlaceholder": "Tell the agent how you like to work…",
+      "savedInAbout": "Saved to memory/about-you.md",
+      "rawHint": "Direct editing of memory Markdown files.",
+      "saveMemory": "Save memory"
+    },
+    "skills": {
+      "hint": "Skills live in the agent folder and are loaded at the start of every conversation.",
+      "newSkill": "New skill",
+      "editSkill": "Edit skill",
+      "nameLabel": "Skill name",
+      "namePlaceholder": "e.g. Morning summary",
+      "descLabel": "Description",
+      "descPlaceholder": "When and how this skill should be applied",
+      "bodyLabel": "Instructions (SKILL.md)",
+      "bodyPlaceholder": "Steps, expected format, or checklist…",
+      "saveSkill": "Save skill",
+      "emptyTitle": "No skills added yet",
+      "emptyBody": "Create reusable procedures in SKILL.md to standardize your routines.",
+      "paused": "Paused",
+      "editAria": "Edit skill {{name}}",
+      "removeAria": "Remove skill {{name}}"
+    },
+    "routines": {
+      "hint": "Put this agent on an automatic routine. It runs on schedule and you review the result.",
+      "newRoutine": "New routine",
+      "editRoutine": "Edit routine",
+      "nameLabel": "Routine name",
+      "namePlaceholder": "e.g. Morning summary",
+      "frequencyLabel": "Frequency",
+      "freqDaily": "Daily",
+      "freqWeekdays": "Weekdays",
+      "freqWeekly": "Weekly",
+      "freqEvery6h": "Every 6h",
+      "timeLabel": "Time",
+      "timeError": "Use HH:MM format (e.g. 09:00).",
+      "promptLabel": "Routine instruction",
+      "promptPlaceholder": "What the agent should do on each run…",
+      "saveRoutine": "Save routine",
+      "emptyTitle": "No automatic routines",
+      "emptyAvailable": "Schedule recurring tasks for this agent to run at a set time.",
+      "emptyUnavailable": "The routine scheduler is unavailable in this environment.",
+      "active": "Active",
+      "paused": "Paused",
+      "pauseAria": "Pause routine {{name}}",
+      "activateAria": "Enable routine {{name}}",
+      "runNowAria": "Run now {{name}}",
+      "editAria": "Edit routine {{name}}",
+      "removeAria": "Remove routine {{name}}",
+      "runFeedback": "Routine \"{{name}}\" started now.",
+      "saveError": "Could not save the routine.",
+      "toggleError": "Could not update routine status.",
+      "runError": "Could not run the routine now.",
+      "removeError": "Could not remove the routine.",
+      "ruleDaily": "Every day at {{time}}",
+      "ruleWeekdays": "Mon–Fri at {{time}}",
+      "ruleWeekly": "Weekly ({{day}}) at {{time}}",
+      "ruleDays": "{{days}} at {{time}}",
+      "ruleHours": "Every {{every}}h",
+      "ruleOnce": "One-time run",
+      "ruleCron": "Cron: {{expression}}",
+      "ruleEvent": "Event: {{eventType}}",
+      "days": {
+        "0": "Sun",
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat"
+      },
+      "refusal": {
+        "name": "Enter a valid routine name.",
+        "prompt": "Enter the instruction the agent should run.",
+        "time": "Enter a valid time in HH:MM format (e.g. 09:00).",
+        "days": "Select at least one day for the routine.",
+        "every": "Invalid hour interval.",
+        "project": "Could not link this agent's folder to the routine.",
+        "provider": "This agent's AI engine is not supported for routines.",
+        "default": "Could not complete the routine action."
+      }
+    }
+  },
+  "minimap": {
+    "navLabel": "Turn navigation",
+    "jumpTo": "Jump to turn {{turn}}: {{label}}"
+  },
+  "backup": {
+    "title": "Backup models",
+    "hint": "If the provider refuses a message before any work starts (a limit or an outage), it runs again on the first free backup. A turn that already did work is never run twice.",
+    "none": "No backups. A refused message fails as before.",
+    "provider": "Backup provider",
+    "model": "Backup model",
+    "providerDefault": "Provider's default model",
+    "add": "Add backup",
+    "remove": "Remove {{model}}",
+    "up": "Move up",
+    "down": "Move down",
+    "failed": "Could not save the backup models.",
+    "using": "On backup {{model}}",
+    "usingUntil": "On backup {{model}} · back at {{time}}",
+    "chipTitle": "This conversation moved off {{original}} after a refused message."
+  },
+  "channels": {
+    "retry": "Reload channels",
+    "setup": "After creating the channel, add agents and use @name to choose who replies.",
+    "listAgents": "Agents",
+    "firstMember": "Add the first agent to start chatting.",
+    "name": "Channel name",
+    "createChannel": "Create channel",
+    "mention": "Message @{{name}}",
+    "fullWarning": "Full access allows changes without asking for confirmation.",
+
+    "title": "Channels (beta)",
+    "description": "Rooms where you and several agents work together in this project. Each member keeps its own provider and model.",
+    "needProject": "Open a conversation in a project first.",
+    "list": "Channels",
+    "newName": "New channel",
+    "create": "Create",
+    "empty": "No channels yet",
+    "emptyHint": "Create a channel, add members (for example Claude and Codex) and write @Name to pick who answers.",
+    "failed": "Channels could not do that.",
+    "you": "You",
+    "history": "Channel history",
+    "working": "Members working",
+    "taskRunning": "@{{member}} is working",
+    "taskQueued": "@{{member}} is waiting for a free slot",
+    "cancel": "Cancel task",
+    "cancelled": "You cancelled the task of @{{member}}.",
+    "interruptedByClose": "Stopped when OXESpace closed. Send the message again to retry.",
+    "assigned": "Assigned to {{member}}",
+    "transferred": "@{{from}} handed the task to {{member}}.",
+    "failedBadge": "Failed",
+    "message": "Message",
+    "messageHint": "Start with @Name or @everyone to pick members; otherwise the lead answers. Ctrl+Enter sends.",
+    "send": "Send",
+    "members_one": "{{count}} member",
+    "members_other": "{{count}} members",
+    "lead": "Lead",
+    "leadLabel": "Lead (answers messages with no @Name)",
+    "noLead": "No lead",
+    "removeMember": "Remove @{{member}}",
+    "memberName": "Name (used after @)",
+    "provider": "Provider",
+    "model": "Model",
+    "modelDefault": "Provider default",
+    "addMember": "Add member",
+    "noChannelsInProject": "No channels in this project.",
+    "channelAccess": "Channel access",
+    "access": "Access",
+    "accessDefault": "Channel default",
+    "accessReadOnly": "Read-only",
+    "accessAsk": "Ask first",
+    "accessFull": "Full access",
+    "accessReadOnlyOption": "Read-only",
+    "accessAskOption": "Ask before writing",
+    "accessFullOption": "Full access",
+    "deleteChannelNamed": "Delete channel #{{name}}",
+    "deleteChannel": "Delete channel",
+    "deleteChannelConfirmTitle": "Delete channel #{{name}}?",
+    "deleteChannelConfirmDescription": "All messages and tasks in this channel will be permanently deleted.",
+    "noMessagesYet": "No messages yet",
+    "noMessagesHint": "Write a message below or mention @Name to call on a specific member.",
+    "note": {
+      "channelLeadRequired": "Nobody was picked: write @Name or choose a lead.",
+      "autoAssignLimit": "The members handed this on too many times; the rest waits for you.",
+      "replyLimit": "The members went back and forth too often; the rest waits for you.",
+      "unknownMember": "No member has that name.",
+      "noMembers": "Add a member before sending.",
+      "routerIdle": "The router read the message and found nothing for a member to do.",
+      "routerFallback": "The router's answer could not be read, so the lead takes the message.",
+      "delegationLimit": "Delegations and channel work reached their limit of active tasks; this task starts when one ends."
+    }
+  },
+  "media": {
+    "openItem": "Open {{name}}",
+    "outsideScope": "Outside allowed scope",
+    "fileNotFound": "File not found on disk",
+    "importTemporary": "Select and save a copy in this chat",
+    "importFailed": "Import failed. Select the original image",
+    "videoFailed": "Video preview unavailable",
+    "previewReadyWhenActive": "Preview ready when media service is active",
+    "close": "Close",
+    "next": "Next",
+    "openExternal": "Open external",
+    "moreItems": "{{count}} more media items",
+    "openGallery": "Open gallery ({{count}} items)",
+    "openItemPosition": "Open {{name}} ({{position}} of {{total}})"
+  },
+  "archived": {
+    "empty": "No archived conversations",
+    "deleteNamed": "Permanently delete {{title}}",
+    "deletePermanently": "Delete permanently",
+    "clearAllDescription": "This will permanently delete all {{count}} archived conversations. Active conversations are untouched.",
+    "deleteAll": "Delete all"
+  },
+  "markdownTable": {
+    "close": "Close table"
+  },
+  "studio": {
+    "openNamed": "Open {{name}} in Studio",
+    "openAgentStudio": "Open in Agent Studio"
   }
 }

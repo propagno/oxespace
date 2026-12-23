@@ -2,6 +2,22 @@ import { describe, expect, test } from 'vitest'
 import { DEFAULT_RING_CAPACITY_BYTES, PtyRingBuffer } from '../../electron/main/services/pty-ring-buffer'
 
 describe('PtyRingBuffer', () => {
+  test('keeps deltas intact across compactions, split surrogates and a reset', () => {
+    const ring = new PtyRingBuffer(512)
+    for (let i = 0; i < 4096; i++) ring.push(String(i % 10))
+    const cursor = ring.seq
+    ring.push('x\ud83d')
+    ring.push('\ude80')
+    ring.push('yz')
+    expect(ring.snapshot()).toHaveLength(512)
+    expect(ring.since(cursor + 2)).toEqual({ data: '🚀yz', truncated: false })
+    expect(ring.since(cursor + 3).data).toBe('yz')
+    expect(ring.since(cursor - 5).data).toBe('12345x🚀yz')
+    ring.clear()
+    ring.push('again')
+    expect(ring.since(cursor)).toEqual({ data: 'again', truncated: true })
+  })
+
   test('retains output and reports a monotonic cursor', () => {
     const ring = new PtyRingBuffer(1024)
     ring.push('hello ')

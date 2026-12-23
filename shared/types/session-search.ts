@@ -6,6 +6,8 @@ export interface SessionSearchInput {
   cwd?: string
   agent?: SessionSearchAgent
   limit?: number
+  /** Client consumes partial results and refreshes while indexing. */
+  progressive?: boolean
 }
 
 export interface SessionSearchHit {

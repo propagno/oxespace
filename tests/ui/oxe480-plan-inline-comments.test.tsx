@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ThreadRequest } from '../../shared/types/thread'
 import { ThreadRequestCard } from '../../src/components/Threads/ThreadRequestCard'
+import { KEEP_PLANNING_REASON } from '../../src/components/Threads/ThreadPlanDecision'
 import {
   extractPlanText,
   formatPlanReviewFeedback,
@@ -196,7 +197,8 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
     const planRegion = screen.getByTestId('request-plan')
     const sections = planRegion.querySelectorAll<HTMLElement>('[data-ui="plan-section"]')
     expect(sections.length).toBe(8)
-    expect(screen.queryByRole('button', { name: /Request changes/i })).toBeNull()
+    // OXE-530: Keep planning replaces Deny and Request changes; with no comment it carries no count.
+    expect(screen.getByRole('button', { name: 'Keep planning' })).toBeVisible()
     expect(planRegion.querySelector('[data-ui="plan-comment-count"]')).toBeNull()
 
     // Open comment composer on section 3 ("1. Extract session serializer into `authSession.ts`")
@@ -211,7 +213,7 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save comment' }))
     expect(planRegion.querySelector('[data-ui="plan-comment-count"]')?.textContent).toBe('1 comment')
     expect(within(sections[3]).getByText('Use 12-byte nonce and keep step 1 pure')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Request changes (1)' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Keep planning (1 comment)' })).toBeVisible()
 
     // Edit the attached comment
     await userEvent.click(within(sections[3]).getByRole('button', { name: 'Edit comment' }))
@@ -227,23 +229,23 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
     await userEvent.type(screen.getByTestId('plan-comment-input'), 'Reject null bytes too')
     await userEvent.click(screen.getByRole('button', { name: 'Save comment' }))
     expect(planRegion.querySelector('[data-ui="plan-comment-count"]')?.textContent).toBe('2 comments')
-    expect(screen.getByRole('button', { name: 'Request changes (2)' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Keep planning (2 comments)' })).toBeVisible()
 
     // Check pt-BR localization
     await act(async () => { await changeLanguage('pt-BR') })
     expect(planRegion.querySelector('[data-ui="plan-comment-count"]')?.textContent).toBe('2 comentários')
-    expect(screen.getByRole('button', { name: 'Pedir alterações (2)' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Continuar planejando (2 comentários)' })).toBeVisible()
     await act(async () => { await changeLanguage('en') })
 
     // Delete the second comment -> count drops cleanly back to 1
     await userEvent.click(within(sections[4]).getByRole('button', { name: 'Delete comment' }))
     expect(planRegion.querySelector('[data-ui="plan-comment-count"]')?.textContent).toBe('1 comment')
-    expect(screen.getByRole('button', { name: 'Request changes (1)' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Keep planning (1 comment)' })).toBeVisible()
 
-    // Delete the remaining comment -> Request changes disappears cleanly
+    // Delete the remaining comment -> Keep planning loses its count
     await userEvent.click(within(sections[3]).getByRole('button', { name: 'Delete comment' }))
     expect(planRegion.querySelector('[data-ui="plan-comment-count"]')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Request changes/i })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Keep planning' })).toBeVisible()
   })
 
   it('submits Request changes (N) with all structured section excerpts, comments, and optional general note via decline reason', async () => {
@@ -276,11 +278,12 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
     await userEvent.type(general, 'Do not modify legacy store 12')
     expect(onRespond).not.toHaveBeenCalled()
 
-    // Verify Deny safety ordering remains first in footer
+    // The decline (Keep planning, key 1) stays first in the footer
     const footerButtons = [...document.querySelectorAll('footer button')].map(btn => btn.textContent?.trim() ?? '')
-    expect(footerButtons[0]).toMatch(/^Deny/)
+    expect(footerButtons[0]).toMatch(/^Keep planning/)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Request changes (2)' }))
+    // Two section comments and the general note
+    await userEvent.click(screen.getByRole('button', { name: 'Keep planning (3 comments)' }))
     expect(onRespond).toHaveBeenCalledTimes(1)
     expect(onRespond).toHaveBeenCalledWith({
       decision: 'decline',
@@ -306,9 +309,8 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
       />
     )
 
-    // Without comments: plain Approve and Deny work identically and Request changes is absent
-    expect(screen.queryByRole('button', { name: /Request changes/i })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    // Without comments and without modes from main (an older request): Implement is a plain approval
+    await userEvent.click(screen.getByRole('button', { name: 'Implement' }))
     expect(onRespond).toHaveBeenCalledWith({ decision: 'accept' })
     unmount()
 
@@ -323,8 +325,8 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
         onRespond={onRespondDeny}
       />
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
-    expect(onRespondDeny).toHaveBeenCalledWith({ decision: 'decline' })
+    await userEvent.click(screen.getByRole('button', { name: 'Keep planning' }))
+    expect(onRespondDeny).toHaveBeenCalledWith({ decision: 'decline', reason: KEEP_PLANNING_REASON })
     second.unmount()
 
     // Plain card with general feedback only -> Request changes (no count) submits structured reason
@@ -340,7 +342,7 @@ describe('OXE-480 · ThreadPlanReview inside ThreadRequestCard', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Add general feedback' }))
     await userEvent.type(screen.getByTestId('plan-general-feedback'), 'Add rollback instructions')
-    await userEvent.click(screen.getByRole('button', { name: 'Request changes' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Keep planning (1 comment)' }))
     expect(onRespondFeedback).toHaveBeenCalledWith({
       decision: 'decline',
       reason: 'Plan review feedback:\nAdd rollback instructions'

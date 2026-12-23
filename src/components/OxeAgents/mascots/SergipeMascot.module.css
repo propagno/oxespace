@@ -1,0 +1,97 @@
+.root {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  line-height: 0;
+  user-select: none;
+}
+
+.svg {
+  display: block;
+  overflow: visible;
+}
+
+.body {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
+}
+
+/* Calm at rest: no slow persistent idle loops (vestibular & focus restraint). Motion activates only during live work. */
+.root[data-state='idle'] .body,
+.root[data-state='idle'] .eyes {
+  animation: none;
+}
+
+.root[data-state='thinking'] .body {
+  --cactus-sway: 3deg;
+  animation: global(oxe-cactus-wave) calc(var(--duration-pulse) * 1.6) var(--ease-in-out) infinite;
+}
+
+.root[data-state='thinking'] .eyes {
+  transform: translate(1.5px, -1.2px);
+}
+
+.root[data-state='working'] .body {
+  --cactus-sway: 5deg;
+  animation: global(oxe-cactus-wave) var(--duration-pulse) var(--ease-in-out) infinite;
+}
+
+.root[data-state='working'] .eyes {
+  --pulse-opacity: 0.9;
+  --pulse-scale: 1.04;
+  animation: global(oxe-pulse) var(--duration-blink) var(--ease-in-out) infinite;
+}
+
+.root[data-state='needs-you'] .eyes {
+  transform: scale(1.12);
+}
+
+.root[data-state='done'] .body {
+  transform: scale(1.03);
+}
+
+.root[data-winking='true'] .body {
+  transform: scale(1.04) translateY(-0.5px);
+}
+
+.thinkingDots circle {
+  opacity: 0.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  --pulse-opacity: 0.92;
+  --pulse-scale: 1.08;
+  animation: global(oxe-pulse) var(--duration-pulse) var(--ease-in-out) infinite;
+}
+.thinkingDots circle:nth-child(2) {
+  animation-delay: var(--duration-base);
+}
+.thinkingDots circle:nth-child(3) {
+  animation-delay: calc(var(--duration-base) * 2);
+}
+
+.needsDot {
+  fill: var(--brand-sun);
+  stroke: var(--surface-base);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  --pulse-opacity: 0.68;
+  --pulse-scale: 1.14;
+  animation: global(oxe-pulse) var(--duration-pulse) var(--ease-in-out) infinite;
+}
+
+:global(:root[data-motion='reduce']) .body,
+:global(:root[data-motion='reduce']) .eyes,
+:global(:root[data-motion='reduce']) .needsDot,
+:global(:root[data-motion='reduce']) .thinkingDots circle {
+  animation: none;
+  transition: none;
+}

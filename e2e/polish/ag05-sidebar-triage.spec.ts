@@ -139,15 +139,17 @@ test('AG-05 in the app: collapsed project shows needs-you signal and status chip
     await askForCommand(page, agent.bin, waiting.id, 'npm run clean', true)
     await expect(group.locator('[data-ui="status-signal"][data-state="needs-you"]'), 'the collapsed project says someone needs you').toHaveCount(1, { timeout: 90_000 })
 
-    // "/" goes to the filter; the Needs you chip lists only the waiting conversation.
+    // "/" goes to the filter; the Needs you state selector lists only the waiting conversation.
     await page.locator('.thread-navigation').click({ position: { x: 20, y: 300 } }).catch(() => undefined)
     await page.keyboard.press('/')
     const filter = page.getByRole('searchbox', { name: cat('thread', 'sidebar.filter') })
     await expect(filter).toBeFocused()
     const chips = page.locator('[data-ui="thread-state-chips"]')
     await expect(chips).toBeVisible()
-    await chips.getByRole('button', { name: cat('thread', 'status.attention') }).click()
-    await expect(chips.getByRole('button', { name: cat('thread', 'status.attention') })).toHaveAttribute('aria-pressed', 'true')
+    const stateFilter = page.getByRole('radiogroup', { name: cat('thread', 'sidebar.stateFilter.label') })
+    const needsYou = stateFilter.getByRole('radio', { name: new RegExp(`^${cat('thread', 'sidebar.stateFilter.needsYou')}\\b`) })
+    await needsYou.click()
+    await expect(needsYou).toHaveAttribute('aria-checked', 'true')
     await expect(page.locator(`[data-thread-row="${waiting.id}"]`)).toHaveCount(1)
     await expect(page.locator(`[data-thread-row="${calm.id}"]`)).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('ag05-sidebar-triage.png') })

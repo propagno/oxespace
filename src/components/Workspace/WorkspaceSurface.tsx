@@ -1,18 +1,21 @@
 import { Suspense, memo, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
-import { Activity, Bot, MoreHorizontal, Network, PanelBottom, PanelRight, PanelsTopLeft, PlugZap, Plus, type LucideIcon } from 'lucide-react'
+import { Activity, MoreHorizontal, Network, PanelBottom, PanelRight, PlugZap, Plus, X, type LucideIcon } from 'lucide-react'
 import { Button, IconButton, Menu, Tabs } from '../../ui'
 import { WorkbenchPanelMenu, WorkbenchPanelToggle, type WorkbenchPanelItem } from '../Workbench/WorkbenchPanelMenu'
-import { CODE_BAR_PANELS, WORKBENCH_PANELS, panelTitle } from '../Workbench/panelCatalog'
+import { CODE_BAR_PANELS, CODE_NICHE_PANELS, WORKBENCH_PANELS, panelTitle } from '../Workbench/panelCatalog'
+import { useWorkspaceToolSuggestions } from './useWorkspaceToolSuggestions'
 import { clampDockWidth, MAX_DOCK_WIDTH_PX, MIN_DOCK_WIDTH_PX } from '../Workbench/dockWidth'
 import type { AgentProfile } from '../../../shared/types/agent'
 import type { UpdateWorkspaceBackgroundStateInput, UpdateWorkspaceGitHubStateInput, UpdateWorkspaceReviewStateInput, UpdateWorkspaceWorktreeStateInput, Workspace } from '../../../shared/types/workspace'
 import { useKeybindings } from '../../keyboard/keybindings'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { WorkspaceGrid } from '../Grid/WorkspaceGrid'
+import { WorkspacePreviewLifetime } from './WorkspacePreviewLifetime'
 import { WorkspaceSplitGrid } from '../Grid/WorkspaceSplitGrid'
 import { usePaneLayoutStore } from '../../store/pane-layout.store'
 import { useUIStore } from '../../store/ui.store'
+import { useLayoutFocusGuard } from '../../keyboard/focusAfterLayout'
 import { useTerminalStore } from '../../store/terminal.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { resolveWorkspaceScope } from '../../utils/workspaceScope'
@@ -40,7 +43,6 @@ const WorkspaceSearchPanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.search, (m) => m.Wo
 const WorkspaceHttpCallsPanel = lazyFrom(WORKSPACE_HTTP_CALLS_PANEL_CHUNK, (m) => m.WorkspaceHttpCallsPanel)
 const WorkspaceAndroidPanel = lazyFrom(WORKSPACE_ANDROID_PANEL_CHUNK, (m) => m.WorkspaceAndroidPanel)
 const WorkspaceContainersPanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.containers, (m) => m.WorkspaceContainersPanel)
-const WorkspaceWebPreviewPanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.webPreview, (m) => m.WorkspaceWebPreviewPanel)
 const WorkspaceWorktreePanel = lazyFrom(WORKSPACE_PANEL_CHUNKS.worktree, (m) => m.WorkspaceWorktreePanel)
 
 // Warm common panel chunks just after first paint. The earlier idle-only strategy
@@ -88,6 +90,7 @@ import { preloadMcpPanel } from '../MCP/McpHost'
 const tc = i18n.getFixedT(null, 'code')
 
 interface WorkspaceSurfaceProps {
+  previewOnly?: boolean
   workspace: Workspace
   isActive?: boolean
   agentProfiles?: AgentProfile[]
@@ -130,13 +133,28 @@ const DEFAULT_BACKGROUND_WIDTH = 36
 const DEFAULT_WORKTREE_WIDTH = 36
 const INNER_MIN_SIZE = 10
 
+/** Concise stacked-dock tab labels so 4+ open panels stay legible and always reserve visible room for their close button. */
+export function compactSideTabLabel(panelId: string, fullLabel: string, language = i18n.language): string {
+  const lng = (language ?? '').toLowerCase().startsWith('pt') ? 'pt-BR' : 'en'
+  switch (panelId) {
+    case 'github': return 'Git'
+    case 'background': return i18n.t('panels.compact.background', { ns: 'code', lng })
+    case 'search': return i18n.t('panels.compact.search', { ns: 'code', lng })
+    case 'http-calls': return 'HTTP'
+    case 'android': return 'Android'
+    default: return fullLabel
+  }
+}
+
 interface SidePanelEntry {
   id: string
   defaultSize: number
+  onClose: () => void
   content: ReactElement
 }
 
 function WorkspaceSurfaceComponent({
+  previewSlot, webPreviewExpanded,
   isActive = true,
   maximizedPaneId,
   onClosePane,
@@ -164,9 +182,9 @@ function WorkspaceSurfaceComponent({
   workspace,
   workspaces,
   onSelectWorkspace
-}: WorkspaceSurfaceProps): ReactElement {
+}: WorkspaceSurfaceProps & { previewSlot: ReactElement; webPreviewExpanded: boolean }): ReactElement {
   // Subscribes to the interface language: the memoised surface re-renders when it changes.
-  useTranslation('code')
+  const { i18n: activeI18n } = useTranslation('code')
 
   const lastPersistedWidth = useRef(workspace.editorWidthPercent ?? DEFAULT_EDITOR_WIDTH)
   const lastPersistedReviewWidth = useRef(workspace.reviewPanelWidthPercent ?? DEFAULT_REVIEW_WIDTH)
@@ -177,6 +195,37 @@ function WorkspaceSurfaceComponent({
   // Outer "sides" panel — tracks actual rendered size for inner % ↔ total % conversion
   const outerSidePanelRef = useRef<ImperativePanelHandle>(null)
   const outerSideSizeRef = useRef(0)
+  const surfaceContentRef = useRef<HTMLDivElement>(null)
+  const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280))
+  const [measuredSurfaceWidth, setMeasuredSurfaceWidth] = useState<number>(0)
+
+  useEffect(() => {
+    const updateViewport = (): void => {
+      if (typeof window !== 'undefined' && window.innerWidth > 0) setViewportWidth(window.innerWidth)
+    }
+    updateViewport()
+    if (typeof window !== 'undefined') window.addEventListener('resize', updateViewport)
+    const node = surfaceContentRef.current
+    if (!node || typeof ResizeObserver === 'undefined') {
+      return () => { if (typeof window !== 'undefined') window.removeEventListener('resize', updateViewport) }
+    }
+    const readWidth = (): void => {
+      const next = Math.round(node.getBoundingClientRect().width)
+      if (next > 0) setMeasuredSurfaceWidth(prev => (prev === next ? prev : next))
+    }
+    readWidth()
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect?.width ?? node.getBoundingClientRect().width)
+      if (width > 0) setMeasuredSurfaceWidth(prev => (prev === width ? prev : width))
+    })
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+      if (typeof window !== 'undefined') window.removeEventListener('resize', updateViewport)
+    }
+  }, [])
+
+  const { suggestedNicheTools, reviewPendingCount } = useWorkspaceToolSuggestions(workspace.id, workspace.rootPath, isActive)
 
   const editorVisible = workspace.editorVisible === true
   const editorExpanded = workspace.editorExpanded === true
@@ -209,6 +258,9 @@ function WorkspaceSurfaceComponent({
   // one counter (the same N the panel reads), without opening the panel. OxeChat's count is its own (OXC-4).
   const changedFiles = useChangedFilesCount(panelScope.rootPath)
   const sideChatPane = workspace.panes.find(pane => pane.id === activePaneId) ?? workspace.panes[0] ?? null
+  // OXE-568: a maximize or restore, Find in files closing, or a split that took the focus away gives it to the active pane.
+  const isSearchPanelOpen = useUIStore((s) => s.isSearchPanelOpen)
+  useLayoutFocusGuard(sideChatPane?.id ?? null, `${maximizedPaneId ?? ''}|${isSearchPanelOpen}|${workspace.panes.length}`)
   const [openSideChats, setOpenSideChats] = useState<Record<string, true>>({})
   const codeSideChatOpen = Boolean(sideChatPane && openSideChats[sideChatPane.id])
   useKeybindings({
@@ -228,7 +280,6 @@ function WorkspaceSurfaceComponent({
   const worktreeVisible = workspace.worktreePanelVisible === true
   const worktreeExpanded = workspace.worktreePanelExpanded === true
   const worktreeWidth = worktreeExpanded ? 70 : workspace.worktreePanelWidthPercent ?? DEFAULT_WORKTREE_WIDTH
-  const [webPreviewExpanded, setWebPreviewExpanded] = useState(false)
   const [integrationExpanded, setIntegrationExpanded] = useState(false)
   const [searchExpanded, setSearchExpanded] = useState(false)
   const [httpCallsExpanded, setHttpCallsExpanded] = useState(false)
@@ -334,16 +385,18 @@ function WorkspaceSurfaceComponent({
   const sidePanels: SidePanelEntry[] = []
 
   if (githubVisible) {
+    const closeGitHub = (): void => onUpdateGitHubState({ workspaceId: workspace.id, githubPanelVisible: false, githubPanelExpanded: false })
     sidePanels.push({
       id: 'github',
       defaultSize: toInnerPct(layoutSizes.github),
+      onClose: closeGitHub,
       content: (
         <WorkspaceGitHubPanel
           workspace={workspace}
           scope={panelScope}
           activeTab={workspace.githubActiveTab ?? 'status'}
           isExpanded={githubExpanded}
-          onCollapse={() => onUpdateGitHubState({ workspaceId: workspace.id, githubPanelVisible: false, githubPanelExpanded: false })}
+          onCollapse={closeGitHub}
           onToggleExpanded={() => onUpdateGitHubState({ workspaceId: workspace.id, githubPanelExpanded: !githubExpanded, githubPanelWidthPercent: githubExpanded ? DEFAULT_GITHUB_WIDTH : 70 })}
           onTabChange={(githubActiveTab) => onUpdateGitHubState({ workspaceId: workspace.id, githubActiveTab })}
         />
@@ -352,15 +405,17 @@ function WorkspaceSurfaceComponent({
   }
 
   if (reviewVisible) {
+    const closeReview = (): void => onUpdateReviewState({ workspaceId: workspace.id, reviewPanelVisible: false, reviewPanelExpanded: false })
     sidePanels.push({
       id: 'review',
       defaultSize: toInnerPct(layoutSizes.review),
+      onClose: closeReview,
       content: (
         <WorkspaceReviewPanel
           workspace={workspace}
           scope={panelScope}
           isExpanded={reviewExpanded}
-          onCollapse={() => onUpdateReviewState({ workspaceId: workspace.id, reviewPanelVisible: false, reviewPanelExpanded: false })}
+          onCollapse={closeReview}
           onToggleExpanded={() => onUpdateReviewState({ workspaceId: workspace.id, reviewPanelExpanded: !reviewExpanded, reviewPanelWidthPercent: reviewExpanded ? DEFAULT_REVIEW_WIDTH : 70 })}
         />
       )
@@ -368,15 +423,17 @@ function WorkspaceSurfaceComponent({
   }
 
   if (editorVisible) {
+    const closeEditor = (): void => onUpdateEditorState({ workspaceId: workspace.id, editorVisible: false, editorExpanded: false })
     sidePanels.push({
       id: 'editor',
       defaultSize: toInnerPct(layoutSizes.editor),
+      onClose: closeEditor,
       content: (
         <WorkspaceEditorPanel
           workspace={workspace}
           scope={panelScope}
           isExpanded={editorExpanded}
-          onCollapse={() => onUpdateEditorState({ workspaceId: workspace.id, editorVisible: false, editorExpanded: false })}
+          onCollapse={closeEditor}
           onToggleExpanded={() => onUpdateEditorState({ workspaceId: workspace.id, editorExpanded: !editorExpanded, editorWidthPercent: editorExpanded ? DEFAULT_EDITOR_WIDTH : 70 })}
         />
       )
@@ -384,14 +441,16 @@ function WorkspaceSurfaceComponent({
   }
 
   if (backgroundVisible) {
+    const closeBackground = (): void => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: false, backgroundPanelExpanded: false })
     sidePanels.push({
       id: 'background',
       defaultSize: toInnerPct(layoutSizes.background),
+      onClose: closeBackground,
       content: (
         <WorkspaceBackgroundPanel
           workspace={workspace}
           isExpanded={backgroundExpanded}
-          onCollapse={() => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: false, backgroundPanelExpanded: false })}
+          onCollapse={closeBackground}
           onToggleExpanded={() => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelExpanded: !backgroundExpanded, backgroundPanelWidthPercent: backgroundExpanded ? DEFAULT_BACKGROUND_WIDTH : 70 })}
         />
       )
@@ -399,15 +458,17 @@ function WorkspaceSurfaceComponent({
   }
 
   if (worktreeVisible) {
+    const closeWorktree = (): void => onUpdateWorktreeState({ workspaceId: workspace.id, worktreePanelVisible: false, worktreePanelExpanded: false })
     sidePanels.push({
       id: 'worktree',
       defaultSize: toInnerPct(layoutSizes.worktree),
+      onClose: closeWorktree,
       content: (
         <WorkspaceWorktreePanel
           workspace={workspace}
           activePaneId={activePaneId}
           isExpanded={worktreeExpanded}
-          onCollapse={() => onUpdateWorktreeState({ workspaceId: workspace.id, worktreePanelVisible: false, worktreePanelExpanded: false })}
+          onCollapse={closeWorktree}
           onToggleExpanded={() => onUpdateWorktreeState({ workspaceId: workspace.id, worktreePanelExpanded: !worktreeExpanded, worktreePanelWidthPercent: worktreeExpanded ? DEFAULT_WORKTREE_WIDTH : 70 })}
         />
       )
@@ -418,15 +479,8 @@ function WorkspaceSurfaceComponent({
     sidePanels.push({
       id: 'web-preview',
       defaultSize: toInnerPct(layoutSizes.webPreview),
-      content: (
-        <WorkspaceWebPreviewPanel
-          workspace={workspace}
-          isExpanded={webPreviewExpanded}
-          onCollapse={onCloseWebPreview}
-          onToggleExpanded={() => setWebPreviewExpanded((value) => !value)}
-          onRunCommand={onRunCommand}
-        />
-      )
+      onClose: onCloseWebPreview,
+      content: previewSlot
     })
   }
 
@@ -434,6 +488,7 @@ function WorkspaceSurfaceComponent({
     sidePanels.push({
       id: 'integration',
       defaultSize: toInnerPct(layoutSizes.integration),
+      onClose: onCloseIntegration,
       content: (
         <WorkspaceIntegrationPanel
           activePaneId={activePaneId}
@@ -453,6 +508,7 @@ function WorkspaceSurfaceComponent({
     sidePanels.push({
       id: 'search',
       defaultSize: toInnerPct(layoutSizes.search),
+      onClose: onCloseSearch,
       content: (
         <WorkspaceSearchPanel
           workspace={workspace}
@@ -469,16 +525,18 @@ function WorkspaceSurfaceComponent({
     sidePanels.push({
       id: 'http-calls',
       defaultSize: toInnerPct(layoutSizes.httpCalls),
+      onClose: closeHttpCalls,
       content: <WorkspaceHttpCallsPanel workspace={workspace} isExpanded={httpCallsExpanded} onCollapse={closeHttpCalls} onToggleExpanded={() => setHttpCallsExpanded((v) => !v)} />
     })
   }
   if (androidVisible) {
-    sidePanels.push({ id: 'android', defaultSize: toInnerPct(layoutSizes.android), content: <WorkspaceAndroidPanel isExpanded={androidExpanded} onCollapse={closeAndroid} onToggleExpanded={() => setAndroidExpanded((v) => !v)} /> })
+    sidePanels.push({ id: 'android', defaultSize: toInnerPct(layoutSizes.android), onClose: closeAndroid, content: <WorkspaceAndroidPanel isExpanded={androidExpanded} onCollapse={closeAndroid} onToggleExpanded={() => setAndroidExpanded((v) => !v)} /> })
   }
   if (containersVisible && onCloseContainers) {
     sidePanels.push({
       id: 'containers',
       defaultSize: toInnerPct(layoutSizes.containers),
+      onClose: onCloseContainers,
       content: <WorkspaceContainersPanel isExpanded={containersExpanded} onCollapse={onCloseContainers} onToggleExpanded={() => setContainersExpanded((v) => !v)} onOpenConversation={onOpenContainerConversation} />
     })
   }
@@ -512,7 +570,6 @@ function WorkspaceSurfaceComponent({
     />
   )}</ErrorBoundary>
 
-  const [agentSplitDirection, setAgentSplitDirection] = useState<'horizontal' | 'vertical'>('horizontal')
   const folderName = workspace.rootPath ? workspace.rootPath.replace(/\\/g, '/').split('/').filter(Boolean).pop() : null
   const showSubPath = Boolean(folderName && folderName.toLowerCase() !== workspace.name.toLowerCase())
   const splitTargetPaneId = activePaneId ?? workspace.panes[0]?.id ?? null
@@ -559,76 +616,77 @@ function WorkspaceSurfaceComponent({
             ]}
           />
         ) : null}
-        {agentProfiles && agentProfiles.length > 0 ? (
-          <Menu
-            label={tc('workspace.topbar.agentMenu', { defaultValue: 'Launch agent' })}
-            trigger={
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<Bot size={12} aria-hidden="true" />}
-                data-testid="workspace-topbar-add-agent"
-              >
-                {tc('workspace.topbar.agent', { defaultValue: 'Agent' })}
-              </Button>
-            }
-            items={[
-              ...(splitLayoutEnabled && splitTargetPaneId ? [
-                { type: 'label' as const, label: tc('workspace.topbar.openPosition', { defaultValue: 'Position' }) },
-                {
-                  type: 'radio' as const,
-                  value: agentSplitDirection,
-                  onValueChange: (value: string) => {
-                    if (value === 'horizontal' || value === 'vertical') setAgentSplitDirection(value)
-                  },
-                  options: [
-                    { value: 'horizontal', label: tc('workspace.topbar.openRight', { defaultValue: 'Side by side (right)' }) },
-                    { value: 'vertical', label: tc('workspace.topbar.openBelow', { defaultValue: 'Below' }) }
-                  ]
-                },
-                { type: 'separator' as const },
-                { type: 'label' as const, label: tc('workspace.topbar.agent', { defaultValue: 'Agent' }) }
-              ] : []),
-              ...agentProfiles.map(profile => ({
-                label: profile.name,
-                onSelect: () => {
-                  void (async () => {
-                    const paneId = await useWorkspaceStore.getState().createPane(workspace.id)
-                    if (splitLayoutEnabled && splitTargetPaneId) {
-                      usePaneLayoutStore.getState().split(workspace.id, splitTargetPaneId, paneId, agentSplitDirection)
-                    }
-                    await useWorkspaceStore.getState().setPaneAgent(paneId, profile.agentProfileId)
-                  })()
-                }
-              }))
-            ]}
-          />
-        ) : null}
       </div>
       <div className="workspace-topbar-spacer" />
-      {/* The bar's icon actions are src/ui IconButtons at md (BRD-03): the name is the accessible name and the tooltip. */}
+      {/* Clear, labeled core engineering panels + unified Tools menu (zero cryptic icon soup). */}
       <div className="workspace-topbar-panel-group" data-ui="panel-group" role="group" aria-label={tc('workspace.topbar.panels')}>
       {panels?.filter(item => CODE_BAR_PANELS.includes(item.id)).map(item => {
-        if (item.id !== 'changes') return <WorkbenchPanelToggle key={item.id} item={item} iconOnly className="workspace-topbar-action" />
+        if (item.id !== 'changes') {
+          return <WorkbenchPanelToggle key={item.id} item={item} className="workspace-topbar-action workspace-topbar-action-labeled" />
+        }
         const counted = typeof changedFiles === 'number' && changedFiles > 0 ? changedFiles : 0
         const changes: WorkbenchPanelItem = {
           ...item,
-          label: counted > 0 ? tc('panels.changesCount', { count: counted }) : item.label,
+          ariaLabel: counted > 0 ? tc('panels.changesCount', { count: counted }) : undefined,
           badge: counted > 0 ? (counted > 99 ? '99+' : String(counted)) : undefined,
           title: [panelTitle('changes'), tc('panels.changesCountTitle', { folder: panelScope.folderName })].join(' · ')
         }
-        return <WorkbenchPanelToggle key={item.id} item={changes} iconOnly className="workspace-topbar-action" />
+        return <WorkbenchPanelToggle key={item.id} item={changes} className="workspace-topbar-action workspace-topbar-action-labeled" />
       })}
-      {/* Single Panels menu trigger in OxeCode (PC-04·8, OXE-254): carries the btn-open-tools hook and all workspace panels. */}
-      {panels && <WorkbenchPanelMenu items={panels} testId="workspace-panels-menu"
-        trigger={<IconButton size="md" className="workspace-topbar-action" label={tc('panels.more')} title={tc('panels.more')} data-testid="btn-open-tools" icon={<PanelsTopLeft size={14} aria-hidden="true" />} />} />}
-      <IconButton size="md" className="workspace-topbar-action" label={quarantinedMcp > 0 ? tc('workspace.topbar.mcpQuarantined', { count: quarantinedMcp }) : tc('workspace.topbar.mcp')} title={tc('tools.mcp.detail')} onClick={openConnections} onPointerEnter={preloadMcpPanel} onFocus={preloadMcpPanel} data-testid="workspace-topbar-mcp"
-        icon={<>
-          <PlugZap size={14} aria-hidden="true" />
-          {quarantinedMcp > 0 ? <span className="workspace-topbar-alert" aria-hidden="true" data-testid="workspace-topbar-mcp-quarantined">{quarantinedMcp > 9 ? '9+' : quarantinedMcp}</span> : null}
-        </>} />
-      <IconButton size="md" className="workspace-topbar-action" label={tc('workspace.topbar.activity')} title={tc('tools.background.detail')} aria-pressed={backgroundVisible} onClick={() => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })}
-        icon={<Activity size={14} aria-hidden="true" />} />
+      <span className="workspace-topbar-sep" aria-hidden="true" />
+      {/* Unified Tools menu: hosts Git/PRs, Schedules, Search, Worktrees, Background + stack tools. */}
+      {panels && <WorkbenchPanelMenu
+        items={[
+          ...panels
+            .filter(item => !CODE_BAR_PANELS.includes(item.id))
+            .map(item => ({
+              ...item,
+              ...(item.id === 'schedules' && reviewPendingCount > 0 ? { badge: reviewPendingCount > 99 ? '99+' : String(reviewPendingCount) } : {}),
+              niche: item.niche ?? CODE_NICHE_PANELS.includes(item.id),
+              suggested: suggestedNicheTools.includes(item.id)
+            })),
+          ...(!panels.some(item => item.id === 'background') ? [{
+            id: 'background' as const,
+            active: backgroundVisible,
+            onToggle: () => onUpdateBackgroundState({ workspaceId: workspace.id, backgroundPanelVisible: !backgroundVisible, backgroundPanelExpanded: false })
+          }] : [])
+        ]}
+        testId="workspace-panels-menu"
+        trigger={
+          <Button
+            size="md"
+            variant="ghost"
+            className="workspace-topbar-action workspace-topbar-action-labeled"
+            data-testid="btn-open-tools"
+            aria-label={tc('panels.menu')}
+            title={tc('panels.moreTools')}
+            icon={<Plus size={13} aria-hidden="true" />}
+          >
+            <span>{tc('panels.menu')}</span>
+            {suggestedNicheTools.length > 0 && (
+              <span className="workspace-topbar-suggest" aria-hidden="true" data-testid="more-tools-suggested-badge">
+                {suggestedNicheTools.length}
+              </span>
+            )}
+          </Button>
+        }
+      />}
+      <span className="workspace-topbar-sep" aria-hidden="true" />
+      <Button
+        size="md"
+        variant="ghost"
+        className="workspace-topbar-action workspace-topbar-action-labeled"
+        aria-label={quarantinedMcp > 0 ? tc('workspace.topbar.mcpQuarantined', { count: quarantinedMcp }) : tc('workspace.topbar.mcp')}
+        title={tc('tools.mcp.detail')}
+        onClick={openConnections}
+        onPointerEnter={preloadMcpPanel}
+        onFocus={preloadMcpPanel}
+        data-testid="workspace-topbar-mcp"
+        icon={<PlugZap size={13} aria-hidden="true" />}
+      >
+        <span>MCP</span>
+        {quarantinedMcp > 0 ? <span className="workspace-topbar-alert" aria-hidden="true" data-testid="workspace-topbar-mcp-quarantined">{quarantinedMcp > 9 ? '9+' : quarantinedMcp}</span> : null}
+      </Button>
       </div>
       <Suspense fallback={null}><IntegrationsStatusChips workspace={workspace} isActive={isActive} /></Suspense>
     </header>
@@ -679,10 +737,15 @@ function WorkspaceSurfaceComponent({
     }
   }
 
+  const fallbackSurfaceWidth = Math.max(320, viewportWidth - (isSidebarCollapsed ? 48 : 280))
+  const surfaceWidth = measuredSurfaceWidth > 0 ? measuredSurfaceWidth : fallbackSurfaceWidth
+  const sideMinSize = Math.min(45, Math.max(20, Math.round((clampDockWidth(MIN_DOCK_WIDTH_PX, viewportWidth) / surfaceWidth) * 100)))
+  const sideMaxSize = Math.max(46, Math.min(70, Math.round((clampDockWidth(MAX_DOCK_WIDTH_PX, viewportWidth) / surfaceWidth) * 100)))
+
   return (
     <div className="workspace-surface-frame">
       {toolbar}
-      <div className="workspace-surface-content">
+      <div ref={surfaceContentRef} className="workspace-surface-content">
         {/*
           Outer PanelGroup key = workspace.id ONLY.
           WorkspaceGrid lives here and never remounts when side panels toggle
@@ -703,27 +766,51 @@ function WorkspaceSurfaceComponent({
               <Panel
                 id={`${workspace.id}-sides`}
                 ref={outerSidePanelRef}
-                minSize={Math.min(45, Math.max(20, Math.round((clampDockWidth(MIN_DOCK_WIDTH_PX, typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280) / (typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280)) * 100)))}
-                maxSize={Math.max(46, Math.min(70, Math.round((clampDockWidth(MAX_DOCK_WIDTH_PX, typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280) / (typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280)) * 100)))}
+                minSize={sideMinSize}
+                maxSize={sideMaxSize}
                 defaultSize={combinedSideSize}
                 onResize={persistSideWidth}
               >
-                <div className="workspace-panel-stack" data-ui="panel-stack">
+                <div className="workspace-panel-stack" data-ui="panel-stack" data-stacked={sidePanels.length > 1 ? 'true' : undefined}>
                   {sidePanels.length > 1 && <nav ref={sideTabsRef} className="workspace-panel-stack-tabs" aria-label={tc('workspace.topbar.panels')}>
                     {/* The src/ui Tabs list (BRD-03). The panels stay mounted below, so the list draws only the tabs and names the panel they show. */}
                     <Tabs className="workspace-panel-stack-tablist" label={tc('workspace.topbar.openPanels')} value={activeSideId ?? ''} onChange={next => setPreferredSideId(next)}
                       tabs={inlineSidePanels.map(panel => {
                         const Icon = sideIcons[panel.id]
-                        // The name stays in the tooltip and the accessible name when a narrow strip shows only icons.
-                        return { value: panel.id, ariaLabel: sideLabels[panel.id], title: sideLabels[panel.id], controls: sidePanelId,
-                          label: <>{Icon && <Icon size={14} aria-hidden="true" />}<span className="workspace-panel-stack-tab-label">{sideLabels[panel.id]}</span></> }
+                        const panelName = sideLabels[panel.id]
+                        const tabLabel = compactSideTabLabel(panel.id, panelName, activeI18n.language)
+                        const accessibleLabel = panelName.toLowerCase().includes(tabLabel.toLowerCase()) ? panelName : `${tabLabel} — ${panelName}`
+                        const closeLabel = `${tc('workspace.panel.collapse')} · ${panelName}`
+                        // Accessible name always includes the visible concise label (WCAG 2.5.3); keyboard/AT close with Delete (or the DockPanel close button), never a nested interactive control inside [role="tab"].
+                        return { value: panel.id, ariaLabel: accessibleLabel, title: panelName, controls: sidePanelId, keyShortcuts: 'Delete',
+                          onKeyDown: (event) => {
+                            if (event.key === 'Delete') {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              panel.onClose()
+                            }
+                          },
+                          label: <>
+                            {Icon && <Icon size={14} aria-hidden="true" />}
+                            <span className="workspace-panel-stack-tab-label">{tabLabel}</span>
+                            <span
+                              className="workspace-panel-stack-tab-close"
+                              aria-hidden="true"
+                              title={closeLabel}
+                              data-testid={`panel-tab-close-${panel.id}`}
+                              onMouseDown={(event) => { event.preventDefault(); event.stopPropagation() }}
+                              onClick={(event) => { event.preventDefault(); event.stopPropagation(); panel.onClose() }}
+                            >
+                              <X size={11} aria-hidden="true" />
+                            </span>
+                          </> }
                       })} />
                     {overflowSidePanels.length > 0 && <Menu label={tc('panels.more')} align="end"
                       trigger={<Button size="sm" variant="ghost" className="workspace-panel-stack-more" aria-label={tc('workspace.topbar.morePanels', { count: overflowSidePanels.length })} icon={<MoreHorizontal size={14} aria-hidden="true" />}>{overflowSidePanels.length}</Button>}
                       items={overflowSidePanels.map(panel => ({ label: sideLabels[panel.id] ?? panel.id, onSelect: () => setPreferredSideId(panel.id) }))} />}
                   </nav>}
                   <div id={sidePanelId} className="workspace-panel-stack-content" role={sidePanels.length > 1 ? 'tabpanel' : undefined} aria-label={sidePanels.length > 1 && activeSideId ? sideLabels[activeSideId] : undefined}>
-                    {sidePanels.map(panel => <div key={panel.id} hidden={panel.id !== activeSideId}>
+                    {sidePanels.map(panel => <div key={panel.id} hidden={panel.id !== activeSideId} data-preview-background={panel.id === 'web-preview' || undefined}>
                       <ErrorBoundary id="workspace-panel" label={tc('workspace.panel.this')}><Suspense fallback={<div className="workspace-editor-panel" data-testid="panel-loading" />}>{panel.content}</Suspense></ErrorBoundary>
                     </div>)}
                   </div>
@@ -756,8 +843,13 @@ function WorkspaceSurfaceComponent({
 }
 
 export const WorkspaceSurface = memo(
-  WorkspaceSurfaceComponent,
+  function WorkspaceSurface(props: WorkspaceSurfaceProps) {
+    return <WorkspacePreviewLifetime key={props.workspace.id} {...props}>
+      {(previewSlot, webPreviewExpanded) => <WorkspaceSurfaceComponent {...props} previewSlot={previewSlot} webPreviewExpanded={webPreviewExpanded} />}
+    </WorkspacePreviewLifetime>
+  },
   (previous, next) =>
+    previous.previewOnly === next.previewOnly &&
     previous.workspace === next.workspace &&
     previous.isActive === next.isActive &&
     previous.agentProfiles === next.agentProfiles &&

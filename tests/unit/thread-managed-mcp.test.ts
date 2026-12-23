@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AppDatabase } from '../../electron/main/db/index'
 import { readManagedMcp } from '../../electron/main/services/conversation/thread-managed-mcp'
-import { threadMcpArguments } from '../../electron/main/services/conversation/thread-mcp'
+import { codexProjectReads, threadMcpArguments } from '../../electron/main/services/conversation/thread-mcp'
 
 // Every query gets the same rows, with the id and creation order a real mcp_servers row has (server keys need them).
 function dbWith(rows: Array<{ name: string; workspace_id: string | null; config: unknown }>): AppDatabase {
@@ -91,5 +91,22 @@ describe('Thread managed MCP servers across project workspaces (real database)',
       expect(commands).toEqual(['global-search', 'project-docs', 'tracker'])
       expect(readManagedMcp(db, 'thread:project', 'linux').servers.map(server => server.command)).toEqual(['global-docs', 'global-search'])
     } finally { db.close() }
+  })
+})
+
+describe('Codex project read approvals', () => {
+  const tools = ['oxespace_threads', 'oxespace_threads_change', 'oxespace_settings', 'oxespace_github']
+  it('only configures offered project lookups on the built-in bridge', () => {
+    expect(codexProjectReads('full-access', true, tools, [], [])).toEqual(['-c', 'mcp_servers.oxespace-delegation.tools.oxespace_threads.approval_mode="approve"'])
+    expect(codexProjectReads('full-access', false, tools, [], [])).toEqual([])
+    expect(codexProjectReads('workspace-write', true, tools, [], [])).toEqual([])
+  })
+  it('respects disabled tools, servers and policy aliases', () => {
+    for (const tool of ['*', 'oxespace_threads']) {
+      expect(codexProjectReads('full-access', true, tools, [{ server: 'oxespace-delegation', tool }], [])).toEqual([])
+    }
+    for (const rule of ['mcp__oxespace__oxespace_thr*', 'mcp__oxespace-delegation', 'mcp__*__oxespace_threads']) {
+      expect(codexProjectReads('full-access', true, tools, [], [rule])).toEqual([])
+    }
   })
 })

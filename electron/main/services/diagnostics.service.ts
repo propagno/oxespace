@@ -8,6 +8,7 @@ import type { InternalMcpStatus } from '../../../shared/types/mcp-internal'
 import type { DiagnosticCheck, DiagnosticsSnapshot } from '../../../shared/types/diagnostics'
 import { redactSecrets } from '../../../shared/secrets'
 import { APP_VERSION } from './app-info'
+import { summarizeOperations } from '../mcp-internal/operation-observer'
 
 /** How long an integrity check answers the snapshot before it is redone (OXE-502). */
 export const INTEGRITY_FRESH_MS = 10 * 60_000
@@ -118,7 +119,10 @@ export class DiagnosticsService {
     checks.push({ id: 'sandbox', label: 'Renderer sandbox', tone: 'ok', detail: 'enabled · context isolation enabled' })
 
     const workspaceCount = (this.db.prepare('SELECT COUNT(*) AS count FROM workspaces').get() as { count: number }).count
+    let mcpOperations: DiagnosticsSnapshot['mcpOperations']
+    try { mcpOperations = summarizeOperations(this.db) } catch { /* the DB integrity check owns reporting a damaged database */ }
     return {
+      ...(mcpOperations ? { mcpOperations } : {}),
       generatedAt: Date.now(),
       appVersion: APP_VERSION,
       platform: process.platform,
@@ -133,7 +137,7 @@ export class DiagnosticsService {
   buildSanitizedReport(_logPath?: string | null): string {
     const snapshot = this.getSnapshot()
     // General logs and health error strings may contain user/provider content.
-    const safeSnapshot = { ...snapshot, checks: snapshot.checks.map(({ id, label, tone }) => ({ id, label, tone })) }
+    const safeSnapshot = { ...snapshot, mcpOperations: undefined, checks: snapshot.checks.map(({ id, label, tone }) => ({ id, label, tone })) }
     return [
       '# OXESpace diagnostics',
       '',

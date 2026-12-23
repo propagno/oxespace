@@ -1,197 +1,164 @@
-<div align="center">
-  <img src="docs/assets/logo.png" alt="OXESpace" width="120" />
+<p align="center">
+  <a href="https://github.com/propagno/oxespace">
+    <img src="./docs/assets/logo.png" width="80" height="80" alt="OXESpace logo" />
+  </a>
+</p>
 
-  <h1>OXESpace</h1>
+<h1 align="center">OXESpace</h1>
 
-  <p><strong>A desktop workspace for working with coding agents — terminals, native Claude&nbsp;Code and Codex conversations, review, connectors and memory in one window.</strong></p>
+<p align="center">Local-first desktop workspace for terminal agents, chat agents, personal AI teammates, and databases.</p>
 
-  <p>
-    <a href="https://github.com/propagno/oxespace/releases/latest"><img src="https://img.shields.io/github/v/release/propagno/oxespace?color=1f6b4a&label=release&style=flat-square" alt="Latest release" /></a>
-    <a href="https://github.com/propagno/oxespace/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/propagno/oxespace/ci.yml?branch=main&label=CI&style=flat-square" alt="CI" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/propagno/oxespace?color=1f6b4a&style=flat-square" alt="MIT license" /></a>
-    <img src="https://img.shields.io/badge/platforms-Windows%20x64%20%C2%B7%20Linux%20x64-e8a33d?style=flat-square" alt="Windows x64 and Linux x64" />
-  </p>
-
-  <p>
-    <a href="https://github.com/propagno/oxespace/releases/latest"><b>Download</b></a> ·
-    <a href="#install">Install</a> ·
-    <a href="#what-you-can-do">Features</a> ·
-    <a href="docs/PLATFORM_SPEC.md">Platform specification</a> ·
-    <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-    <a href="CONTRIBUTING.md">Contribute</a>
-  </p>
-</div>
-
-<br />
-
-OXESpace is for people who already work with agents such as **Claude Code** and **Codex** and want one place to run them, watch what they do, review what they changed and give them the right tools — without giving up the terminal.
-
-It runs entirely on your machine. Your repositories stay where they are, the agents are the official CLIs you already have signed in, and nothing is proxied through a service of ours.
+<p align="center">
+  <a href="https://github.com/propagno/oxespace/releases/latest"><strong>Download</strong></a> ·
+  <a href="#desktop-app">Windows</a> ·
+  <a href="#desktop-app">Linux</a> ·
+  <a href="#phone">Android</a> ·
+  <a href="./docs/guide/en/README.md">Docs</a> ·
+  <a href="./docs/releases">Releases</a> ·
+  <a href="https://github.com/propagno/oxespace/issues">Issues</a>
+</p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/thread-dark.png" />
-    <img src="docs/assets/screenshots/thread-light.png" alt="OxeChat: a finished Codex task with its plan, the files it edited and the pull request checks" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/thread-dark.png" />
+    <img src="./docs/assets/screenshots/thread-light.png" width="100%" alt="Chat showing a finished coding agent task with its plan, edited files, undo controls, and live GitHub pull request checks" />
   </picture>
 </p>
 
-## What you can do
+OXESpace runs your coding agents on your machine and brings four focused workspaces into one window:
 
-### Three modes
+- **Code** — multi-terminal PTY grid for any CLI, built-in Git changes review with Monaco side-by-side diffs, file explorer, and an isolated Chromium **Web Preview** that agents can inspect, click, upload to, and download from safely.
+- **Chat** — structured conversations with **Claude Code**, **Codex**, and **Antigravity**, complete with readable approvals, live plans, per-turn undo, `/resume` for native sessions, isolated Git worktrees, and pull request status through `gh`.
+- **OxeAgents** — personal AI teammates stored locally under `~/.oxespace/agents/<slug>/` with their own `BRIEF.md`, persistent memory notes, reusable `SKILL.md` packs, scheduled routines, and customizable Sergipe mascot identities.
+- **Query** — Docker and Podman container discovery alongside a read-only-by-default visual workspace for **PostgreSQL** and **MongoDB**.
 
-| | **OxeCode** | **OxeChat** | **OxeQuery** |
-|---|---|---|---|
-| What it is | A grid of real terminals (PTY) per workspace | A native conversation with Claude Code or Codex | Containers, PostgreSQL and MongoDB in one place |
-| Best for | Running any CLI, shells, dev servers, several agents side by side | Asking, planning and reviewing with approvals, questions, attachments and history | Seeing your Docker or Podman containers and querying and editing data safely |
-| Agents | Claude Code, Codex, Copilot CLI, Cursor, Grok and any command you configure | Claude Code and Codex, using your own subscription sign-in | Optional MCP tools for agents, off by default and approved by you per statement |
+Everything runs directly through the official agent CLIs you are already signed in to. There is no OXESpace cloud account, proxy, or telemetry SDK.
 
-Switch between them from the rail on the left; running terminals are preserved while you are in OxeChat. OxeQuery is the newest mode and has had less real-world use than OxeCode and OxeChat. See [OxeQuery](docs/OXEQUERY.md) for what it does and its current limits.
+## Inside OXESpace
 
-### OxeChat
+### Code — Terminal grid, in-place diff review & embedded Web Preview
 
-- **Reads like a conversation, not a log.** Three transcript views — **Summary**, **Normal** and **Verbose** (`Ctrl+O`) — control how much of the agent's work is shown. Normal folds actions into one line such as *"Ran 4 commands, edited 2 files"*.
-- **Review without leaving.** *Edited N files* cards open the **Changes** panel, offer **Undo** for the turn (via checkpoints) and send review comments back to the agent.
-- **A prompt box that does the work.** `@` mentions project files, `+` attaches images or opens connectors, one control sets access and approvals, and a usage ring shows your plan allowance.
-- **Questions and approvals are first-class.** Agent questions, command and tool approvals, plan approvals and background tasks have their own cards. Only a short read-only list (`ls`, `git status`, `grep` and the like, inside the project) and rules you saved are answered for you; the list can be turned off in Rules. Anything that writes, reads outside the project or uses the network asks. See the [approval review](docs/validation/thread-command-approval-security-review.md).
-- **Pull request status in the conversation.** The branch's PR, its checks and a ready-made *Fix failing checks* prompt, plus auto-merge, through `gh`.
-- **Terminal, Changes and Browser** are one click away (`Ctrl` + backtick, `Ctrl+Shift+D`, `Ctrl+Shift+B`); files, search, scripts and background activity live in the `⋯` menu.
-
-### Review and Git
-
-- **Changes** — a side-by-side Monaco diff of your branch against a base, with a file tree, *Viewed* marks, one-file-at-a-time mode for large diffs and **line comments** you can send to the agent.
-- **GitHub hub** — status, branches, checkpoints, pull requests and releases using the GitHub CLI (`gh`).
-- **Worktrees and delegation** — hand a task to an isolated worktree with its own persistent conversation.
+Run multiple real terminals side by side (**Claude Code**, **Codex**, **Antigravity**, **Copilot CLI**, **Cursor**, **Grok**, or any shell profile), review changes in a Monaco diff editor with inline line comments sent straight back to your agent, and open an embedded **Web Preview** with per-workspace `Agent access`, safe non-executable downloads, dynamic file uploads, and parallel workspace execution.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/code-review-dark.png" />
-    <img src="docs/assets/screenshots/code-review-light.png" alt="OxeCode: two terminals with git log and the test run, next to the Changes panel with a line comment" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/code-review-dark.png" />
+    <img src="./docs/assets/screenshots/code-review-light.png" width="100%" alt="Code showing two side-by-side terminals alongside the Changes diff review panel with an inline line comment" />
   </picture>
 </p>
 
-### Connectors (MCP)
+### OxeAgents — Personal AI teammates with memory, skills & routines
 
-A catalog of ready-to-add servers with brand tiles — **GitHub, Notion, Linear, Azure DevOps, Supabase, PostgreSQL, MongoDB, Playwright, Slack, Figma, Sentry, Stripe** and more.
-
-- One click on `+` adds, trusts and starts a connector; remote ones open the browser sign-in for you.
-- Servers you enable are attached to your OxeChat conversations and exported to the CLIs you use in OxeCode.
-- Secrets are handed to servers through the environment, not the command line.
-- Only servers you have explicitly trusted are ever exported.
+Build reusable agents for recurring engineering and product workflows. Each agent keeps its own brief, memory notes (`memory/notes.md`), toggleable skills (`skills/<slug>/SKILL.md`), provider/model binding, and scheduled routines — and can also be inspected or opened programmatically through OXESpace's internal MCP tools (`oxespace_oxeagents` and `oxespace_oxeagent_open`).
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/mcp-catalog-dark.png" />
-    <img src="docs/assets/screenshots/mcp-catalog-light.png" alt="Connections: the connector catalog and the import from Claude Desktop, Cursor or Windsurf" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/oxe-agents-dark.png" />
+    <img src="./docs/assets/screenshots/oxe-agents-light.png" width="100%" alt="Agents in Chat showing a frontend prototyper’s brief, Sergipe mascot, and tabs for execution scope, memory, skills, and routines" />
   </picture>
 </p>
 
-### OxeQuery
+### Query & OxePod — Containers and read-only-by-default databases
 
-See your Docker or Podman containers, connect to PostgreSQL and MongoDB (also through an SSH tunnel), browse schemas, run queries, explain them and stage edits that are checked for conflicts before they are written. Connections are read-only until you say otherwise, and agents only get database tools you turn on. See [OxeQuery](docs/OXEQUERY.md).
+Inspect running Docker or Podman containers, connect to **PostgreSQL** and **MongoDB** in one click, explore schemas, run SQL with `Explain`, `Analyze`, and `Format`, and export tables safely. Connections default to **read-only** until you explicitly allow writes.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/oxequery-dark.png" />
-    <img src="docs/assets/screenshots/oxequery-light.png" alt="OxeQuery: a PostgreSQL connection with the schema tree, a query editor and a table" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/oxequery-dark.png" />
+    <img src="./docs/assets/screenshots/oxequery-light.png" width="100%" alt="Query showing a read-only PostgreSQL connection, schema tree, SQL editor, and query result grid" />
   </picture>
 </p>
 
-### Context your agents can use
+### MCP Connections — Curated catalog & one-click import
 
-- **Local semantic search (CodeGraph)** — an on-device, multilingual index (SQLite FTS5, tree-sitter and an embedded `multilingual-e5-base` model) that works offline and under a strict token budget. See [Semantic retrieval](docs/SEMANTIC_RETRIEVAL.md).
-- **Shared project memory (beta, opt-in)** — optional, local-first memory across worktrees; off until you turn it on. See [Project memory](docs/PROJECT_MEMORY.md).
-- **Internal MCP bridge** — exposes workspace tools (search, scripts, worktrees, delegation, web preview, documentation) to the agents running inside OXESpace.
+Attach MCP servers such as **GitHub**, **Linear**, **Figma**, **Notion**, **Playwright**, **Supabase**, **PostgreSQL**, **SQLite**, **Slack**, **Sentry**, or **Docker** from the built-in catalog, or import your existing servers from **Claude Desktop**, **Cursor**, or **Windsurf**.
 
-### Everything else in the box
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/mcp-catalog-dark.png" />
+    <img src="./docs/assets/screenshots/mcp-catalog-light.png" width="100%" alt="MCP server catalog with GitHub, Linear, and other connectors, plus an option to import configuration" />
+  </picture>
+</p>
 
-Monaco editor and file tree · Find in Files (ripgrep) · scripts and background jobs · Web Preview with design mode · documentation capture and export · Linear integration · persistent agent Teams · voice dictation (Windows) · desktop notifications · command palette · 11 themes · runtime diagnostics with redacted support reports.
+## Highlights
+
+- **Your subscriptions & Multi-Account routing.** No OXESpace account required. Register multiple provider accounts with live quota visibility and seamless failover when a window is exhausted.
+- **Readable approvals & local guardrails.** Writes, out-of-workspace reads, sensitive fields, and network/external actions are clearly surfaced before execution.
+- **Worktrees, `/resume` & PR status.** Run conversations in isolated Git worktrees, resume native sessions (`claude --resume`, `codex resume`, `agy --resume`), and follow PR checks directly inside Chat.
+- **Android companion over local Wi-Fi.** Pair your phone directly over your LAN with no cloud relay in between — monitor live terminals and threads and answer approvals behind your device's fingerprint or screen lock.
+- **Sergipe Atelier themes (Light & Dark).** Choose between 5 curated OKLCH palettes (**Mandacaru**, **Xingó**, **Terracota**, **Orla de Atalaia**, and **Xilogravura**) in **Settings › Appearance**, shared across both Desktop and Android.
+- **Local-first & MIT licensed.** Workspaces, history, and agent homes stay on your machine. No analytics or telemetry SDK is bundled.
 
 ## Install
 
-> **Status.** `1.0` is the first stable line. Stable installs never receive pre-releases, and the database is backed up before any migration. Long-term compatibility rules are still a [draft](docs/COMPATIBILITY.md); shared project memory is beta and off by default.
+### Desktop app
 
-| Platform | Download | Updates |
-|---|---|---|
-| **Windows 10 or later, x64** | `OXESpace-<version>-x64.exe` (NSIS installer, per-user) | Automatic, from GitHub Releases |
-| **Linux x64 — any distro** | `OXESpace-<version>-x64.AppImage` | Automatic when run as an AppImage |
-| **Ubuntu / Debian x64** | `OXESpace-<version>-amd64.deb` | Reinstall the new `.deb` |
+[Download OXESpace](https://github.com/propagno/oxespace/releases/latest) from GitHub Releases. macOS packages are not published yet.
 
-macOS packages are not published yet.
+| Platform                  | File                                               | Updates                |
+| ------------------------- | -------------------------------------------------- | ---------------------- |
+| Windows 10 or later, x64  | `OXESpace-<version>-x64.exe` (installer, per user) | When verified          |
+| Linux x64, compatible glibc     | `OXESpace-<version>-x64.AppImage`                  | When verified          |
+| Ubuntu, Debian x64        | `OXESpace-<version>-amd64.deb`                     | Install the new `.deb` |
 
-### Verify what you downloaded
-
-Every release includes `SHA256SUMS.txt` and an SBOM per platform (`sbom-windows-x64.spdx.json`, `sbom-linux-x64.spdx.json`).
+Recent releases include SHA256SUMS.txt and desktop SBOMs. Earlier Windows releases may be unsigned. Check the [release verification guide](docs/RELEASE_PIPELINE.md#published-release-payload) before installing. Do not bypass a publisher mismatch. In builds without a trusted update key, install verified downloads manually. Check the download hash with
 
 ```powershell
-# Windows
 Get-FileHash .\OXESpace-<version>-x64.exe -Algorithm SHA256
 ```
+
 ```bash
-# Linux
 sha256sum -c --ignore-missing SHA256SUMS.txt
 ```
 
-> **Windows SmartScreen.** The installer is not yet code-signed, so Windows may show *"Windows protected your PC"*. Compare the checksum above before choosing **More info → Run anyway**. Signing is tracked in the [stable-readiness study](docs/audits/2026-10-11-stable-readiness.md).
+### Phone
 
-### Before the first run
+The Android companion requires **Android 9 or later**. Download `oxespace-android-v<version>.apk` from the same [release](https://github.com/propagno/oxespace/releases/latest) and [verify the APK signature and checksum](./mobile/android/RELEASING.md#verifying-an-apk-before-installing-it) before installing. There is no iOS app.
 
-| You need | For | Check |
-|---|---|---|
-| An agent CLI you can sign in to — **Claude Code** and/or **Codex** | OxeChat and the agent panes | Run it once in a terminal, or sign in from OXESpace |
-| **[GitHub CLI](https://cli.github.com/)** | GitHub hub, pull-request status, releases | `gh auth login` |
-| **Node.js 22+** | Running most MCP servers (`npx`) | `node --version` |
-| `uv` (optional) | A few Python-based connectors | `uvx --version` |
+Phone pairing is off by default. Enable it in **Settings › Phone and devices** on your computer, then follow [Following and answering from your phone](./docs/guide/en/04-phone.md).
 
-Open OXESpace, add a project folder, and start in **OxeCode** or **OxeChat**. The account panel in OxeChat shows which providers are connected.
+### Sign in to an agent
 
-## Your data and your network
+OXESpace works with at least one installed and signed-in agent CLI — for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude auth login`), [Codex CLI](https://github.com/openai/codex) (`codex login`), or **Antigravity CLI** (`agy`). You can also manage accounts directly from the account panel in Chat.
 
-- **Local-first.** Workspaces, conversations, memory and indexes live in a SQLite database and files under your user profile; the semantic model ships inside the app.
-- **No analytics or telemetry SDK** is bundled. The app talks to the network only for things you turn on: your agent CLIs and their providers, `gh`/GitHub, MCP servers you add, and update checks against GitHub Releases.
-- **Hardened renderer.** Context isolation and sandboxing are on, file access is confined to the workspace root after canonicalisation, and diagnostics redact paths and credential-shaped values. Details: [Security model](docs/SECURITY_MODEL.md).
-- **Verified releases.** Releases are produced by one pipeline that runs typecheck, lint, tests, build and end-to-end tests on Windows and Linux, then verifies the published payload before it goes live. See the [release pipeline](docs/RELEASE_PIPELINE.md).
+Optional tools that unlock extra workflows:
 
-What is stored, for how long, and exactly what goes over the network: [Privacy and data handling](docs/PRIVACY.md).
+| Tool                                  | Unlocks                                       | Check           |
+| ------------------------------------- | --------------------------------------------- | --------------- |
+| [GitHub CLI](https://cli.github.com/) | Pull request status, branches, and releases   | `gh auth login` |
+| Node.js 22 or later                   | Most MCP connectors (`npx`)                   | `node --version`|
+| `uv` (optional)                       | Python-based MCP connectors                   | `uvx --version` |
+| Docker or Podman (optional)           | Local container discovery in Query / OxePod| `docker ps`     |
 
-To report a vulnerability, follow [SECURITY.md](SECURITY.md).
+## Documentation
 
-## Build from source
+- [User guide](./docs/guide/en/README.md) ([em português](./docs/guide/pt-BR/README.md))
+- [Pairing and answering from your phone](./docs/guide/en/04-phone.md)
+- [Chat](./docs/thread-view.md)
+- [Query](./docs/OXEQUERY.md)
+- [Platform specification](./docs/PLATFORM_SPEC.md): supported platforms, limits, and data locations
+- [Privacy and data handling](./docs/PRIVACY.md)
+- [Security model](./docs/SECURITY_MODEL.md)
+- [Architecture](./docs/ARCHITECTURE.md)
+- [Release notes](./docs/releases)
+
+## Contributing
+
+Bug reports, ideas, and pull requests are welcome.
+
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
+- Open an [issue](https://github.com/propagno/oxespace/issues) first for larger changes. Small fixes and documentation improvements can go straight to a pull request.
+- Report security issues following [SECURITY.md](./SECURITY.md) rather than a public issue.
+- Build from source with the [development guide](./docs/DEVELOPMENT_GUIDE.md).
 
 ```bash
 git clone https://github.com/propagno/oxespace.git
 cd oxespace
 npm ci
-npm run rebuild:native:electron   # SQLite and node-pty for Electron
+npm run verify:native
 npm run dev
 ```
 
-```bash
-npm run typecheck
-npm run lint
-npm run test:electron      # whole suite on the Electron runtime
-npm run build
-npm run test:e2e
-npm run dist               # installer into dist/ (dist:linux on Linux)
-```
-
-Linux needs the toolchain and Electron runtime libraries listed in the [development guide](docs/DEVELOPMENT_GUIDE.md#linux-ubuntudebian-x64). `npm run verify:linux` reproduces the Linux CI leg from any Docker host.
-
-## Documentation
-
-| | |
-|---|---|
-| [Platform specification](docs/PLATFORM_SPEC.md) | Supported platforms, capabilities, limits, data locations |
-| [Architecture](docs/ARCHITECTURE.md) | Processes, subsystems and boundaries |
-| [OxeChat](docs/thread-view.md) | The conversation surface, commands and accounts |
-| [Security model](docs/SECURITY_MODEL.md) | Trust boundaries and release controls |
-| [Release pipeline](docs/RELEASE_PIPELINE.md) | How a version becomes a GitHub Release |
-| [Development guide](docs/DEVELOPMENT_GUIDE.md) | Setup, tests and conventions |
-| [Release notes](docs/releases) | What changed in each version |
-
-## Contributing
-
-Bug reports, ideas and pull requests are welcome — start with [CONTRIBUTING.md](CONTRIBUTING.md). Please use [issues](https://github.com/propagno/oxespace/issues) for questions and bugs, and [SECURITY.md](SECURITY.md) for anything security-sensitive.
-
 ## License
 
-[MIT](LICENSE) © 2026 propagno
+The source code in this repository is licensed under the [MIT License](./LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

@@ -13,6 +13,13 @@ export interface OxespaceToolSpec {
  * (`oxespace_*`, whether bare, dot-prefixed, or `mcp__oxespace*__oxespace_*`).
  */
 export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
+  oxespace_operation_read: { kind: 'read', label: 'MCP receipt', argKeys: ['action', 'operationId'] },
+  oxespace_operations: { kind: 'run', label: 'MCP operation', argKeys: ['action', 'operationId'] },
+  oxespace_tools_search: { kind: 'read', label: 'Find tools', argKeys: ['query', 'category'] },
+  oxespace_android_avd_start: { kind: 'run', label: 'Start emulator' },
+  oxespace_android_apk_install: { kind: 'run', label: 'Install APK' },
+  oxespace_android_app_launch: { kind: 'run', label: 'Launch Android app' },
+  oxespace_android_logcat_tail: { kind: 'read', label: 'Device log' },
   // OxeQuery (SQL & Mongo)
   oxespace_db_connections: { kind: 'query', label: 'DB connections' },
   oxespace_db_describe: { kind: 'query', label: 'DB schema', argKeys: ['table', 'schema', 'connection', 'database'] },
@@ -33,7 +40,7 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
   // Web Preview, HTTP & GitHub
   oxespace_open_web_preview: { kind: 'http', label: 'Open web preview', argKeys: ['url', 'path', 'title'] },
   oxespace_capture_web_preview: { kind: 'http', label: 'Capture web preview', argKeys: ['url', 'selector'] },
-  oxespace_preview_interact: { kind: 'http', label: 'Web preview', argKeys: ['action', 'selector', 'url', 'text'] },
+  oxespace_preview_interact: { kind: 'http', label: 'Web preview', argKeys: ['action', 'seconds', 'condition'] },
   oxespace_github: { kind: 'http', label: 'GitHub', argKeys: ['action', 'repo', 'pr', 'number', 'query', 'runId'] },
   oxespace_github_change: { kind: 'http', label: 'GitHub', argKeys: ['action', 'title', 'repo', 'pr', 'number'] },
   oxespace_http: { kind: 'http', label: 'HTTP request', argKeys: ['method', 'url'] },
@@ -71,6 +78,9 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
   // Threads
   oxespace_threads: { kind: 'read', label: 'Threads', argKeys: ['action', 'threadId', 'query'] },
   oxespace_thread_read: { kind: 'read', label: 'Read thread', argKeys: ['threadId', 'id'] },
+  oxespace_channels: { kind: 'read', label: 'Channels', argKeys: ['action', 'channelId'] },
+  oxespace_channels_change: { kind: 'run', label: 'Post in channel', argKeys: ['action', 'channelId'] },
+  oxespace_channel_work: { kind: 'run', label: 'Channel work', argKeys: ['action', 'member', 'taskId'] },
   oxespace_thread_create: { kind: 'run', label: 'Create thread', argKeys: ['title', 'prompt', 'provider'] },
   oxespace_thread_send: { kind: 'run', label: 'Send to thread', argKeys: ['threadId', 'message', 'prompt'] },
   oxespace_threads_change: { kind: 'edit', label: 'Threads', argKeys: ['action', 'threadId', 'title'] },
@@ -85,10 +95,13 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
   oxespace_delegation_context: { kind: 'read', label: 'Delegation context', argKeys: ['delegationId', 'taskId'] },
   oxespace_delegation_targets: { kind: 'read', label: 'Delegation targets' },
   oxespace_delegation_preflight: { kind: 'read', label: 'Delegation preflight', argKeys: ['target', 'branch'] },
+  oxespace_delegation_open: { kind: 'run', label: 'Open delegation', argKeys: ['objective', 'targetWorkspaceId', 'provider'] },
   oxespace_delegation_status: { kind: 'read', label: 'Delegation status', argKeys: ['delegationId', 'taskId'] },
   oxespace_delegation_inbox: { kind: 'read', label: 'Delegation inbox', argKeys: ['delegationId', 'taskId'] },
   oxespace_delegation_result: { kind: 'read', label: 'Delegation result', argKeys: ['delegationId', 'taskId'] },
   oxespace_delegate_task: { kind: 'run', label: 'Delegate task', argKeys: ['title', 'task', 'target', 'branch'] },
+  oxespace_oxeagents: { kind: 'read', label: 'OxeAgents', argKeys: ['action', 'slug', 'idOrSlug'] },
+  oxespace_oxeagent_open: { kind: 'run', label: 'Open OxeAgent', argKeys: ['slug', 'name', 'provider'] },
   oxespace_delegation_control: { kind: 'run', label: 'Delegation control', argKeys: ['action', 'delegationId', 'taskId'] },
   oxespace_delegation_update: { kind: 'run', label: 'Delegation update', argKeys: ['status', 'summary', 'delegationId'] },
   oxespace_delegation_checkpoint: { kind: 'run', label: 'Delegation checkpoint', argKeys: ['summary', 'delegationId'] },

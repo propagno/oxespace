@@ -81,7 +81,9 @@ describe('OXE-188 · AG-06 the active column', () => {
     expect(useThreadStore.getState().secondaryId).toBe('c')
     // Open side by side still targets the other column.
     act(() => { useThreadStore.getState().setActiveCell('primary') })
-    const side = within(rowOf('Epsilon notes').closest('[data-thread-row]') as HTMLElement ?? rowOf('Epsilon notes').parentElement!).getByRole('button', { name: tt('sidebar.openSideNamed', { name: 'Epsilon notes' }) })
+    const actions = within(rowOf('Epsilon notes').closest('[data-thread-row]') as HTMLElement ?? rowOf('Epsilon notes').parentElement!).getByRole('button', { name: tt('sidebar.actionsFor', { name: 'Epsilon notes' }) })
+    fireEvent.click(actions)
+    const side = await screen.findByRole('menuitem', { name: tt('sidebar.openToSide') })
     await act(async () => { fireEvent.click(side) })
     await waitFor(() => expect(useThreadStore.getState().secondaryId).toBe('e'))
     expect(useThreadStore.getState().selectedId).toBe('d')

@@ -44,7 +44,7 @@ export function parsePipeline(text: string, readOnly: boolean): Record<string, u
     for (const key of Object.keys(stage)) {
       if (WRITING_STAGES.has(key)) {
         if (readOnly) throw new MongoInputError(`${key} writes data and this connection is read-only.`)
-        throw new MongoInputError(`${key} writes data and is not supported in OxeQuery yet.`)
+        throw new MongoInputError(`${key} writes data and is not supported in Query yet.`)
       }
     }
   }

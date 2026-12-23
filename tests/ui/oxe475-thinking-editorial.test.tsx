@@ -239,7 +239,7 @@ describe('OXE-475 · 160px auto-scroll preview & pause/resume', () => {
     expect(isNearReasoningBottom({ scrollTop: 0, clientHeight: 160, scrollHeight: 90 })).toBe(true)
   })
 
-  it('auto-scrolls smoothly as tokens arrive, pauses on manual scroll up, and resumes when back near bottom', () => {
+  it('auto-scrolls instantaneously as tokens arrive (no smooth-scroll rubber-band), pauses on manual scroll up, and resumes when back near bottom', () => {
     const { rerender } = render(<ThreadReasoning event={reasoningEvent('**Step 1**\nInitial thought')} running />)
     const preview = screen.getByTestId('thread-reasoning').querySelector<HTMLElement>('[data-ui="reasoning-preview"]')!
     expect(preview).not.toBeNull()
@@ -249,11 +249,10 @@ describe('OXE-475 · 160px auto-scroll preview & pause/resume', () => {
     })
     Object.defineProperty(preview, 'scrollTo', { configurable: true, value: scrollTo })
 
-    // First overflow batch: auto-scrolls smoothly to bottom (400 - 160 = 240).
+    // First overflow batch: auto-scrolls directly to bottom (400 - 160 = 240) without smooth-scroll animation.
     setScrollMetrics(preview, { scrollHeight: 400, clientHeight: 160, scrollTop: 0 })
     rerender(<ThreadReasoning event={reasoningEvent('**Step 1**\nInitial thought\n\nSecond paragraph')} running />)
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 240, behavior: 'smooth' })
+    expect(scrollTo).not.toHaveBeenCalled()
     expect(preview.scrollTop).toBe(240)
     fireEvent.scroll(preview)
 
@@ -267,7 +266,7 @@ describe('OXE-475 · 160px auto-scroll preview & pause/resume', () => {
     rerender(
       <ThreadReasoning event={reasoningEvent('**Step 1**\nInitial thought\n\nSecond paragraph\n\nThird paragraph')} running />
     )
-    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).not.toHaveBeenCalled()
     expect(preview.scrollTop).toBe(60)
 
     // User scrolls back near bottom (520 - 160 - 350 = 10 <= 16): auto-scroll resumes.
@@ -281,20 +280,8 @@ describe('OXE-475 · 160px auto-scroll preview & pause/resume', () => {
         running
       />
     )
-    expect(scrollTo).toHaveBeenCalledTimes(2)
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 460, behavior: 'smooth' })
+    expect(scrollTo).not.toHaveBeenCalled()
     expect(preview.scrollTop).toBe(460)
-
-    // Respects reduced motion preference with behavior: 'auto'.
-    document.documentElement.setAttribute('data-motion', 'reduce')
-    setScrollMetrics(preview, { scrollHeight: 700, clientHeight: 160 })
-    rerender(
-      <ThreadReasoning
-        event={reasoningEvent('**Step 1**\nInitial thought\n\nSecond paragraph\n\nThird paragraph\n\nFourth paragraph\n\nFifth')}
-        running
-      />
-    )
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 540, behavior: 'auto' })
   })
 
   it('keeps Obsidian Minimal tokens, 160px fade-masked preview, hairline rules, and zero raw color literals in ThreadReasoning.css', () => {

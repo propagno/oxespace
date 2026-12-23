@@ -29,18 +29,18 @@ test('Settings › MCP servers and skills: groups and costs, turning a group on 
     await openSettings(page)
     const modal = page.getByRole('dialog', { name: 'Settings', exact: true })
     await expect(modal).toBeVisible()
-    const category = modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^MCP and Skills/ })
+    const category = modal.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^MCP & Skills/ })
     await category.click()
     await expect(category).toHaveAttribute('aria-current', 'page')
     const tools = modal.getByTestId('tools-settings')
 
     // Every group, each with its cost per provider as text, and the Codex note.
-    for (const name of ['Core tools', 'Orchestration', 'Data', 'Documentation', 'App', 'Team', 'Delegated task', 'OxeCode terminal']) {
+    for (const name of ['Core tools', 'Orchestration', 'Data', 'Documentation', 'App', 'Team', 'Delegated task', 'Code terminal']) {
       const group = tools.getByRole('region', { name, exact: true })
       await expect(group).toBeVisible()
       await expect(group.getByRole('definition').first()).toContainText(/tokens · [\d,]+ characters|Not offered/)
     }
-    await expect(tools.getByTestId('tools-codex-note')).toContainText('Every group that is not off is available from the start')
+    await expect(tools.getByTestId('tools-codex-note')).toContainText('Codex receives enabled groups at startup')
     await expect(tools.getByRole('region', { name: 'Team', exact: true }).getByRole('radiogroup')).toHaveCount(0)
     await modal.screenshot({ path: info.outputPath('tools-groups.png') })
 
@@ -62,7 +62,7 @@ test('Settings › MCP servers and skills: groups and costs, turning a group on 
     await orchestration.getByText(/^Rules per tool/).click()
     await orchestration.getByRole('combobox', { name: 'Rule for oxespace_delegate_task' }).selectOption('deny')
     await expect(tools.getByRole('status')).toHaveText('oxespace_delegate_task: Block.')
-    await expect(orchestration.getByText('Blocked everywhere: OxeChat conversations, OxeCode terminals and MCP.')).toBeVisible()
+    await expect(orchestration.getByText('Blocked everywhere: Chat conversations, Code terminals and MCP.')).toBeVisible()
     await expect(orchestration.getByText(/^Rules per tool · 1 set/)).toBeVisible()
     await orchestration.getByRole('combobox', { name: 'Rule for oxespace_thread_read' }).selectOption('allow')
     const confirm = page.getByRole('dialog', { name: 'Run oxespace_thread_read without asking?' })
@@ -75,6 +75,14 @@ test('Settings › MCP servers and skills: groups and costs, turning a group on 
     await expect(others.getByRole('combobox', { name: 'Rule for delete_repository' })).toBeDisabled()
     await expect(tools.getByRole('region', { name: 'User and organization policy', exact: true }).getByRole('combobox')).toHaveCount(0)
     await modal.screenshot({ path: info.outputPath('tools-rules.png') })
+
+    const manage = tools.getByRole('button', { name: 'Manage MCP servers…' })
+    await manage.press('Enter')
+    const tabs = page.locator('.mcp-view-tabs')
+    await expect(tabs).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(tabs).toBeHidden()
+    await expect(manage).toBeFocused()
   } finally {
     await app.close()
   }

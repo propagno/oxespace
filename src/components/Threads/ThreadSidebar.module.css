@@ -1,79 +1,201 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
    primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
+/* ── Top-level sidebar tab switcher (Conversas | Agentes) ── */
+.sidebarModeSwitch {
+  display: flex;
+  margin: 0 var(--space-2) var(--space-2);
+}
+.sidebarModeSwitch [role='radio'] {
+  flex: 1 1 0;
+  justify-content: center;
+  gap: var(--space-1-5);
+}
+.tabLiveDot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+.tabLiveDot[data-attention='true'] {
+  background: var(--attn);
+}
+
 /* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
-.stateFilter { display: flex; margin: 0 var(--space-2) var(--space-2); }
+/* OXE-552: a quiet segmented control, no box: the chosen option is the list's selected fill, and only a waiting count
+   (Needs you above zero) takes the attention colour. */
+.stateFilter { display: flex; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; container: sidebar-state / inline-size; }
+.stateFilter [role="radio"][aria-checked='true'] { background: var(--fill-selected); box-shadow: none; }
+.stateFilter [role="radio"][aria-checked='true']:not(:focus-visible) { outline-color: transparent; }
 .stateFilter [role="radio"] { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 var(--space-1-5); gap: var(--space-1); font-size: var(--fs-2xs); white-space: nowrap; }
 .stateLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* OXE-552 (QA-Chat): a narrow selector shows the short words (pt-BR "Para você", "Em curso") so no label is cut; the full
+   word stays in the radio's accessible name, clipped out of view rather than removed. */
+.stateShort { display: none; }
+@container sidebar-state (max-width: 17.5rem) {
+  .stateLong { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+  .stateShort { display: inline; }
+  .stateFilter [role="radio"] { padding-inline: var(--space-1); }
+}
 .stateCount { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
+.stateCount[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 
 /* ── State chips under the filter (OXE-187): one row, shown on focus or while a chip is on ── */
 .stateChips { display: flex; align-items: center; gap: var(--space-1); height: var(--row-1); padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.stateChips > button { flex: 0 0 auto; }
 
 .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--space-2) var(--space-3); }
 
-/* ── Project group ── */
+/* ── Project group: crisp parent anchor + recessed tree rail for child conversations ── */
 .group { margin: 0; }
-.groupRow { color: var(--tx-secondary); }
+.group + .group { margin-top: var(--space-3); }
+.groupRow { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
 .groupRow:hover { color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .groupRow[aria-expanded='false'] .chevron { transform: rotate(-90deg); }
-.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.projectDot { display: inline-block; flex: none; width: var(--space-2); height: var(--space-2); margin-inline-end: var(--space-2); border-radius: 2px; background: var(--ws, var(--accent)); vertical-align: middle; }
-.dupPath { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-regular); }
+.groupRow > :has(> .name) { display: flex; align-items: center; min-width: 0; }
+.name { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projectDot { display: inline-block; flex: none; width: var(--space-2); height: var(--space-2); margin-inline-end: var(--space-2); border-radius: var(--radius-sm); background: var(--ws, var(--accent)); vertical-align: middle; }
+.dupPath { flex: none; margin-inline-start: var(--space-1); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-regular); }
 .count { color: var(--tx-muted); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
-.children { display: grid; }
+.children { display: grid; margin-top: var(--space-0-5); margin-inline-start: var(--space-3); padding-inline-start: var(--space-1-5); border-inline-start: 1px solid color-mix(in srgb, var(--bd-subtle) 85%, transparent); }
+.children .item { padding-inline-start: var(--space-2); }
 .rows { display: grid; gap: var(--space-0-5); }
 
 /* ── Conversation row: whisper-quiet Obsidian Minimal row on --surface-chrome, calm --fill-selected + accent cue ── */
 .row { position: relative; min-width: 0; }
 .row > .item { border-radius: var(--radius-md); }
+.row[data-insert="before"] { box-shadow: inset 0 2px var(--accent); }
+.row[data-insert="after"] { box-shadow: inset 0 -2px var(--accent); }
 /* OXC-5 (OXE-170): a parallel chat is a one-line row under its parent, its text at 40 px (padding, lead and gap), on a
    --bd-default guide that turns toward the row with a --radius-sm elbow. */
 .child > .item { padding-inline-start: var(--space-5); }
 .child::before { content: ''; position: absolute; inset-inline-start: var(--space-3); inset-block-start: 0; width: var(--space-2); height: 50%; border-inline-start: 1px solid var(--bd-default); border-block-end: 1px solid var(--bd-default); border-end-start-radius: var(--radius-sm); pointer-events: none; }
-.indicator { display: inline-flex; align-items: center; justify-content: center; width: var(--space-3); height: var(--space-3); color: var(--tx-muted); }
-.indicator svg { display: block; flex-shrink: 0; color: currentColor; }
-.indicator[data-status='running'] { color: var(--intent-success-solid); }
-.indicator[data-status='running']::before { content: ''; display: block; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--intent-success-solid); }
-.indicator[data-status='ready'] { color: var(--intent-info-solid); }
-.indicator[data-status='completed'] { color: color-mix(in srgb, var(--intent-success-fg) 65%, var(--tx-muted)); }
-.indicator[data-status='attention'] { color: var(--intent-warning-solid); }
-.indicator[data-status='failed'] { color: var(--intent-danger-solid); }
-:global([data-motion='full']) .indicator[data-status='running']::before { --pulse-opacity: 0.4; animation: global(oxe-pulse) var(--duration-pulse) var(--ease-in-out) infinite; }
-
-.item :global(.agent-provider-icon) { border-radius: var(--radius-xs); vertical-align: -2px; margin-inline-end: var(--space-1-5); }
-.title { color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
+/* OXE-552 (CR-S1): each variant has one fixed height, so a virtualized list can count on it: calm and child rows one
+   line (--row-1), signal and detail rows two (--row-2, the primitive's two-line rule). */
+.item[data-variant='calm'], .item[data-variant='child'] { height: var(--row-1); }
+/* The lead is the provider's icon (14), in a box one step wider than the primitive's 12. */
+.item > :first-child { width: var(--space-4); }
+/* One glyph per state that asks for something, in the age's place: needs you, failed, working (StatusSignal shapes). */
+.glyph { display: inline-flex; align-items: center; vertical-align: middle; }
+.glyph svg { display: block; flex-shrink: 0; }
+.item :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
+.rowTitleWrap { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.rowAgentIcon { display: inline-flex; align-items: center; flex-shrink: 0; opacity: 0.9; }
+.title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
 .row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
+.item[aria-current='page'] .title, .item[aria-current='true'] .title { font-weight: var(--weight-medium); }
 .unread .title { font-weight: var(--weight-bold); }
 .unreadMark { position: absolute; inset-inline-start: 0; inset-block: var(--space-2); width: 3px; border-radius: var(--radius-sm); background: var(--accent); }
 .meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-muted); font-size: var(--fs-xs); }
-.branch { font-family: var(--font-mono); }
+/* The resume dialog branch on line 2 is code; its own class, so the parent-and-children wrapper (.branch) keeps the UI face. */
+.branchName { font-family: var(--font-mono); }
 .changes { font-variant-numeric: tabular-nums; }
-.added { color: var(--intent-success-fg); }
-.deleted { color: var(--intent-danger-fg); }
-.state[data-status='running'] { color: var(--intent-success-fg); }
 .state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
-.time { color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+/* The age in the UI face with tabular figures: a quiet number, not code. */
+.rowMetaRight { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
 .actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
-.row:hover .time, .row:focus-within .time { visibility: hidden; }
+/* Keep the live signal beside the actions, including while navigating with the keyboard. */
+.row:is(:hover, :focus-within) .rowMetaRight:not(:has(.glyph)),
+.row:is(:hover, :focus-within) .rowMetaRight > :not(.time),
+.row:is(:hover, :focus-within) .time > .pin { display: none; }
+/* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
+.row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
+/* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
+.pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
+.time:has(> .pin) { white-space: nowrap; }
 .branch, .childGroup { display: grid; gap: var(--space-0-5); }
-@media (hover: none) { .actions { opacity: 1; } }
+@media (hover: none) { .actions { opacity: 1; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 
 /* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */
 .attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-inline-start: 2px solid var(--attn); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
 .attentionText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attentionCommand { font-family: var(--font-mono); color: var(--tx-primary); }
+.attention[data-kind="permission"] { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: var(--space-1); }
+.attention[data-kind="permission"] .inspectCommand { width: 100%; height: auto; min-height: var(--control-sm); }
+.attention .attentionCommand { line-height: 1.4; max-height: 2lh; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); color: var(--tx-primary); }
+.attention .inspectCommand { flex: 1; min-width: 0; padding-inline: var(--space-1); text-align: start; }
+.fullCommand {
+  margin: 0;
+  max-width: min(60ch, calc(var(--radix-popover-content-available-width) - var(--space-8)));
+  max-height: min(40vh, calc(var(--radix-popover-content-available-height) - var(--space-8)));
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--tx-primary);
+}
 .attentionRisk { color: var(--intent-danger-fg); font-weight: var(--weight-medium); }
 
 /* Where the filter matched inside the conversation: two quiet lines under the row, the match itself in the text colour. */
 .snippet { display: -webkit-box; margin-inline-start: var(--space-5); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: var(--tx-muted); font-size: var(--fs-2xs); line-height: 1.35; }
-.snippet mark { background: var(--accent-soft); color: var(--tx-primary); border-radius: 2px; padding: 0 1px; }
+.snippet mark { background: var(--accent-soft); color: var(--tx-primary); border-radius: var(--radius-sm); padding: 0 1px; }
 
 .showMore { justify-content: flex-start; width: 100%; padding-inline-start: var(--space-5); color: var(--tx-muted); }
+
+/* ── Agents & Channels section (oxeagent:* grouped by agent + #channels, visually separated below workspace projects) ── */
+.personalSpaceSection { margin-top: var(--space-4); }
+.group ~ .personalSpaceSection {
+  margin-top: var(--space-5);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--bd-subtle);
+}
+.agentGroup { display: flex; flex-direction: column; }
+.agentGroupMascot {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.agentGroupName {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentThreadBullet {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--bd-strong);
+  margin-inline: 4px;
+}
+.channelRows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-bottom: var(--space-1-5);
+}
+.channelRowHash {
+  color: var(--tx-muted);
+  flex-shrink: 0;
+}
+.channelRowName {
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  color: var(--tx-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.channelRowCount {
+  font-size: var(--fs-2xs);
+  color: var(--tx-muted);
+  font-variant-numeric: tabular-nums;
+}
 
 /* ── Archived and removed projects ── */
 .archivedSection { margin-top: var(--space-3); }
@@ -84,5 +206,3 @@
 .removedGroup:hover { color: var(--tx-primary); }
 .restore { justify-content: flex-start; width: 100%; color: var(--tx-secondary); }
 .restore small { margin-inline-start: auto; color: var(--tx-muted); }
-
-.spacer { flex: 1; }

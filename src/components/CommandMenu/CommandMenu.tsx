@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { FileText, FolderGit2, Bot } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace, WorkspacePane } from '../../../shared/types/workspace'
@@ -8,12 +8,12 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { useEditorStore } from '../../store/editor.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useCommandHistoryStore } from '../../store/command-history.store'
-import { fuzzyScore, rankBy, rankText } from '../../utils/fuzzy'
+import { fuzzyScore, rankBy, rankText, topRankedPaths } from '../../utils/fuzzy'
 import { KEYBINDINGS, chordsFor, type KeybindingId } from '../../keyboard/keybindings'
 import { KeyChord } from '../Keyboard/KeyChord'
 import { commandCategoryLabel } from '../../commands/commandText'
 import { goToPane, goToWorkspace } from '../../commands/goTo'
-import { getCachedFileList, getFileListCacheEpoch, setCachedFileList } from './fileListCache'
+import { getCachedFileList, listFilesCached } from './fileListCache'
 
 interface CommandMenuProps {
   open: boolean
@@ -29,8 +29,6 @@ interface CommandMenuProps {
   onSelectPane: (paneId: string) => void
 }
 
-// Ignore stale async search responses (a superseded query resolving late).
-let requestToken = 0
 const MATCHES_PER_FILE = 4
 const MAX_NAME_MATCHES = 15
 // CSS cuts the line to the row; this keeps a minified line from squeezing the path out of it.
@@ -64,7 +62,7 @@ export function CommandMenu({
   const [query, setQuery] = useState('')
   // The last content search that answered, and for which workspace and query (OXE-300: the loading state and the
   // results are derived from it, so no effect resets them synchronously).
-  const [searched, setSearched] = useState<{ key: string; results: SearchResult | null } | null>(null)
+  const [searched, setSearched] = useState<{ scope: string; key: string; results: SearchResult | null } | null>(null)
   // The file list fetched for a root; the shared cache answers first (OXE-41).
   const [fetched, setFetched] = useState<{ rootPath: string; files: string[] } | null>(null)
 
@@ -73,10 +71,9 @@ export function CommandMenu({
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) {
-      setQuery('')
-      setSearched(null)
-    }
+    setSearched(null)
+    setFetched(null)
+    if (open) setQuery('')
   }
 
   const rootPath = workspace?.rootPath
@@ -91,47 +88,63 @@ export function CommandMenu({
     if (cached?.fresh) return
     // Cold miss or stale entry: fetch (or revalidate in background) the tracked file list.
     let active = true
-    const epoch = getFileListCacheEpoch()
-    window.oxe.search
-      .listFiles({ workspaceId, rootPath })
-      .then((r) => {
-        if (r?.error) {
-          if (active && !cached) setFetched({ rootPath, files: [] })
-          return
-        }
-        const nextFiles = Array.isArray(r?.files) ? r.files : []
-        setCachedFileList(rootPath, nextFiles, Date.now(), epoch)
-        if (active) setFetched({ rootPath, files: nextFiles })
-      })
-      .catch(() => {
-        // Keep existing cached list intact when a background revalidation fails.
-        if (active && !cached) setFetched({ rootPath, files: [] })
-      })
+    void listFilesCached({ workspaceId, rootPath }).then(files => {
+      if (active && (files || !cached)) setFetched({ rootPath, files: files ?? [] })
+    }).catch(() => {
+      if (active && !cached) setFetched({ rootPath, files: [] })
+    })
     return () => { active = false }
   }, [open, workspace])
 
   const searchQuery = query.trim()
-  const searchKey = searchQuery && workspace ? JSON.stringify([workspace.id, searchQuery]) : null
-  // While a new query is pending the previous results stay on screen, as before.
-  const results = searchKey ? searched?.results ?? null : null
+  const workspaceId = workspace?.id
+  const scope = JSON.stringify([workspaceId, rootPath])
+  const searchKey = open && searchQuery && workspace ? JSON.stringify([scope, searchQuery]) : null
+  // Never present a previous checkout's results while the next query is pending.
+  const results = searchKey && searched?.scope === scope ? searched.results : null
   const loading = searchKey !== null && searched?.key !== searchKey
 
-  // Debounced content search via the ripgrep service.
+  // Coalesce superseded intents. A slow search gets one overlapping successor so
+  // the CLI fallback can supersede its child. IPC cancellation is process-wide.
+  const lane = useRef<{ running: number; pending?: () => void }>({ running: 0 })
   useEffect(() => {
-    if (!searchKey || !workspace) return
-    const token = ++requestToken
+    if (!searchKey || !workspaceId || !rootPath) return
+    const queue = lane.current
+    let active = true
+    let slowTimer: number | undefined
+    const run = async () => {
+      window.clearTimeout(slowTimer)
+      queue.running++
+      try {
+        const r = await window.oxe.search.run({ workspaceId, rootPath, query: searchQuery })
+        if (active) setSearched({ scope, key: searchKey, results: r && Array.isArray(r.files) ? r : null })
+      } catch {
+        if (active) setSearched(previous => ({ scope, key: searchKey, results: previous?.scope === scope ? previous.results : null }))
+      } finally {
+        queue.running--
+        const next = queue.pending
+        queue.pending = undefined
+        next?.()
+      }
+    }
     const handle = window.setTimeout(() => {
-      window.oxe.search
-        .run({ workspaceId: workspace.id, rootPath: workspace.rootPath, query: searchQuery })
-        .then((r) => {
-          if (token === requestToken) setSearched({ key: searchKey, results: r && Array.isArray(r.files) ? r : null })
-        })
-        .catch(() => {
-          if (token === requestToken) setSearched(previous => ({ key: searchKey, results: previous?.results ?? null }))
-        })
+      if (!queue.running) return void run()
+      queue.pending = run
+      if (queue.running === 1) {
+        slowTimer = window.setTimeout(() => {
+          if (queue.pending !== run) return
+          queue.pending = undefined
+          void run()
+        }, 300)
+      }
     }, 200)
-    return () => window.clearTimeout(handle)
-  }, [searchKey, searchQuery, workspace])
+    return () => {
+      active = false
+      window.clearTimeout(handle)
+      window.clearTimeout(slowTimer)
+      if (queue.pending === run) queue.pending = undefined
+    }
+  }, [scope, searchKey, searchQuery, workspaceId, rootPath])
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange])
 
@@ -183,12 +196,10 @@ export function CommandMenu({
 
   const files = results?.files ?? []
   const nameMatches = q
-    ? fileList
-        .map((p) => ({ p, s: fuzzyScore(p, q) }))
-        .filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s)
-        .slice(0, MAX_NAME_MATCHES)
-        .map((x) => x.p)
+    ? topRankedPaths(fileList, MAX_NAME_MATCHES, path => {
+        const score = fuzzyScore(path, q)
+        return score > 0 ? 1 / score : -1
+      })
     : []
 
   const splitPath = (p: string): { name: string; dir: string } => {

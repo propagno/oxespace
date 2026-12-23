@@ -5,7 +5,7 @@ import type { ThreadCommandContext } from './commands/thread.commands'
 import { useDeferredModule } from './app/useDeferredModule'
 import { firstRunGate } from './app/firstRunGate'
 import { useFirstRunLaunch } from './app/useFirstRunLaunch'
-import { DataHosts, DataSidebar, isDataView, ThreadGrid, ThreadSidebar, ThreadSidebarBoundary, useModeActions, ViewSkeleton } from './components/Navigation/ModeViews'
+import { DataHosts, DataSidebar, isDataView, NewConversationScreen, ThreadGrid, ThreadSidebar, ThreadSidebarBoundary, useModeActions, ViewSkeleton } from './components/Navigation/ModeViews'
 import { useViewSwitch } from './app/viewSwitch'; import { useOpenThreadListener } from './app/openThread'
 import { setShownView } from './app/shownView'
 import { hasRememberedAppView, rememberAppView, startAppView } from './app/startView'
@@ -19,14 +19,14 @@ import { resolveWorkspaceSurfaceVisibility } from './components/Terminal/termina
 import type { ToolId } from './components/Workspace/toolCatalog'
 import { type WorkbenchPanelItem } from './components/Workbench/WorkbenchPanelMenu'
 import { Button, cx, Toaster, TitleTooltips, TooltipProvider } from './ui'
-import { reportSplitRefused, reportSplitTooSmall } from './components/Grid/splitRefusal'
+/** The refused-split toasts, loaded when a split is refused (OXE-498 keeps the entry under its budget). */
+const splitRefusal = () => import('./components/Grid/splitRefusal')
 import { layoutPaneSize, paneSize, splitGridSize, splitHalf, splitHasRoom } from './components/Grid/splitRoom'
 import titleBar from './components/Navigation/TitleBar.module.css'
 import { ModeSwitch } from './components/Navigation/ModeSwitch'
 import { NeedsYouPill } from './components/Navigation/NeedsYouPill'
 const RemovedFeaturesBand = lazyFrom(chunk(() => import('./components/Updates/RemovedFeaturesBand')), m => m.RemovedFeaturesBand)
 import { ActivityCenter } from './components/Activity/ActivityCenter'
-import { CommandBarTrigger } from './components/CommandBar/CommandBarTrigger'
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { resolveAccountWorkspaceId, useAppThread, useCommandSnapshot, useThreadDraft } from './app/useAppThread'
@@ -39,36 +39,19 @@ import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { ThemeProvider } from './components/Theme/ThemeProvider'
 import { humanizeError } from './utils/humanizeError'
 // Modals/overlays are user-triggered and infrequent — lazy-load them so they're not in the first-paint bundle.
-/** The palette's and menu bar's command lists, loaded after the first frame (T52). */
-const loadCommandContributors = () => import('./commands/CommandContributors')
+import { AddThreadProjectDialog, AgentConfigModal, AgentHooksPromptHost, CommandBarHost, CommandMenu, ContainersPanel, DelegatedWorkDialog, DesignSystemPage, loadCommandContributors, NextAttentionHost, ProviderAccountsPanel, SchedulesHost, SlashOverlay, UsageModal } from './app/overlayChunks'
 /** The activity center's producers, loaded after the first frame. */
 const loadActivitySources = () => import('./app/ActivitySources')
-const AgentConfigModal = lazyFrom(chunk(() => import('./components/Agents/AgentConfigModal')), (m) => m.AgentConfigModal)
-const DesignSystemPage = lazyFrom(chunk(() => import('./components/DesignSystem/DesignSystemPage')), (m) => m.DesignSystemPage)
-const DelegatedWorkDialog = lazyFrom(chunk(() => import('./components/Delegation/DelegatedWorkDialog')), m => m.DelegatedWorkDialog)
-const ProviderAccountsPanel = lazyFrom(chunk(() => import('./components/Threads/ProviderAccountsPanel')), m => m.ProviderAccountsPanel)
-const NewConversationScreen = lazyFrom(chunk(() => import('./components/Threads/NewConversationScreen')), m => m.NewConversationScreen)
-const AddThreadProjectDialog = lazyFrom(chunk(() => import('./components/Threads/ThreadDialogs')), m => m.AddThreadProjectDialog)
-const SlashOverlay = lazyFrom(chunk(() => import('./components/SlashOverlay/SlashOverlay')), m => m.SlashOverlay)
-// The palette waits for the command lists (T52), so its first opening never shows an empty or partial list.
-const CommandMenu = lazyFrom(chunk(() => Promise.all([import('./components/CommandMenu/CommandMenu'), loadCommandContributors()])), ([m]) => m.CommandMenu)
-const UsageModal = lazyFrom(chunk(() => import('./components/Usage/UsageModal')), m => m.UsageModal)
-const CommandBarHost = lazyFrom(chunk(() => import('./components/CommandBar/CommandBarHost')), m => m.CommandBarHost)
-const ContainersPanel = lazyFrom(chunk(() => import('./components/Containers/ContainersPanel')), (m) => m.ContainersPanel)
 import { useBackgroundStore } from './store/background.store'
-import { useMcpStore } from './store/mcp.store'
 import { useSkillStore } from './store/skill.store'
 import { useSlashDispatcher } from './lib/useSlashDispatcher'
-import { useAccountStore } from './store/account.store'
 import { useThreadStore, warmThreadList } from './store/thread.store'
-import { openAgentPreview, type AgentPreviewApp } from './app/agentPreview'
+import { useNewConversationTarget } from './store/new-conversation-target.store'
+import type { AgentPreviewApp } from './app/agentPreview'
 import { useNavigationPrefs } from './store/navigation-prefs.store'
-import { Sidebar } from './components/Sidebar/Sidebar'
+import { CODE_SIDEBAR_CHUNK, Sidebar } from './app/codeSidebar'
 import type { WizardLaunchInput } from './components/Workspace/NewWorkspaceModal'
 const NewWorkspaceModal = lazyFrom(chunk(() => import('./components/Workspace/NewWorkspaceModal')), (m) => m.NewWorkspaceModal)
-
-
-
 const WORKSPACE_SURFACE_CHUNK = chunk(() => import('./components/Workspace/WorkspaceSurface'))
 const WorkspaceSurface = lazyFrom(WORKSPACE_SURFACE_CHUNK, (m) => m.WorkspaceSurface)
 const NO_WORKSPACE_START_CHUNK = chunk(() => import('./components/Onboarding/NoWorkspaceStart'))
@@ -78,36 +61,31 @@ const NoWorkspaceStart = lazyFrom(NO_WORKSPACE_START_CHUNK, (m) => m.NoWorkspace
 // same commit (OXE-39).
 const MCP_HOST_CHUNK = chunk(() => import('./components/MCP/McpHost'))
 const McpPanelHost = lazyFrom(MCP_HOST_CHUNK, (m) => m.McpPanelHost)
-
-
-
-import { AgentHooksPromptHost } from './components/AgentSessions/AgentHooksPromptHost'
 import './components/Threads/ThreadView.css'
 import { AppStatusBar } from './components/Workspace/AppStatusBar'
-import { SchedulesHost } from './components/Schedules/SchedulesHost'
-import { NextAttentionHost } from './components/Attention/NextAttentionHost'
 import { registerAttentionSummaryLoad } from './store/activity.feed'
 import { isUsageProvider } from './components/Workspace/usageProviders'
-import { UpdateChips } from './app/UpdateChips'
+const UpdateChips = lazyFrom(chunk(() => import('./app/UpdateChips')), m => m.UpdateChips)
+import { useThreadRuntime } from './app/useThreadRuntime'
 import { useAgentStore } from './store/agent.store'
 // The editor's store is not in the entry (OXE-105): it arrives with the first editor, or right after first paint.
 const EDITOR_STORE_CHUNK = chunk(() => import('./store/editor.store'))
 import { useTerminalStore } from './store/terminal.store'
-import { useUIStore } from './store/ui.store'
+import { SettingsVisibility } from './app/SettingsVisibility'
+import { useUIStore, watchSidebarFit } from './store/ui.store'
 import { selectActiveWorkspace, useWorkspaceStore } from './store/workspace.store'
 import { usePaneLayoutStore } from './store/pane-layout.store'
 import { selectWorkspacesToEvict } from './components/Terminal/webglBudget'
 import { useSettingsStore, VISITED_WORKSPACES_CAP_DEFAULT } from './store/settings.store'
-import { useIntegrationStore } from './store/integration.store'
-import { useWorktreeStore } from './store/worktree.store'
 import { useAgentHookStatus } from './hooks/useAgentHookStatus'
 import { startToolOutputCuts } from './store/tool-output-cut.store'
-import { activateNotification, startNotificationPreferenceSync } from './app/desktopNotifications'
 import { useThreadShortcuts } from './hooks/useThreadShortcuts'
-import { onThreadOpenInCode } from './components/Threads/threadMoreActions'
+import { onThreadOpenInCode, type OpenThreadInCodeTarget } from './components/Threads/threadMoreActions'
 import { setKeyboardView, useKeybindings, type AppView } from './keyboard/keybindings'
-import { useTerminalPrefsStore, TERMINAL_PREFS_DEFAULTS, FONT_SIZE_MIN, FONT_SIZE_MAX } from './store/terminal-prefs.store'
-import { RemotePairingHost } from './components/Remote/RemotePairingHost'
+import { requestNextAttention } from './app/nextAttentionRequest'
+const RemotePairingHost = lazyFrom(chunk(() => import('./components/Remote/RemotePairingHost')), m => m.RemotePairingHost)
+const McpUiLaunchHost = lazyFrom(chunk(() => import('./app/McpUiLaunchHost')), m => m.McpUiLaunchHost)
+const AgentStudioCanvas = lazyFrom(chunk(() => import('./components/OxeAgents/AgentStudioCanvas')), m => m.AgentStudioCanvas)
 /** macOS keeps its native application menu; Windows/Linux draw it in the title bar. */
 // Like the palette, the menu bar waits for the command lists (T52) so it never opens short.
 const AppMenuBar = lazyFrom(chunk(() => Promise.all([import('./components/Navigation/AppMenuBar'), loadCommandContributors()])), ([module]) => module.AppMenuBar)
@@ -123,9 +101,11 @@ export function App(): ReactElement {
   const firstRunDismissed = useNavigationPrefs(state => state.firstRun.dismissed)
   const firstRunLaunch = useFirstRunLaunch()
   // The view switches when the next view is ready; until then the current one stays and the button is busy (F7.2).
-  const viewSwitch = useViewSwitch(applicationView, mode => { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); rememberAppView(mode); setApplicationView(mode) })
+  const startThreadRuntime = useThreadRuntime(hasOpenedThread)
+  const viewSwitch = useViewSwitch(applicationView, mode => { setFirstRunExited(true); if (mode === 'thread') { startThreadRuntime(); setHasOpenedThread(true) } rememberAppView(mode); setApplicationView(mode) })
   const rawSelectMode = viewSwitch.select
   const selectMode = useCallback((mode: AppView) => {
+    if (mode !== 'thread') useUIStore.getState().closeOxeAgents()
     if (mode === 'thread' && !hasOpenedThread) requestAnimationFrame(() => { setTimeout(warmThreadList, 0) })
     // Choosing the view on screen while another is still on its way cancels that switch: the latest choice wins. Returning
     // early here dropped the click, and the pending switch then committed (OxeChat then OxeCode within ~300 ms landed in
@@ -133,7 +113,7 @@ export function App(): ReactElement {
     if (mode === applicationView) { setFirstRunExited(true); if (mode === 'thread') setHasOpenedThread(true); rememberAppView(mode) }
     rawSelectMode(mode)
   }, [applicationView, hasOpenedThread, rawSelectMode])
-  useModeActions(selectMode); useOpenThreadListener(selectMode)
+  useModeActions(selectMode)
   // A schedule's run opened a conversation: the way to it from the notice and from the Schedules dialog.
   const openScheduledThread = useCallback((threadId: string) => { selectMode('thread'); void useThreadStore.getState().load().then(() => useThreadStore.getState().select(threadId)) }, [selectMode])
   // A conversation's Terminal tab opens one of its panes here: OxeCode, the pane's workspace, the pane focused.
@@ -154,16 +134,18 @@ export function App(): ReactElement {
     return () => window.removeEventListener('oxe:open-pane', open)
   }, [selectMode])
   const [isThreadProjectOpen, setThreadProjectOpen] = useState(false)
-  const appThread = useAppThread(), commandSnapshot = useCommandSnapshot()
+  const appThread = useAppThread(), commandSnapshot = useCommandSnapshot(), newConversationRoot = useNewConversationTarget(state => state.rootPath)
   const threadSelection = useThreadStore(state => state.selectedId)
   const threadDraft = useThreadDraft(selectMode)
+  useOpenThreadListener(selectMode)
   const codeSidebarWidth = useNavigationPrefs(state => state.width)
+  useEffect(() => watchSidebarFit(codeSidebarWidth), [codeSidebarWidth])
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [containersOpen, setContainersOpen] = useState(false)
   const { activeWorkspaceId, bootstrap, closePane, closeWorkspace, createWorkspace, error, isLoading, loadShellProfiles, setActiveWorkspace, shellProfiles, splitPane, updateGitHubState, updateReviewState, updateEditorState, updateBackgroundState, updateWorktreeState, updateSettings, workspaces } = useWorkspaceStore(useShallow((state) => ({
     activeWorkspaceId: state.activeWorkspaceId, bootstrap: state.bootstrap, closePane: state.closePane, closeWorkspace: state.closeWorkspace, createWorkspace: state.createWorkspace, error: state.error, isLoading: state.isLoading, loadShellProfiles: state.loadShellProfiles, setActiveWorkspace: state.setActiveWorkspace, shellProfiles: state.shellProfiles, splitPane: state.splitPane, updateGitHubState: state.updateGitHubState, updateReviewState: state.updateReviewState, updateEditorState: state.updateEditorState, updateBackgroundState: state.updateBackgroundState, updateWorktreeState: state.updateWorktreeState, updateSettings: state.updateSettings, workspaces: state.workspaces
   })))
-  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined) }, [])
+  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined); void CODE_SIDEBAR_CHUNK.load().catch(() => undefined) }, [])
   const getTerminalStatus = useTerminalStore((state) => state.getStatus)
   const setPendingCommand = useTerminalStore((state) => state.setPendingCommand)
   const setActiveTerminalPaneId = useTerminalStore((state) => state.setActivePaneId)
@@ -180,10 +162,8 @@ export function App(): ReactElement {
     isUsageOpen,
     openUsage,
     closeUsage,
-    isSettingsOpen,
     oxequerySidebarCollapsed, collapsedSidebars,
     isNewWorkspaceOpen,
-    isWorkspaceSettingsOpen,
     slashOverlayPaneId,
     isMcpPanelOpen,
     webPreviewOpenByWorkspace,
@@ -192,7 +172,7 @@ export function App(): ReactElement {
     closeSlashOverlay,
     openMcpPanel,
     closeMcpPanel,
-    isSearchPanelOpen, openSearchPanel, closeSearchPanel, isHttpCallsPanelOpen, toggleHttpCallsPanel, isAndroidPanelOpen, toggleAndroidPanel,
+    isSearchPanelOpen, openSearchPanel, closeSearchPanel, isHttpCallsPanelOpen, toggleHttpCallsPanel, isAndroidPanelOpen, toggleAndroidPanel, isOxeAgentsOpen, threadSidebarTab,
     openWebPreview,
     closeWebPreview,
     openIntegrationPanel,
@@ -213,17 +193,15 @@ export function App(): ReactElement {
     isUsageOpen: state.isUsageOpen,
     openUsage: state.openUsage,
     closeUsage: state.closeUsage,
-    isSettingsOpen: state.isSettingsOpen,
     oxequerySidebarCollapsed: state.oxequerySidebarCollapsed, collapsedSidebars: state.collapsedSidebars,
     isNewWorkspaceOpen: state.isNewWorkspaceOpen,
-    isWorkspaceSettingsOpen: state.isWorkspaceSettingsOpen,
     slashOverlayPaneId: state.slashOverlayPaneId,
     isMcpPanelOpen: state.isMcpPanelOpen,
     webPreviewOpenByWorkspace: state.webPreviewOpenByWorkspace,
     isIntegrationPanelOpen: state.isIntegrationPanelOpen,
     openSlashOverlay: state.openSlashOverlay, closeSlashOverlay: state.closeSlashOverlay, openMcpPanel: state.openMcpPanel, closeMcpPanel: state.closeMcpPanel,
     isSearchPanelOpen: state.isSearchPanelOpen, openSearchPanel: state.openSearchPanel, closeSearchPanel: state.closeSearchPanel,
-    isHttpCallsPanelOpen: state.isHttpCallsPanelOpen, toggleHttpCallsPanel: state.toggleHttpCallsPanel, isAndroidPanelOpen: state.isAndroidPanelOpen, toggleAndroidPanel: state.toggleAndroidPanel,
+    isHttpCallsPanelOpen: state.isHttpCallsPanelOpen, toggleHttpCallsPanel: state.toggleHttpCallsPanel, isAndroidPanelOpen: state.isAndroidPanelOpen, toggleAndroidPanel: state.toggleAndroidPanel, isOxeAgentsOpen: state.isOxeAgentsOpen, threadSidebarTab: state.threadSidebarTab,
     openWebPreview: state.openWebPreview,
     closeWebPreview: state.closeWebPreview,
     openIntegrationPanel: state.openIntegrationPanel,
@@ -258,7 +236,6 @@ export function App(): ReactElement {
     deleteProfile: state.deleteProfile
   })))
   const visitedWorkspacesCap = useSettingsStore((s) => s.visitedWorkspacesCap)
-  const integrationGroups = useIntegrationStore((state) => state.groups)
   const [configuredAgent, setConfiguredAgent] = useState<AgentProfile | null>(null)
   const [delegationNotice, setDelegationNotice] = useState<{ workspaceId: string; taskId: string } | null>(null)
   const [isDesignSystemOpen, setDesignSystemOpen] = useState(false)
@@ -358,20 +335,24 @@ export function App(): ReactElement {
     void loadProfiles()
     void loadReadiness()
     void useSkillStore.getState().refresh()
-    void useMcpStore.getState().load(null)
-    void useIntegrationStore.getState().load(null)
     if (window.oxe?.thread?.projects) void useThreadStore.getState().loadProjects()
     const unsubscribe = useBackgroundStore.getState().subscribe()
     const unsubscribeSkills = useSkillStore.getState().subscribe()
-    const unsubscribeMcp = useMcpStore.getState().subscribe()
-    return () => { unsubscribe(); unsubscribeSkills(); unsubscribeMcp() }
+    let cancelled = false
+    let unsubscribeMcp: (() => void) | undefined
+    void import('./store/mcp.store').then(({ useMcpStore }) => {
+      if (cancelled) return
+      void useMcpStore.getState().load(null)
+      unsubscribeMcp = useMcpStore.getState().subscribe()
+    })
+    return () => { cancelled = true; unsubscribe(); unsubscribeSkills(); unsubscribeMcp?.() }
   }, [loadProfiles, loadReadiness])
 
   useEffect(() => {
     if (!activeWorkspace) return
     const timer = window.setTimeout(() => {
       void useSkillStore.getState().refresh(activeWorkspace.rootPath)
-      void useMcpStore.getState().load(activeWorkspace.id)
+      void import('./store/mcp.store').then(({ useMcpStore }) => useMcpStore.getState().load(activeWorkspace.id))
     }, 350)
     return () => window.clearTimeout(timer)
   }, [activeWorkspace?.id, activeWorkspace?.rootPath])
@@ -395,7 +376,9 @@ export function App(): ReactElement {
   useEffect(() => {
     const api = window.oxe?.mcpInternal
     if (!api) return
-    return api.onWebPreview((event) => openAgentPreview(event, agentPanelApp.current))
+    return api.onWebPreview((event) => {
+      void import('./app/agentPreview').then(({ openAgentPreview }) => openAgentPreview(event, agentPanelApp.current))
+    })
   }, [])
   useEffect(() => {
     const android = window.oxe?.android
@@ -412,7 +395,7 @@ export function App(): ReactElement {
     const api = window.oxe?.mcpInternal
     if (!api) return
     const unsubscribe = api.onWorktreeChanged((event) => {
-      void useWorktreeStore.getState().refresh(event.workspaceId, event.rootPath)
+      void import('./store/worktree.store').then(({ useWorktreeStore }) => useWorktreeStore.getState().refresh(event.workspaceId, event.rootPath))
     })
     return unsubscribe
   }, [])
@@ -421,15 +404,22 @@ export function App(): ReactElement {
 
   useEffect(() => {
     const api = window.oxe?.delegation
-    if (!api) return
+    const onOpenDelegations = (e: Event) => {
+      const detail = (e as CustomEvent<{ workspaceId?: string; taskId?: string }>).detail
+      if (detail?.workspaceId) setDelegationTarget(detail.taskId ? { workspaceId: detail.workspaceId, taskId: detail.taskId } : { workspaceId: detail.workspaceId, taskId: '' })
+      setDelegatedWorkOpen(true)
+    }
+    window.addEventListener('oxe:open-delegations', onOpenDelegations)
+    if (!api) return () => window.removeEventListener('oxe:open-delegations', onOpenDelegations)
     let revision = 0
-    return api.onChanged(event => {
-      setDelegationNotice(event)
+    const off = api.onChanged(event => {
+      if (event.taskId) setDelegationNotice(event)
       const requested = ++revision
       void window.oxe.workspace.list().then(workspaces => {
         if (requested === revision) useWorkspaceStore.setState({ workspaces })
       }).catch(() => {})
     })
+    return () => { off(); window.removeEventListener('oxe:open-delegations', onOpenDelegations) }
   }, [])
 
   const activitySources = useDeferredModule(loadActivitySources, () => t('deferred.activityMissing', { ns: 'common' }))
@@ -439,15 +429,24 @@ export function App(): ReactElement {
   useEffect(() => {
     const api = window.oxe?.notifications
     if (!api) return
-    return api.onActivate(target => activateNotification(target, {
-      activeWorkspaceId: useWorkspaceStore.getState().activeWorkspaceId,
-      showCode: () => selectMode('code'),
-      showThread: id => { setFirstRunExited(true); setHasOpenedThread(true); setApplicationView('thread'); void useThreadStore.getState().select(id) },
-      activateWorkspace: id => { void setActiveWorkspace(id) },
-      setActivePane: id => { useUIStore.getState().setActivePane(id); setActiveTerminalPaneId(id) }
-    }))
+    return api.onActivate(target => {
+      void import('./app/desktopNotifications').then(({ activateNotification }) => activateNotification(target, {
+        activeWorkspaceId: useWorkspaceStore.getState().activeWorkspaceId,
+        showCode: () => selectMode('code'),
+        showThread: id => { setFirstRunExited(true); setHasOpenedThread(true); setApplicationView('thread'); void useThreadStore.getState().select(id) },
+        activateWorkspace: id => { void setActiveWorkspace(id) },
+        setActivePane: id => { useUIStore.getState().setActivePane(id); setActiveTerminalPaneId(id) }
+      }))
+    })
   }, [selectMode, setActiveWorkspace, setActiveTerminalPaneId])
-  useEffect(() => startNotificationPreferenceSync(), [])
+  useEffect(() => {
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void import('./app/desktopNotifications').then(({ startNotificationPreferenceSync }) => {
+      if (!cancelled) stop = startNotificationPreferenceSync()
+    })
+    return () => { cancelled = true; stop?.() }
+  }, [])
 
   const handleLaunch = async (input: WizardLaunchInput): Promise<void> => {
     const knownIds = new Set(useWorkspaceStore.getState().workspaces.map((workspace) => workspace.id))
@@ -533,12 +532,12 @@ export function App(): ReactElement {
 
   const splitWorkspacePane = useCallback((workspaceId: string, paneId: string, direction: 'vertical' | 'horizontal'): void => {
     if (!useUIStore.getState().splitLayoutEnabled) {
-      void splitPane(paneId, direction).catch(reportSplitRefused)
+      void splitPane(paneId, direction).catch(cause => { void splitRefusal().then(m => m.reportSplitRefused(cause)) })
       return
     }
     const size = layoutPaneSize(usePaneLayoutStore.getState().trees[workspaceId] ?? null, paneId, splitGridSize()) ?? paneSize(paneId)
     if (size && !splitHasRoom(size, direction)) {
-      reportSplitTooSmall(splitHalf(size, direction))
+      void splitRefusal().then(m => m.reportSplitTooSmall(splitHalf(size, direction)))
       return
     }
 
@@ -586,8 +585,14 @@ export function App(): ReactElement {
     openNewWorkspace()
   }
 
+  const hideDelegationNotice = useUIStore(state => !!delegationNotice && (state.isSettingsOpen || state.isWorkspaceSettingsOpen))
   const threadProjects = useThreadStore(state => state.projects)
   const threadProjectsState = useThreadStore(state => state.projectsState)
+  const emptyCatalog = useThreadStore(state => state.listLoaded && !state.threads.some(item => !item.archived))
+  const defaultNewProject = !threadSelection && emptyCatalog
+    ? threadProjects.find(item => !item.hidden)
+    : undefined
+  const activeDraftProjectId = threadDraft.projectId !== undefined ? threadDraft.projectId : defaultNewProject?.projectId
   const threadProject = threadProjects.find(project => project.projectId === appThread?.projectId)
   const accountWorkspaceId = resolveAccountWorkspaceId(threadProjects, appThread)
   // First run starts on a profile with nothing in it. Picking the folder (step 1) adds a project, so once it has
@@ -607,16 +612,21 @@ export function App(): ReactElement {
     void useThreadStore.getState().select(id)
   }, [])
 
-  // Code's side panels: buttons in the workspace bar for Changes and Browser, the rest in the Panels menu (also on the rail).
-  const panelToggles = useRef<Record<string, () => void>>({}); panelToggles.current = { changes: toggleReviewPanel, browser: toggleWebPreviewPanel, git: toggleGitHubPanel, files: toggleEditor, search: toggleSearchPanel, worktrees: toggleWorktreePanel, httpCalls: toggleHttpCallsPanel, android: toggleAndroidPanel }
+  // Code's side panels: core engineering panels in the bar; niche tools grouped under "+ Mais ferramentas".
+  const panelToggles = useRef<Record<string, () => void>>({}); panelToggles.current = { changes: toggleReviewPanel, browser: toggleWebPreviewPanel, git: toggleGitHubPanel, files: toggleEditor, schedules: () => useUIStore.getState().openSchedules('review'), search: toggleSearchPanel, worktrees: toggleWorktreePanel, httpCalls: toggleHttpCallsPanel, android: toggleAndroidPanel, integration: openIntegrationPanel }
   const codePanelItems: WorkbenchPanelItem[] = useMemo(() => activeWorkspace ? [
     { id: 'changes', active: activeWorkspace.reviewPanelVisible === true, onToggle: () => panelToggles.current.changes() },
+    { id: 'files', active: activeWorkspace.editorVisible === true, onToggle: () => panelToggles.current.files() },
     { id: 'browser', active: webPreviewOpenByWorkspace[activeWorkspace.id] === true, onToggle: () => panelToggles.current.browser() },
     { id: 'git', active: activeWorkspace.githubPanelVisible === true, onToggle: () => panelToggles.current.git() },
-    { id: 'files', active: activeWorkspace.editorVisible === true, onToggle: () => panelToggles.current.files() },
+    { id: 'schedules', active: false, onToggle: () => panelToggles.current.schedules() },
     { id: 'search', active: isSearchPanelOpen, onToggle: () => panelToggles.current.search() },
-    { id: 'worktrees', active: activeWorkspace.worktreePanelVisible === true, onToggle: () => panelToggles.current.worktrees() }, { id: 'httpCalls', active: isHttpCallsPanelOpen, onToggle: () => panelToggles.current.httpCalls() }, { id: 'android', active: isAndroidPanelOpen, onToggle: () => panelToggles.current.android() }, { id: 'containers', active: containersOpen, onToggle: () => setContainersOpen(open => !open) }
-  ] : [], [activeWorkspace, webPreviewOpenByWorkspace, isSearchPanelOpen, isHttpCallsPanelOpen, isAndroidPanelOpen, containersOpen])
+    { id: 'worktrees', active: activeWorkspace.worktreePanelVisible === true, onToggle: () => panelToggles.current.worktrees() },
+    { id: 'httpCalls', active: isHttpCallsPanelOpen, niche: true, onToggle: () => panelToggles.current.httpCalls() },
+    { id: 'android', active: isAndroidPanelOpen, niche: true, onToggle: () => panelToggles.current.android() },
+    { id: 'containers', active: containersOpen, niche: true, onToggle: () => setContainersOpen(open => !open) },
+    { id: 'integration', active: isIntegrationPanelOpen, niche: true, onToggle: () => panelToggles.current.integration() }
+  ] : [], [activeWorkspace, webPreviewOpenByWorkspace, isSearchPanelOpen, isHttpCallsPanelOpen, isAndroidPanelOpen, containersOpen, isIntegrationPanelOpen])
 
   const toolHandlers: Partial<Record<ToolId, () => void>> = {
     integration: openIntegrationPanel, github: toggleGitHubPanel, worktrees: toggleWorktreePanel, search: toggleSearchPanel,
@@ -631,23 +641,23 @@ export function App(): ReactElement {
     openTools: { editor: activeWorkspace?.editorVisible, github: activeWorkspace?.githubPanelVisible, review: activeWorkspace?.reviewPanelVisible, background: activeWorkspace?.backgroundPanelVisible, worktrees: activeWorkspace?.worktreePanelVisible, search: isSearchPanelOpen, 'http-calls': isHttpCallsPanelOpen, android: isAndroidPanelOpen, 'web-preview': activeWorkspace ? webPreviewOpenByWorkspace[activeWorkspace.id] : false },
     splitActivePane, toggleActivePaneMaximize, openDesignSystem: () => setDesignSystemOpen(true) }
   const commandActions = useContributedCommands()
-  const openThreadInCode = async (rootPath: string): Promise<void> => {
-    const existing = (await window.oxe.workspace.list()).find(workspace => isSameRootPath(workspace.rootPath, rootPath, window.oxe.app.platform))
-    if (existing) await setActiveWorkspace(existing.id)
-    else await createWorkspace({ rootPath, layoutPreset: 1, autoStart: false })
-    setFirstRunExited(true)
-    setApplicationView('code')
+  const openThreadInCode = async (target: OpenThreadInCodeTarget): Promise<void> => {
+    const { openThreadInCode: run } = await import('./app/openThreadInCode')
+    await run(target, { setFirstRunExited, setApplicationView })
   }
-  useEffect(() => onThreadOpenInCode(path => { void openThreadInCode(path) }))
+  useEffect(() => onThreadOpenInCode(target => { void openThreadInCode(target) }))
   useEffect(() => { setKeyboardView(applicationView); setShownView(applicationView) }, [applicationView])
   const terminalPane = activePane?.type === 'terminal' ? activePane : null
   const zoomTerminal = (delta: 1 | -1 | 0): void => {
-    const store = useTerminalPrefsStore.getState()
-    const next = delta === 0 ? TERMINAL_PREFS_DEFAULTS.fontSize : store.global.fontSize + delta
-    store.setGlobal({ fontSize: Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, next)) })
+    void import('./store/terminal-prefs.store').then(({ useTerminalPrefsStore, TERMINAL_PREFS_DEFAULTS, FONT_SIZE_MIN, FONT_SIZE_MAX }) => {
+      const store = useTerminalPrefsStore.getState()
+      const next = delta === 0 ? TERMINAL_PREFS_DEFAULTS.fontSize : store.global.fontSize + delta
+      store.setGlobal({ fontSize: Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, next)) })
+    })
   }
+  useEffect(() => { if (!isOxeAgentsOpen) return; const ui = useUIStore.getState(); if (ui.threadSidebarTab !== 'agents') ui.setThreadSidebarTab('agents'); if (applicationView !== 'thread') selectMode('thread'); ui.closeOxeAgents() }, [isOxeAgentsOpen, applicationView, selectMode])
   useKeybindings({
-    'commandBar.open': () => setCommandBarOpen(true), 'palette.open': openCommandMenu, 'palette.search': openCommandMenu, 'settings.open': () => { if (!isSettingsOpen) toggleSettings() }, 'sidebar.toggle': () => { if (isDataView(applicationView)) toggleOxeQuerySidebar(); else toggleSidebar(applicationView === 'thread' ? 'thread' : 'code') },
+    'commandBar.open': () => setCommandBarOpen(true), 'palette.open': openCommandMenu, 'palette.search': openCommandMenu, 'settings.open': () => { if (!useUIStore.getState().isSettingsOpen) toggleSettings() }, 'sidebar.toggle': () => { if (isDataView(applicationView)) toggleOxeQuerySidebar(); else toggleSidebar(applicationView === 'thread' ? 'thread' : 'code') },
     'code.changes': toggleReviewPanel, 'code.browser': toggleWebPreviewPanel, 'code.files': toggleEditor,
     'code.splitLayout': () => useUIStore.getState().toggleSplitLayout(),
     'code.search': () => { const ui = useUIStore.getState(); if (ui.isSearchPanelOpen) ui.closeSearchPanel(); else ui.openSearchPanel() },
@@ -655,31 +665,11 @@ export function App(): ReactElement {
     'terminal.restart': () => terminalPane ? void window.oxe.terminal.restart({ paneId: terminalPane.id }) : false,
     'terminal.slash': () => terminalPane ? openSlashOverlay(terminalPane.id) : false,
     'terminal.zoomIn': () => terminalPane ? zoomTerminal(1) : false, 'terminal.zoomOut': () => terminalPane ? zoomTerminal(-1) : false,
-    'terminal.zoomReset': () => terminalPane ? zoomTerminal(0) : false
+    'terminal.zoomReset': () => terminalPane ? zoomTerminal(0) : false,
+    // Also bound in the lazy NextAttentionHost, which wins once mounted; this keeps a press made before its chunk loads.
+    'attention.next': () => requestNextAttention()
   })
 
-  useEffect(() => {
-    if (!hasOpenedThread) return
-    void useThreadStore.getState().load()
-    if (useThreadStore.getState().projects.length === 0) void useThreadStore.getState().loadProjects()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const changed = new Set<string>()
-    let active = true
-    const flush = async () => {
-      const batch = [...changed]; changed.clear()
-      const state = useThreadStore.getState()
-      if (batch.some(id => !state.threads.some(t => t.id === id))) await Promise.all([state.load(), state.loadProjects()])
-      else await Promise.all(batch.map(id => state.refresh(id)))
-      timer = undefined
-      if (active && changed.size) timer = setTimeout(() => { void flush() }, 100)
-    }
-    const unsubscribe = window.oxe?.thread?.onChanged(event => {
-      changed.add(event.threadId)
-      if (!timer) timer = setTimeout(() => { void flush() }, 100)
-    })
-    const unsubscribeAccounts = window.oxe?.agentAccount?.onChanged(status => useAccountStore.getState().changed(status))
-    return () => { active = false; unsubscribe?.(); unsubscribeAccounts?.(); if (timer) clearTimeout(timer) }
-  }, [hasOpenedThread])
   // A starter's prompt waits for the new conversation's composer (OXE-338); other callers may pass an event, not text.
   const newThread = (draft?: unknown) => {
     const project = threadProject ?? threadProjects.find(item => !item.hidden)
@@ -732,19 +722,19 @@ export function App(): ReactElement {
       <TitleTooltips />
       {activitySources && <activitySources.ActivitySources applicationView={applicationView} />}
       {commandContributors && <><commandContributors.CodeCommandContributor {...codeCommandContext} /><commandContributors.ThreadCommandContributor {...threadCommandContext} /></>}
-      <main className={`app-shell${showFirstRun ? ' first-run-shell' : applicationView === 'thread' ? ' thread-shell' : isDataView(applicationView) ? ' oq-shell' : collapsedSidebars.code ? ' sidebar-collapsed' : ''}`} style={applicationView !== 'code' ? { '--thread-sidebar-width': `${(applicationView === 'thread' ? collapsedSidebars.thread : oxequerySidebarCollapsed) ? 48 : codeSidebarWidth}px` } as CSSProperties : { '--sidebar-w': `${codeSidebarWidth}px` } as CSSProperties}>
+      <main className={`app-shell${showFirstRun ? ' first-run-shell' : applicationView === 'thread' ? ' thread-shell' : isDataView(applicationView) ? ' oq-shell' : collapsedSidebars.code ? ' sidebar-collapsed' : ''}`} style={applicationView === 'code' ? { '--sidebar-w': `${codeSidebarWidth}px` } as CSSProperties : { '--thread-sidebar-width': `${(applicationView === 'thread' ? collapsedSidebars.thread : oxequerySidebarCollapsed) ? 48 : codeSidebarWidth}px` } as CSSProperties}>
       <header className={cx('workbench-titlebar', titleBar.bar)} aria-label={t('app.workbench')}>
-        <div className={titleBar.brand}><OxeLogo size={16} />{!IS_MAC && <Suspense fallback={null}><AppMenuBar context={{ actions: commandActions, applicationView, setApplicationView: selectMode, openSettings: () => { if (!isSettingsOpen) toggleSettings() }, addThreadProject: () => setThreadProjectOpen(true), openCommandMenu, openContainers: () => setContainersOpen(v => !v), version: appVersion }} /></Suspense>}</div>
+        <div className={titleBar.brand}><OxeLogo size={16} />{!IS_MAC && <Suspense fallback={null}><AppMenuBar context={{ actions: commandActions, applicationView, setApplicationView: selectMode, openSettings: () => { if (!useUIStore.getState().isSettingsOpen) toggleSettings() }, addThreadProject: () => setThreadProjectOpen(true), newThread, openCommandMenu, openContainers: () => setContainersOpen(v => !v), version: appVersion }} /></Suspense>}</div>
         <ModeSwitch mode={showFirstRun ? 'thread' : applicationView} allowReselect={showFirstRun} onSelect={selectMode} />
-        <div className={titleBar.trailing}><CommandBarTrigger onOpen={() => setCommandBarOpen(true)} /><NeedsYouPill /><ActivityCenter onSelectView={selectMode} />{/* No Settings button in the title bar (1.5.2, user): it is in every sidebar's footer, in the menu bar and on Ctrl+,. */}<UpdateChips /></div>
+        <div className={titleBar.trailing}><NeedsYouPill /><ActivityCenter onSelectView={selectMode} />{/* No Settings button in the title bar (1.5.2, user): it is in every sidebar's footer, in the menu bar and on Ctrl+,. */}<Suspense fallback={null}><UpdateChips /></Suspense></div>
       </header>
       <Suspense fallback={null}><RemovedFeaturesBand /></Suspense>
-      {delegationNotice && <Suspense fallback={null}><DelegationNotice onView={() => { setDelegatedWorkOpen(true); setDelegationNotice(null) }} onDismiss={() => setDelegationNotice(null)} /></Suspense>}
+      {delegationNotice && !delegatedWorkOpen && !hideDelegationNotice && <Suspense fallback={null}><DelegationNotice onView={() => { setDelegationTarget(delegationNotice.taskId ? { workspaceId: delegationNotice.workspaceId, taskId: delegationNotice.taskId } : null); setDelegatedWorkOpen(true); setDelegationNotice(null) }} onDismiss={() => setDelegationNotice(null)} /></Suspense>}
       {delegatedWorkOpen && <Suspense fallback={null}><DelegatedWorkDialog workspaces={workspaces} workspaceId={delegationTarget?.workspaceId ?? (applicationView === 'thread' ? appThread?.workspaceId ?? activeWorkspaceId ?? '' : activeWorkspaceId ?? '')} focusTaskId={delegationTarget?.taskId}
         origin={applicationView === 'thread' ? threadSelection ? { kind: 'thread', id: threadSelection } : undefined : activePane ? { kind: 'pane', id: activePane.id } : undefined}
         onClose={() => { setDelegatedWorkOpen(false); setDelegationTarget(null) }} onOpen={openDelegation} /></Suspense>}
       {hasOpenedThread && <ThreadSidebarBoundary><ThreadSidebar active={!(showFirstRun && !isNewWorkspaceOpen) && applicationView === 'thread'} draft={threadDraft.projectId ? { projectId: threadDraft.projectId } : null} onLeaveDraft={threadDraft.leave} onCreate={threadDraft.open} onCreateParallel={threadDraft.openParallel} onAccounts={openThreadAccounts} onAddProject={() => setThreadProjectOpen(true)} onOpenInCode={openThreadInCode} /></ThreadSidebarBoundary>}
-      {showFirstRun && !isNewWorkspaceOpen ? null : isDataView(applicationView) ? <DataSidebar view={applicationView} /> : applicationView === 'thread' ? null : <Sidebar
+      {showFirstRun && !isNewWorkspaceOpen ? null : applicationView === 'thread' ? null : isDataView(applicationView) ? <DataSidebar view={applicationView} /> : <Sidebar
         onDelegations={() => { setDelegationTarget(null); setDelegatedWorkOpen(true) }}
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
@@ -756,7 +746,6 @@ export function App(): ReactElement {
         onToggleCollapse={() => toggleSidebar('code')}
         onOpenJobs={toggleBackgroundPanel}
         onOpenSearch={openCommandMenu}
-        integrationGroups={integrationGroups}
       />}
       <section className={`workspace-surface${showFirstRun ? ' thread-workspace-surface' : applicationView === 'thread' ? ' thread-workspace-surface' : isDataView(applicationView) ? ' oq-surface' : ''}`}>
         {error ? <div className="error-banner">{error}</div> : null}
@@ -782,11 +771,11 @@ export function App(): ReactElement {
           }} /></Suspense>
         ) : activeWorkspace || applicationView !== 'code' ? (
           <>
-            <DataHosts view={applicationView} />
-            <AgentHooksPromptHost />
-            {hasOpenedThread && <div className="thread-host" data-view="thread" style={{ display: applicationView === 'thread' ? 'flex' : 'none', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="OxeChat" />}>{threadDraft.projectId !== undefined ? <NewConversationScreen key={`${threadDraft.projectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={threadDraft.projectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
+            <Suspense fallback={null}><AgentHooksPromptHost /></Suspense>
+            {hasOpenedThread && <div className={applicationView === 'thread' ? 'thread-host' : 'thread-host thread-host-hidden'} data-view="thread" style={{ display: 'flex', flex: 1, minHeight: 0 }} aria-hidden={applicationView !== 'thread'}><ErrorBoundary id="conversations" label={t('app.boundary.conversations')} onReset={ThreadGrid.retry}><Suspense fallback={<ViewSkeleton name="Chat" />}>{threadSidebarTab === 'agents' ? <AgentStudioCanvas activeProjectId={threadProject?.projectId ?? activeDraftProjectId ?? threadProjects.find(item => !item.hidden)?.projectId} activeRootPath={newConversationRoot ?? appThread?.rootPath ?? threadProject?.contexts[0]?.rootPath ?? threadProjects.find(item => !item.hidden)?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath} onLeaveDraft={threadDraft.leave} onOpenAddProject={() => setThreadProjectOpen(true)} onStartWorkspaceAgent={agent => { const targetProject = threadProject ?? threadProjects.find(item => !item.hidden); useUIStore.getState().setThreadSidebarTab('conversations'); void import('./store/oxe-agents.store').then(m => m.useOxeAgentsStore.getState().setComposerAgentId(agent.id)).catch(() => undefined); if (targetProject) threadDraft.setProjectId(targetProject.projectId); else setThreadProjectOpen(true) }} onOpenFileInCode={sourcePath => { const root = newConversationRoot ?? appThread?.rootPath ?? threadProject?.contexts[0]?.rootPath ?? threadProjects.find(item => !item.hidden)?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath; if (!root) return; void openThreadInCode(root).then(() => { const ws = useWorkspaceStore.getState().workspaces.find(w => isSameRootPath(w.rootPath, root, window.oxe.app.platform)); if (!ws) return; const relativePath = sourcePath.replace(/^[\\/]+/, ''); void EDITOR_STORE_CHUNK.load().then(m => m.useEditorStore.getState().openFile({ workspaceId: ws.id, rootPath: ws.rootPath, relativePath })).catch(() => undefined) }) }} /> : activeDraftProjectId !== undefined ? <NewConversationScreen key={`${activeDraftProjectId ?? ''}:${threadDraft.rootPath ?? ''}:${threadDraft.parentId ?? ''}`} projectId={activeDraftProjectId ?? ''} rootPath={threadDraft.rootPath} parentThreadId={threadDraft.parentId} onAddProject={() => setThreadProjectOpen(true)} onCreated={threadDraft.leave} /> : <ThreadGrid onNewThread={newThread} onAccounts={openThreadAccounts} onDelegations={() => setDelegatedWorkOpen(true)} />}</Suspense></ErrorBoundary></div>}
+            <ErrorBoundary id="mode-view" label="Query"><DataHosts view={applicationView} /></ErrorBoundary>
             {workspaces
-              .filter((ws) => ws.id === activeWorkspaceId || visitedWorkspaceIds.includes(ws.id))
+              .filter((ws) => ws.id === activeWorkspaceId || visitedWorkspaceIds.includes(ws.id) || webPreviewOpenByWorkspace[ws.id] === true)
               .map((ws) => {
                 const surfaceVis = resolveWorkspaceSurfaceVisibility({ workspaceId: ws.id, activeWorkspaceId, applicationView, paneIds: ws.panes.map((p) => p.id), maximizedPaneId, activePaneId: activePane?.id ?? null, isIntegrationPanelOpen, isSearchPanelOpen, containersOpen })
                 const { isActive } = surfaceVis
@@ -796,7 +785,7 @@ export function App(): ReactElement {
                     className={`workspace-host${isActive ? '' : ' workspace-host-hidden'}`} data-view={isActive ? 'code' : undefined}
                     aria-hidden={!isActive}
                   >
-                    <Suspense fallback={<ViewSkeleton name="OxeCode" />}><WorkspaceSurface
+                    <Suspense fallback={<ViewSkeleton name="Code" />}><WorkspaceSurface
                       workspace={ws}
                       isActive={isActive}
                       agentProfiles={agentProfiles}
@@ -806,6 +795,7 @@ export function App(): ReactElement {
                       onSplitPane={(paneId, dir) => splitWorkspacePane(ws.id, paneId, dir)}
                       onActivatePane={setActivePane}
                       webPreviewVisible={webPreviewOpenByWorkspace[ws.id] === true}
+                      previewOnly={ws.id !== activeWorkspaceId && !visitedWorkspaceIds.includes(ws.id)}
                       integrationVisible={surfaceVis.integrationVisible}
                       searchVisible={surfaceVis.searchVisible}
                       containersVisible={surfaceVis.containersVisible}
@@ -837,7 +827,7 @@ export function App(): ReactElement {
         ) : applicationView === 'code' ? (
           <AppStatusBar appVersion={appVersion} workspace={activeWorkspace ?? null} activePaneId={activePane?.id ?? null} />
         ) : applicationView === 'thread' ? (
-          <AppStatusBar docked appVersion={appVersion} workspace={null} activePaneId={null} rootPath={appThread?.rootPath} usageProvider={isUsageProvider(appThread?.provider) ? appThread.provider : null} />
+          <AppStatusBar docked appVersion={appVersion} workspace={null} activePaneId={null} rootPath={newConversationRoot ?? appThread?.rootPath} usageProvider={isUsageProvider(appThread?.provider) ? appThread.provider : null} />
         ) : (
           <AppStatusBar docked appVersion={appVersion} workspace={activeWorkspace ?? null} activePaneId={null} />
         )}
@@ -881,14 +871,14 @@ export function App(): ReactElement {
       {slashPane ? (
         <SlashOverlay
           paneId={slashPane.id}
-          paneLabel={slashPane.displayName ?? slashPane.agentName ?? `Pane ${slashPane.rowIndex + 1}.${slashPane.columnIndex + 1}`}
+          paneLabel={slashPane.displayName?.trim() || slashPane.agentName?.trim() || t('commands.menu.terminalAt', { index: Math.max(0, activeWorkspace?.panes.filter((p) => p.type === 'terminal').findIndex((p) => p.id === slashPane.id) ?? 0) + 1 })}
           skills={skills}
           onClose={closeSlashOverlay}
           onExecute={dispatchSlashCommand}
         />
       ) : null}
       {containersOpen && !(applicationView === 'code' && activeWorkspace && !showFirstRun) ? <ContainersPanel onClose={() => setContainersOpen(false)} onOpenConversation={openContainerConversation} /> : null}
-      {isSettingsOpen || (isWorkspaceSettingsOpen && applicationView === 'code') ? (
+      <SettingsVisibility allowWorkspace={applicationView === 'code'}>{({ isSettingsOpen, isWorkspaceSettingsOpen }) => (
         <Suspense fallback={null}><SettingsCenter
           initialPage={useUIStore.getState().settingsInitialPage}
           initialWorkspaceId={isWorkspaceSettingsOpen && applicationView === 'code' ? activeWorkspace?.id : undefined}
@@ -949,7 +939,7 @@ export function App(): ReactElement {
           }}
           onClose={() => { if (isSettingsOpen) toggleSettings(); closeWorkspaceSettings() }}
         /></Suspense>
-      ) : null}
+      )}</SettingsVisibility>
       {isMcpPanelOpen ? (
         <McpPanelHost
           workspaceId={applicationView === 'thread' ? appThread?.workspaceId ?? null : activeWorkspace?.id ?? null}
@@ -989,8 +979,7 @@ export function App(): ReactElement {
       </Suspense>
       </ErrorBoundary>
       </main>
-      <NextAttentionHost selectView={selectMode} />
-      <RemotePairingHost />
+      <Suspense fallback={null}><NextAttentionHost selectView={selectMode} /><RemotePairingHost /><McpUiLaunchHost /></Suspense>
       <Toaster />
       </TooltipProvider>
     </ThemeProvider>

@@ -6,11 +6,14 @@
  *   buffer has at least `COLS_REFLOW_MIN_BUFFER_LINES` (200) lines, continuous horizontal
  *   drags are debounced by `COLS_REFLOW_DEBOUNCE_MS` (100 ms) while preserving exact final
  *   dimensions on drag end. Small buffers (< 200 lines) apply immediately.
+ * - OXE-508 · A cols resize that arrives after `COLS_REFLOW_DEBOUNCE_MS` without any resize (a maximize, a restore, a
+ *   one-shot window resize, the first event of a drag) reflows at once: only the events that follow it within the
+ *   window are debounced, so a lone resize no longer waits 100 ms and a drag still reflows once more, at its end.
  */
 import type { FitAddon } from '@xterm/addon-fit'
 import type { Terminal } from '@xterm/xterm'
 import { fitTerminalGrid, type HeldGrid } from './heldGrid'
-import type { PtyResizeDebouncer } from './resizeDebounce'
+import { syncNotifiedGrid, type PtyResizeDebouncer } from './resizeDebounce'
 
 export const COLS_REFLOW_DEBOUNCE_MS = 100
 export const COLS_REFLOW_MIN_BUFFER_LINES = 200
@@ -20,6 +23,7 @@ export type TerminalReflowOutcome =
   | 'immediate-rows'
   | 'immediate-full'
   | 'debounced-cols'
+  | 'leading-cols'
 
 export interface TerminalReflowDebouncerOptions {
   delayMs?: number
@@ -29,6 +33,9 @@ export interface TerminalReflowDebouncerOptions {
   applyRows: (rows: number, options?: { deferPty?: boolean }) => void
   applyColsAndRows: (cols: number, rows: number, wasDebounced: boolean) => void
   onColsDeferred?: () => void
+  /** OXE-508 · Quiet time (ms) after which a cols resize reflows at once; defaults to `delayMs`, 0 turns it off. */
+  leadingQuietMs?: number
+  now?: () => number
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>
   clearTimer?: (id: ReturnType<typeof setTimeout>) => void
 }
@@ -49,8 +56,11 @@ export function createTerminalReflowDebouncer(
   const minBufferLines = options.minBufferLines ?? COLS_REFLOW_MIN_BUFFER_LINES
   const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
   const clearTimer = options.clearTimer ?? ((id: ReturnType<typeof setTimeout>) => clearTimeout(id))
+  const leadingQuietMs = Math.max(0, options.leadingQuietMs ?? delayMs)
+  const now = options.now ?? (() => Date.now())
 
   let pending: HeldGrid | null = null
+  let lastResizeAt = Number.NEGATIVE_INFINITY
   let timer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
 
@@ -89,6 +99,11 @@ export function createTerminalReflowDebouncer(
       return 'unchanged'
     }
 
+    // Every resize request counts, the same-size ones included: they are part of the drag that sent them.
+    const at = now()
+    const quiet = leadingQuietMs > 0 && pending === null && at - lastResizeAt >= leadingQuietMs
+    lastResizeAt = at
+
     const current = options.getCurrentSize()
     if (cols === current.cols && rows === current.rows) {
       cancel()
@@ -106,6 +121,14 @@ export function createTerminalReflowDebouncer(
       cancel()
       options.applyRows(rows, { deferPty: false })
       return 'immediate-rows'
+    }
+
+    // OXE-508 · Nothing resized during the last window: this is a lone resize or the first event of a drag. Reflow now;
+    // whatever follows within the window is debounced below.
+    if (quiet) {
+      cancel()
+      options.applyColsAndRows(cols, rows, false)
+      return 'leading-cols'
     }
 
     // Horizontal resize on a populated buffer: apply any vertical delta immediately
@@ -145,6 +168,8 @@ export interface TerminalFitControllerOptions {
   isHidden: () => boolean
   isDisposed: () => boolean
   reportResize: (cols: number, rows: number) => void
+  /** Called right before a grid-mutating fit/resize so pre-reflow viewport anchors can be snapshotted cleanly. */
+  onBeforeFit?: () => void
 }
 
 export interface TerminalFitController {
@@ -190,15 +215,21 @@ export function createTerminalFitController(
     else terminal.scrollToLine(Math.min(viewportY, terminal.buffer.active.baseY))
   }
 
-  const applyFullFit = (forceRefresh: boolean, wasDebounced: boolean): void => {
+  const applyFullFit = (forceRefresh: boolean, wasDebounced: boolean, expected?: HeldGrid): void => {
     if (options.isHidden() || options.isDisposed()) return
     try {
       const buf = terminal.buffer.active
       const viewportY = buf.viewportY
       const wasAtBottom = viewportY >= buf.baseY
       const isAlt = buf.type === 'alternate'
+      options.onBeforeFit?.()
       const dimensionsChanged = fitTerminalGrid(terminal, fitAddon, options.getFixedSize(), notified, reportResize)
-      if (wasDebounced && resizeDebouncer.hasPending()) resizeDebouncer.flush()
+      // Only flush the PTY debouncer immediately when the container stopped moving at the expected
+      // debounced geometry and ConPTY is not inside its post-resize column cooldown window.
+      const settledAtExpected = !expected || (terminal.cols === expected.cols && terminal.rows === expected.rows)
+      if (wasDebounced && settledAtExpected && resizeDebouncer.hasPending() && !resizeDebouncer.isInColsCooldown?.()) {
+        resizeDebouncer.flush()
+      }
       refreshAndRestoreScroll(dimensionsChanged, forceRefresh, wasAtBottom, viewportY, isAlt)
     } catch {
       // xterm may not have measurable dimensions during first layout.
@@ -213,12 +244,17 @@ export function createTerminalFitController(
       const wasAtBottom = viewportY >= buf.baseY
       const isAlt = buf.type === 'alternate'
       const changed = terminal.rows !== rows
+      if (changed && rowOptions?.deferPty) options.onBeforeFit?.()
       if (changed) terminal.resize(terminal.cols, rows)
       if (!rowOptions?.deferPty && (terminal.cols !== notified.cols || terminal.rows !== notified.rows)) {
+        const emitted = resizeDebouncer.lastEmitted()
         notified.cols = terminal.cols
         notified.rows = terminal.rows
         reportResize(terminal.cols, terminal.rows)
-        if (resizeDebouncer.hasPending()) resizeDebouncer.flush()
+        // Never let a vertical follow-up frame prematurely flush an unsettled column resize to ConPTY.
+        if (emitted !== null && emitted.cols === terminal.cols && resizeDebouncer.hasPending()) {
+          resizeDebouncer.flush()
+        }
       }
       refreshAndRestoreScroll(changed, false, wasAtBottom, viewportY, isAlt)
     } catch {
@@ -230,8 +266,11 @@ export function createTerminalFitController(
     getBufferLength: () => (terminal.buffer?.normal ?? terminal.buffer?.active)?.length ?? 0,
     getCurrentSize: () => ({ cols: terminal.cols, rows: terminal.rows }),
     applyRows: applyRowsOnly,
-    applyColsAndRows: (_cols, _rows, wasDebounced) => applyFullFit(false, wasDebounced),
-    onColsDeferred: () => resizeDebouncer.cancel()
+    applyColsAndRows: (cols, rows, wasDebounced) => applyFullFit(false, wasDebounced, wasDebounced ? { cols, rows } : undefined),
+    onColsDeferred: () => {
+      resizeDebouncer.cancel()
+      syncNotifiedGrid(notified, resizeDebouncer)
+    }
   })
 
   const fit = (forceRefresh = false): void => {
@@ -249,7 +288,21 @@ export function createTerminalFitController(
       applyFullFit(forceRefresh, false)
       return
     }
-    reflowDebouncer.resize(proposed.cols, proposed.rows)
+    const outcome = reflowDebouncer.resize(proposed.cols, proposed.rows)
+    if (outcome === 'unchanged') {
+      const emitted = resizeDebouncer.lastEmitted()
+      if (
+        emitted &&
+        !resizeDebouncer.hasPending() &&
+        terminal.cols >= 1 &&
+        terminal.rows >= 1 &&
+        (terminal.cols !== emitted.cols || terminal.rows !== emitted.rows)
+      ) {
+        notified.cols = terminal.cols
+        notified.rows = terminal.rows
+        reportResize(terminal.cols, terminal.rows)
+      }
+    }
   }
 
   return {

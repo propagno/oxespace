@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { TOOL_REGISTRY, type ToolContext } from '../../electron/main/mcp-internal/tool-registry'
+import { capabilities, TOOL_REGISTRY, type ToolContext } from '../../electron/main/mcp-internal/tool-registry'
 import { APP_READ_TOOLS, APP_READ_TOOL_NAMES } from '../../electron/main/mcp-internal/app-read-tools'
 import { THREAD_MCP_TOOLS, THREAD_READ_ONLY_MCP_TOOLS } from '../../electron/main/services/conversation/thread-mcp'
 
@@ -28,10 +27,9 @@ async function call(name: string, args: Record<string, unknown>, context: ToolCo
 
 describe('read tools', () => {
   it('are registered once, read-only, retry-safe in the bridge and offered to Threads unless they need a Code workspace', () => {
-    const bridge = readFileSync('resources/mcp-bridge/oxespace-mcp.cjs', 'utf8')
     for (const name of APP_READ_TOOL_NAMES) {
       expect(TOOL_REGISTRY.filter(entry => entry.descriptor.name === name)).toHaveLength(1)
-      expect(bridge).toContain(`'${name}'`)
+      expect(capabilities.retryable.has(name), name).toBe(true)
       const schema = tool(name).descriptor.inputSchema as { properties: { action?: { enum: string[] } } }
       expect(tool(name).descriptor.description).not.toMatch(/\((write|confirm)\)/)
       // A domain tool lists its actions; a single-purpose one (oxespace_diagnostics) takes no input at all.

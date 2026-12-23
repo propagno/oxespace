@@ -52,9 +52,9 @@ test('screen-reader script: start, palette, Code mode, Settings', async () => {
     // 3.1 · The mode switch: a tablist of the modes, the current one selected (BRD-09).
     await expect(page.getByRole('tablist', { name: 'Application view' })).toMatchAriaSnapshot(`
       - tablist "Application view":
-        - tab /^(Oxe)?Code$/ [selected]
-        - tab /^(Thread|OxeChat)$/
-        - tab "OxeQuery"
+        - tab "Code" [selected]
+        - tab "Chat"
+        - tab "Query"
     `)
 
     // 2.4 · The sidebar's width is a separator with its value, adjustable from the keyboard and read again.
@@ -97,14 +97,14 @@ test('screen-reader script: Thread mode, composer, live announcements', async ()
     await openThreadWithState(app, page, workspaceRoot, 'empty')
 
     // 3.1 · The conversations mode button is pressed.
-    await expect(page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: /^(Thread|OxeChat)$/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: /^(Thread|Chat)$/ })).toHaveAttribute('aria-selected', 'true')
 
     // 3.2–3.3 · The sidebar: a filter search box, then the project and its conversation; its width is a separator.
-    await expect(page.getByRole('complementary', { name: /(Thread|OxeChat) sidebar/ })).toMatchAriaSnapshot(`
+    await expect(page.getByRole('complementary', { name: /(Thread|Chat) sidebar/ })).toMatchAriaSnapshot(`
       - complementary:
         - searchbox /Filter/
     `)
-    await expect(page.getByRole('separator', { name: /(Thread|OxeChat) sidebar width/ })).toHaveAttribute('aria-valuenow', /\d+/)
+    await expect(page.getByRole('separator', { name: /(Thread|Chat) sidebar width/ })).toHaveAttribute('aria-valuenow', /\d+/)
 
     // 3.4 · The composer: a multi-line text box with its name, focused after creating the conversation.
     const composer = page.getByRole('textbox', { name: 'Message' })
@@ -122,6 +122,32 @@ test('screen-reader script: Thread mode, composer, live announcements', async ()
 
     // 3.7 · An approval: the request's buttons are reachable and named.
     await expect(page.getByRole('button', { name: /Allow|Approve/ }).first()).toBeVisible()
+    expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
+  } finally {
+    await app.close()
+  }
+})
+
+// OXE-534 CA-1: each message is an article named for who said it, in the order of the screen.
+test('every message article names its author', async () => {
+  test.setTimeout(180_000)
+  const { app, page, workspaceRoot, consoleErrors } = await launchApp({ appearance: 'light' })
+  try {
+    await resizeWindow(app, 1280, 800)
+    await installThreadFixtures(app, workspaceRoot)
+    await openDemoWorkspace(page, workspaceRoot)
+    await registerThreadProject(app, page, workspaceRoot)
+    await openThreadWithState(app, page, workspaceRoot, 'conversation')
+    const timeline = page.locator('.thread-timeline')
+    await expect(timeline.getByRole('article', { name: 'You', exact: true })).toHaveCount(1)
+    await expect(timeline.getByRole('article', { name: /^(Claude|Codex), response$/ })).toHaveCount(1)
+    // The reading order is the screen's: the question, then the answer.
+    const names = await timeline.locator('article.thread-message').evaluateAll(articles => articles.map(article => article.getAttribute('aria-label')))
+    expect(names).toHaveLength(2)
+    expect(names[0]).toBe('You')
+    expect(names[1]).toMatch(/, response$/)
+    const tops = await timeline.locator('article.thread-message').evaluateAll(articles => articles.map(article => article.getBoundingClientRect().top))
+    expect(tops[0]).toBeLessThan(tops[1])
     expect(consoleErrors.filter(line => line.startsWith('pageerror:'))).toEqual([])
   } finally {
     await app.close()

@@ -51,7 +51,14 @@ export class QuitShutdown {
   step(name: string, work: Promise<unknown> | unknown, detail?: (value: unknown) => string | undefined): Promise<void> {
     const entry: QuitStepTrace = { name, ms: null }
     this.entries.push(entry)
-    if (this.expired) return Promise.resolve()
+    if (this.expired) {
+      // The final service is invoked before step() and may already be stopping.
+      // Observe a late rejection without extending the deadline or crediting
+      // this service with the time spent waiting on the parallel drain.
+      entry.detail = 'budget already expired'
+      void Promise.resolve(work).catch(() => undefined)
+      return Promise.resolve()
+    }
     const settled = Promise.resolve(work).then(
       value => { entry.ms = this.now() - this.started; try { const text = detail?.(value); if (text) entry.detail = text } catch { /* trace only */ } },
       error => { entry.ms = this.now() - this.started; entry.detail = `failed: ${error instanceof Error ? error.message.slice(0, 120) : String(error).slice(0, 120)}` }
@@ -135,7 +142,7 @@ export function runQuitSequence(sequence: QuitSequence, clock: Clock = {}): void
 
 /** A step's detail for the trace: the terminal drain's counts (quit-drain.ts); nothing for the other steps. */
 export function quitStepDetail(value: unknown): string | undefined {
-  const drained = value as { exited?: unknown; pending?: unknown } | null | undefined
+  const drained = value as { exited?: unknown; pending?: unknown; daemonTimeout?: boolean } | null | undefined
   if (!drained || typeof drained.exited !== 'number' || typeof drained.pending !== 'number') return undefined
-  return `${drained.exited} exited, ${drained.pending} pending`
+  return `${drained.exited} exited, ${drained.pending} pending${drained.daemonTimeout ? ', daemon timeout' : ''}`
 }

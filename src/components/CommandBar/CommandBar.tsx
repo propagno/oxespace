@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { Command, FolderOpen, MessageSquare, Search, Sparkles, Terminal } from 'lucide-react'
 import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProviders'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
@@ -14,7 +14,7 @@ import type { MainMessage } from '../../../shared/messages'
 import type { Workspace } from '../../../shared/types/workspace'
 import { goToWorkspace } from '../../commands/goTo'
 import { formatChord } from '../../keyboard/chords'
-import { KEYBINDINGS, chordsFor, type KeybindingId } from '../../keyboard/keybindings'
+import { VIEW_NAMES, KEYBINDINGS, chordsFor, type KeybindingId } from '../../keyboard/keybindings'
 import { useCommandHistoryStore } from '../../store/command-history.store'
 import { useSkillStore } from '../../store/skill.store'
 import { useThreadStore } from '../../store/thread.store'
@@ -26,6 +26,7 @@ import { useModalSurface } from '../../ui/useModalSurface'
 import type { CommandPaletteAction } from '../../utils/commandRegistry'
 import { rankBy, rankText } from '../../utils/fuzzy'
 import { KeyChord } from '../Keyboard/KeyChord'
+import { displayThreadTitle } from '../Threads/threadTitle'
 import styles from './CommandBar.module.css'
 
 /** Something the bar finds by its words with no prefix (a pane, a file); `group` is the heading it is listed under. */
@@ -55,6 +56,8 @@ export interface CommandBarProps {
   placeholder?: string
   /** What the field holds when the bar opens (">" from the palette shortcut: commands first). */
   initialQuery?: string
+  /** Show curated quick actions and recent conversations/workspaces when the query is empty. */
+  showZeroQuery?: boolean
 }
 
 interface BarOption {
@@ -94,6 +97,10 @@ const errorReason = (cause: unknown): string => (cause instanceof Error ? cause.
 /** The examples "?" shows above every command (BRD-11: the empty bar is one line of hints). */
 const EXAMPLE_KINDS = ['agent', 'skill', 'open'] as const
 const MAX_PER_PLACE_GROUP = 15
+const CATALOG_DUPLICATE_ACTION_IDS: Readonly<Record<string, string>> = { 'thread.new': 'new' }
+const QUICK_ACTION_IDS = ['thread.new', 'tool-review', 'toggle-sidebar', 'settings.general', 'new-workspace', 'open-usage'] as const
+const MAX_ZERO_QUERY_ACTIONS = 6
+const MAX_ZERO_QUERY_RECENT = 4
 
 const KEYBINDING_IDS = new Set<string>(KEYBINDINGS.map(binding => binding.id))
 /** A command's shortcut: a registry id (with the user's override) or a literal chord. */
@@ -113,8 +120,26 @@ function workspaceTier(name: string, q: string): number {
   return 2
 }
 
-export function CommandBar({ open, onOpenChange, context, onRun, actions, places, workspaces: givenWorkspaces, placeholder, initialQuery = '' }: CommandBarProps): ReactElement | null {
+function renderOptionIcon(item: BarOption, groupKey: string): ReactElement {
+  if (groupKey === 'agents' || item.key.startsWith('agent-') || item.key.startsWith('skill-')) {
+    return <Sparkles size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  if (groupKey === 'workspaces' || groupKey === 'recent-workspaces' || item.key.startsWith('ws-') || item.key.startsWith('recent-ws-')) {
+    return <FolderOpen size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  if (groupKey === 'open-beside' || item.key.includes('thread') || item.key.includes('chat')) {
+    return <MessageSquare size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  if (item.key.includes('terminal') || item.primary.startsWith('/')) {
+    return <Terminal size={13} aria-hidden="true" className={styles.optionIcon} />
+  }
+  return <Command size={13} aria-hidden="true" className={styles.optionIcon} />
+}
+
+export function CommandBar({ open, onOpenChange, context, onRun, actions, places, workspaces: givenWorkspaces, placeholder, initialQuery = '', showZeroQuery }: CommandBarProps): ReactElement | null {
   const { t } = useTranslation()
+  const { t: tc } = useTranslation('code')
+  const zeroQueryEnabled = showZeroQuery ?? actions !== undefined
   const baseId = useId()
   const listboxId = `${baseId}-listbox`
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -158,7 +183,8 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
   const disallowedCommand = disallowedMatch ? `/${disallowedMatch[1].toLowerCase()}` : null
 
   const groups = useMemo<BarGroup[]>(() => {
-    if (!open || !trimmed || disallowedCommand) return []
+    if (!open || disallowedCommand) return []
+    if (!trimmed && !zeroQueryEnabled) return []
     let seq = 0
     const nextDomId = () => `${baseId}-opt-${seq++}`
 
@@ -169,26 +195,26 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
     const modeDestinations = [
       {
         id: 'oxecode',
-        label: 'OxeCode',
-        match: 'oxecode',
+        label: VIEW_NAMES.code,
+        match: 'code oxecode',
         secondary: t('commandBar.destinations.oxecode'),
-        also: 'OxeCode',
+        also: VIEW_NAMES.code,
         shortcut: formatChord('Mod+1')
       },
       {
         id: 'oxechat',
-        label: 'OxeChat',
-        match: 'oxechat',
+        label: VIEW_NAMES.thread,
+        match: 'chat oxechat',
         secondary: t('commandBar.destinations.oxechat'),
-        also: 'OxeChat',
+        also: VIEW_NAMES.thread,
         shortcut: formatChord('Mod+2')
       },
       {
         id: 'oxequery',
-        label: 'OxeQuery',
-        match: 'oxequery',
+        label: VIEW_NAMES.data,
+        match: 'query oxequery',
         secondary: t('commandBar.destinations.oxequery'),
-        also: 'OxeQuery',
+        also: VIEW_NAMES.data,
         shortcut: formatChord('Mod+3')
       },
       {
@@ -242,10 +268,65 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
         domId: nextDomId(),
         primary: th.title,
         secondary: t('commandBar.destinations.conversation'),
-        alsoText: t('commandBar.also', { button: 'OxeChat' }),
+        alsoText: t('commandBar.also', { button: VIEW_NAMES.thread }),
         shortcutText: formatChord('Mod+Enter'),
         parsed: { kind: 'open', query: `beside:${th.id}` }
       }))
+    }
+
+    // Zero-query state: show useful quick actions and recent conversations/workspaces immediately.
+    if (!trimmed) {
+      const out: BarGroup[] = []
+      const byId = new Map((actions ?? []).filter(a => !a.disabled).map(a => [a.id, a]))
+      const quickItems: BarOption[] = []
+      const seen = new Set<string>()
+      const pushQuick = (opt: Omit<BarOption, 'domId' | 'alsoText'>): void => {
+        if (quickItems.length < MAX_ZERO_QUERY_ACTIONS) quickItems.push({ ...opt, domId: nextDomId(), alsoText: '' })
+      }
+      const addAction = (action: CommandPaletteAction | undefined): void => {
+        if (!action || seen.has(action.id) || quickItems.length >= MAX_ZERO_QUERY_ACTIONS) return
+        seen.add(action.id)
+        pushQuick({
+          key: `quick-action-${action.id}`, primary: action.action ?? action.title, secondary: action.subtitle ?? '',
+          shortcutText: null, chord: commandChord(action.shortcut),
+          run: () => { useCommandHistoryStore.getState().record(action.id); action.run() }
+        })
+      }
+      for (const id of [...recentIds.slice(0, 2), ...QUICK_ACTION_IDS]) addAction(byId.get(id))
+      if (context.threadId && !seen.has('tool-review')) {
+        pushQuick({ key: 'quick-panel-changes', primary: tc('commandBarZero.openChanges'), secondary: t('commandBar.destinations.oxechat'), shortcutText: null, parsed: { kind: 'open', query: 'panel:changes' } })
+      }
+      if (context.threadId) {
+        pushQuick({ key: 'quick-panel-terminal', primary: tc('commandBarZero.openTerminal'), secondary: t('commandBar.destinations.oxechat'), shortcutText: null, parsed: { kind: 'open', query: 'panel:terminal' } })
+      }
+      for (const cmdId of ['new', 'terminal'] as const) {
+        if ((cmdId === 'new' && seen.has('thread.new')) || (cmdId === 'terminal' && context.threadId)) continue
+        const entry = COMMAND_CATALOG.find(item => item.id === cmdId)
+        if (entry) pushQuick({
+          key: `quick-cmd-${cmdId}`, primary: t(`commandBar.fallback.${cmdId}`), secondary: t(`commandBar.catalog.${cmdId}`),
+          shortcutText: entry.shortcut ? formatChord(entry.shortcut) : null, parsed: { kind: 'command', id: cmdId, args: '' }
+        })
+      }
+      if (!seen.has('settings.general')) {
+        const settingsDest = modeDestinations.find(dest => dest.id === 'settings')
+        if (settingsDest) pushQuick({ key: 'quick-dest-settings', primary: settingsDest.label, secondary: settingsDest.secondary, shortcutText: settingsDest.shortcut, parsed: { kind: 'open', query: 'settings' } })
+      }
+      if (quickItems.length > 0) out.push({ key: 'quick-actions', groupLabel: tc('commandBarZero.quickActions'), items: quickItems })
+      const recentThreads = threads.filter(th => !th.archived).slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_ZERO_QUERY_RECENT)
+      if (recentThreads.length > 0) {
+        out.push({
+          key: 'recent-conversations', groupLabel: tc('commandBarZero.recentConversations'),
+          items: recentThreads.map(th => ({ key: `recent-thread-${th.id}`, domId: nextDomId(), primary: displayThreadTitle(th.title), secondary: t('commandBar.destinations.conversation'), alsoText: '', shortcutText: null, parsed: { kind: 'open', query: `thread:${th.id}` } }))
+        })
+      }
+      const recentWorkspaces = workspaces.slice(0, MAX_ZERO_QUERY_RECENT)
+      if (recentWorkspaces.length > 0) {
+        out.push({
+          key: 'recent-workspaces', groupLabel: tc('commandBarZero.recentWorkspaces'),
+          items: recentWorkspaces.map(ws => ({ key: `recent-ws-${ws.id}`, domId: nextDomId(), primary: goToWorkspace(ws).name, secondary: ws.rootPath, alsoText: '', shortcutText: null, title: ws.rootPath, parsed: { kind: 'open', query: ws.name } }))
+        })
+      }
+      return out
     }
 
     // ">" lists commands only, in one group: the palette's (registry) and the bar's own (BRD-11, CA-3).
@@ -299,7 +380,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
             domId: nextDomId(),
             primary: `@${agentName}`,
             secondary: promptText || t('commandBar.agentPrompt', { agent: agentName }),
-            alsoText: t('commandBar.also', { button: 'OxeChat' }),
+            alsoText: t('commandBar.also', { button: VIEW_NAMES.thread }),
             shortcutText: null,
             parsed: { kind: 'agent', provider, text: promptText }
           }
@@ -386,7 +467,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
             domId: nextDomId(),
             primary: ws.name,
             secondary: ws.rootPath,
-            alsoText: t('commandBar.also', { button: 'OxeCode' }),
+            alsoText: t('commandBar.also', { button: VIEW_NAMES.code }),
             shortcutText: null,
             title: ws.rootPath,
             parsed: { kind: 'open', query: ws.name }
@@ -416,7 +497,27 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
     const q = trimmed.toLowerCase()
     const out: BarGroup[] = []
     const cmdMatches = COMMAND_CATALOG.filter(entry => commandWords(entry).includes(q))
-    const actionItems = cmdMatches.filter(entry => !GO_TO_COMMAND_IDS.has(entry.id)).map(entry => catalogOption(entry))
+    const matchedCmdIds = new Set<string>(cmdMatches.map(entry => entry.id))
+    const catalogFallbacks = new Set(cmdMatches.map(entry => t(`commandBar.fallback.${entry.id}`).toLowerCase()))
+    const matchedActions = rankBy((actions ?? []).filter(action => !action.disabled), q, action => actionScore(action, q))
+      .filter(action => {
+        const dupCmd = CATALOG_DUPLICATE_ACTION_IDS[action.id]
+        if (dupCmd && matchedCmdIds.has(dupCmd)) return false
+        const label = (action.action ?? action.title).toLowerCase()
+        return !catalogFallbacks.has(label) && !catalogFallbacks.has(action.title.toLowerCase())
+      })
+      .slice(0, MAX_PER_PLACE_GROUP)
+      .map<BarOption>(action => ({
+        key: `action-${action.id}`,
+        domId: nextDomId(),
+        primary: action.title,
+        secondary: action.subtitle ?? '',
+        alsoText: '',
+        shortcutText: null,
+        chord: commandChord(action.shortcut),
+        run: () => { useCommandHistoryStore.getState().record(action.id); action.run() }
+      }))
+    const actionItems = [...cmdMatches.filter(entry => !GO_TO_COMMAND_IDS.has(entry.id)).map(entry => catalogOption(entry)), ...matchedActions]
     const matchedModes = modeDestinations
       .filter(dest => dest.match.includes(q) || dest.label.toLowerCase().includes(q))
       .sort((a, b) => workspaceTier(a.label, q) - workspaceTier(b.label, q))
@@ -452,7 +553,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
           domId: nextDomId(),
           primary: goToWorkspace(ws).name,
           secondary: ws.rootPath,
-          alsoText: t('commandBar.also', { button: 'OxeCode' }),
+          alsoText: t('commandBar.also', { button: VIEW_NAMES.code }),
           shortcutText: null,
           title: ws.rootPath,
           parsed: { kind: 'open', query: ws.name }
@@ -502,7 +603,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
     }
     for (const [group, items] of placeGroups) out.push({ key: `places-${group}`, groupLabel: group, items })
     return out
-  }, [actions, baseId, context.threadId, disallowedCommand, open, places, recentIds, skills, startTrimmed, t, threads, trimmed, workspaces])
+  }, [actions, baseId, context.threadId, disallowedCommand, open, places, recentIds, skills, startTrimmed, t, tc, threads, trimmed, workspaces, zeroQueryEnabled])
 
   const flatOptions = useMemo(() => groups.flatMap(g => g.items), [groups])
   const hasOptions = flatOptions.length > 0
@@ -771,7 +872,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
         </div>
 
         {!trimmed && !refusal && (
-          <p className={styles.hintsLine} data-ui="command-hints">{t('commandBar.hintsLine')}</p>
+          <p className={styles.hintsLine} data-ui="command-hints" data-with-results={hasOptions ? 'true' : undefined}>{t('commandBar.hintsLine')}</p>
         )}
 
         {trimmed === '?' && (
@@ -798,7 +899,7 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
                   intent="warning"
                   actions={(
                     <>
-                      <Button size="sm" variant="ghost" onClick={() => setConfirmingStop(false)}>
+                      <Button size="sm" variant="secondary" onClick={() => setConfirmingStop(false)}>
                         {t('commandBar.confirmStop.cancel')}
                       </Button>
                       <Button
@@ -836,12 +937,13 @@ export function CommandBar({ open, onOpenChange, context, onRun, actions, places
                       onClick={() => submitCurrent(item)}
                     >
                       <div className={styles.optionMain}>
+                        {renderOptionIcon(item, group.key)}
                         <span className={styles.optionPrimary} data-part="title">{item.primary}</span>
                         {item.secondary ? <span className={styles.optionSecondary}>{item.secondary}</span> : null}
                       </div>
                       <div className={styles.optionMeta}>
                         {item.alsoText ? <span className={styles.also}>{item.alsoText}</span> : null}
-                        {item.chord ? <KeyChord chord={item.chord} /> : item.shortcutText ? <Kbd>{item.shortcutText}</Kbd> : null}
+                        {item.chord ? <KeyChord chord={item.chord} /> : item.shortcutText ? <KeyChord chord={item.shortcutText} /> : null}
                       </div>
                     </div>
                   )

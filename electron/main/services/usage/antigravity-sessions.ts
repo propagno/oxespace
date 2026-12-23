@@ -172,7 +172,10 @@ export function parseAntigravityTimestamp(raw: unknown): number | null {
 }
 
 function stripUserWrapper(text: string): string {
-  return text.replace(/<\/?USER_REQUEST>/gi, '')
+  return text
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+    .replace(/<\/?USER_REQUEST>/gi, '')
+    .trim()
 }
 
 function compactText(value: string | null | undefined, maxChars: number): string | null {
@@ -374,6 +377,14 @@ function findTranscriptPath(sessionDir: string): string | null {
   if (existsSync(primary)) return primary
   const fallback = safeJoin(sessionDir, 'transcript.jsonl')
   return existsSync(fallback) ? fallback : null
+}
+
+function findFullTranscriptPath(sessionDir: string): string | null {
+  const primaryFull = safeJoin(sessionDir, '.system_generated', 'logs', 'transcript_full.jsonl')
+  if (existsSync(primaryFull)) return primaryFull
+  const fallbackFull = safeJoin(sessionDir, 'transcript_full.jsonl')
+  if (existsSync(fallbackFull)) return fallbackFull
+  return findTranscriptPath(sessionDir)
 }
 
 function foldTranscriptChunk(text: string, state: Omit<TranscriptBounds, 'mtimeMs' | 'birthtimeMs'>, dropFirst: boolean, dropLast: boolean): void {
@@ -651,7 +662,7 @@ export function listAntigravitySessionsSync(workspaceRootPath: string, antigravi
 
 function acceptPublicAntigravityEvent(value: Record<string, unknown>, offset: number): ThreadEvent | undefined {
   const id = typeof value.step_index === 'number' && Number.isFinite(value.step_index)
-    ? `native:step-${value.step_index}`
+    ? `native:step-${value.step_index}-${offset}`
     : `native:byte-${offset}`
   if (value.type === 'USER_INPUT' && value.source !== 'SYSTEM' && typeof value.content === 'string') {
     const text = formatNativeUserText(stripUserWrapper(value.content))
@@ -827,11 +838,12 @@ export async function verifyAndReadAntigravitySession(
     compactText(hist?.firstDisplay, MAX_TITLE_CHARS) ??
     undefined
 
-  if (!transcriptPath) {
+  const fullTranscriptPath = findFullTranscriptPath(dirInfo.dir)
+  if (!fullTranscriptPath) {
     return { events: [], ...(title ? { title } : {}) }
   }
 
-  const page = await readNativeHistoryPage<ThreadEvent>(transcriptPath, acceptPublicAntigravityEvent, options.cursor, MAX_HISTORY_EVENTS)
+  const page = await readNativeHistoryPage<ThreadEvent>(fullTranscriptPath, acceptPublicAntigravityEvent, options.cursor, MAX_HISTORY_EVENTS)
   if (!title) {
     const firstUser = page.items.find(event => event.type === 'message' && event.role === 'user' && !taskNotification(event.text))
     if (firstUser?.type === 'message') title = compactText(firstUser.text, MAX_TITLE_CHARS) ?? undefined

@@ -4,9 +4,9 @@ import { useNavigationPrefs } from '../store/navigation-prefs.store'
 const START_VIEW = 'oxe.start-view'
 
 /**
- * CR-F8-Triad (10/11): OxeChat ('thread') is the cold-start home screen and
- * fallback for removed views ('post', 'pods', 'agora'), while valid triad
- * views ('code' | 'thread' | 'data') are respected.
+ * OxeChat ('thread') is the cold-start home screen and fallback for removed
+ * views ('post', 'pods', 'agora', 'agents'), while valid top-level views
+ * ('code' | 'thread' | 'data') are respected.
  */
 export function initialAppView(remembered: string | null): AppView {
   if (remembered === 'code' || remembered === 'thread' || remembered === 'data') return remembered

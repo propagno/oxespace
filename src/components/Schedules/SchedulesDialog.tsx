@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { CalendarClock, Pencil, Play, Trash2 } from 'lucide-react'
+import { CalendarClock, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ReviewQueueSummary, Schedule, ScheduleEventType, ScheduleRule, ScheduleRun, SchedulesState } from '../../../shared/schedule'
 import { SCHEDULE_LIMITS } from '../../../shared/schedule'
 import { threadAgentName, THREAD_PROVIDERS } from '../../../shared/threadProviders'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { useThreadStore } from '../../store/thread.store'
+import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import { Button, IconButton } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Badge, EmptyState, LoadingState, Notice, Tabs } from '../../ui/Display'
@@ -59,6 +60,18 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
   const { t, i18n } = useTranslation('thread')
   const ruleText = useRuleText()
   const projects = useThreadStore((state) => state.projects)
+  const personalAgents = useOxeAgentsStore((state) => state.agents)
+  const personalAgentsLoaded = useOxeAgentsStore((state) => state.loaded)
+  const loadPersonalAgents = useOxeAgentsStore((state) => state.load)
+  useEffect(() => { if (!personalAgentsLoaded) void loadPersonalAgents() }, [personalAgentsLoaded, loadPersonalAgents])
+  const agentOptions = useMemo(
+    () => personalAgents.filter(item => !item.archived).map(item => ({
+      id: `personal:${item.slug}`,
+      name: item.name,
+      provider: item.provider === 'codex' || item.provider === 'antigravity' ? item.provider : item.provider === 'claude' ? 'claude' : undefined
+    })),
+    [personalAgents]
+  )
   const openProjects = useMemo(() => projects.filter((project) => !project.hidden && project.contexts.length > 0), [projects])
   const [tab, setTab] = useState<'schedules' | 'review'>(initialTab)
   const [state, setState] = useState<SchedulesState | null>(null)
@@ -207,6 +220,28 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
               value={form.provider}
               onChange={(event) => patch({ provider: event.target.value as ThreadProvider })}
               options={THREAD_PROVIDERS.map((provider) => ({ value: provider, label: threadAgentName(provider) }))}
+            />
+            <Select
+              label={t('schedules.persona')}
+              value={form.customAgentId ?? ''}
+              onChange={(event) => {
+                const chosen = agentOptions.find(item => item.id === event.target.value)
+                const nextProvider =
+                  chosen?.provider === 'claude' || chosen?.provider === 'codex' || chosen?.provider === 'antigravity'
+                    ? chosen.provider
+                    : undefined
+                patch({
+                  customAgentId: event.target.value,
+                  ...(nextProvider ? { provider: nextProvider } : {})
+                })
+              }}
+              options={[
+                { value: '', label: t('schedules.personaDefault') },
+                ...agentOptions.map((agent) => ({
+                  value: agent.id,
+                  label: agent.name
+                }))
+              ]}
             />
             <Select
               label={t('schedules.access')}
@@ -384,21 +419,27 @@ export function SchedulesDialog({ initialTab = 'schedules', onClose, onOpenThrea
             onChange={(paused) => { void window.oxe.schedules!.setPaused(paused).then(load) }}
           />
           {window.oxe?.schedules?.setMaxConcurrent && (
-            <Select
-              label={t('schedules.maxConcurrent')}
-              value={String(state?.maxConcurrent ?? SCHEDULE_LIMITS.defaultMaxConcurrent)}
-              disabled={!state}
-              options={CONCURRENCY_OPTIONS}
-              onChange={(event) => {
-                const value = Number(event.target.value)
-                void window.oxe.schedules!.setMaxConcurrent?.(value).then(() => load())
-              }}
-            />
+            <>
+              <span className={styles.toolbarDivider} aria-hidden="true" />
+              <div className={styles.concurrentField}>
+                <Select
+                  label={t('schedules.maxConcurrent')}
+                  value={String(state?.maxConcurrent ?? SCHEDULE_LIMITS.defaultMaxConcurrent)}
+                  disabled={!state}
+                  options={CONCURRENCY_OPTIONS}
+                  onChange={(event) => {
+                    const value = Number(event.target.value)
+                    void window.oxe.schedules!.setMaxConcurrent?.(value).then(() => load())
+                  }}
+                />
+              </div>
+            </>
           )}
         </div>
         <Button
           variant="primary"
           size="sm"
+          icon={<Plus size={13} aria-hidden="true" />}
           disabled={!openProjects.length}
           title={openProjects.length ? undefined : t('schedules.needProject')}
           onClick={() => {

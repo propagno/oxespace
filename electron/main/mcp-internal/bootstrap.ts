@@ -23,6 +23,7 @@ import { WebPreviewBus } from './web-preview-bus'
 import { WorktreeEventBus } from './worktree-event-bus'
 import { pruneToolOutputs } from './tool-result-bound'
 import { auditJsonl } from '../services/audit-export'
+import { ensureAntigravityMcpBridge } from '../services/mcp-sync.service'
 
 /**
  * Lifecycle for the internal "oxespace" MCP server.
@@ -70,6 +71,9 @@ export interface InternalMcpDeps {
   askAndroidScreenshot?: import('./tool-registry').ToolContext['askAndroidScreenshot']
   askAndroidLifecycle?: import('./tool-registry').ToolContext['askAndroidLifecycle']
   openAndroidPanel?: import('./tool-registry').ToolContext['openAndroidPanel']
+  oxeAgents?: import('./tool-registry').ToolContext['oxeAgents']
+  openOxeAgent?: import('./tool-registry').ToolContext['openOxeAgent']
+  openDelegationCreateDialog?: import('./tool-registry').ToolContext['openDelegationCreateDialog']
 }
 
 export interface InternalMcpHandle {
@@ -98,7 +102,9 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
   actionAudit.prune()
   const toolOutputRoot = join(app.getPath('userData'), 'tool-output')
   pruneToolOutputs(toolOutputRoot)
+  const broker = new ApprovalBroker(appApprovalPrompter)
   const rpc: LocalRpcServer = createLocalRpcServer({
+    externalReadBroker: broker,
     toolOutputRoot,
     captureRoot: join(app.getPath('userData'), 'web-preview-captures'),
     db: deps.db, threads: deps.threads,
@@ -107,7 +113,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
     delegation: deps.delegation, executions: deps.executions, delegationAgents: deps.delegationAgents, team: deps.team,
     oxeQuery: deps.oxeQuery,
     oxeQueryError: deps.oxeQueryError,
-    agentActions: new AgentActions({ broker: new ApprovalBroker(appApprovalPrompter), audit: actionAudit }),
+    agentActions: new AgentActions({ broker, audit: actionAudit }),
     git: deps.git,
     app: deps.app,
     workspaceServ: deps.workspaceServ,
@@ -120,7 +126,10 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
     androidAccess: deps.androidAccess,
     askAndroidScreenshot: deps.askAndroidScreenshot,
     askAndroidLifecycle: deps.askAndroidLifecycle,
-    openAndroidPanel: deps.openAndroidPanel
+    openAndroidPanel: deps.openAndroidPanel,
+    oxeAgents: deps.oxeAgents,
+    openOxeAgent: deps.openOxeAgent,
+    openDelegationCreateDialog: deps.openDelegationCreateDialog
   })
 
   let lastError: string | null = null
@@ -135,6 +144,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
       const meta = loadOrCreateMeta(deps.db)
       // 1. Materialize bridge and local `oxe` CLI shims — needs to exist before the DB row references it.
       bridgePath = await ensureBridgeScript()
+      ensureAntigravityMcpBridge(bridgePath)
       await ensureOxeCliScripts().catch((err) => {
         // eslint-disable-next-line no-console
         console.warn('[internal-mcp] oxe CLI materialization skipped:', err instanceof Error ? err.message : String(err))

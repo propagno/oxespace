@@ -16,7 +16,7 @@ function setFiles(...files: DraftItem[]): void {
   drafts = [...files]
   registerUnsavedSource({
     id: 'test-drafts',
-    items: () => drafts.map(file => ({ id: file.relativePath, label: file.relativePath, detail: 'OxeQuery · demo' })),
+    items: () => drafts.map(file => ({ id: file.relativePath, label: file.relativePath, detail: 'Query · demo' })),
     saveAll: async () => {
       const remaining: DraftItem[] = []
       for (const file of drafts) {
@@ -61,7 +61,7 @@ describe('close guard', () => {
     expect(dialog).toHaveTextContent('Save your changes before closing?')
     expect(dialog).toHaveTextContent('2 changes are not saved yet')
     expect(dialog).toHaveTextContent('notes.md')
-    expect(dialog).toHaveTextContent('OxeQuery · demo')
+    expect(dialog).toHaveTextContent('Query · demo')
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await pending

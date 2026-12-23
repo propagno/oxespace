@@ -40,6 +40,12 @@ export function installCloseGuard(window: BrowserWindow): void {
   })
 }
 
+// Called only from the accepted before-quit path. Keep beforeunload and
+// close handlers intact. The regular app.quit() still runs after the drain.
+export function closeApprovedWindow(): void {
+  try { if (target && !target.isDestroyed()) target.close() } catch { /* already closing */ }
+}
+
 /** The updater's install-and-restart: never ask. Returns the undo for an install that failed to start. */
 export function bypassCloseGuard(): () => void {
   return guard?.bypass() ?? (() => {})
@@ -88,7 +94,19 @@ function createGuard(): CloseGuard {
   const created = new CloseGuard({
     send: request => {
       if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return false
-      target.webContents.send(IPC_CHANNELS.app.closeRequested, request)
+      const window = target
+      const contents = window.webContents
+      // A quit during navigation can reach the initial blank document before
+      // main.tsx subscribes. Keep the original deadline and ask exactly once.
+      if (contents.isLoadingMainFrame()) {
+        contents.once('did-finish-load', () => {
+          const pending = created.current()
+          if (target !== window || contents.isDestroyed() || pending?.requestId !== request.requestId || created.isHeld()) return
+          try { contents.send(IPC_CHANNELS.app.closeRequested, pending) } catch { /* original deadline still applies */ }
+        })
+      } else {
+        contents.send(IPC_CHANNELS.app.closeRequested, request)
+      }
       return true
     },
     close: forced => {

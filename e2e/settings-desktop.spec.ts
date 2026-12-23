@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openSettings, openSettingsPage } from './helpers/settings'
@@ -26,8 +26,8 @@ test('Settings stays usable in short windows and renders updater states', async 
     await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Agents/ }).click()
     await expect(settings.getByTestId('provider-contract-claude')).toHaveText('Newer than checked')
     await expect(settings.getByTestId('provider-contract-claude')).toHaveAttribute('title', /newer than 2\.1\.306/)
-    // BRD-23 (OXE-100): the nav lists sections; Diagnostics is a page of Data & diagnostics.
-    const categories = [['general', 'General'], ['providers', 'Agents & permissions'], ['terminal', 'Terminal'], ['notifications', 'Notifications'], ['about', 'About'], ['diagnostics', 'Data & diagnostics', 'Diagnostics']]
+    // v1.7: the nav lists 8 sections; Notifications, About and Diagnostics live inside General and Data & System.
+    const categories = [['general', 'General'], ['providers', 'Agents & Accounts'], ['terminal', 'Terminal & Shortcuts'], ['notifications', 'General', 'Notifications'], ['about', 'Data & System', 'About'], ['diagnostics', 'Data & System', 'Diagnostics']]
     for (const width of [1440, 1280, 900, 600]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 1280 ? 720 : 600 })
       if (width === 600) {
@@ -41,9 +41,15 @@ test('Settings stays usable in short windows and renders updater states', async 
         expect(layout.mainTop).toBeGreaterThanOrEqual(layout.navBottom)
       }
       for (const [id, label, pageName] of categories) {
-        if (width < 900) await settings.getByRole('group', { name: 'Settings category' }).getByRole('button', { name: label, exact: true }).click()
-        else await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${label}`) }).click()
-        if (pageName) await settings.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: pageName, exact: true }).click()
+        if (width < 900) {
+          const picker = settings.getByRole('combobox', { name: 'Settings category', exact: true })
+          // A category may carry a count, e.g. Agents & Accounts (1).
+          const name = new RegExp('^' + label + '(?: \\(\\d+\\))?$')
+          const option = picker.getByRole('option', { name })
+          await picker.selectOption({ label: await option.innerText() })
+          await expect(picker.locator('option:checked')).toHaveText(name)
+        } else await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${label}`) }).click()
+        if (pageName) await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: pageName, exact: true }).click()
         expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
         const scroller = settings.locator('.settings-center-content')
         expect(await scroller.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -74,9 +80,10 @@ test('Settings stays usable in short windows and renders updater states', async 
     await settings.getByRole('searchbox', { name: 'Search settings' }).fill('health')
     const nav = settings.getByRole('navigation', { name: 'Settings categories' })
     await expect(nav.getByRole('button')).toHaveCount(1)
-    await expect(nav.getByRole('button', { name: /^Data & diagnostics/ })).toBeVisible()
+    await expect(nav.getByRole('button', { name: /^Data & System/ })).toBeVisible()
     await settings.getByRole('searchbox', { name: 'Search settings' }).clear()
-    await nav.getByRole('button', { name: /^About/ }).click()
+    await nav.getByRole('button', { name: /^Data & System/ }).click()
+    await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'About', exact: true }).click()
     // How the app updates is the person's choice, and it is saved.
     const updateMode = settings.getByRole('radiogroup', { name: 'How OXESpace updates' })
     await expect(updateMode.getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true')
@@ -89,16 +96,19 @@ test('Settings stays usable in short windows and renders updater states', async 
       return fs.readFileSync(path.join(electronApp.getPath('userData'), 'update-preferences.json'), 'utf8')
     })
     expect(JSON.parse(savedPreferences)).toMatchObject({ mode: 'off', pinnedVersion: expect.any(String) })
-    // Betas are opt-in, and the choice is saved with the rest.
+    // Fresh installs follow the build channel. Exercise both choices and verify each on disk.
+    const version: string = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version
+    const startsOnBeta = version.includes('-')
     const beta = settings.getByRole('switch', { name: /^Receive beta versions/ })
-    await expect(beta).toHaveAttribute('aria-checked', 'false')
-    await beta.click()
-    await expect(beta).toHaveAttribute('aria-checked', 'true')
-    await expect.poll(async () => JSON.parse(await app.evaluate(({ app: electronApp }) => {
-      const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs'), path = process.getBuiltinModule('node:path') as typeof import('node:path')
-      return fs.readFileSync(path.join(electronApp.getPath('userData'), 'update-preferences.json'), 'utf8')
-    })).channel).toBe('beta')
-    await beta.click()
+    await expect(beta).toHaveAttribute('aria-checked', String(startsOnBeta))
+    for (const enabled of [!startsOnBeta, startsOnBeta]) {
+      await beta.click()
+      await expect(beta).toHaveAttribute('aria-checked', String(enabled))
+      await expect.poll(async () => JSON.parse(await app.evaluate(({ app: electronApp }) => {
+        const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs'), path = process.getBuiltinModule('node:path') as typeof import('node:path')
+        return fs.readFileSync(path.join(electronApp.getPath('userData'), 'update-preferences.json'), 'utf8')
+      })).channel).toBe(enabled ? 'beta' : 'stable')
+    }
     await settings.getByRole('switch', { name: /^Stay on v/ }).click()
     await updateMode.getByRole('radio', { name: 'Automatic' }).click()
     await page.evaluate(() => { document.documentElement.dataset.theme = 'one-dark' })

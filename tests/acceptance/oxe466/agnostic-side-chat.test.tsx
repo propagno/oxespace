@@ -178,13 +178,14 @@ describe('OXE-466 · agnostic multi-provider & cross-provider Side Chat UI', () 
     await waitFor(() => expect(screen.getByTestId('thread-side-chat')).toHaveAttribute('data-side-id', 'side-3'))
     expect(screen.getByTestId('thread-side-chat')).toHaveTextContent('Answering with Codex from a read-only summary of this conversation.')
 
+    // Verify pt-BR localization updates cleanly in the empty-state cross-provider note before messages arrive.
+    await act(async () => { await changeLanguage('pt-BR') })
+    expect(screen.getByTestId('thread-side-chat')).toHaveTextContent('Respondendo com Codex a partir de um resumo somente leitura desta conversa.')
+
     emitSide('side-3', { type: 'message', id: 'a1', role: 'assistant', text: 'Check `src/auth.ts` first.' })
     const codeEl = screen.getByTestId('thread-side-chat-log').querySelector('code')
     expect(codeEl?.textContent).toBe('src/auth.ts')
-
-    // Verify pt-BR localization updates cleanly.
-    await act(async () => { await changeLanguage('pt-BR') })
-    expect(screen.getByTestId('thread-side-chat')).toHaveTextContent('Respondendo com Codex a partir de um resumo somente leitura desta conversa.')
+    expect(screen.getByTestId('thread-side-chat')).toHaveTextContent('Cópia somente leitura')
 
     // Clean discard closes side-3 and clears store.
     fireEvent.pointerDown(screen.getByTestId('thread-side-chat-actions'), { button: 0, ctrlKey: false })

@@ -54,6 +54,9 @@ export interface HttpAuditPage {
   hosts: HttpAuditHostSummary[]
 }
 
+export const HTTP_AUDIT_CHANGED_CHANNEL = 'http-audit:changed' as const
+
 export interface HttpAuditApi {
   list(query: HttpAuditQuery): Promise<HttpAuditPage>
+  onChanged?(listener: (event: { workspaceId: string }) => void): () => void
 }

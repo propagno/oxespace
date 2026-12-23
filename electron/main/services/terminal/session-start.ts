@@ -1,5 +1,7 @@
-import type { IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
+import type { IPty } from 'node-pty'
 import { homedir } from 'node:os'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { interactiveConversationCommand } from '../conversation/process-transport'
 import type { AppDatabase } from '../../db/index'
 import { mainMessage } from '../../../../shared/messages'
 import { MainMessageError } from '../../ipc/main-message-error'
@@ -11,24 +13,23 @@ import type { ClaudePermissionMode, PaneResumeRecord, PaneSessionSource, Resumab
 import { resumeBypassAllowed } from '../agent-state/resume-bypass-setting'
 import { agentProgram, terminalAgentsFullAccess, withFullAccess } from '../agent-state/agent-full-access'
 import { bypassWithheld, claudeSessionToAssign, failedToLoadStatus, permissionModeArgs, planPaneResume } from '../agent-state/pane-resume'
-import { extractSessionFromCommandLine } from '../agent-state/pane-session-resolver'
+import { extractSessionFromCommandLine } from '../agent-state/pane-command-line'
 import { nativeSessionExists, type NativeSessionRoots } from '../agent-state/native-session-files'
 import { assertProviderAllowed, inheritedEnvironment } from '../policy'
 import { recordIncident } from '../diagnostics/incident-sink'
 import { windowsConptyForkOptions } from '../../workers/conptyProtections'
 import { resolveExecutable } from './executable'
+import { clampDimension, restoreCodePane, type PtyModule } from './session-pty'
 
-export interface PtyModule {
-  spawn(file: string, args: string[], options: IPtyForkOptions | IWindowsPtyForkOptions): IPty
-}
+export type { PtyModule, TerminalForkOptions } from './session-pty'
 
 /** The integrations a start asks, as the app hands them to TerminalManager. */
 export interface SessionStartOptions {
   prepareLaunch?: (input: { paneId: string; workspaceId: string; cwd: string; signal: AbortSignal }) => Promise<Record<string, string>>
-  executionEnvironment?: (input: { paneId: string; workspaceId: string; cwd: string }) => Record<string, string>
+  executionEnvironment?: (input: { paneId: string; workspaceId: string; cwd: string; access?: 'full-access' }) => Record<string, string>
   grantProxy?: (origin: { paneId: string }) => { env: Record<string, string>; revoke: () => void }
   /** MCP launch arguments for an agent CLI, and the variables those arguments refer to. */
-  agentMcpArgs?: (executable: string, args: string[], workspaceId: string) => { args: string[]; env?: Record<string, string> } | Promise<{ args: string[]; env?: Record<string, string> }>
+  agentMcpArgs?: (executable: string, args: string[], workspaceId: string, grantedFullAccess: boolean) => { args: string[]; env?: Record<string, string> } | Promise<{ args: string[]; env?: Record<string, string> }>
   isManagedPane?: (paneId: string) => boolean
   /** Main-process-registered container shells (`oxequery-shell:*`); the renderer never supplies the command. */
   oxeQueryShell?: (paneId: string) => { file: string; args: string[] } | undefined
@@ -65,6 +66,8 @@ export interface ManagedTerminalStart extends TerminalStartInput {
 export interface StartedProcess {
   input: ManagedTerminalStart
   ptyProcess: IPty
+  replay?: string
+  startedAt?: number
   cwd: string
   executable: string
   cols: number
@@ -168,7 +171,7 @@ export class SessionStarter {
       const row = this.host.db.prepare('SELECT data_json FROM conversation_threads WHERE id = ? AND workspace_id = ?').get(threadShell[1], input.workspaceId) as { data_json: string } | undefined
       if (!row) throw Error('Thread terminal owner is unavailable')
       const thread = JSON.parse(row.data_json) as { rootPath: string; projectId: string }
-      const context = this.host.db.prepare('SELECT 1 FROM thread_project_contexts c JOIN thread_projects p ON p.id = c.project_id WHERE p.hidden = 0 AND c.project_id = ? AND c.root_path = ?').get(thread.projectId, thread.rootPath)
+      const context = this.host.db.prepare("SELECT 1 FROM thread_project_contexts c JOIN thread_projects p ON p.id = c.project_id WHERE (p.hidden = 0 OR p.id LIKE 'oxeagent:%') AND c.project_id = ? AND c.root_path = ?").get(thread.projectId, thread.rootPath)
       if (!context || !this.host.exists(thread.rootPath)) throw Error('Project directory is unavailable. Relink the project first.')
       const shell = this.host.db.prepare('SELECT id, name, executable, args_json FROM shell_profiles WHERE id = ?').get(defaultSplitShellProfileId(this.host.platform)) as { id: string; name: string; executable: string; args_json: string } | undefined
       if (!shell) throw Error('Configure a shell profile in Settings first.')
@@ -198,6 +201,11 @@ export class SessionStarter {
     // OXE-367: a workspace whose folder was moved or deleted starts no PTY in nothing; the window offers Relink instead.
     if (this.host.rootExists && !this.host.rootExists(cwd)) throw new MainMessageError(mainMessage('workspace.root.notFound', { path: cwd }), `The folder ${cwd} does not exist`)
 
+    // Only a persisted Code pane, validated against its workspace above, owns a stable daemon ID.
+    const daemonPaneId = !threadShell && !oxeShell && !input.launch && this.host.pty.restorePane ? input.paneId : undefined
+    if (signal.aborted) return
+    if (daemonPaneId && await restoreCodePane(this.host, input, cwd, launch.workspace_root_path, signal)) return
+
     // B17 · On the pane's first start in this app run, go back to its agent's native session (herdr's native
     // session restore), with arguments main builds from the recorded id. A shell pane whose agent was typed by hand
     // starts the provider itself rather than typing into the shell.
@@ -223,9 +231,21 @@ export class SessionStarter {
     const agentName = (input.launch?.executable ?? agentCommand?.trim().split(/\s+/)[0] ?? '').replace(/\\/g, '/').split('/').pop()?.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase()
     if (agentName === 'claude' || agentName === 'codex') assertProviderAllowed(agentName, launch.workspace_root_path)
     const agentParts = agentCommand ? agentCommand.trim().split(/\s+/) : null
-    const executable = input.launch ? resolveExecutable(input.launch.executable, this.host.env, this.host.platform, this.host.exists) : agentParts
+    const resolved = input.launch ? resolveExecutable(input.launch.executable, this.host.env, this.host.platform, this.host.exists) : agentParts
       ? resolveExecutable(agentParts[0], this.host.env, this.host.platform, this.host.exists)
       : resolveExecutable(launch.shell_executable, this.host.env, this.host.platform, this.host.exists)
+    // npm's codex.cmd routes the entire MCP configuration through cmd.exe (8191 characters).
+    // Pin the native lookup to the selected shim's install, retaining the existing containment checks.
+    let executable = resolved
+    if (this.host.platform === 'win32' && agentName === 'codex' && /^codex\.cmd$/i.test(basename(resolved))) {
+      const { env, exists } = this.host
+      const shim = resolved === basename(resolved)
+        ? (env.PATH ?? env.Path ?? env.path ?? '').split(delimiter).filter(isAbsolute).map(dir => join(dir, resolved)).find(exists)
+        : resolved
+      if (shim && isAbsolute(shim) && exists(join(dirname(shim), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'))) {
+        executable = interactiveConversationCommand(shim, [], {}, 'win32').executable
+      }
+    }
     // T54 · Restore session (the pane's own `--resume <id>`): the session main recorded for this pane starts again in the
     // mode it started in. Only that exact session, only Claude, never a launch an agent or Team asked for.
     const recorded = !input.launch && !threadShell && !oxeShell && agentName === 'claude' && input.agentArgs?.length === 2 && input.agentArgs[0] === '--resume'
@@ -242,7 +262,11 @@ export class SessionStarter {
     // The agents the person starts in a pane start without permission prompts while their setting says so (Settings >
     // Terminal): by the pane's command or as the pane's own program. Never a launch an agent or Team asked for, never
     // a conversation's or a container's shell, and a resumed session that recorded a mode of its own keeps it.
+    // Only propagate a grant when main itself added the permission flag. A caller's
+    // custom launch, plain shell or explicit sandbox cannot grant MCP privileges.
+    const originalArgs = args
     if (!input.launch && !threadShell && !oxeShell) args = withFullAccess(agentProgram(agentParts?.[0] ?? launch.shell_executable), args, skipPrompts)
+    const grantedFullAccess = args.length > originalArgs.length
     // A fresh Claude conversation gets a session id main knows, so the pane can resume it without the hooks.
     const assigned = this.host.assignSession && !threadShell && !oxeShell && !input.launch && !plan.extraArgs.length ? claudeSessionToAssign(agentParts?.[0] ?? launch.shell_executable, args) : null
     if (assigned) { args = ['--session-id', assigned, ...args]; this.host.assignSession?.(input.paneId, 'claude', assigned) }
@@ -255,7 +279,7 @@ export class SessionStarter {
       else this.host.assignSession?.(input.paneId, explicitSession.agent, explicitSession.sessionId)
     }
     let mcpEnv: Record<string, string> = {}
-    if (!input.launch && this.host.agentMcpArgs) ({ args, env: mcpEnv = {} } = await this.host.agentMcpArgs(executable, args, input.workspaceId))
+    if (!input.launch && this.host.agentMcpArgs) ({ args, env: mcpEnv = {} } = await this.host.agentMcpArgs(executable, args, input.workspaceId, grantedFullAccess))
 
     // Provider CLIs get the environment without secret-looking variables the provider does not need (S7). Plain
     // shells and other agents keep the full environment: that is the person's own shell.
@@ -268,7 +292,7 @@ export class SessionStarter {
       GLAMOUR_STYLE: 'dark',
       BAT_THEME: 'TwoDark'
     }
-    if (this.host.executionEnvironment && !threadShell && !oxeShell) finalEnv = { ...finalEnv, ...this.host.executionEnvironment({ paneId: input.paneId, workspaceId: input.workspaceId, cwd }) }
+    if (this.host.executionEnvironment && !threadShell && !oxeShell) finalEnv = { ...finalEnv, ...this.host.executionEnvironment({ paneId: input.paneId, workspaceId: input.workspaceId, cwd, ...(grantedFullAccess ? { access: 'full-access' } : {}) }) }
     finalEnv = { ...finalEnv, ...mcpEnv }
     const proxyGrant = !threadShell && !oxeShell && Boolean(agentCommand || input.launch || (launch.shell_profile_id !== WINDOWS_SHELL_PROFILE_ID && launch.shell_profile_id !== POSIX_SHELL_PROFILE_ID)) ? this.host.grantProxy?.({ paneId: input.paneId }) : undefined
     if (proxyGrant) finalEnv = { ...finalEnv, ...proxyGrant.env }
@@ -316,6 +340,7 @@ export class SessionStarter {
         cols,
         rows,
         env: finalEnv,
+        ...(daemonPaneId ? { daemonPaneId } : {}),
         // Windows: bundled ConPTY (`useConptyDll`) avoids system ConPTY's fork()-based kill, and
         // `conptyInheritCursor` avoids extra blank startup lines (OXE-484).
         ...windowsConptyForkOptions(this.host.platform)
@@ -359,12 +384,6 @@ export class SessionStarter {
       })
     }
   }
-}
-
-/** node-pty rejects non-positive or non-integer geometry. */
-function clampDimension(value: number | undefined, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) return fallback
-  return Math.min(1000, Math.floor(value))
 }
 
 function toMessage(error: unknown): string {

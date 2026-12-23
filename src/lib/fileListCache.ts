@@ -4,6 +4,8 @@
  * TTL, one LRU cap, so a list one of them fetched serves the others without another `rg --files`.
  */
 
+import { cacheBudget, onMemoryPressure } from './memoryPressure'
+
 export const LIST_FILES_CACHE_TTL_MS = 30_000
 export const FILE_LIST_CACHE_MAX_ENTRIES = 16
 
@@ -17,8 +19,38 @@ export interface FileListCacheLookup {
   fresh: boolean
 }
 
-const cache = new Map<string, FileListCacheEntry>()
+// Estimate UTF-16 storage and per-path overhead without allocating an encoded copy.
+// Limits apply to retained lists, never to the results delivered to a caller.
+const FILE_LIST_CACHE_MAX_BYTES = 16 * 1024 * 1024
+const cache = new Map<string, FileListCacheEntry & { bytes: number }>()
+let retainedBytes = 0
+
+function removeRoot(root: string): void {
+  const prior = cache.get(root)
+  if (!prior) return
+  retainedBytes -= prior.bytes
+  cache.delete(root)
+}
+
+function trimCache(budget: number): void {
+  while (cache.size > FILE_LIST_CACHE_MAX_ENTRIES || retainedBytes > budget) {
+    const oldest = cache.keys().next()
+    if (oldest.done) break
+    removeRoot(oldest.value)
+  }
+}
+
+onMemoryPressure(level => trimCache(cacheBudget(FILE_LIST_CACHE_MAX_BYTES, level)))
+
 let cacheEpoch = 0
+type Scan = { root: string; result: Promise<string[] | null> }
+const activeScans = new Map<string, Scan>()
+
+/** A watcher invalidates only the affected checkout. A late scan must not resurrect it. */
+export function invalidateFileList(rootPath: string): void {
+  removeRoot(rootPath)
+  for (const [key, scan] of activeScans) if (scan.root === rootPath) activeScans.delete(key)
+}
 
 /** Returns the current cache generation (incremented on `clearFileListCache`). */
 export function getFileListCacheEpoch(): number {
@@ -57,13 +89,17 @@ export function setCachedFileList(
   expectedEpoch?: number
 ): boolean {
   if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return false
-  cache.delete(rootPath)
-  cache.set(rootPath, { files: [...files], fetchedAt: now })
-  while (cache.size > FILE_LIST_CACHE_MAX_ENTRIES) {
-    const oldestKey = cache.keys().next().value
-    if (oldestKey === undefined) break
-    cache.delete(oldestKey)
+  removeRoot(rootPath)
+  const budget = cacheBudget(FILE_LIST_CACHE_MAX_BYTES)
+  let bytes = rootPath.length * 2 + 64
+  for (const path of files) {
+    bytes += path.length * 2 + 32
+    if (bytes > budget) return false
   }
+  if (bytes > budget) return false
+  cache.set(rootPath, { files: [...files], fetchedAt: now, bytes })
+  retainedBytes += bytes
+  trimCache(budget)
   return true
 }
 
@@ -71,6 +107,8 @@ export function setCachedFileList(
 export function clearFileListCache(): void {
   cacheEpoch += 1
   cache.clear()
+  retainedBytes = 0
+  activeScans.clear()
 }
 
 /**
@@ -80,9 +118,21 @@ export function clearFileListCache(): void {
 export async function listFilesCached(input: { workspaceId: string; rootPath: string }, now = Date.now): Promise<string[] | null> {
   const cached = getCachedFileList(input.rootPath, now())
   if (cached?.fresh) return cached.files
-  const epoch = getFileListCacheEpoch()
-  const listed = await window.oxe.search?.listFiles(input).catch(() => null)
-  if (!listed || listed.error || !Array.isArray(listed.files)) return cached?.files ?? null
-  setCachedFileList(input.rootPath, listed.files, now(), epoch)
-  return listed.files
+  const key = JSON.stringify([input.workspaceId, input.rootPath])
+  const existing = activeScans.get(key)
+  if (existing) return existing.result
+  if (activeScans.size >= FILE_LIST_CACHE_MAX_ENTRIES) return cached?.files ?? null
+  const root = input.rootPath
+  const load = async (): Promise<string[] | null> => {
+    const listed = await window.oxe.search?.listFiles(input).catch(() => null)
+    if (activeScans.get(key) !== scan) return null
+    if (!listed || listed.error || !Array.isArray(listed.files)) return cached?.files ?? null
+    setCachedFileList(root, listed.files, now())
+    return listed.files
+  }
+  const scan: Scan = { root, result: load().finally(() => {
+    if (activeScans.get(key) === scan) activeScans.delete(key)
+  }) }
+  activeScans.set(key, scan)
+  return scan.result
 }

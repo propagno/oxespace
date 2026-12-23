@@ -121,6 +121,24 @@ export type RemoteFirewallChange =
   | { ok: true; status: RemoteFirewallStatus }
   | { ok: false; reason: 'unsupported' | 'cancelled' | 'failed' | 'not-verified'; status?: RemoteFirewallStatus }
 
+/** Front D1 · the VPN a phone outside the LAN reaches this computer through (the person's own; no relay of ours). */
+export type RemoteVpnKind = 'tailscale' | 'wireguard' | 'zerotier' | 'other'
+/** The guided VPN steps, in order: install a VPN, turn on the opt-in, listen on it, let it through the firewall, pair. */
+export interface RemoteVpnStep { id: 'install' | 'allow' | 'listen' | 'firewall' | 'pair'; state: 'done' | 'todo' | 'warning' }
+/** Read only; nothing in it changes a setting. `next` is the first step not done. */
+export interface RemoteVpnDiagnostics {
+  adapter: { name: string; kind: RemoteVpnKind; address: string } | null
+  allowVpn: boolean
+  listeningOnVpn: boolean
+  /** Windows' network category of the VPN adapter; a Public one is outside the Private-only firewall rule. */
+  networkCategory: RemoteFirewallNetwork
+  port?: number
+  steps: RemoteVpnStep[]
+  next: RemoteVpnStep['id']
+  /** A pairing QR can name the VPN address (`startPairing({ via: 'vpn' })`). */
+  canPairOverVpn: boolean
+}
+
 export interface RemoteChange {
   status?: RemoteGatewayStatus
   devices?: RemoteDevice[]
@@ -147,7 +165,8 @@ export interface RemoteApi {
    * `remote.desktop.invalidName`, `remote.pane.invalid`. Malformed input (wrong types, unknown fields) is a plain Error.
    */
   setEnabled(input: { enabled: boolean; port?: number }): Promise<RemoteGatewayStatus>
-  startPairing(): Promise<RemotePairingOffer>
+  /** `via: 'vpn'` names the VPN address in the QR, for a phone away from the LAN (front D1); the LAN by default. */
+  startPairing(input?: { via: 'lan' | 'vpn' }): Promise<RemotePairingOffer>
   cancelPairing(): Promise<void>
   answerPairing(input: { promptId: string; accept: boolean }): Promise<void>
   /** Closes the device's connection within a second and invalidates its refresh. Recorded in the audit. */
@@ -167,4 +186,6 @@ export interface RemoteApi {
   firewallRepair?(): Promise<RemoteFirewallChange>
   /** 1.4.3 P1: removes only the rule OXESpace added, by its fixed name, through UAC. */
   firewallUndo?(): Promise<RemoteFirewallChange>
+  /** Front D1: the guided VPN steps and the next one (read only, no elevation). */
+  vpnDiagnostics?(): Promise<RemoteVpnDiagnostics>
 }

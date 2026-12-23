@@ -35,7 +35,8 @@ class SessionCore(context: Context) {
     private val store = PreferencesPairedDesktopStore(app)
 
     val notifications = Notifications(app).also { it.createChannels() }
-    val live = LiveRepository()
+    /** Front D4: the offline copies live in no-backup storage, encrypted with a Keystore key, so no backup carries them off. */
+    val live = LiveRepository(cache = com.oxespace.mobile.protocol.cache.OfflineCache(java.io.File(app.noBackupFilesDir, "offline-cache"), KeystoreCacheCipher()))
 
     // The token's expiry and its renewal are measured on the clock that keeps counting in deep sleep (Doze), the same
     // one the controller reads, so a phone that slept renews on time and a return to the foreground can check it.
@@ -47,6 +48,7 @@ class SessionCore(context: Context) {
         onLan = network.onLan,
         now = SystemClock::elapsedRealtime,
         hostAllowed = ::isHostAllowed,
+        onForget = { live.forgetSaved() },
     )
 
     val status: StateFlow<DesktopStatus> = controller.status

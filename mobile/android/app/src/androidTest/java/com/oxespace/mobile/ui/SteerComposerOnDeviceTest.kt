@@ -1,6 +1,8 @@
 package com.oxespace.mobile.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -51,7 +53,7 @@ class SteerComposerOnDeviceTest {
         compose.onNode(hasSetTextAction()).performTextInput("also add a test")
         compose.waitForIdle()
         compose.onNode(hasContentDescription(res.getString(R.string.thread_stop_turn)) and hasClickAction()).assertExists()
-        compose.onNode(hasText(res.getString(R.string.composer_steer)) and hasClickAction()).assertExists()
+        compose.onNode(hasContentDescription(res.getString(R.string.composer_steer)) and hasClickAction()).assertIsDisplayed().assertIsEnabled()
     }
 
     @Test

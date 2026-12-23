@@ -639,16 +639,18 @@ export class WorkspaceService {
     const workspace = this.get(workspaceId)
     if (!workspace) throw new Error('Workspace not found')
 
+    const maxRow = workspace.panes.reduce((max, p) => Math.max(max, p.rowIndex), 0)
     const maxColumn = workspace.panes.reduce((max, p) => Math.max(max, p.columnIndex), -1)
     const id = randomUUID()
     this.db
       .prepare(
         `INSERT INTO panes (id, workspace_id, type, row_index, column_index, shell_profile_id, status, agent_profile_id, agent_name, display_name)
-         VALUES (@id, @workspaceId, 'terminal', 0, @columnIndex, @shellProfileId, 'idle', NULL, NULL, NULL)`
+         VALUES (@id, @workspaceId, 'terminal', @rowIndex, @columnIndex, @shellProfileId, 'idle', NULL, NULL, NULL)`
       )
       .run({
         id,
         workspaceId,
+        rowIndex: maxRow,
         columnIndex: maxColumn + 1,
         shellProfileId: DEFAULT_SPLIT_SHELL_PROFILE_ID
       })
@@ -710,7 +712,7 @@ export class WorkspaceService {
         `SELECT id, workspace_id, type, row_index, column_index, shell_profile_id, status, agent_profile_id, agent_name, display_name, created_at, root_path
          FROM panes
          WHERE workspace_id = ?
-         ORDER BY row_index ASC, column_index ASC`
+         ORDER BY rowid ASC`
       )
       .all(workspaceId) as PaneRow[]
 

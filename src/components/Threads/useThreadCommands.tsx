@@ -96,23 +96,27 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [threadId, provider, rootPath, catalogRevision])
-  const commands = useMemo(() => {
+  const canCreate = Boolean(onNewThread), canManageAccounts = Boolean(onAccounts), canSideChat = Boolean(onSideChat)
+  // A streamed reply replaces the snapshot, but the command catalog is unchanged.
+  const all = useMemo(() => {
     const local = localCommands()
-      .filter(command => command.name !== 'new' || onNewThread)
-      .filter(command => command.name !== 'accounts' || onAccounts)
-      .filter(command => command.name !== 'btw' || onSideChat)
-    const provider = snapshot?.thread.provider
+      .filter(command => command.name !== 'new' || canCreate)
+      .filter(command => command.name !== 'accounts' || canManageAccounts)
+      .filter(command => command.name !== 'btw' || canSideChat)
     // The built-in lists name every native command; only those Thread can run are offered. A command that would only
     // answer "not integrated" is left out of the list (typing it still explains why).
     const baseline = provider ? [...new Map([...NATIVE_CLI_COMMANDS[provider], ...(provider === 'codex' ? CODEX_THREAD_COMMANDS : [])].map(command => [command.name, command])).values()]
       .filter(command => hasDesktopCommand(provider, command.name)) : []
-    const native = [...catalog.commands.filter(command => command.execution !== 'unavailable' && (!onSideChat || command.name !== 'btw')), ...baseline.filter(command => !catalog.commands.some(item => item.name === command.name)).map(command => ({ ...command, execution: 'desktop' as const }))]
+    const known = new Set(catalog.commands.map(command => command.name))
+    const native = [...catalog.commands.filter(command => command.execution !== 'unavailable' && (!canSideChat || command.name !== 'btw')), ...baseline.filter(command => !known.has(command.name)).map(command => ({ ...command, execution: 'desktop' as const }))]
       .map(command => provider ? { ...command, description: describeThreadCommand(command, provider) } : command)
-    const all = [...native, ...local.filter(command => !native.some(item => item.name === command.name))]
+    return [...native, ...local.filter(command => !native.some(item => item.name === command.name))]
+    // t: the descriptions follow a language switch.
+  }, [catalog, provider, canCreate, canManageAccounts, canSideChat, t]) // eslint-disable-line react-hooks/exhaustive-deps
+  const commands = useMemo(() => {
     if (!query) return all
     return all.filter(command => command.name.toLowerCase().includes(query) || command.description.toLowerCase().includes(query)).sort((a, b) => Number(b.name.toLowerCase().startsWith(query)) - Number(a.name.toLowerCase().startsWith(query)))
-    // t: the descriptions follow a language switch.
-  }, [catalog, query, onNewThread, onAccounts, onSideChat, snapshot, t]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, query])
   useEffect(() => { setSelected(0) }, [query, threadId])
   const activeIndex = Math.min(selected, Math.max(0, commands.length - 1))
   useLayoutEffect(() => { if (open) menu.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }) }, [open, activeIndex])
@@ -123,13 +127,25 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     dismiss()
   }
   const executeLocal = (text: string): boolean => {
-    const btw = text.trim().match(/^\/btw(?:\s+([\s\S]*))?$/i)
+    const btw = text.trim().match(/^\/(?:btw|side)(?:\s+([\s\S]*))?$/i)
     if (btw && onSideChat) {
       if (pending || !snapshot) return true
       const question = btw[1]?.trim() ?? ''
       if (threadId && useThreadStore.getState().drafts[threadId] === draft) setDraft('')
       dismiss()
       onSideChat(question || undefined)
+      return true
+    }
+    const mention = text.trim().match(/^\/mention(?:\s+([\s\S]*))?$/i)
+    if (mention) {
+      if (pending || !snapshot) return true
+      const queryText = mention[1]?.trim() ?? ''
+      const next = `@${queryText}`
+      setDraft(next)
+      setCursor(next.length)
+      setDismissed(null)
+      setManual(false)
+      caretAfterChoose.current = next.length
       return true
     }
     const match = text.trim().match(/^\/(new|stop|accounts|help)(?:\s+([\s\S]*))?$/)
@@ -200,7 +216,7 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
       <div className="thread-command-list" id={listId} role="listbox" aria-label={t('commands.list')} ref={menu}>
         {commands.map((command, index) => <Button key={command.name} variant="ghost" size="sm" role="option" id={`${listId}-${index}`} aria-selected={activeIndex === index} tabIndex={-1}
           onMouseDown={event => event.preventDefault()} onMouseMove={() => setSelected(index)} onClick={() => choose(command)}>
-          <Slash size={14} /><span><strong>/{command.name}{command.argumentHint && <small>{command.argumentHint}</small>}</strong><span>{command.description}</span></span><small>{command.execution === 'desktop' || localNames.has(command.name) && command.source === 'oxe' && !catalog.commands.some(native => native.name === command.name) ? 'OxeChat' : command.source === 'oxe' ? t('commands.skill') : threadAgentName(command.source)}</small>
+          <Slash size={14} /><span><strong>/{command.name}{command.argumentHint && <small>{command.argumentHint}</small>}</strong><span>{command.description}</span></span><small>{command.execution === 'desktop' || localNames.has(command.name) && command.source === 'oxe' && !catalog.commands.some(native => native.name === command.name) ? 'Chat' : command.source === 'oxe' ? t('commands.skill') : threadAgentName(command.source)}</small>
         </Button>)}
       </div>
       {!commands.length && (loading ? <LoadingState label={t('commands.loading')} /> : <EmptyState compact title={t('commands.none')} />)}

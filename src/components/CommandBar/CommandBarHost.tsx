@@ -6,6 +6,7 @@ import type { AppView } from '../../keyboard/keybindings'
 import { useSettingsStore } from '../../store/settings.store'
 import { useSkillStore } from '../../store/skill.store'
 import { useThreadStore } from '../../store/thread.store'
+import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { toast } from '../../ui/Toast'
@@ -56,7 +57,10 @@ export function CommandBarHost({
   const storeWorkspaces = useWorkspaceStore(state => state.workspaces)
   const workspaces: readonly Workspace[] = givenWorkspaces ?? storeWorkspaces
   const setActiveWorkspace = useWorkspaceStore(state => state.setActiveWorkspace)
-  const snapshot = useThreadStore(state => state.snapshot)
+  const threadId = useThreadStore(state => state.snapshot?.thread.id)
+  const threadWorkspaceId = useThreadStore(state => state.snapshot?.thread.workspaceId)
+  const threadProjectId = useThreadStore(state => state.snapshot?.thread.projectId)
+  const threadRootPath = useThreadStore(state => state.snapshot?.thread.rootPath)
   const projects = useThreadStore(state => state.projects)
   const contributed = useContributedCommands()
   const [requests, setRequests] = useState<CommandRequestItem[]>([])
@@ -81,19 +85,19 @@ export function CommandBarHost({
 
   const context = useMemo<CommandContext>(() => {
     const workspaceId = applicationView === 'thread'
-      ? (snapshot?.thread.workspaceId ?? activeWorkspace?.id ?? '')
-      : (activeWorkspace?.id ?? snapshot?.thread.workspaceId ?? '')
+      ? (threadWorkspaceId ?? activeWorkspace?.id ?? '')
+      : (activeWorkspace?.id ?? threadWorkspaceId ?? '')
     const pane = activePane
       ? { id: activePane.id, agent: Boolean(activePane.agentProfileId || activePane.agentName) }
       : undefined
     return {
       workspaceId,
-      threadId: snapshot?.thread.id,
+      threadId,
       pane,
       enabledSkills: skills.map(s => s.name),
       requests
     }
-  }, [activePane, activeWorkspace?.id, applicationView, requests, skills, snapshot?.thread.id, snapshot?.thread.workspaceId])
+  }, [activePane, activeWorkspace?.id, applicationView, requests, skills, threadId, threadWorkspaceId])
 
   const handleRun = useCallback((parsed: ParsedCommandLine) => {
     if (parsed.kind === 'command') {
@@ -124,9 +128,25 @@ export function CommandBarHost({
         }
         return
       }
+      if (raw.startsWith('thread:')) {
+        const threadId = raw.slice('thread:'.length).trim()
+        if (threadId) {
+          selectMode('thread')
+          void useThreadStore.getState().select(threadId)
+        }
+        return
+      }
+      if (raw.startsWith('panel:')) {
+        const panel = raw.slice('panel:'.length).trim()
+        if (threadId && (panel === 'changes' || panel === 'terminal')) {
+          selectMode('thread')
+          useThreadWorkbenchStore.getState().setView(threadId, { panel })
+        }
+        return
+      }
       const q = raw.toLowerCase()
       const openDestination = (dest: string): boolean => {
-        if (dest === 'oxechat') { selectMode('thread'); return true }
+        if (dest === 'oxechat' || dest === 'oxeagents') { selectMode('thread'); return true }
         if (dest === 'oxecode') { selectMode('code'); return true }
         if (dest === 'oxequery') { selectMode('data'); return true }
         if (dest === 'settings' || dest === i18n.t('commandBar.destinations.settings').toLowerCase()) { useUIStore.getState().openSettingsPage('general'); return true }
@@ -144,7 +164,7 @@ export function CommandBarHost({
         return
       }
       if (q) {
-        const prefixDest = (['oxechat', 'oxecode', 'oxequery', 'settings', 'approvals'] as const).find(d => d.startsWith(q))
+        const prefixDest = (['oxechat', 'oxecode', 'oxeagents', 'oxequery', 'settings', 'approvals'] as const).find(d => d.startsWith(q))
         if (prefixDest) openDestination(prefixDest)
       }
       return
@@ -154,8 +174,8 @@ export function CommandBarHost({
       selectMode('thread')
       const threadApi = window.oxe?.thread
       if (!threadApi) return
-      const project = projects.find(p => p.projectId === snapshot?.thread.projectId) ?? projects.find(p => !p.hidden)
-      const rootPath = snapshot?.thread.rootPath ?? project?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath
+      const project = projects.find(p => p.projectId === threadProjectId) ?? projects.find(p => !p.hidden)
+      const rootPath = threadRootPath ?? project?.contexts[0]?.rootPath ?? activeWorkspace?.rootPath
       const projectId = project?.projectId ?? activeWorkspace?.id
       if (!projectId || !rootPath) return
       void threadApi.create({ projectId, rootPath, provider: parsed.provider }).then(created => {
@@ -165,7 +185,7 @@ export function CommandBarHost({
         }
       })
     }
-  }, [activeWorkspace, onNewConversation, onNewTerminal, onSelectWorkspace, projects, selectMode, setActiveWorkspace, snapshot?.thread.projectId, snapshot?.thread.rootPath, workspaces])
+  }, [activeWorkspace, onNewConversation, onNewTerminal, onSelectWorkspace, projects, selectMode, setActiveWorkspace, threadId, threadProjectId, threadRootPath, workspaces])
 
   return (
     <CommandBar
@@ -178,6 +198,7 @@ export function CommandBarHost({
       places={places}
       placeholder={placeholder}
       initialQuery={initialQuery}
+      showZeroQuery
     />
   )
 }

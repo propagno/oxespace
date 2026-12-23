@@ -1,4 +1,5 @@
-import type { ThreadEvent } from '../../../../shared/types/thread'
+import type { ConversationThread, ThreadEvent } from '../../../../shared/types/thread'
+import { ThreadAgentError, threadFailure } from './thread-failure'
 
 /** Repair older histories whose provider ended a turn without a matching tool result. */
 export function settleCompletedHistoryTools(events: ThreadEvent[]): number {
@@ -51,4 +52,39 @@ export class LaunchStops {
   check(id: string): void {
     if (this.requested.has(id)) throw Error('Stopped before the agent started')
   }
+}
+
+/** A native session is driven by one conversation at a time; another live adapter on it refuses the launch. */
+export function assertNativeSessionFree(liveIds: Iterable<string>, readThread: (id: string) => Pick<ConversationThread, 'provider' | 'nativeSessionId'>,
+  id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void {
+  if (!nativeSessionId) return
+  for (const otherId of liveIds) {
+    if (otherId === id) continue
+    try {
+      const other = readThread(otherId)
+      if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another Chat conversation')
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('already open')) throw error
+      // Deleted local owners are ignored and cleaned up by their lifecycle.
+    }
+  }
+}
+
+/** OXE-577: the outcome of work started beside the window's answer: undefined when it passed, else what it threw. */
+export function settledError(work: Promise<unknown> | void | undefined): Promise<unknown> {
+  return Promise.resolve(work).then(() => undefined, (error: unknown) => error ?? Error('Could not verify the provider account'))
+}
+
+/** A refused account check after the window's answer, as the turn's failure: a sign-in is an authentication failure. */
+export function preflightFailure(error: unknown): ThreadAgentError {
+  const message = error instanceof Error ? error.message : String(error)
+  return new ThreadAgentError(threadFailure({ message: message.includes('THREAD_AUTH_REQUIRED') ? 'authentication required' : message.replace(/^THREAD_ACCOUNT_UNAVAILABLE:\s*/, '') }))
+}
+
+/** Puts the first turn's project brief, read beside the answer, on its prompt; the prompt's index, or -1. */
+export function briefOnPrompt(events: ThreadEvent[], turnId: string, brief: string): number {
+  const index = events.findIndex(event => event.type === 'message' && event.role === 'user' && event.id === turnId)
+  const prompt = events[index]
+  if (prompt?.type === 'message') prompt.brief = brief
+  return index
 }

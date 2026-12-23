@@ -9,6 +9,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { GitControlStatus } from '../../shared/types/git'
 import { removeTempDir } from '../helpers/removeTempDir'
 import { prepareGit } from '../../electron/main/utils/safe-git'
+import { threadCollisions } from '../../electron/main/services/conversation/thread-collisions'
 import { GitService, buildDiffSummaryFiles, buildDiffSummaryFilesFromRaw, countTextLines, type SpawnGitResult } from '../../electron/main/services/git.service'
 import { changedCountFor, CHANGED_COUNT_FRESH_MS } from '../../electron/main/ipc/git.ipc'
 import { GhExec } from '../../electron/main/services/github/gh-exec'
@@ -21,7 +22,7 @@ vi.mock('../../electron/main/utils/safe-git', async (importOriginal) => {
 
 const ceiling = process.env.GIT_CEILING_DIRECTORIES
 const roots: string[] = []
-afterEach(() => { vi.useRealTimers(); vi.mocked(prepareGit).mockClear() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.mocked(prepareGit).mockClear() })
 afterAll(() => {
   for (const root of roots) removeTempDir(root)
   if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES
@@ -55,6 +56,108 @@ function countingSpawner(): { calls: string[][]; spawnGit: (args: string[], cwd:
 const status = (files: number, extra: Partial<GitControlStatus> = {}): GitControlStatus => ({ branch: 'main', ahead: 0, behind: 0, files: Array.from({ length: files }, (_, i) => ({ path: `f${i}.ts`, staged: false, unstaged: true, untracked: false, conflicted: false, status: '.M' })), checkedAt: Date.now(), ...extra })
 
 describe('OXE-501 git.changedCount answers an explicit read with no fixed wait', () => {
+  it('can disable concurrent count sharing without disabling the collision prefilter', async () => {
+    vi.stubEnv('OXE_DISABLE_CHANGED_COUNT_DEDUP', '1')
+    const spawnGit = vi.fn(async () => ({ status: 0, stdout: '? a\0', stderr: '' }))
+    const count = changedCountFor(new GitService({ spawnGit }))
+    expect(await Promise.all([count('/a'), count('/a')])).toEqual([1, 1])
+    expect(spawnGit).toHaveBeenCalledTimes(2)
+    const root = repo()
+    const rows = ['a', 'b'].map(id => ({ thread_id: id, place_path: root, file: id }))
+    const threads = rows.map(row => ({ id: row.thread_id, title: row.file }))
+    const db = { prepare: () => ({ all: () => rows }) } as unknown as Parameters<typeof threadCollisions>[0]
+    const spy = vi.spyOn(await import('../../electron/main/utils/safe-git'), 'execGit')
+    try {
+      expect(await threadCollisions(db, 'a', threads)).toEqual([])
+      expect(spy).not.toHaveBeenCalled()
+      vi.stubEnv('OXE_DISABLE_COLLISION_PREFILTER', '1')
+      expect(await threadCollisions(db, 'a', threads)).toEqual([])
+      expect(spy.mock.calls.map(call => call[1][0])).toEqual(['rev-parse', 'status'])
+      writeFileSync(join(root, 'a'), 'dirty')
+      rows[1].file = 'a'
+      const reference = await threadCollisions(db, 'a', threads)
+      expect(reference).toHaveLength(1)
+      vi.stubEnv('OXE_DISABLE_COLLISION_PREFILTER', undefined)
+      expect(await threadCollisions(db, 'a', threads)).toEqual(reference)
+    } finally { spy.mockRestore() }
+  })
+
+  it('ignores late failures from an invalidated read even while its replacement is pending', async () => {
+    let fail!: (error: Error) => void
+    const spawnGit = vi.fn<() => Promise<SpawnGitResult>>()
+      .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+      .mockResolvedValue({ status: 0, stdout: '? new\0', stderr: '' })
+    const service = new GitService({ spawnGit })
+    const count = changedCountFor(service)
+    const old = count('/a')
+    service.invalidateStatus('/a')
+    fail(new Error('gone'))
+    expect(await Promise.all([old, count('/a')])).toEqual([1, 1])
+    expect(spawnGit).toHaveBeenCalledTimes(2)
+  })
+
+  it.runIf(process.env.OXE_BENCH_CHANGED_COUNT === '1')('benchmarks four simultaneous cold Git counts', async () => {
+    const root = process.cwd()
+    const samples = { independent: [] as number[], shared: [] as number[] }
+    const order = ['independent', 'shared'] as const
+    for (let round = -2; round < 90; round++) {
+      for (const route of round % 2 ? [...order].reverse() : order) {
+        const { calls, spawnGit } = countingSpawner()
+        const service = new GitService({ spawnGit: (args, cwd) => spawnGit(['--no-optional-locks', ...args], cwd) })
+        const count = changedCountFor({
+          cachedStatus: () => null,
+          getStatus: path => service.getStatus(path, route === 'shared')
+        })
+        const start = performance.now()
+        const results = await Promise.all(Array.from({ length: 4 }, () => count(root)))
+        if (round >= 0) samples[route].push(performance.now() - start)
+        expect(results[0]).not.toBeNull()
+        expect(new Set(results).size).toBe(1)
+        expect(calls).toHaveLength(route === 'shared' ? 1 : 4)
+      }
+    }
+    for (const route of order) {
+      const series = [0, 30, 60].map(start => {
+        const times = samples[route].slice(start, start + 30).sort((left, right) => left - right)
+        return { p50: times[14], p95: times[28], max: times[29] }
+      })
+      const times = samples[route].sort((left, right) => left - right)
+      console.log(route, { p50: times[44], p95: times[85], series })
+    }
+  }, 360_000)
+
+  it('shares a cold read within a root and ignores a late answer after invalidation', async () => {
+    const reads: Array<(result: SpawnGitResult) => void> = []
+    const service = new GitService({ spawnGit: () => new Promise(resolve => reads.push(resolve)) })
+    const count = changedCountFor(service)
+    const old = Promise.all([count('/a'), count('/a'), count('/a')])
+    const separate = count('/b')
+    expect(reads).toHaveLength(2)
+    service.invalidateStatus('/a')
+    const current = count('/a')
+    expect(reads).toHaveLength(3)
+    reads[2]({ status: 0, stdout: '? fresh\0', stderr: '' })
+    expect(await current).toBe(1)
+    reads[0]({ status: 0, stdout: '', stderr: '' })
+    reads[1]({ status: 0, stdout: '? a\0? b\0', stderr: '' })
+    expect(await old).toEqual([1, 1, 1])
+    expect(await separate).toBe(2)
+    expect(service.cachedStatus('/a', 1_000)?.files[0].path).toBe('fresh')
+  })
+
+  it('retries after a rejected shared read and uses a newer panel read for a concurrent count', async () => {
+    const spawnGit = vi.fn<() => Promise<SpawnGitResult>>()
+      .mockRejectedValueOnce(new Error('gone'))
+      .mockResolvedValue({ status: 0, stdout: '? restored\0', stderr: '' })
+    const service = new GitService({ spawnGit })
+    const count = changedCountFor(service)
+    expect(await Promise.all([count('/a'), count('/a')])).toEqual([null, null])
+    const panel = service.getStatus('/a')
+    expect(await count('/a')).toBe(1)
+    expect((await panel).files[0].path).toBe('restored')
+    expect(spawnGit).toHaveBeenCalledTimes(2)
+  })
+
   it('answers an explicit count from a recent status without waiting for the debounce', async () => {
     vi.useFakeTimers()
     const getStatus = vi.fn(async () => status(4))

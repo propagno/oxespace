@@ -11,8 +11,8 @@ import { createPtyResizeDebouncer, isValidPtyGrid, syncNotifiedGrid } from './re
 import { createTerminalFitController } from './terminalReflowDebouncer'
 import { captureViewportAnchor, createResizeRedrawGuard } from './resizeRedrawGuard'
 import { createLazySearchAddon, type LazySearchAddonController } from './terminalSearchAddon'
-import { createAdaptiveSmoothScrollController, safeClearTextureAtlas } from './terminalSmoothScroll'
-import { createTerminalWebglController, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
+import { createAdaptiveSmoothScrollController } from './terminalSmoothScroll'
+import { clearSharedTextureAtlas, createTerminalWebglController, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
@@ -29,8 +29,9 @@ import { TabFocusBadge } from './TabFocusBadge'
 import { createTerminalWriteScheduler } from './terminalWriteScheduler'
 import { createTerminalAckBatcher } from './terminalFlowControlAck'
 import { createRevealScheduler, isCodeViewShown, isTerminalHostHidden, observeTerminalVisibility } from './terminalVisibility'
-import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, resolveInactiveCursorStyle, searchDecorations } from './terminalViewHelpers'
+import { buildTerminalTheme, decodeOsc52ClipboardWrite, readAgentPreview, reportPaneActivity, resolveInactiveCursorStyle, searchDecorations, syncTerminalScrollback } from './terminalViewHelpers'
 import { resolveWindowsPty } from '../../../shared/windows-pty'
+import { returnedToCodeWithin } from '../../app/shownView'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
 
 // How long a just-cleared selection is still considered copyable. xterm wipes
@@ -146,7 +147,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const writeToTerminal = (
       chunk: string,
       done: () => void,
-      meta: { truncated: boolean },
+      meta: { truncated: boolean; acked?: boolean },
       followBottom = false
     ): void => {
       if (disposed) {
@@ -176,13 +177,13 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
             terminal.scrollToBottom()
           }
         }
-        ackBatcher.record(chunk.length)
+        if (!meta.acked) ackBatcher.record(chunk.length)
         // A hidden pane's capped buffer kept only its tail and the screen was cleared for it (OXE-496).
         if (meta.truncated) requestTuiRepaint()
         done()
       })
       if (transport) return
-      useTerminalStore.getState().updateActivity(paneId, chunk)
+      reportPaneActivity(paneId, chunk)
       if (previewTimer) clearTimeout(previewTimer)
       previewTimer = setTimeout(() => {
         previewTimer = null
@@ -210,8 +211,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         } else if (pre.data) {
           ackBatcher.record(pre.data.length)
         }
-        // Any truncation clear is already embedded inside atomicPayload's DEC 2026 envelope.
-        writeToTerminal(atomicPayload, () => undefined, { truncated: false }, true)
+        // Any truncation clear is inside atomicPayload's DEC 2026 envelope; its bytes were acked when held (OXE-540).
+        writeToTerminal(atomicPayload, () => undefined, { truncated: false, acked: true }, true)
       }
     })
     // Unicode 11 width tables live behind xterm's "proposed API" gate. In some
@@ -496,7 +497,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     window.addEventListener('oxe:terminal-open-search', handleOpenSearchRequest)
 
     const notified: HeldGrid = { cols: 0, rows: 0 }
-    const resizeDebouncer = createPtyResizeDebouncer({ onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; resizeRedrawGuard.notifyPtyResize(cols, rows, captureViewportAnchor(terminal)); onResizeRef.current(cols, rows) } })
+    let pendingAnchor: ReturnType<typeof captureViewportAnchor> | null = null
+    const resizeDebouncer = createPtyResizeDebouncer({ onEmit: (cols, rows) => { notified.cols = cols; notified.rows = rows; const anchor = pendingAnchor ?? captureViewportAnchor(terminal); pendingAnchor = null; resizeRedrawGuard.notifyPtyResize(cols, rows, anchor); onResizeRef.current(cols, rows) } })
     let repaintPending = false
     requestTuiRepaint = () => {
       if (repaintPending) return
@@ -515,7 +517,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         }, TUI_REPAINT_BOUNCE_MS)
       })
     }
-    const reportResize = (cols: number, rows: number): void => { if (resizeDebouncer.report(cols, rows) === 'ignored') syncNotifiedGrid(notified, resizeDebouncer) }
+    const reportResize = (cols: number, rows: number): void => { const o = resizeDebouncer.report(cols, rows); if (o === 'ignored') syncNotifiedGrid(notified, resizeDebouncer); else if (o === 'unchanged') pendingAnchor = null }
     const fitController = createTerminalFitController({
       terminal,
       fitAddon,
@@ -524,7 +526,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       getFixedSize: () => fixedSizeRef.current,
       isHidden,
       isDisposed: () => disposed,
-      reportResize
+      reportResize,
+      onBeforeFit: () => { if (pendingAnchor === null && resizeDebouncer.lastEmitted() !== null) pendingAnchor = captureViewportAnchor(terminal) }
     })
     const fitTerminal = (forceRefresh = false): void => fitController.fit(forceRefresh)
     refitRef.current = () => fitTerminal()
@@ -537,7 +540,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (isHidden()) return
         if (typeof window !== 'undefined' && window.devicePixelRatio !== lastDpr) {
           lastDpr = window.devicePixelRatio
-          safeClearTextureAtlas(terminal)
+          clearSharedTextureAtlas(terminal)
         }
         fitTerminal()
       })
@@ -552,9 +555,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     window.addEventListener('oxe:workspace-activated', handleWorkspaceActivated)
     // A new interface scale changes the device pixel ratio; clear glyph atlas and refit once now and once after xterm re-measures its cells.
     const handleUiScale = (): void => {
-      safeClearTextureAtlas(terminal)
+      clearSharedTextureAtlas(terminal)
       scheduleFit()
-      settleFitTimersRef.current.push(setTimeout(() => { safeClearTextureAtlas(terminal); scheduleFit() }, 150))
+      settleFitTimersRef.current.push(setTimeout(() => { clearSharedTextureAtlas(terminal); scheduleFit() }, 150))
     }
     window.addEventListener(UI_SCALE_EVENT, handleUiScale)
     scheduleFit()
@@ -610,9 +613,8 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (attached.prologue) terminal.write(attached.prologue)
         if (attached.replay) terminal.write(attached.replay)
         if (attached.exit) terminal.write(`\r\n[process exited ${attached.exit.exitCode ?? ''}]\r\n`)
-      } else {
-        terminal.write('Idle\r\n')
       }
+      // OXE-567 · No session yet: nothing is written. The buffer is the program's alone; the pane's status is in its chrome.
 
       const attachedPtyId = attached?.ptyId
       const attachedFrameSeq = attached?.frameSeq
@@ -663,19 +665,18 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     // OXE-349 + OXE-411 + OXE-443 + OXE-451: warm WebGL2 LRU pool keeps recent hidden panes warm
     // with paused writes and 1-frame reveal; LRU/idle eviction (or standalone views) releases WebGL & parks.
     const webgl = createTerminalWebglController({
-      terminal,
-      isDisposed: () => disposed,
-      isHidden,
-      warmPool,
+      terminal, isDisposed: () => disposed,
+      isHidden, warmPool,
       onContextLost: () => warmPool?.remove(paneId),
-      onWebglStateChange: (active) => smoothScroll.setWebglActive(active)
+      onWebglStateChange: (active) => smoothScroll.setWebglActive(active),
+      onShownAgain: () => { if (!disposed && !isHidden()) scheduleFit() } // the fit waits for layout (OXE-443); xterm repaints a resumed renderer
     })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
-      webgl.release()
-      // OXE-494: outside OxeCode only the GPU context goes; the session stays attached with its writes paused, so
-      // coming back is a WebGL reload, not a reattach of every pane (parking them all made Chat → Code 0.5–0.65 s).
-      if (isCodeViewShown()) void park()
+      const leavingCode = !isCodeViewShown()
+      webgl.release(leavingCode ? { pause: true } : { collapse: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
+      if (leavingCode) syncTerminalScrollback(terminal, prefsRef.current.scrollback, true)
+      else void park()
     }
     if (!isHidden()) {
       warmPool?.touchVisible(paneId, evictFromWarmPool)
@@ -688,7 +689,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         warmRevealFrame = null
       }
     }
-    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(); fitTerminal(true) } })
+    const revealScheduler = createRevealScheduler(() => { if (!disposed && !isHidden()) { if (!webgl.hasAddon()) webgl.load(returnedToCodeWithin() && useTerminalStore.getState().activePaneId !== paneId); fitTerminal(true) } }) // OXE-504: back from another view, a pane still drawn in DOM waits for idle; a paused or collapsed one gets WebGL at once (webglPool)
     const stopObservingVisibility = observeTerminalVisibility(hostRef.current, (hidden) => {
       if (disposed) return
       if (hidden) {
@@ -698,7 +699,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         resizeRedrawGuard.flush()
         if (previewTimer) { clearTimeout(previewTimer); previewTimer = null }
         if (fitFrameRef.current !== null) { window.cancelAnimationFrame(fitFrameRef.current); fitFrameRef.current = null }
-        fitController.cancel(); resizeDebouncer.cancel(); syncNotifiedGrid(notified, resizeDebouncer)
+        pendingAnchor = null; fitController.cancel(); resizeDebouncer.cancel(); syncNotifiedGrid(notified, resizeDebouncer)
         // OXE-494: the warm pool covers switches inside OxeCode only. Leaving OxeCode hides every terminal, and each one
         // gives its WebGL context back once the renderer is idle, the warm ones of other workspaces included
         // (memory-footprint contract), without slowing the first paint of the view the user went to.
@@ -714,18 +715,17 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         }
         return
       }
+      syncTerminalScrollback(terminal, prefsRef.current.scrollback, false)
       warmPool?.touchVisible(paneId, evictFromWarmPool)
       if (parked) unpark()
       else if (!attachPending && !parking) writeScheduler.setPaused(false)
-      if (warmPool && webgl.hasAddon()) {
+      if (warmPool && webgl.resumeOnReveal()) { // OXE-P2: repaint in the reveal's first frame, not after xterm's observer
         cancelWarmReveal()
         warmRevealFrame = window.requestAnimationFrame(() => {
           warmRevealFrame = null
           if (!disposed && !isHidden()) fitTerminal(true)
         })
-      } else {
-        revealScheduler.schedule()
-      }
+      } else { if (webgl.isCollapsed() || webgl.isRendererPaused()) webgl.load(); revealScheduler.schedule() } // a pane with nothing drawn gets WebGL now; its fit still waits two frames (OXE-443)
     })
     const unsubscribeData = bridge.onData(paneId, (event) => {
       if (parked) {
@@ -740,11 +740,14 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         return
       }
       if (!writeScheduler.isPaused() && resizeRedrawGuard.ingest(event.data)) {
-        if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
+        // OXE-540 · Held bytes are consumed (the guard caps them at 4 MB): ack now, or flow control pauses the PTY at 100k
+        // and the agent's redraw stalls while the guard waits out its 3.5–14 s quiet windows on the old width.
+        ackBatcher.record(event.data.length)
+        if (!transport) reportPaneActivity(paneId, event.data)
         return
       }
       if (writeScheduler.isPaused()) {
-        if (!transport) useTerminalStore.getState().updateActivity(paneId, event.data)
+        if (!transport) reportPaneActivity(paneId, event.data)
         ackBatcher.record(event.data.length)
       }
       writeScheduler.enqueue(event.data)
@@ -840,7 +843,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       } catch { /* applies on next terminal creation */ }
       t.options.theme = buildTerminalTheme(translucent)
       // Font metrics or theme changed → flush glyph texture atlas, re-fit if font changed, and repaint.
-      safeClearTextureAtlas(t)
+      clearSharedTextureAtlas(t)
       if (fontChanged) refitRef.current?.()
       t.refresh(0, t.rows - 1)
     })

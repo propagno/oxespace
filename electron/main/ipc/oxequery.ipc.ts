@@ -22,7 +22,7 @@ const OPS = new Set<string>(OXEQUERY_OPS)
 export function registerOxeQueryIpc(service: OxeQueryIpcService): void {
   ipcMain.handle(IPC_CHANNELS.oxeQuery.call, (event, request: unknown) => {
     const body = request && typeof request === 'object' ? request as { op?: unknown; input?: unknown } : {}
-    if (typeof body.op !== 'string' || !OPS.has(body.op)) throw new Error('Unknown OxeQuery operation')
+    if (typeof body.op !== 'string' || !OPS.has(body.op)) throw new Error('Unknown Query operation')
     return service.call(body.op as OxeQueryOp, body.input)
   })
 }

@@ -36,7 +36,10 @@ function followingConversation() {
 describe('following the conversation after a click in it', () => {
   it('keeps following when the content gets shorter under the click (a request card after its answer)', () => {
     const { el, size, hook, scrolled } = followingConversation()
-    act(() => hook.result.current.timelineProps.onPointerDown())
+    act(() => {
+      hook.result.current.timelineProps.onPointerDown()
+      window.dispatchEvent(new Event('pointerup'))
+    })
     size.scrollHeight = 900
     scrolled()
     expect(el.scrollTop).toBe(400)

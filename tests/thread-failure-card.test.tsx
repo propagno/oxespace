@@ -7,6 +7,12 @@ afterEach(cleanup)
 const failure: ThreadFailure = { id: 'failure-A', occurredAt: 1790000000000, code: 'usage', message: 'Your session usage is exhausted.', detail: 'You have hit the session usage limit. Try again later.', providerCode: 'usageLimitExceeded', usage: { checkedAt: 1790000010000, windows: [{ label: 'Codex · Session · 5 hours', usedPercent: 100, resetsAt: 1790000500000 }, { label: 'Codex · Weekly', usedPercent: 62, resetsAt: 1790000600000 }] } }
 
 describe('Thread failure card', () => {
+  it('leads with the reset window without pointing to removed model controls', () => {
+    render(<ThreadFailureCard event={{ type: 'completed', status: 'failed', failure }} latest current />)
+    expect(screen.queryByText('The provider reported an exhausted usage allowance.')).toBeNull()
+    expect(screen.getByText(/Session · 5 hours/)).toBeVisible()
+    expect(screen.queryByText('Backup models')).toBeNull()
+  })
   it('opens the latest failure with actual provider diagnostic under Technical details, compact usage windows and their local reset times', () => {
     const { container } = render(<ThreadFailureCard event={{ type: 'completed', status: 'failed', failure }} latest />)
     expect(screen.getByText('Usage allowance exhausted').closest('details')).toHaveAttribute('open')
@@ -42,7 +48,8 @@ describe('Thread failure card', () => {
   it('supports old saved failures and missing reset fields without inventing information', () => {
     render(<><ThreadFailureCard event={{ type: 'completed', status: 'failed', error: 'Old failure' }} latest /><ThreadUsageDetails usage={{ checkedAt: 1790000000000, windows: [{ label: 'Primary window', usedPercent: 30 }] }} /></>)
     expect(screen.getByText('Old failure')).toBeVisible()
-    expect(screen.getByText('Usage and reset time were not recorded for this failure.')).toBeVisible()
+    // An old failure carries no code: it is not a quota failure, so it says nothing about usage (OXE-562).
+    expect(screen.queryByText('Usage and reset time were not recorded for this failure.')).not.toBeInTheDocument()
     expect(screen.getByText('Reset time not provided by the provider.')).toBeVisible()
   })
   it('offers retry only when the caller can replay the failed turn', () => {

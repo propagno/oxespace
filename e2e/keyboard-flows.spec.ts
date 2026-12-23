@@ -50,17 +50,23 @@ test('Thread composer: write, break lines, reach its controls and send without a
     await expect(message).toHaveValue('First line\nsecond line')
     expect(await sends()).toBe(0)
 
-    // Tab leaves the field for the composer bar (OXE-172, A12, amended by OXE-494 for OXE-481's mode menu):
-    // Agent | Plan first, then More modes, then Context; Shift+Tab comes back.
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Agent', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Plan', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'More modes', exact: true }), await focusedName(page)).toBeFocused()
-    await page.keyboard.press('Tab')
+    // Follow the two-row composer in visual order, then walk back to Context.
     const addToPrompt = page.getByRole('button', { name: 'Context', exact: true })
-    await expect(addToPrompt, await focusedName(page)).toBeFocused()
+    const expand = page.getByRole('button', { name: 'Expand message field', exact: true })
+    const controls = [
+      expand, addToPrompt,
+      ...['Agent', 'Plan', 'More modes'].map(name => page.getByRole('button', { name, exact: true })),
+      ...await page.locator('[data-ui="composer-toolbar"] button.thread-config-trigger:enabled').all(),
+      page.getByRole('button', { name: 'Send', exact: true })
+    ]
+    for (const control of controls) {
+      await page.keyboard.press('Tab')
+      await expect(control, await focusedName(page)).toBeFocused()
+    }
+    for (const control of controls.slice(1, -1).reverse()) {
+      await page.keyboard.press('Shift+Tab')
+      await expect(control, await focusedName(page)).toBeFocused()
+    }
 
     // The Context menu (with Show conversation commands) opens with Enter, walks with the arrows and gives focus back on Escape.
     await page.keyboard.press('Enter')
@@ -77,7 +83,9 @@ test('Thread composer: write, break lines, reach its controls and send without a
     await expect(menu).toHaveCount(0)
     await expect(addToPrompt).toBeFocused()
 
-    for (let step = 0; step < 4; step += 1) await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(expand).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
     await expect(message, await focusedName(page)).toBeFocused()
     await expect(message).toHaveValue('First line\nsecond line')
 
@@ -129,7 +137,7 @@ test('sidebars: "/" finds the filter, Ctrl+B folds the Code sidebar, the Thread 
     // Thread sidebar: the same "/" reaches its filter, and the width handle answers the arrows, Home and End.
     await registerThreadProject(app, page, workspaceRoot)
     await openThreadWithState(app, page, workspaceRoot, 'conversation')
-    const sidebar = page.getByRole('complementary', { name: 'OxeChat sidebar' })
+    const sidebar = page.getByRole('complementary', { name: 'Chat sidebar' })
     await focusNothing(page)
     await page.keyboard.press('/')
     const threads = sidebar.getByRole('searchbox', { name: 'Filter conversations' })
@@ -139,7 +147,7 @@ test('sidebars: "/" finds the filter, Ctrl+B folds the Code sidebar, the Thread 
     await page.keyboard.press('Control+a')
     await page.keyboard.press('Delete')
 
-    const handle = sidebar.getByRole('separator', { name: 'OxeChat sidebar width' })
+    const handle = sidebar.getByRole('separator', { name: 'Chat sidebar width' })
     await handle.focus()
     const width = async () => Number(await handle.getAttribute('aria-valuenow'))
     const start = await width()
@@ -167,7 +175,7 @@ test('OxeQuery grid: arrows, extend, jump, open a row and let go of the selectio
   try {
     await resizeWindow(app, 1280, 800)
     await openDemoWorkspace(page, workspaceRoot)
-    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+    await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
     await connectFromContainer(page, 'pg-dev')
     const tree = page.getByRole('tree', { name: 'Schema objects' })
     await tree.getByRole('treeitem', { name: 'users', exact: true }).click({ position: { x: 12, y: 8 } })

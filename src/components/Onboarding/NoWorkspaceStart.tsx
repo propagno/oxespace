@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { AppView } from '../../keyboard/keybindings'
 import { Button } from '../../ui'
 import { OxeLogo } from '../Brand/OxeLogo'
+import { SergipeModeStage } from '../Branding/SergipeModeStage'
 
 export interface NoWorkspaceStartProps {
   onNewWorkspace: () => void
@@ -19,12 +20,13 @@ export function NoWorkspaceStart({ onNewWorkspace, onSelectMode }: NoWorkspaceSt
   const { t } = useTranslation()
   return (
     <div className="empty-state">
+      <SergipeModeStage mascot="chapeu" modeLabel="Code" />
       <OxeLogo size={56} variant="hero" />
-      <p>{t('app.start.prompt')}</p>
+      <p className="sergipe-editorial-heading">{t('app.start.prompt')}</p>
       <Button variant="primary" size="lg" icon={<Plus size={14} aria-hidden="true" />} onClick={onNewWorkspace}>{t('app.start.newWorkspace')}</Button>
       <div className="empty-state-alt" role="group" aria-label={t('app.start.otherWays')}>
         <span>{t('app.start.elsewhere')}</span>
-        {(['thread', 'data'] as const).map(view => <Button key={view} variant="ghost" size="sm" onClick={() => onSelectMode(view)}>{t(`app.start.open.${view}`)}</Button>)}
+        {(['thread', 'data'] as const).map(view => <Button key={view} variant="secondary" size="sm" onClick={() => onSelectMode(view)}>{t(`app.start.open.${view}`)}</Button>)}
       </div>
     </div>
   )

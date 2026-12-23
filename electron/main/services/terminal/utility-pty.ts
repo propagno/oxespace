@@ -13,12 +13,14 @@
 import type { IDisposable, IPty, IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { PtyModule } from './session-start'
-import type { DaemonPtyModule } from './daemon-pty'
-import { HOST_GONE_EXIT_CODE, ptyHostMode, type PtyHostEvent, type PtyHostRequest } from './pty-host-protocol'
+import { HOST_GONE_EXIT_CODE, type PtyHostEvent, type PtyHostRequest } from './pty-host-protocol'
+import { killProcessTree } from '../../utils/process-tree'
 import { TERMINAL_PTY_PORT_CHANNEL } from '../../../../shared/types/ipc/terminal'
 
 /** What this module needs of the host process: Electron's UtilityProcess in the app, a fake in tests. */
 export interface PtyHostProcess {
+  /** Windows only. Uses the pid of the owned Electron child, never a renderer-supplied pid. */
+  stopTreeOnQuit?(): Promise<void> | undefined
   postMessage(request: PtyHostRequest, transfer?: unknown[]): void
   onMessage(listener: (event: PtyHostEvent) => void): void
   onExit(listener: (code: number) => void): void
@@ -31,6 +33,7 @@ export interface DirectPortChannelPair {
 }
 
 export interface UtilityPtyModule extends PtyModule {
+  stopOnQuit?(pty: object): Promise<void> | undefined
   /** The host's pid once it has reported it, for diagnostics; 0 before. */
   hostPid(): number
   /**
@@ -71,9 +74,11 @@ export class HostedPty implements IPty {
   private _lastDataMeta: { seq?: number; direct?: boolean } | null = null
   private readonly data = new Emitter<string>()
   private readonly exit = new Emitter<ExitEvent>()
+  private readonly spawned = new Emitter<number>()
   private ended = false
   readonly onData = this.data.event
   readonly onExit = this.exit.event
+  readonly onSpawn = this.spawned.event
 
   get hostSessionId(): number { return this.id }
   get lastDataMeta(): { seq?: number; direct?: boolean } | null { return this._lastDataMeta }
@@ -102,7 +107,7 @@ export class HostedPty implements IPty {
     this.post({ t: 'direct-route', id: this.id, paneId, enabled, ...(prologue ? { prologue } : {}) })
   }
 
-  constructor(private readonly id: number, private readonly send: (request: PtyHostRequest) => void, file: string, cols: number, rows: number) {
+  constructor(readonly id: number, private readonly send: (request: PtyHostRequest) => void, file: string, cols: number, rows: number) {
     this.process = file
     this.cols = cols
     this.rows = rows
@@ -123,7 +128,11 @@ export class HostedPty implements IPty {
   /** @internal The host's events for this terminal. */
   receive(event: PtyHostEvent): void {
     if (this.ended) return
-    if (event.t === 'spawned') { this.pid = event.pid; if (event.process) this.process = event.process }
+    if (event.t === 'spawned') {
+      this.pid = event.pid
+      if (event.process) this.process = event.process
+      if (event.pid > 1) this.spawned.fire(event.pid)
+    }
     else if (event.t === 'process') this.process = event.process
     else if (event.t === 'data') {
       this._lastDataMeta = (event.seq !== undefined || event.direct !== undefined)
@@ -150,6 +159,7 @@ export class HostedPty implements IPty {
 
 export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (code: number) => void): UtilityPtyModule {
   let host: PtyHostProcess | null = null
+  let stopping: Promise<void> | undefined
   let pid = 0
   let nextId = 1
   const terms = new Map<number, HostedPty>()
@@ -168,6 +178,7 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
     const current = forkHost()
     host = current
     current.onMessage(event => {
+      if (host !== current) return
       if (event.t === 'ready') { pid = event.pid; return }
       const term = terms.get(event.id)
       if (!term) return
@@ -175,7 +186,8 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
       term.receive(event)
     })
     current.onExit(code => {
-      if (host === current) { host = null; pid = 0 }
+      if (host !== current) return
+      host = null; pid = 0; stopping = undefined
       const gone = [...terms.values()]
       terms.clear()
       for (const term of gone) term.end({ exitCode: HOST_GONE_EXIT_CODE })
@@ -196,6 +208,12 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
       return term
     },
     hostPid: () => pid,
+    stopOnQuit(pty) {
+      if (!host || !(pty instanceof HostedPty) || terms.get(pty.id) !== pty) return undefined
+      // All the host's sessions are closing. Walking its tree once includes
+      // shells still starting whose individual pids have not arrived yet.
+      return stopping ??= host.stopTreeOnQuit?.()
+    },
     attachWindow(windowId, sendPort, createChannel) {
       const entry = { sendPort, createChannel }
       windows.set(windowId, entry)
@@ -210,8 +228,26 @@ export function utilityPtyModule(forkHost: () => PtyHostProcess, onHostExit?: (c
     dispose() {
       const current = host
       host = null
+      stopping = undefined
+      pid = 0
       windows.clear()
-      current?.kill()
+      const remaining = [...terms.values()]
+      terms.clear()
+      for (const term of remaining) term.end({ exitCode: HOST_GONE_EXIT_CODE })
+      if (!current) return
+      // Snapshot the owned process tree before releasing the root. Never block the quit deadline.
+      let released = false
+      const release = (): void => {
+        if (released) return
+        released = true
+        try { current.kill() } catch { /* already gone */ }
+      }
+      const walk = current.stopTreeOnQuit?.()
+      if (!walk) return release()
+      const fallback = setTimeout(release, 150)
+      fallback.unref?.()
+      const finish = (): void => { clearTimeout(fallback); release() }
+      void walk.then(finish, finish)
     }
   }
 }
@@ -278,34 +314,7 @@ export async function attachBrowserWindowToUtilityPty(
   return cleanup
 }
 
-/**
- * The TerminalManager option electron/main/index.ts spreads: the PTY host (the built worker at `entry`) by default,
- * nothing (node-pty in main) when OXESPACE_PTY_HOST=main, or the detached PTY daemon when OXESPACE_PTY_HOST=daemon.
- */
-export async function appPtyOption(
-  env: NodeJS.ProcessEnv,
-  entry: string,
-  warn: (message: string) => void,
-  daemonOptions?: { daemonEntry: string; userDataPath: string }
-): Promise<{ pty?: UtilityPtyModule | DaemonPtyModule; utilityPty?: UtilityPtyModule; daemon?: DaemonPtyModule }> {
-  const mode = ptyHostMode(env)
-  if (mode === 'main') return {}
-  if (mode === 'daemon' && daemonOptions) {
-    try {
-      const { connectOrStartPtyDaemon, createDaemonPtyModule } = await import('./daemon-pty')
-      const client = await connectOrStartPtyDaemon({
-        userDataPath: daemonOptions.userDataPath,
-        entryPath: daemonOptions.daemonEntry
-      })
-      const daemon = createDaemonPtyModule(client)
-      return { pty: daemon, daemon }
-    } catch (error) {
-      warn(`[terminal] detached PTY daemon unavailable, falling back to utility host: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-  const utilityPty = await appPtyHost(entry, warn)
-  return { pty: utilityPty, utilityPty }
-}
+export { appPtyOption } from './pty-option'
 
 /** The app's PtyModule over the built worker at `entry`. */
 export async function appPtyHost(entry: string, warn: (message: string) => void): Promise<UtilityPtyModule> {
@@ -332,6 +341,11 @@ export async function forkUtilityPtyHost(entry: string, warn: (message: string) 
     child.stdout?.on('data', forward)
     child.stderr?.on('data', forward)
     return {
+      stopTreeOnQuit() {
+        const pid = child.pid
+        if (process.platform !== 'win32' || !pid) return undefined
+        return killProcessTree(pid, { graceMs: 150 })
+      },
       postMessage: (request, transfer) => (
         transfer && transfer.length > 0
           ? child.postMessage(request, transfer as Electron.MessagePortMain[])
@@ -339,7 +353,11 @@ export async function forkUtilityPtyHost(entry: string, warn: (message: string) 
       ),
       onMessage: listener => { child.on('message', listener) },
       onExit: listener => { child.on('exit', listener) },
-      kill: () => { child.kill() }
+      kill: () => {
+        try { child.stdout?.removeAllListeners('data'); (child.stdout as { destroy?: () => void } | null)?.destroy?.() } catch { /* already closed */ }
+        try { child.stderr?.removeAllListeners('data'); (child.stderr as { destroy?: () => void } | null)?.destroy?.() } catch { /* already closed */ }
+        child.kill()
+      }
     }
   }
 }

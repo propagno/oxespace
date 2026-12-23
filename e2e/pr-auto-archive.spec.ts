@@ -80,10 +80,13 @@ test('a merged PR archives its conversation when the toast runs out, never off s
     await page.screenshot({ path: test.info().outputPath('pr-archived-toast.png') })
 
     // Restored from Archived in the sidebar, as the toast said.
-    await page.getByRole('region', { name: /Archived/ }).getByRole('button', { name: /^Archived/ }).click()
-    await page.locator('.thread-archived-row').getByRole('button').first().click()
+    await page.getByTestId('open-archived-dialog-btn').click()
+    const archivedDialog = page.getByTestId('archived-threads-dialog')
+    await expect(archivedDialog).toBeVisible()
+    await archivedDialog.getByTestId('archived-row-t1').getByRole('button', { name: /^Restore / }).click()
     await expect.poll(async () => (await calls()).commands).toContain('/resume t1')
-    await expect(page.locator('.thread-archived-row')).toHaveCount(0)
+    await expect(archivedDialog).toHaveCount(0)
+    await expect(page.getByTestId('open-archived-dialog-btn')).toHaveCount(0)
   } finally {
     await app.close()
   }

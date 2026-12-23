@@ -13,6 +13,7 @@ export interface BrowserPreviewMount {
 export interface BrowserPreviewMountResult { lease: string }
 
 export interface BrowserPreviewBounds {
+  sequence?: number
   ownerKey: string
   tabId: string
   x: number
@@ -20,6 +21,8 @@ export interface BrowserPreviewBounds {
   width: number
   height: number
   visible: boolean
+  /** True when the preview is hidden only because the user switched to another workspace/view in parallel (not covered by a modal or closed). */
+  backgroundActive?: boolean
 }
 
 export interface BrowserPreviewTabState {
@@ -34,6 +37,8 @@ export interface BrowserPreviewTabState {
 
 export interface BrowserPreviewSessionState {
   ownerKey: string
+  mode?: 'assisted' | 'autonomous'
+  paused?: boolean
   sessionId: string
   activeTabId: string
   tabs: BrowserPreviewTabState[]
@@ -60,7 +65,7 @@ export interface BrowserPreviewGrant {
 
 export interface BrowserPreviewAgentAction {
   id: string
-  kind: 'click' | 'fill' | 'navigate' | 'scroll'
+  kind: 'click' | 'hover' | 'fill' | 'navigate' | 'scroll' | 'pressKey' | 'uploadFile'
   label: string
   value?: string
   at: number
@@ -83,11 +88,24 @@ export interface BrowserPreviewNetworkRow {
   errorText?: string
 }
 
+export interface BrowserPreviewDownload {
+  id: string
+  filename: string
+  savePath: string
+  url: string
+  mimeType: string
+  totalBytes: number
+  receivedBytes: number
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
+  startedAt: number
+  completedAt: number | null
+}
+
 export interface BrowserPreviewEvent {
   ownerKey: string
   tabId: string
   /** `page-error`: an error the page wrote to its console (a failed request is one), heard without an agent attached; `row` is a console row. */
-  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error'
+  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'automation' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error' | 'download'
   session?: BrowserPreviewSessionState
   url?: string
   title?: string
@@ -100,10 +118,12 @@ export interface BrowserPreviewEvent {
   /** `access`: main turned agent access off (T43); the window shows it and asks the person again to turn it on. */
   agentAccess?: boolean
   grant?: BrowserPreviewGrant | null
+  automation?: {action:'mediaState'|'mediaPlay'|'mediaPause'|'mediaSeek'|'locate'|'waitFor'|'selectOption'|'scrollElement'|'drag';state:'waiting'|'running'|'verified'|'interrupted';elapsedMs:number}
   phase?: 'before' | 'after'
   action?: BrowserPreviewAgentAction
   result?: 'ok' | 'denied' | 'failed'
   row?: BrowserPreviewConsoleRow | BrowserPreviewNetworkRow
+  download?: BrowserPreviewDownload
   at?: number
   attached?: boolean
   devToolsOpen?: boolean
@@ -126,12 +146,14 @@ export interface BrowserPreviewSessionArtifact {
 }
 
 export interface BrowserPreviewApi {
+  /** Read existing pages without opening a session or changing agent access. */
+  listTabs(input: { ownerKey: string }): Promise<Array<{ id: string; url: string }>>
   session(input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;allowExternal?:boolean}): Promise<BrowserPreviewSessionState>
   mount(input: BrowserPreviewMount): Promise<BrowserPreviewMountResult>
   bounds(input: BrowserPreviewBounds): Promise<void>
   /** `grant` only when the person confirms access (T43): without it, main can keep or lower agent access but never raise it. */
   /** `autoVerify`: with access on, the agent is told with each message to check this page after it edits; false turns that off. */
-  setAccess(input: {ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
+  setAccess(input: {mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
   /** `keep`: the picker stays on after each pick, for several elements in a row. */
   designMode(input: {ownerKey:string;tabId:string;enabled:boolean;keep?:boolean}): Promise<void>
   setZoom(input: {ownerKey:string;tabId:string;zoom:number}): Promise<void>

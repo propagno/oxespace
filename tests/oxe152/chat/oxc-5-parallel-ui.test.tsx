@@ -9,8 +9,7 @@
 // words and behaviour):
 // - Sidebar: the children of a conversation (threads whose parentThreadId is its id) are one-line rows,
 //   [data-ui=sidebar-row][data-lines="1"], right under their parent's row, in the order the session lists them, before
-//   the next conversation; a child is never listed again as a conversation of its own. The parent's line 2
-//   ([data-ui=row-meta]) shows the session's sum of +N and −N. A child that waits shows the mini card
+//   the next conversation; a child is never listed again as a conversation of its own. The parent keeps its branch in the title tooltip. A child that waits shows the mini card
 //   ([data-ui=row-attention], OXC-1) on its own row, never on its parent's.
 // - Create: a parent row offers "Nova conversa paralela" (thread:sidebar.newParallel) as its "+" IconButton and in its
 //   ⋯ menu; both call ThreadSidebar's onCreateParallel(parentId); a child row offers neither (chats do not nest); no
@@ -107,14 +106,16 @@ describe('OXE-170 OXC-5 parallel chats in the sidebar and their screen (A15)', (
     const parent = order.findIndex(title => title.includes('Fix the login bug'))
     expect(order.slice(parent, parent + 3).map(title => title.slice(0, 18)), `rows: ${order.join(' | ')}`).toEqual(['Fix the login bug', 'Try the cookie rou', 'Write the migratio'])
     for (const title of ['Try the cookie route', 'Write the migration']) expect(rowOf(title), title).toHaveAttribute('data-lines', '1')
-    expect(rowOf('Fix the login bug')).toHaveAttribute('data-lines', '2')
+    expect(rowOf('Fix the login bug')).toHaveAttribute('data-lines', '1')
     expect(order.filter(title => title.includes('Try the cookie route')), 'a child is listed once').toHaveLength(1)
   })
 
-  it('sums the children\'s changes on the parent\'s line 2', async () => {
+  it('keeps the branch in the parent tooltip without adding a metadata line when children have changes', async () => {
     await renderSidebar()
-    await waitFor(() => expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')).toHaveTextContent(/\+9/))
-    expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')!.textContent).toMatch(/[−-]4/)
+    await waitFor(() => expect(attentionOf(rowOf('Write the migration'))).toBeTruthy())
+    const parent = rowOf('Fix the login bug')
+    expect(parent.querySelector('[data-ui="row-meta"]')).toBeNull()
+    expect(parent.querySelector('[data-ui="row-title"]')).toHaveAttribute('title', 'Fix the login bug · fix/login')
   })
 
   it('puts a waiting child\'s mini card on the child\'s row, not on the parent\'s', async () => {

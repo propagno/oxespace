@@ -1,19 +1,9 @@
+import { markChat, markProvider } from './chat-timing'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type {
-  AgentConversationAdapter,
-  ConversationProtocolEvidence,
-  ThreadAgentInput,
-  ThreadAttachment,
-  ThreadConfiguration,
-  ThreadEvent,
-  ThreadFailure,
-  ThreadFileChange,
-  ThreadModel,
-  ThreadPermissionRule,
-  ThreadQueuedInput,
-  ThreadRequest,
-  ThreadRequestQuestion,
+  AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadAttachment, ThreadConfiguration,
+  ThreadEvent, ThreadFailure, ThreadModel, ThreadPermissionRule, ThreadQueuedInput,
   ThreadRequestResponse
 } from '../../../../shared/types/thread'
 import { requestOutcome } from '../../../../shared/threadRequestOutcome'
@@ -23,29 +13,21 @@ import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { ReasoningStream } from './reasoning-stream'
 import { ThreadAgentError, threadFailure } from './thread-failure'
 import {
-  ANTIGRAVITY_FILE_KINDS,
-  deriveAntigravityPersistRules,
-  detectAntigravityBackgroundHoldMs,
-  evaluateAntigravityPermission,
-  extractAntigravityQuestions,
-  resolveAntigravityMode,
-  type AntigravityAccess,
-  type AntigravityModeConfiguration,
-  type AntigravityPermissionOption,
-  type AntigravityPermissionStore
+  buildAntigravitySubagentEvent, deriveAntigravityPersistRules, detectAntigravityBackgroundHoldMs,
+  detectAntigravitySubagentKill, evaluateAntigravityPermission, extractAntigravityQuestions, isAntigravityCancellingPromptError,
+  resolveAntigravityMode, settleAntigravitySubagents,
+  type AntigravityAccess, type AntigravityModeConfiguration, type AntigravityPermissionStore, type AntigravitySubagentTrack
 } from './antigravity-acp-policy'
-
-// A completed tool call carries its whole output in one frame; keep a finite ceiling.
-const MAX_ACP_FRAME_BYTES = 32 * 1024 * 1024
-// The whole of what Antigravity says when its own run broke, with or without the warning sign in front.
-const TERMINATED_BY_ERROR = /^[^\p{L}]*Agent execution terminated due to error\.?$/iu
-// A turn is one `session/prompt` request that answers only when the turn ends, which can take hours.
-const TURN_TIMEOUT_MS = 12 * 60 * 60 * 1000
-const REACTIVE_IDLE_SETTLE_MS = 1_500
-const STEER_CANCEL_GRACE_MS = 1_500
-const MAX_QUEUED_ITEMS = 100
-const REACTIVE_END_UPDATES = new Set(['turn_completed', 'turn_end', 'agent_turn_end', 'turn_finished'])
-const METADATA_UPDATES = new Set(['available_commands_update', 'config_option_update'])
+import {
+  ANTIGRAVITY_FALLBACK_MODELS, CANCEL_GRACE_MS, MAX_ACP_FRAME_BYTES, MAX_QUEUED_ITEMS, METADATA_UPDATES,
+  REACTIVE_END_UPDATES, REACTIVE_IDLE_SETTLE_MS, STEER_CANCEL_GRACE_MS, TERMINATED_BY_ERROR, TURN_TIMEOUT_MS,
+  amount, antigravityLaunchArgs, antigravityModels, buildApprovalRequest, buildApprovalRpcResponse,
+  buildQuestionRequest, buildQuestionRpcResponse, buildSideChatDeclineResponse, buildToolEvent, errorText,
+  formatStatusMessage, hasTurnCost, isAuthRequiredError, isUnsupportedMethodError, isUnsupportedModeError,
+  list, mergeToolCall, parseAntigravityModels, parsePermissionOptions, parsePlanSteps, parseTurnCost,
+  promptRetryDelayMs, record, reorderQueuedItems, stopReasonFailure, text, toThreadFailure,
+  type PendingRequest, type QueuedPrompt, type ToolCall, type TurnCost
+} from './antigravity-conversation-helpers'
 
 /** An MCP server as ACP's `session/new` takes it: the environment is a list, not an object. */
 export interface AntigravityMcpServer { name: string; command: string; args: string[]; env: { name: string; value: string }[] }
@@ -57,31 +39,7 @@ export interface AntigravityAdapterOptions {
   sideChat?: boolean
   reactiveIdleMs?: number
   steerCancelGraceMs?: number
-}
-
-interface ToolCall { id: string; title: string; kind: string; status: string; paths: string[]; command: string; output: string; diffs: { path: string; added: boolean }[]; startedAt: number }
-interface PendingRequest {
-  rpcId: string | number
-  method: string
-  kind: 'approval' | 'question'
-  options: AntigravityPermissionOption[]
-  request: ThreadRequest
-  guarded: boolean
-  questions?: ThreadRequestQuestion[]
-}
-interface QueuedPrompt { nativeId: string; text: string; attachments: ThreadAttachment[] }
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-}
-function text(value: unknown): string { return typeof value === 'string' ? value : '' }
-function list(value: unknown): unknown[] { return Array.isArray(value) ? value : [] }
-function amount(value: unknown): number | undefined { return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9 ? value : undefined }
-
-/** Launch flags of `agy acp`: sandboxed unless the conversation has full access; nothing is auto-approved unless it also never asks. */
-export function antigravityLaunchArgs(configuration: Pick<ThreadConfiguration, 'access' | 'approvalPolicy'>): string[] {
-  const full = configuration.access === 'full-access'
-  return ['acp', ...(full ? [] : ['--sandbox']), ...(full && configuration.approvalPolicy === 'never' ? ['--dangerously-skip-permissions'] : [])]
+  cancelGraceMs?: number
 }
 
 /** The native session mode a conversation's configuration maps to, optionally matched against advertised ACP `availableModes`. */
@@ -89,47 +47,7 @@ export function antigravityMode(configuration: AntigravityModeConfiguration, ava
   return resolveAntigravityMode(configuration, availableModes)
 }
 
-export { resolveAntigravityMode }
-
-/**
- * `gemini-4-carbon-low|medium|high` are one model with three reasoning levels. A name with a single level
- * (`gpt-oss-120b-medium`) is that model's own id and is kept whole.
- */
-export function antigravityModels(entries: { id: string; label: string }[]): ThreadModel[] {
-  const valid = entries.filter(entry => /^[a-z0-9][a-z0-9._:/-]*$/i.test(entry.id))
-  const split = (id: string): RegExpExecArray | null => /^(.+)-(low|medium|high)$/.exec(id)
-  const levels = new Map<string, Set<string>>()
-  for (const entry of valid) {
-    const match = split(entry.id)
-    if (match) levels.set(match[1], (levels.get(match[1]) ?? new Set<string>()).add(match[2]))
-  }
-  const models = new Map<string, ThreadModel>()
-  for (const entry of valid) {
-    const match = split(entry.id)
-    const grouped = match && (levels.get(match[1])?.size ?? 0) > 1 ? match : null
-    const id = grouped ? grouped[1] : entry.id
-    if (models.has(id)) continue
-    const efforts = grouped ? ['low', 'medium', 'high'].filter(level => levels.get(id)!.has(level)) : []
-    const label = (grouped ? entry.label.replace(/\s*\((?:low|medium|high)\)\s*$/i, '') : entry.label).slice(0, 120) || id
-    models.set(id, { id, label, description: '', efforts, ...(efforts.length ? { defaultEffort: efforts.includes('medium') ? 'medium' : efforts[0] } : {}) })
-  }
-  return [...models.values()].slice(0, 100)
-}
-
-/** The lines of `agy models`: `<id>\t<name>`; anything else (its progress line) is skipped. */
-export function parseAntigravityModels(output: string): ThreadModel[] {
-  return antigravityModels(output.split(/\r?\n/).flatMap(line => {
-    const [id, label, extra] = line.split('\t')
-    return id && label && extra === undefined ? [{ id: id.trim(), label: label.trim() }] : []
-  }))
-}
-
-/** Used when `agy models` cannot run: the names it listed when this adapter was verified (agy 1.5.5). */
-export const ANTIGRAVITY_FALLBACK_MODELS: ThreadModel[] = antigravityModels([
-  ...[['gemini-4-carbon', 'Gemini 4 Carbon'], ['gemini-4-argon', 'Gemini 4 Argon'], ['gemini-3.8-flash', 'Gemini 3.8 Flash'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5']]
-    .flatMap(([id, label]) => ['low', 'medium', 'high'].map(level => ({ id: `${id}-${level}`, label: `${label} (${level[0].toUpperCase()}${level.slice(1)})` }))),
-  { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' }
-])
+export { ANTIGRAVITY_FALLBACK_MODELS, antigravityLaunchArgs, antigravityModels, parseAntigravityModels, resolveAntigravityMode }
 
 /** Antigravity's Agent Client Protocol (v1, JSON-RPC 2.0 over stdio) through `agy acp`. */
 export class AntigravityConversationAdapter implements AgentConversationAdapter {
@@ -144,6 +62,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     queue: boolean
     steering: boolean
     nativeSessions: boolean
+    stopTasks: boolean
+    taskStopScope?: 'tracking'
   }
   readonly evidence: ConversationProtocolEvidence = { transport: 'antigravity-acp-jsonrpc', verified: 'fixture' }
   private connection: { transport: ConversationTransport; rpc: AgentRpcPeer; args: string } | null = null
@@ -168,11 +88,13 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   private turn = ''
   private promptDone: Promise<void> | null = null
   private reactiveTimer: ReturnType<typeof setTimeout> | null = null
+  private cancelTimer: ReturnType<typeof setTimeout> | null = null
   private pendingBackgroundUntil = 0
   private scheduledDuringTurn = false
   private lastNativeSignalAt = 0
   private segment: { kind: 'message' | 'thought'; id: string; text: string } | null = null
   private readonly tools = new Map<string, ToolCall>()
+  private readonly subagents = new Map<string, AntigravitySubagentTrack>()
   private readonly approvals = new Map<string, PendingRequest>()
   private readonly queued: QueuedPrompt[] = []
   private readonly sessionRules: ThreadPermissionRule[] = []
@@ -194,8 +116,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     private readonly options: AntigravityAdapterOptions = {}
   ) {
     this.capabilities = options.sideChat
-      ? { resume: false, approvals: false, attachments: false, modelSelection: true, questions: false, permissions: false, elicitation: false, queue: false, steering: false, nativeSessions: false }
-      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true }
+      ? { resume: false, approvals: false, attachments: false, modelSelection: true, questions: false, permissions: false, elicitation: false, queue: false, steering: false, nativeSessions: false, stopTasks: false }
+      : { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: true, elicitation: false, queue: true, steering: true, nativeSessions: true, stopTasks: true, taskStopScope: 'tracking' }
   }
 
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
@@ -241,7 +163,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       if (!this.disposed && this.busy) this.fail('Agent connection closed during the turn')
       void this.dispose()
     })
+    markChat('initializing')
     const handshake = record(await this.request(rpc, 'initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } }))
+    markChat('initialized')
     const agent = record(handshake.agentInfo)
     if (text(agent.version)) this.evidence.providerVersion = text(agent.version).slice(0, 120)
     if (handshake.protocolVersion !== undefined) this.evidence.protocolVersion = String(handshake.protocolVersion).slice(0, 80)
@@ -254,7 +178,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     else {
       try { session = record(await this.request(rpc, 'session/resume', { sessionId: nativeSessionId, cwd: this.rootPath, mcpServers })) }
       catch (error) {
-        if (!/method not found|not supported|unsupported|unknown method/i.test(errorText(error))) throw error
+        if (!isUnsupportedMethodError(error)) throw error
         // An older server only loads: it replays the history, which is dropped here.
         this.replaying = true
         try { session = record(await this.request(rpc, 'session/load', { sessionId: nativeSessionId, cwd: this.rootPath, mcpServers })) }
@@ -263,15 +187,17 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     }
     this.sessionId = text(session.sessionId) || nativeSessionId || ''
     if (!this.sessionId) throw new Error('Agent did not return a conversation identifier')
+    markChat('session')
     const available = list(record(session.models).availableModels).map(value => ({ id: text(record(value).modelId), label: text(record(value).name) }))
     if (available.length) this.models = antigravityModels(available)
     const modesInfo = record(session.modes)
     this.nativeMode = text(modesInfo.currentModeId)
     this.availableModes = list(modesInfo.availableModes).map(value => text(record(value).id)).filter(Boolean)
-    if (this.model) await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: this.model })
-    // A model without reasoning levels refuses the option; the conversation then reports no effort.
-    if (this.effort) await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: this.effort }).catch(() => { this.effort = '' })
-    await this.applyMode(rpc)
+    await Promise.all([
+      this.model ? this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: this.model }) : Promise.resolve(),
+      this.effort ? this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: this.effort }).catch(() => { this.effort = '' }) : Promise.resolve(),
+      this.applyMode(rpc)
+    ])
   }
 
   private async applyMode(rpc: AgentRpcPeer): Promise<void> {
@@ -281,7 +207,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       await this.request(rpc, 'session/set_mode', { sessionId: this.sessionId, modeId: wanted })
       this.nativeMode = wanted
     } catch (error) {
-      if (this.availableModes.length > 0 || !/method not found|not supported|unsupported|unknown mode|invalid mode/i.test(errorText(error))) {
+      if (this.availableModes.length > 0 || !isUnsupportedModeError(error)) {
         throw error
       }
     }
@@ -292,7 +218,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     try { return await rpc.request(method, params, timeoutMs) }
     catch (error) {
       const detail = errorText(error)
-      if (/auth(?:entication|orization)? ?(?:is )?required|auth_required|not (?:logged|signed) in|log ?in (?:first|required)|unauthenticated/i.test(detail)) throw new ThreadAgentError(threadFailure({ message: detail, httpStatusCode: 401 }))
+      if (isAuthRequiredError(detail)) throw new ThreadAgentError(threadFailure({ message: detail, httpStatusCode: 401 }))
       throw error
     }
   }
@@ -304,21 +230,27 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     }))]
   }
 
-  private dispatchPrompt(rpc: AgentRpcPeer, turn: string, prompt: Record<string, unknown>[]): void {
+  private dispatchPrompt(rpc: AgentRpcPeer, turn: string, prompt: Record<string, unknown>[], attempt = 0): void {
     let resolveDone!: () => void
     const settled = new Promise<void>(resolve => { resolveDone = resolve })
+    const priorDone = this.promptDone
     this.promptDone = settled
-    // Answered when the turn ends; everything in between arrives as `session/update`.
+    markProvider(this, 'turnRequest')
     void this.request(rpc, 'session/prompt', { sessionId: this.sessionId, prompt }, TURN_TIMEOUT_MS).then(result => {
-      resolveDone()
-      if (this.promptDone === settled) this.promptDone = null
-      this.finish(turn, record(result))
+      resolveDone(); if (this.promptDone === settled) this.promptDone = null; this.finish(turn, record(result))
     }, error => {
-      resolveDone()
-      if (this.promptDone === settled) this.promptDone = null
-      if (this.turn !== turn) return
-      this.fail(error instanceof ThreadAgentError ? error.failure : threadFailure({ message: errorText(error) }))
+      resolveDone(); if (this.promptDone === settled) this.promptDone = null; if (this.turn !== turn) return
+      const msg = errorText(error)
+      if (!this.disposed && this.connection?.rpc === rpc && attempt < 20 && isAntigravityCancellingPromptError(msg)) {
+        const delay = new Promise<void>(resolve => setTimeout(resolve, promptRetryDelayMs(attempt)))
+        void (priorDone && priorDone !== settled ? Promise.race([priorDone, delay]) : delay).then(() => {
+          if (!this.disposed && this.busy && this.turn === turn && this.connection?.rpc === rpc) this.dispatchPrompt(rpc, turn, prompt, attempt + 1)
+        })
+        return
+      }
+      this.fail(toThreadFailure(error))
     })
+    if (attempt === 0) this.emit({ type: 'turn-accepted', nativeTurnId: turn, at: Date.now() })
   }
 
   async send(input: string, skill?: ThreadAgentInput['skill'], attachments: ThreadAttachment[] = []): Promise<void> {
@@ -337,7 +269,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       const prompt = await this.buildPrompt(input, attachments)
       this.dispatchPrompt(rpc, turn, prompt)
     } catch (error) {
-      const failure = error instanceof ThreadAgentError ? error.failure : threadFailure({ message: errorText(error) })
+      const failure = toThreadFailure(error)
       this.fail(failure)
       throw new ThreadAgentError(failure)
     }
@@ -375,21 +307,13 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   async deleteQueued(nativeId: string): Promise<void> {
     if (!this.connection?.rpc || this.disposed) throw new Error('Conversation is not connected')
     const index = this.queued.findIndex(candidate => candidate.nativeId === nativeId)
-    if (index >= 0) this.queued.splice(index, 1)
+    if (index < 0) throw new Error('Queued input is unavailable')
+    this.queued.splice(index, 1)
   }
 
   async reorderQueued(nativeIds: string[]): Promise<void> {
     if (!this.connection?.rpc || this.disposed) throw new Error('Conversation is not connected')
-    const byId = new Map(this.queued.map(entry => [entry.nativeId, entry]))
-    const ordered: QueuedPrompt[] = []
-    for (const id of nativeIds) {
-      const entry = byId.get(id)
-      if (!entry) continue
-      ordered.push(entry)
-      byId.delete(id)
-    }
-    ordered.push(...byId.values())
-    this.queued.splice(0, this.queued.length, ...ordered)
+    this.queued.splice(0, this.queued.length, ...reorderQueuedItems(this.queued, nativeIds))
   }
 
   /**
@@ -403,11 +327,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
     const prompt = await this.buildPrompt(input, attachments)
     if (this.supportsNativeSteer) {
-      try {
-        await this.request(rpc, 'session/steer', { sessionId: this.sessionId, prompt })
-        return
-      } catch (error) {
-        if (!/method not found|not supported|unsupported|unknown method/i.test(errorText(error))) throw error
+      try { await this.request(rpc, 'session/steer', { sessionId: this.sessionId, prompt }); return } catch (error) {
+        if (!isUnsupportedMethodError(error)) throw error
         this.supportsNativeSteer = false
       }
     }
@@ -421,15 +342,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.steering = true
     try {
       rpc.notify('session/cancel', { sessionId: this.sessionId })
-      if (previousDone) {
-        await Promise.race([
-          previousDone,
-          new Promise<void>(resolve => setTimeout(resolve, this.options.steerCancelGraceMs ?? STEER_CANCEL_GRACE_MS))
-        ])
-      }
-    } finally {
-      this.steering = false
-    }
+      if (previousDone) await Promise.race([previousDone, new Promise<void>(resolve => setTimeout(resolve, this.options.steerCancelGraceMs ?? STEER_CANCEL_GRACE_MS))])
+    } finally { this.steering = false }
     if (this.disposed || !this.busy || this.turn !== nextTurn || this.connection?.rpc !== rpc) return
     this.dispatchPrompt(rpc, nextTurn, prompt)
     this.emit({ type: 'activity', id: `steer:${nextTurn}`, phase: 'responding', at: Date.now() })
@@ -447,7 +361,10 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const match = input.trim().match(/^\/(model|status)(?:\s+([\s\S]*))?$/)
     if (!match) return false
     if (match[1] === 'status') {
-      this.reply(`**Model:** ${this.model || 'Native default'}\n\n**Reasoning effort:** ${this.effort || 'Native default'}\n\n**Directory:** ${this.rootPath}\n\n**Sandbox:** ${this.access}\n\n**Approvals:** ${this.approvalPolicy}\n\n**Mode:** ${this.nativeMode || 'default'}\n\n**Native session:** ${this.sessionId}`)
+      this.reply(formatStatusMessage({
+        model: this.model, effort: this.effort, rootPath: this.rootPath, access: this.access,
+        approvalPolicy: this.approvalPolicy, nativeMode: this.nativeMode, sessionId: this.sessionId
+      }))
       return true
     }
     if (!match[2]?.trim()) {
@@ -473,14 +390,10 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
 
   private finish(turn: string, result: Record<string, unknown>): void {
     if (this.turn !== turn || this.disposed) return
-    const usage = record(result.usage)
-    const cost = { inputTokens: amount(usage.inputTokens), outputTokens: amount(usage.outputTokens), cacheReadTokens: amount(usage.cachedReadTokens), cacheCreationTokens: amount(usage.cachedWriteTokens) }
+    const cost = parseTurnCost(record(result.usage))
     const reason = text(result.stopReason)
     if (reason !== 'end_turn' && reason !== 'cancelled') {
-      // The words below are OXESpace's; the provider's own reason travels as the provider code.
-      const failure = threadFailure({ message: reason === 'max_tokens' ? 'The model stopped at its token limit; the context window is full.'
-        : reason === 'refusal' ? 'The model refused to continue this turn.' : reason === 'max_turn_requests' ? 'The turn reached its limit of model requests.' : 'The agent ended the turn without a known reason.' })
-      this.fail({ ...failure, ...(/^[a-z_]{1,40}$/.test(reason) ? { providerCode: reason } : {}), usageUnavailable: true }, cost)
+      this.fail(stopReasonFailure(reason), cost)
       return
     }
     // Antigravity reports a run of its own that broke as an ordinary answer, "⚠ Agent execution terminated due to
@@ -490,9 +403,30 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       this.fail({ ...threadFailure({ message: 'Antigravity stopped its own run with an error and gave no reason.' }), providerCode: 'agent_execution_terminated', usageUnavailable: true }, cost)
       return
     }
+    const rescheduled = this.scheduledDuringTurn
     this.settle()
-    if (Object.values(cost).some(value => value !== undefined)) this.emit({ type: 'turn-cost', ...cost })
+    if (reason === 'cancelled') this.settleAsyncSubagents('interrupted')
+    else if (!rescheduled) this.settleAsyncSubagents('completed')
+    if (hasTurnCost(cost)) this.emit({ type: 'turn-cost', ...cost })
     this.emit({ type: 'completed', status: reason === 'cancelled' ? 'interrupted' : 'completed' })
+  }
+
+  private settleAsyncSubagents(status: 'completed' | 'interrupted', targetIds?: ReadonlySet<string>): void {
+    for (const event of settleAntigravitySubagents(this.subagents, status, Date.now(), targetIds)) this.emit(event)
+  }
+
+  /** Legacy adapter operation only. Never route a native cancellation request here. */
+  async stopTask(taskId: string): Promise<void> {
+    if (this.disposed) throw new Error('The provider session is not connected')
+    this.settleAsyncSubagents('interrupted', new Set([taskId]))
+    let anyRunning = false
+    for (const track of this.subagents.values()) {
+      if (track.asyncRunning) { anyRunning = true; break }
+    }
+    if (!anyRunning) {
+      this.pendingBackgroundUntil = 0
+      this.scheduledDuringTurn = false
+    }
   }
 
   /** Opens a synthetic continuation turn when reactive updates arrive after `schedule` or async subagents. */
@@ -510,7 +444,8 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (!this.reactiveTurn || !this.busy || this.disposed) return
     const rescheduled = this.scheduledDuringTurn
     this.settle()
-    if (!rescheduled) this.pendingBackgroundUntil = 0
+    if (reason === 'cancelled') this.settleAsyncSubagents('interrupted')
+    else if (!rescheduled) { this.pendingBackgroundUntil = 0; this.settleAsyncSubagents('completed') }
     this.emit({ type: 'completed', status: reason === 'cancelled' ? 'interrupted' : 'completed' })
   }
 
@@ -520,9 +455,15 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.reactiveTimer = null
   }
 
+  private clearCancelTimer(): void {
+    if (!this.cancelTimer) return
+    clearTimeout(this.cancelTimer)
+    this.cancelTimer = null
+  }
+
   private hasRunningTools(): boolean {
     for (const tool of this.tools.values()) {
-      if (tool.status !== 'completed' && tool.status !== 'failed') return true
+      if (tool.status !== 'completed' && tool.status !== 'failed' && tool.status !== 'cancelled') return true
     }
     return false
   }
@@ -544,6 +485,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   /** Closes the open message and thought, and ends the turn's local state. */
   private settle(): void {
     this.clearReactiveTimer()
+    this.clearCancelTimer()
     this.closeSegment()
     this.reasoning.completeAll()
     this.busy = false
@@ -560,11 +502,11 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.tools.clear()
   }
 
-  private fail(error: string | ThreadFailure, cost?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheCreationTokens?: number }): void {
+  private fail(error: string | ThreadFailure, cost?: TurnCost): void {
     if (!this.busy || this.disposed) return
     const failure = typeof error === 'string' ? { ...threadFailure({ message: error }), usageUnavailable: true } : error
     this.settle()
-    if (cost && Object.values(cost).some(value => value !== undefined)) this.emit({ type: 'turn-cost', ...cost })
+    if (hasTurnCost(cost)) this.emit({ type: 'turn-cost', ...cost })
     this.emit({ type: 'completed', status: 'failed', error: failure.message, errorCode: failure.code, failure })
   }
 
@@ -581,21 +523,38 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const rpc = this.connection?.rpc
     this.pendingBackgroundUntil = 0
     this.scheduledDuringTurn = false
+    this.settleAsyncSubagents('interrupted')
     if (!this.busy || !rpc) return
     this.clearReactiveTimer()
+    const interruptedTurn = this.turn
+    const pendingDone = this.promptDone
     // The protocol asks the client to cancel what it was asked before the turn answers `cancelled`.
     this.cancelOpenApprovals(rpc)
     rpc.notify('session/cancel', { sessionId: this.sessionId })
-    if (this.reactiveTurn || this.steering || !this.promptDone) {
+    if (this.reactiveTurn || this.steering || !pendingDone) {
       this.steering = false
       this.settle()
       this.emit({ type: 'completed', status: 'interrupted' })
+      return
     }
+    this.clearCancelTimer()
+    const graceMs = this.options.cancelGraceMs ?? CANCEL_GRACE_MS
+    // If `agy acp` ignores or stalls on `session/cancel`, force-settle locally after the grace window and recycle
+    // the wedged process so the next turn reconnects and resumes `this.sessionId` cleanly.
+    this.cancelTimer = setTimeout(() => {
+      this.cancelTimer = null
+      if (!this.busy || this.turn !== interruptedTurn || this.disposed) return
+      this.settle()
+      this.emit({ type: 'completed', status: 'interrupted' })
+      void this.dispose()
+    }, graceMs)
+    this.cancelTimer.unref?.()
   }
 
   async configure(configuration: ThreadConfiguration): Promise<void> {
     const current = this.connection
-    if (!current || this.busy || this.disposed) throw Error('Finish the active turn before applying configuration')
+    if (this.busy) throw Error('Finish the active turn before applying configuration')
+    if (!current || this.disposed) throw Error('Antigravity adapter is not connected')
     this.access = this.options.sideChat ? 'read-only' : (configuration.access ?? this.access)
     this.approvalPolicy = this.options.sideChat ? 'on-request' : (configuration.approvalPolicy ?? this.approvalPolicy)
     this.mode = this.options.sideChat ? 'default' : (configuration.mode ?? this.mode)
@@ -622,35 +581,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   async respondRequest(requestId: string, response: ThreadRequestResponse): Promise<void> {
     const pending = this.approvals.get(requestId), rpc = this.connection?.rpc
     if (!pending || !rpc || this.disposed) throw new Error('Request is no longer pending')
-    const option = (...kinds: string[]): string | undefined => kinds.map(kind => pending.options.find(entry => entry.kind === kind)?.id).find(Boolean)
 
     if (pending.kind === 'question') {
-      const isRejected = response.decision === 'decline' || response.decision === 'cancel'
-      if (isRejected) {
-        if (pending.method === 'session/request_permission') {
-          const rejectId = response.decision === 'decline' ? option('reject_once', 'reject_always') : undefined
-          rpc.respond(pending.rpcId, { outcome: rejectId ? { outcome: 'selected', optionId: rejectId } : { outcome: 'cancelled' } })
-        } else {
-          rpc.respond(pending.rpcId, { cancelled: true, answers: {} })
-        }
-      } else {
-        const questions = pending.questions ?? []
-        const rawAnswers = response.answers ?? {}
-        if (questions.length && questions.some(question => !rawAnswers[question.id]?.some(value => value.trim()))) {
-          throw new Error('Answer every question before sending.')
-        }
-        const answers = Object.fromEntries(questions.map(question => [question.id, (rawAnswers[question.id] ?? []).map(value => value.trim()).filter(Boolean)]))
-        const firstChoice = Object.values(answers).flat()[0]
-        const matchedOption = firstChoice
-          ? pending.options.find(entry => entry.id === firstChoice || entry.name?.trim().toLowerCase() === firstChoice.toLowerCase())?.id
-          : undefined
-        if (pending.method === 'session/request_permission') {
-          const optionId = matchedOption ?? option('allow_once', 'allow_always')
-          rpc.respond(pending.rpcId, { outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' }, answers })
-        } else {
-          rpc.respond(pending.rpcId, { answers })
-        }
-      }
+      rpc.respond(pending.rpcId, buildQuestionRpcResponse(pending, response))
       this.approvals.delete(requestId)
       this.emit({ type: 'request-resolved', id: requestId, ...requestOutcome('question', response), resolvedAt: Date.now() })
       this.emit({ type: 'approval-resolved', id: requestId })
@@ -659,16 +592,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     }
 
     const decision = response.decision ?? 'decline'
-    if (decision === 'acceptForSession' && pending.guarded) {
-      throw new Error('A change to agent instructions, MCP settings or hooks is approved once, never for the session')
-    }
-    const optionId = decision === 'accept' ? option('allow_once')
-      : decision === 'acceptForSession' ? option('allow_always')
-        : decision === 'decline' ? option('reject_once', 'reject_always')
-          : undefined
-    // An approval is never widened: without the exact option the provider offered, the answer is refused.
-    if (!optionId && (decision === 'accept' || decision === 'acceptForSession')) throw new Error('The agent did not offer that answer for this request')
-    rpc.respond(pending.rpcId, { outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } })
+    rpc.respond(pending.rpcId, buildApprovalRpcResponse(pending, response))
     this.approvals.delete(requestId)
     if (decision === 'acceptForSession') this.persistAlwaysAllow(pending)
     this.emit({ type: 'request-resolved', id: requestId, ...requestOutcome('approval', response), resolvedAt: Date.now() })
@@ -699,6 +623,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (this.disposed) return
     this.disposed = true
     this.clearReactiveTimer()
+    this.clearCancelTimer()
     this.pendingBackgroundUntil = 0
     this.scheduledDuringTurn = false
     this.queued.length = 0
@@ -706,6 +631,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.approvals.clear()
     this.reasoning.completeAll()
     this.tools.clear()
+    this.subagents.clear()
     const connection = this.connection
     connection?.rpc.close()
     await connection?.transport.close()
@@ -727,8 +653,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       return
     }
     if (METADATA_UPDATES.has(kind)) return
-    if (REACTIVE_END_UPDATES.has(kind) || (this.reactiveTurn && text(update.stopReason))) {
+    if (REACTIVE_END_UPDATES.has(kind) || text(update.stopReason)) {
       if (this.reactiveTurn) this.finishReactiveTurn(text(update.stopReason) || 'end_turn')
+      else if (this.busy && this.turn) this.finish(this.turn, { ...update, stopReason: text(update.stopReason) || 'end_turn' })
       return
     }
     const isChunk = kind === 'agent_message_chunk' || kind === 'agent_thought_chunk'
@@ -761,7 +688,10 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         }
       }
       this.segment.text += delta
-      if (wanted === 'message') this.emit({ type: 'delta', id: this.segment.id, text: delta })
+      if (wanted === 'message') {
+        markProvider(this, 'delta')
+        this.emit({ type: 'delta', id: this.segment.id, text: delta })
+      }
       else this.reasoning.append(this.segment.id, delta)
     } else if (isTool) {
       this.closeSegment()
@@ -770,13 +700,19 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         this.scheduledDuringTurn = true
         this.pendingBackgroundUntil = Math.max(this.pendingBackgroundUntil, Date.now() + holdMs)
       }
-      const call = this.mergeTool(update)
-      if (call) this.emit(this.toolEvent(call))
+      const call = mergeToolCall(this.tools, update)
+      if (!call && text(update.toolCallId) && this.tools.size >= 500) {
+        this.emit({ type: 'tool', id: 'acp:overflow:' + this.turn, turnId: this.turn, name: 'Tool result', state: 'unknown', detail: 'Concurrent tool limit reached. Some operations could not be tracked.' })
+      }
+      if (call) {
+        this.emit(buildToolEvent(call, this.turn))
+        const sub = buildAntigravitySubagentEvent({ sessionId: this.sessionId, update, call, existing: this.subagents.get(call.id) })
+        if (sub) { this.subagents.set(call.id, sub.track); this.emit(sub.event) }
+        const killed = call.status === 'completed' ? detectAntigravitySubagentKill(update, call.title) : null
+        if (killed) this.settleAsyncSubagents('interrupted', killed.all ? undefined : killed.ids)
+      }
     } else if (isPlan) {
-      this.emit({ type: 'plan', id: `plan:${this.turn}`, turnId: this.turn, steps: list(update.entries).slice(0, 100).map(value => {
-        const entry = record(value)
-        return { label: text(entry.content).slice(0, 2000), status: entry.status === 'completed' ? 'completed' as const : entry.status === 'in_progress' ? 'inProgress' as const : 'pending' as const }
-      }).filter(step => Boolean(step.label)) })
+      this.emit({ type: 'plan', id: `plan:${this.turn}`, turnId: this.turn, steps: parsePlanSteps(list(update.entries)) })
     }
     if (this.reactiveTurn) this.armReactiveSettleTimer()
   }
@@ -790,54 +726,12 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     else if (segment.text.trim()) this.emit({ type: 'message', id: segment.id, role: 'assistant', text: segment.text })
   }
 
-  /** `tool_call` opens a call and `tool_call_update` sends only what changed, so the call is kept and merged. */
-  private mergeTool(update: Record<string, unknown>): ToolCall | null {
-    const id = text(update.toolCallId)
-    if (!id) return null
-    if (!this.tools.has(id) && this.tools.size >= 500) return null
-    const call = this.tools.get(id) ?? { id, title: '', kind: 'other', status: 'pending', paths: [], command: '', output: '', diffs: [], startedAt: Date.now() }
-    if (text(update.title)) call.title = text(update.title).slice(0, 2000)
-    if (text(update.kind)) call.kind = text(update.kind)
-    if (text(update.status)) call.status = text(update.status)
-    const input = record(update.rawInput)
-    const command = commandText(input)
-    if (command) call.command = command
-    const paths = [...list(update.locations).map(value => text(record(value).path)), text(input.path), text(input.file_path), text(input.filePath)].filter(Boolean)
-    if (paths.length) call.paths = [...new Set([...call.paths, ...paths])].slice(0, 100).map(path => path.slice(0, 1000))
-    const parts: string[] = []
-    for (const value of list(update.content)) {
-      const item = record(value)
-      if (item.type === 'content') parts.push(text(record(item.content).text))
-      else if (item.type === 'diff' && text(item.path)) {
-        const path = text(item.path).slice(0, 1000)
-        if (!call.diffs.some(diff => diff.path === path) && call.diffs.length < 100) call.diffs.push({ path, added: item.oldText === null || item.oldText === undefined })
-      }
-    }
-    const raw = update.rawOutput
-    const output = parts.filter(Boolean).join('\n') || (typeof raw === 'string' ? raw : text(record(raw).output) || text(record(raw).stdout) || text(record(raw).text))
-    if (output) call.output = output.slice(-65_536)
-    this.tools.set(id, call)
-    return call
-  }
-
-  private toolEvent(call: ToolCall): ThreadEvent {
-    const state = call.status === 'completed' ? 'completed' as const : call.status === 'failed' ? 'failed' as const : 'running' as const
-    const file = ANTIGRAVITY_FILE_KINDS.has(call.kind)
-    const paths = [...new Set([...call.diffs.map(diff => diff.path), ...call.paths])]
-    const files: ThreadFileChange[] = file ? paths.slice(0, 100).map(path => ({ path, kind: call.kind === 'delete' ? 'delete' as const : call.kind === 'move' ? 'rename' as const : call.diffs.some(diff => diff.path === path && diff.added) ? 'add' as const : 'update' as const,
-      source: 'tool-input' as const, authorship: 'indeterminate' as const, state })) : []
-    const name = call.kind === 'execute' ? 'commandExecution' : file ? 'fileChange' : call.kind === 'read' ? 'Read' : call.kind === 'search' ? 'Grep' : call.title.slice(0, 80) || call.kind
-    return { type: 'tool', id: call.id, name, state, detail: (call.kind === 'execute' ? call.command || call.title : file ? paths.join('\n') || call.title : call.title || paths.join('\n')).slice(0, 65_536),
-      ...(call.output ? { output: call.output } : {}), turnId: this.turn, ...(files.length ? { files } : {}),
-      ...(state === 'running' ? { startedAt: call.startedAt } : { startedAt: call.startedAt, completedAt: Date.now() }) }
-  }
-
   private hostRequest(message: AgentRpcMessage): void {
     const rpc = this.connection?.rpc
     if (message.id === undefined || !rpc) return
     const params = record(message.params)
     const method = message.method ?? ''
-    const supported = method === 'session/request_permission' || method === 'session/request_user_input' || method === 'session/ask_question'
+    const supported = method === 'session/request_permission' || method === 'session/request_user_input' || method === 'session/ask_question' || method === 'session/questions'
     if (!supported || params.sessionId !== this.sessionId || this.disposed || this.replaying) {
       rpc.rejectRequest(message.id)
       return
@@ -845,40 +739,22 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (!this.busy) this.startReactiveTurn()
 
     const call = record(params.toolCall)
-    const options: AntigravityPermissionOption[] = list(params.options)
-      .map(value => ({ id: text(record(value).optionId), kind: text(record(value).kind), ...(text(record(value).name) ? { name: text(record(value).name) } : {}) }))
-      .filter(option => option.id && option.kind)
-      .slice(0, 20)
+    const options = parsePermissionOptions(params.options)
 
     // Strict read-only side chat (OXE-466): auto-decline every approval or question immediately, with zero persistence.
     if (this.options.sideChat) {
-      if (method === 'session/request_permission') {
-        const rejectId = options.find(entry => entry.kind === 'reject_once')?.id ?? options.find(entry => entry.kind === 'reject_always')?.id
-        rpc.respond(message.id, { outcome: rejectId ? { outcome: 'selected', optionId: rejectId } : { outcome: 'cancelled' } })
-      } else {
-        rpc.respond(message.id, { cancelled: true, answers: {} })
-      }
+      rpc.respond(message.id, buildSideChatDeclineResponse(method, options))
       if (this.reactiveTurn) this.armReactiveSettleTimer()
       return
     }
 
-    const questions = extractAntigravityQuestions(method, call, params)
+    const known = this.tools.get(text(call.toolCallId))
+    const questions = extractAntigravityQuestions(method, call, params, known?.rawInput)
     if (questions.length) {
       this.closeSegment()
       this.clearReactiveTimer()
       const id = String(message.id)
-      const request: ThreadRequest = {
-        id,
-        nativeId: text(call.toolCallId) || id,
-        nativeMethod: method,
-        kind: 'question',
-        title: text(call.title).slice(0, 200) || 'Antigravity needs your input',
-        generation: 0,
-        createdAt: Date.now(),
-        state: 'pending',
-        turnId: this.turn,
-        questions
-      }
+      const request = buildQuestionRequest(id, method, call, this.turn, questions)
       this.approvals.set(id, { rpcId: message.id, method, kind: 'question', options, request, guarded: false, questions })
       this.emit({ type: 'request', id, request })
       return
@@ -889,10 +765,9 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       return
     }
 
-    const known = this.tools.get(text(call.toolCallId))
     const kind = text(call.kind) || known?.kind || 'other'
     const id = String(message.id)
-    const request = this.toRequest(id, call, kind, options, known)
+    const request = buildApprovalRequest(id, call, kind, options, this.turn, known)
     const verdict = evaluateAntigravityPermission({
       rootPath: this.rootPath,
       access: this.access,
@@ -926,46 +801,4 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.emit({ type: 'request', id, request })
     this.emit({ type: 'approval', id, title: request.title, detail: request.detail ?? '' })
   }
-
-  private toRequest(id: string, call: Record<string, unknown>, kind: string, options: AntigravityPermissionOption[], known?: ToolCall): ThreadRequest {
-    const input = record(call.rawInput)
-    const command = kind === 'execute' ? (commandText(input) || known?.command || '').slice(0, 12_000) : ''
-    const paths = [...new Set([...list(call.locations).map(value => text(record(value).path)), text(input.path), text(input.file_path), text(input.filePath), ...(known?.paths ?? [])].filter(Boolean))].slice(0, 100).map(path => path.slice(0, 1000))
-    const file = ANTIGRAVITY_FILE_KINDS.has(kind)
-    const title = text(call.title).slice(0, 2000) || known?.title || ''
-    const cwd = text(input.cwd) || text(input.workdir)
-    return {
-      id,
-      nativeId: text(call.toolCallId) || id,
-      nativeMethod: 'session/request_permission',
-      kind: 'approval',
-      toolName: kind === 'execute' ? 'command' : file ? 'fileChange' : (title.slice(0, 80) || kind),
-      title: kind === 'execute' ? 'Approve command' : file ? 'Approve file changes' : 'Approve tool use',
-      detail: command || (file ? paths.join('\n') : '') || title || 'The agent requests your permission.',
-      ...(command ? { command } : {}),
-      ...(file && paths.length ? { paths } : {}),
-      ...(cwd ? { cwd: cwd.slice(0, 1000) } : {}),
-      generation: 0,
-      createdAt: Date.now(),
-      state: 'pending',
-      turnId: this.turn,
-      availableDecisions: [
-        ...(options.some(option => option.kind === 'allow_once') ? ['accept' as const] : []),
-        ...(options.some(option => option.kind === 'allow_always') ? ['acceptForSession' as const] : []),
-        'decline' as const
-      ]
-    }
-  }
-}
-
-function errorText(error: unknown): string {
-  return [error instanceof Error ? error.message : String(error), error instanceof ThreadAgentError ? error.failure.detail ?? '' : ''].filter(Boolean).join(' ')
-}
-
-/** The shell line of an `execute` call: a string, or an argv list. */
-function commandText(input: Record<string, unknown>): string {
-  const value = input.command ?? input.cmd
-  const head = typeof value === 'string' ? [value] : Array.isArray(value) ? value : []
-  const args = Array.isArray(input.args) ? input.args : []
-  return [...head, ...args].filter((part): part is string => typeof part === 'string').join(' ').slice(0, 12_000)
 }

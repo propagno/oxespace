@@ -44,6 +44,6 @@ describe('CR-36 · the skills list copy (CR-F2-1, CR-F2-2)', () => {
     await renderEmptyList()
     expect(screen.getByText(title)).toBeInTheDocument()
     expect(blockWith(body)).toBeInTheDocument()
-    expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.queryAllByRole('button').filter(btn => btn.getAttribute('data-ui') !== 'info-hint')).toEqual([])
   }, 30_000)
 })

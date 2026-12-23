@@ -1,10 +1,10 @@
-import { useRef, type KeyboardEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cx } from '../../ui'
 import { displayStyles } from '../../ui/Display'
 import { describeAttention, useAttentionSummary, type AttentionCounts } from '../../hooks/useAttentionSummary'
 import type { NavigationMode } from './NavigationChrome'
-import { shortcutLabel, useKeybindings, type KeybindingId } from '../../keyboard/keybindings'
+import { VIEW_NAMES, shortcutLabel, useKeybindings, type KeybindingId } from '../../keyboard/keybindings'
 import styles from './ModeSwitch.module.css'
 import { prefetchView, usePendingView } from '../../app/viewSwitch'
 import { OxeCodeIcon } from '../../design/icons/OxeCodeIcon'
@@ -13,9 +13,9 @@ import { OxeQueryIcon } from '../../design/icons/OxeQueryIcon'
 
 // Product names, never translated.
 const MODES: Array<{ mode: NavigationMode; label: string; Icon: (props: { size?: number; className?: string }) => ReactElement }> = [
-  { mode: 'code', label: 'OxeCode', Icon: OxeCodeIcon },
-  { mode: 'thread', label: 'OxeChat', Icon: OxeChatIcon },
-  { mode: 'data', label: 'OxeQuery', Icon: OxeQueryIcon }
+  { mode: 'code', label: VIEW_NAMES.code, Icon: OxeCodeIcon },
+  { mode: 'thread', label: VIEW_NAMES.thread, Icon: OxeChatIcon },
+  { mode: 'data', label: VIEW_NAMES.data, Icon: OxeQueryIcon }
 ]
 
 const MOVE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End'])
@@ -32,9 +32,41 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
   const { t } = useTranslation()
   const attention = useAttentionSummary()
   const listRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useRef<HTMLSpanElement>(null)
   const shown = pending ?? mode
   const go = (next: NavigationMode) => () => { if (allowReselect || next !== shown) onSelect(next) }
   useKeybindings({ 'view.code': go('code'), 'view.thread': go('thread'), 'view.data': go('data') })
+
+  const syncIndicator = useCallback(() => {
+    const list = listRef.current
+    const indicator = indicatorRef.current
+    if (!list || !indicator) return
+    const active = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+    if (!active) return
+    const width = active.offsetWidth
+    const x = active.offsetLeft
+    if (width <= 0) return
+    indicator.style.transform = `translateX(${x}px)`
+    indicator.style.width = `${width}px`
+    indicator.dataset.ready = 'true'
+    list.dataset.slidingIndicator = 'true'
+  }, [])
+
+  // Position the sliding capsule after commit (never inside useLayoutEffect with setState) so view switches
+  // avoid forcing a synchronous reflow + second React render before the first painted frame.
+  useEffect(() => {
+    syncIndicator()
+  }, [shown, attention.code.needsYou, attention.thread.needsYou, attention.agents?.needsYou, syncIndicator])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncIndicator)
+    observer.observe(list)
+    for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) observer.observe(tab)
+    return () => observer.disconnect()
+  }, [syncIndicator])
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!MOVE_KEYS.has(event.key)) return
     const all = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])]
@@ -45,13 +77,22 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
     all[next]?.focus()
   }
   return <div ref={listRef} role="tablist" data-ui="tabs" className={styles.switch} aria-label={t('nav.applicationView')} data-focus-region="modes" onKeyDown={onKeyDown}>
+    <span
+      ref={indicatorRef}
+      aria-hidden="true"
+      className={styles.indicator}
+    />
     {MODES.map(item => {
-      const counts = item.mode === 'code' ? attention.code : item.mode === 'thread' ? attention.thread : null
+      const counts = item.mode === 'code'
+        ? attention.code
+        : item.mode === 'thread'
+          ? attention.thread
+          : null
       const attentionId = counts && counts.needsYou + counts.failed + counts.working > 0 ? `mode-attention-${item.mode}` : undefined
       const selected = shown === item.mode
       const ModeIcon = item.Icon
-      // The tab is named by the product name, plus its count when one shows ("OxeChat 1"), so the name holds the visible
-      // text (axe label-content-name-mismatch); the count's words describe it, so focus reads "OxeChat 1 … 1 needs you".
+      // The tab is named by the product name, plus its count when one shows ("Chat 1"), so the name holds the visible
+      // text (axe label-content-name-mismatch); the count's words describe it, so focus reads "Chat 1 … 1 needs you".
       const shownCount = counts && counts.needsYou > 0 ? (counts.needsYou > 9 ? '9+' : String(counts.needsYou)) : null
       return <button key={item.mode} type="button" role="tab" className={cx(displayStyles.tab, styles.option)} data-state={selected ? 'active' : 'inactive'}
         aria-selected={selected} tabIndex={selected ? 0 : -1} aria-label={shownCount ? `${item.label} ${shownCount}` : item.label} data-app-mode={item.mode} aria-busy={pending === item.mode}

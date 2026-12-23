@@ -67,12 +67,11 @@ test('Code and Thread share delegation creation, exact recovery and session deta
     expect(taskHeading && checkoutHeading && checkoutHeading.x > taskHeading.x && Math.abs(checkoutHeading.y - taskHeading.y) < 4).toBe(true)
     expect(await create.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
     await create.screenshot({ path: test.info().outputPath('create-delegation-900.png') })
-    await expect(create.getByRole('checkbox', { name: /Include relevant AI Memory/ })).toBeVisible()
     await create.getByRole('checkbox', { name: /Source conversation 1/ }).check()
     await create.getByRole('checkbox', { name: /Source conversation 2/ }).check()
     await create.screenshot({ path: test.info().outputPath('create-delegation-sources.png') })
     await create.getByRole('button', { name: 'Create delegation' }).click()
-    await expect.poll(() => app.evaluate(() => (globalThis as Record<string, unknown>).delegationRequest)).toMatchObject({ workspaceId: ws.id, owner: { kind: 'pane' }, input: { agentProfileId: 'codex', objective: 'Fix callback', surface: 'thread', includeMemory: true,
+    await expect.poll(() => app.evaluate(() => (globalThis as Record<string, unknown>).delegationRequest)).toMatchObject({ workspaceId: ws.id, owner: { kind: 'pane' }, input: { agentProfileId: 'codex', objective: 'Fix callback', surface: 'thread', includeMemory: false,
       sourceThreadIds: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'], branchIntent: { strategy: 'create', name: 'feature/CARD-143' } } })
     await page.getByRole('dialog', { name: 'Delegated work' }).getByRole('button', { name: 'Close', exact: true }).click()
     await modeButton(page, 'thread').click()

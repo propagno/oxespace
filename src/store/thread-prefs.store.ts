@@ -3,7 +3,8 @@ import { persist } from 'zustand/middleware'
 import { isSendKeyMode, type SendKeyMode } from '../components/Threads/sendKey'
 import { normalizeUtilityModel } from '../../shared/utility-model'
 
-export const THREAD_FONT_DEFAULT = 14
+/** OXE-528 (option A): 15 px reading text by default. A size the person saved is kept. */
+export const THREAD_FONT_DEFAULT = 15
 export const THREAD_FONT_MIN = 12
 export const THREAD_FONT_MAX = 20
 export const SEND_KEY_DEFAULT: SendKeyMode = 'enter'
@@ -38,6 +39,20 @@ export function clampThreadFontSize(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.max(THREAD_FONT_MIN, Math.min(THREAD_FONT_MAX, Math.round(value)))
     : THREAD_FONT_DEFAULT
+}
+
+/** The persisted shape's version. 1 (OXE-528): the reading size default went from 14 to 15 px. */
+export const THREAD_PREFS_VERSION = 1
+
+/**
+ * Brings a saved `oxe.thread-appearance` up to THREAD_PREFS_VERSION. Before version 1 the store saved the reading size
+ * even when the person never chose it, so a saved 14 is the old default and becomes 15, once; any other saved size is a
+ * choice and is kept (a person who wants 14 back sets it again).
+ */
+export function migrateThreadPrefs(persisted: unknown, version: number): unknown {
+  if (version >= THREAD_PREFS_VERSION || !persisted || typeof persisted !== 'object') return persisted
+  const saved = persisted as { fontSize?: unknown }
+  return saved.fontSize === 14 ? { ...saved, fontSize: THREAD_FONT_DEFAULT } : saved
 }
 
 export function clampPasteAsAttachmentThreshold(value: unknown): number {
@@ -90,6 +105,8 @@ export const useThreadPrefs = create<ThreadPrefs>()(persist(
   }),
   {
     name: 'oxe.thread-appearance',
+    version: THREAD_PREFS_VERSION,
+    migrate: (persisted, version) => migrateThreadPrefs(persisted, version) as ThreadPrefs,
     partialize: state => ({
       fontSize: state.fontSize,
       sendKey: state.sendKey,

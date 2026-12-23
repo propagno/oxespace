@@ -12,7 +12,7 @@ test('PM-02·12 in the app: the collapsed rail switches the theme', async () => 
   try {
     await layoutAtWidth(app, page, 1440, 900)
     await page.keyboard.press('Control+3')
-    await page.getByRole('button', { name: 'Collapse sidebar' }).first().click()
+    await page.getByRole('button', { name: /^Collapse (the )?sidebar/ }).first().click()
     const rail = page.locator('.nav-rail[data-collapsed]')
     await expect(rail).toBeVisible()
     const theme = rail.locator('footer').getByRole('button', { name: 'Switch to dark mode' })

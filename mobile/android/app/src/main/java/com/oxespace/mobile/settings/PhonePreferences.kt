@@ -2,6 +2,7 @@ package com.oxespace.mobile.settings
 
 import com.oxespace.mobile.notify.AlertChange
 import com.oxespace.mobile.notify.AlertKind
+import com.oxespace.mobile.ui.theme.OxeColorSchemeId
 
 /** Where the phone's own preferences live: SharedPreferences `phone-prefs` in the app, a map in tests. */
 interface PreferenceStore {
@@ -20,6 +21,14 @@ class PhonePreferences(private val store: PreferenceStore) {
         }
         set(value) = store.putString(THEME_KEY, value.name.lowercase())
 
+    /** Signature Sergipe or Minimal color scheme; defaults to Mandacaru to match desktop Wave 1+2. */
+    var colorScheme: OxeColorSchemeId
+        get() {
+            val stored = store.getString(SCHEME_KEY) ?: return OxeColorSchemeId.MANDACARU
+            return OxeColorSchemeId.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } ?: OxeColorSchemeId.MANDACARU
+        }
+        set(value) = store.putString(SCHEME_KEY, value.name.lowercase())
+
     /** Only a stored "off" turns a channel off; nothing stored, or a value this app doesn't know, keeps it on. */
     fun alertsEnabled(kind: AlertKind): Boolean = store.getString(alertKey(kind)) != OFF
 
@@ -36,6 +45,7 @@ class PhonePreferences(private val store: PreferenceStore) {
 
     private companion object {
         const val THEME_KEY = "theme"
+        const val SCHEME_KEY = "color_scheme"
         const val VPN_KEY = "network.vpn"
         const val ON = "on"
         const val OFF = "off"

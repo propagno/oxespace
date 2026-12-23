@@ -21,7 +21,7 @@ describe('Settings › Keyboard', () => {
     // Ctrl+Shift+D is Changes: nothing is saved, and the row says whose it is.
     fireEvent.keyDown(window, { key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true })
     expect(useSettingsStore.getState().keybindingOverrides).toEqual({})
-    expect(within(row('code.files')).getByTestId('shortcut-taken')).toHaveTextContent(/is already the shortcut for Changes \(OxeCode\)\. Press another one/)
+    expect(within(row('code.files')).getByTestId('shortcut-taken')).toHaveTextContent(/is already the shortcut for Changes \(Code\)\. Press another one/)
     expect(within(row('code.files')).getByText('Press the new shortcut, or Esc to cancel')).toBeInTheDocument()
     // A free one is saved, and the refusal goes away.
     fireEvent.keyDown(window, { key: 'F9', code: 'F9', ctrlKey: true, altKey: true })
@@ -38,8 +38,8 @@ describe('Settings › Keyboard', () => {
   it('still warns about two commands on one key when the settings already hold it (an older version saved it)', () => {
     useSettingsStore.setState({ keybindingOverrides: { 'code.files': ['Mod+Shift+D'] } })
     render(<KeyboardSettings />)
-    expect(within(row('code.files')).getByText(/Also used by Changes \(OxeCode\)/)).toBeInTheDocument()
-    expect(within(row('code.changes')).getByText(/Also used by Files \(OxeCode\)/)).toBeInTheDocument()
+    expect(within(row('code.files')).getByText(/Also used by Changes \(Code\)/)).toBeInTheDocument()
+    expect(within(row('code.changes')).getByText(/Also used by Files \(Code\)/)).toBeInTheDocument()
   })
 
   it('offers Reset only for a shortcut that differs from its default (S-04)', () => {

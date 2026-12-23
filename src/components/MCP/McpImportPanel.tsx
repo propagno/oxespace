@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { McpDiscoverySource } from '../../../shared/types/mcp'
-import { Checkbox, EmptyState, ErrorState, LoadingState } from '../../ui'
+import { Checkbox, EmptyState, ErrorState, InfoHint, LoadingState } from '../../ui'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { humanizeError } from '../../utils/humanizeError'
@@ -51,7 +51,10 @@ export function McpImportPanel({ workspaceId, onImported, onChanged, onClose }: 
   }
 
   return <section className="mcp-import" aria-label={t('mcp.import.label')}>
-    <p>{t('mcp.import.intro')}</p>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <strong>{t('mcp.import.label')}</strong>
+      <InfoHint content={t('mcp.import.intro')} />
+    </div>
     {error && <ErrorState compact title={t('mcp.import.failed')} message={error} />}
     {sources === null ? <LoadingState label={t('mcp.import.looking')} /> : sources.length === 0 ? <EmptyState compact title={t('mcp.import.none')} /> : sources.map(source => <fieldset key={source.id}>
       <legend>{source.label}</legend>

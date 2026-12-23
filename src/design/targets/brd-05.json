@@ -160,10 +160,10 @@
     {
       "id": "BRD-05.new-composer.radius",
       "scene": "chat-new-session",
-      "select": "[data-ui=composer]",
+      "select": "[data-ui=composer-shell], [data-ui=composer]:not(:has([data-ui=composer-shell]))",
       "prop": "border-radius",
       "expect": {
-        "token": "--radius-lg"
+        "token": "--radius-xl"
       },
       "tolerance": 0.5,
       "densities": [

@@ -42,7 +42,7 @@ test('captures every Agent Settings tab', async () => {
     await page.locator('.settings-center').waitFor()
 
     // BRD-23 (OXE-100): the nav lists sections; Diagnostics is a page of Data & diagnostics.
-    const tabs: Array<[string, string?]> = [['Terminal'], ['Notifications'], ['About'], ['Data & diagnostics', 'Diagnostics']]
+    const tabs: Array<[string, string?]> = [['Terminal & Shortcuts'], ['General', 'Notifications'], ['Data & System', 'About'], ['Data & System', 'Diagnostics']]
     for (const [index, [section, pageName]] of tabs.entries()) {
       await openSettingsPage(page, section, pageName)
       const label = pageName ?? section

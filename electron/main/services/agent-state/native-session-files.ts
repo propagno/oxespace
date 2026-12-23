@@ -1,7 +1,7 @@
+import { existsSync, readdirSync } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative, isAbsolute } from 'node:path'
-import { antigravitySessionExists } from '../usage/antigravity-sessions'
 import { defaultClaudeProjectsRoot, encodeClaudeProjectPath } from '../usage/claude-project-path'
 
 /** Claude Code, Codex and Antigravity name a session with a UUID. Nothing else is ever resumed. */
@@ -39,7 +39,8 @@ async function list(dir: string): Promise<string[]> {
 export async function nativeSessionExists(agent: 'claude' | 'codex' | 'antigravity', sessionId: string, cwd: string, roots: NativeSessionRoots = {}, fs: NativeSessionFs = {}): Promise<boolean> {
   if (!NATIVE_SESSION_ID.test(sessionId)) return false
   if (agent === 'claude') return claudeSessionExists(sessionId, cwd, roots.claudeProjects ?? defaultClaudeProjectsRoot(), fs)
-  if (agent === 'antigravity') return antigravitySessionExists(sessionId, cwd, roots.antigravityHome)
+  // OXE-505: the Antigravity session reader loads on first use, not with the main entry.
+  if (agent === 'antigravity') return (await import('../usage/antigravity-sessions')).antigravitySessionExists(sessionId, cwd, roots.antigravityHome)
   const root = roots.codexSessions ?? join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions')
   const suffix = `${sessionId.toLowerCase()}.jsonl`
   const dated = (names: string[]): string[] => names.filter(name => /^\d+$/.test(name)).sort().reverse()
@@ -116,5 +117,24 @@ async function decodeProjectFolder(folder: string, windows: boolean, fold: (name
   }
   if (rest === '') return [start]
   await walk(start, rest)
+  return found
+}
+
+/**
+ * OXE-565 · Which of these Claude session ids have a transcript under ANY project folder, synchronously (it runs while
+ * the app quits). Claude writes a session's transcript only with its first message, so an id found nowhere never had a
+ * conversation. Past MAX_PROJECT_FOLDERS folders the answer is unknown, and every id still unfound counts as found.
+ */
+export function claudeTranscriptsOnDisk(sessionIds: readonly string[], projects = defaultClaudeProjectsRoot()): Set<string> {
+  const found = new Set<string>()
+  const ids = sessionIds.filter(id => NATIVE_SESSION_ID.test(id))
+  if (!ids.length) return found
+  let folders: string[]
+  try { folders = readdirSync(projects) } catch { return found }
+  if (folders.length > MAX_PROJECT_FOLDERS) return new Set(ids)
+  for (const folder of folders) {
+    for (const id of ids) if (!found.has(id) && existsSync(join(projects, folder, `${id}.jsonl`))) found.add(id)
+    if (found.size === ids.length) break
+  }
   return found
 }

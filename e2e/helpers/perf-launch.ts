@@ -1,5 +1,12 @@
 import { _electron as electron, type ElectronApplication } from '@playwright/test'
-import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
+
+const { leaveFirstRunScript, leavesFirstRun } = createRequire(import.meta.url)('./leave-first-run.cjs') as {
+  leaveFirstRunScript: string
+  leavesFirstRun: (env: NodeJS.ProcessEnv) => boolean
+}
 
 /**
  * One launcher for the benchmark specs (OXE-105), so the same spec measures the built app (e2e/electron-main.cjs over
@@ -9,20 +16,54 @@ import { dirname, join } from 'node:path'
  * A packaged build ignores OXESPACE_DB_PATH and every OXESPACE_E2E_* mock switch (T48, T50): its data is isolated by
  * --user-data-dir = the database's folder, so the database is <folder>/oxespace.sqlite3, and it runs with its real
  * database, terminals and services. playwright.tools.config.ts's electron-close helper stubs its native dialogs.
+ *
+ * A packaged build never loads e2e/electron-main.cjs either, so it also misses that entry's first-run exit (OXE-331):
+ * a fresh profile shows the first run, a wizard launch there stays on its Step 2 and the workspace grid never mounts.
+ * The launch below installs the same page script from the main process (OXE-506), so both builds reach OxeCode the
+ * same way and the specs measure the same path.
  */
 export function packagedExecutable(): string | undefined {
   return process.env.OXESPACE_PACKAGED_EXECUTABLE || undefined
 }
 
-export async function launchForPerf(processEnv: NodeJS.ProcessEnv): Promise<ElectronApplication> {
-  // Playwright types the environment as defined strings; a spread of process.env may carry undefined values.
-  const env = Object.fromEntries(Object.entries(processEnv).filter((entry): entry is [string, string] => entry[1] !== undefined))
+/** e2e/electron-main.cjs's first-run exit, for an app that did not start through it: every window, now and later. */
+async function installFirstRunExit(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ app: electronApp, BrowserWindow }, script) => {
+    const install = (win: InstanceType<typeof BrowserWindow>): void => {
+      const run = (): void => { win.webContents.executeJavaScript(script).catch(() => undefined) }
+      // A page that loads from now on gets it on dom-ready; one already parsed gets it now. The script runs once per
+      // page (it marks window.__oxeE2eLeaveFirstRun), so a page that gets both keeps one copy.
+      win.webContents.on('dom-ready', run)
+      run()
+    }
+    for (const win of BrowserWindow.getAllWindows()) install(win)
+    electronApp.on('browser-window-created', (_event, win) => install(win))
+  }, leaveFirstRunScript)
+}
+
+export async function launchForPerf(processEnv: NodeJS.ProcessEnv, fixtureRoot?: string): Promise<ElectronApplication> {
+  const env = syntheticPerfEnv(processEnv, fixtureRoot)
   const executablePath = packagedExecutable()
   if (!executablePath) {
-    return electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
+    const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
+    return withRevealDiagnostics(app)
   }
-  const dbPath = env.OXESPACE_DB_PATH
-  const args = dbPath ? [`--user-data-dir=${dirname(dbPath)}`] : []
+  const args = [`--user-data-dir=${preparePerfProfile(env.OXESPACE_DB_PATH)}`]
   // e2e/electron-main.cjs pins the locale for the unpackaged run; the specs read English text.
-  return electron.launch({ executablePath, args, env: { ...env, OXESPACE_LOCALE: env.OXESPACE_LOCALE || 'en-US' } })
+  const app = await electron.launch({ executablePath, args, env: { ...env, OXESPACE_LOCALE: env.OXESPACE_LOCALE || 'en-US' } })
+  if (leavesFirstRun(env)) await installFirstRunExit(app)
+  return withRevealDiagnostics(app)
+}
+
+async function withRevealDiagnostics(app: ElectronApplication): Promise<ElectronApplication> {
+  if (process.env.OXE_REVEAL_TRACE === '1') {
+    try {
+      const { observeWorkspaceReveal } = await import('./workspace-reveal')
+      await observeWorkspaceReveal(await app.firstWindow())
+    } catch (cause) {
+      await app.close().catch(() => undefined)
+      throw cause
+    }
+  }
+  return app
 }

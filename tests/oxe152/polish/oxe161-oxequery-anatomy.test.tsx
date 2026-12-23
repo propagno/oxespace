@@ -186,7 +186,7 @@ describe('OXE-161 · OxeQuery internal anatomy on 1.5.2 scale', () => {
         setMatrix(mode, density)
 
         render(<PreferencesDialog onClose={() => undefined} />)
-        const prefsDialog = await screen.findByRole('dialog', { name: 'OxeQuery settings' })
+        const prefsDialog = await screen.findByRole('dialog', { name: 'Query settings' })
         await within(prefsDialog).findAllByRole('combobox')
         expect(prefsDialog.querySelectorAll('[data-ui="setting-row"]').length).toBeGreaterThanOrEqual(5)
         expect(within(prefsDialog).getByRole('button', { name: 'Save' })).toHaveAttribute('data-ui', 'button')

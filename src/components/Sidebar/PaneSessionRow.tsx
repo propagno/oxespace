@@ -57,29 +57,37 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
   const isStarting = status === 'starting'
   const canStopTerminal = pane.type === 'terminal' && (isRunning || isStarting)
   const display = derivePaneDisplayState({ pane, workspace, terminal: terminalState, profile: agentProfile, paneIndex })
+  const sanitizedIntent = sanitizeTerminalIntent(terminalState.lastIntent)
+  const sanitizedOutput = terminalState.lastOutput?.trim() ? sanitizeTerminalPreview(terminalState.lastOutput) : null
   const hasBoundOrRuntimeAgent = Boolean(
     agentProfile || pane.agentName?.trim() || terminalState.agentName?.trim()
   )
-  const sanitizedIntent = sanitizeTerminalIntent(terminalState.lastIntent)
-  const sanitizedOutput = terminalState.lastOutput?.trim() ? sanitizeTerminalPreview(terminalState.lastOutput) : null
   const hasActiveLauncherAgent =
     display.providerKey !== 'shell' &&
+    display.providerKey !== 'local' &&
     (Boolean(terminalState.agentState) ||
       Boolean(terminalState.hookState) ||
       terminalState.isWorking ||
       Boolean(sanitizedIntent) ||
       Boolean(terminalState.lastOutput?.trim()))
-  const hasAgent = hasBoundOrRuntimeAgent || hasActiveLauncherAgent
-  const taskSummary = hasAgent
-    ? (sanitizedIntent ? compactPreview(sanitizedIntent) : sanitizedOutput)
+  const hasActiveAgent =
+    display.providerKey !== 'shell' &&
+    display.providerKey !== 'local' &&
+    (hasBoundOrRuntimeAgent || hasActiveLauncherAgent)
+  const isRedundantProviderWord = Boolean(
+    sanitizedIntent &&
+    sanitizedIntent.trim().toLowerCase() === display.providerKey.toLowerCase()
+  )
+  const taskSummary = hasActiveAgent
+    ? (sanitizedIntent && !isRedundantProviderWord ? compactPreview(sanitizedIntent) : sanitizedOutput)
     : null
   const fallbackTypeLabel = pane.type === 'terminal' ? t('panels.terminal') : pane.type
-  const baseLabel = hasAgent
-    ? (taskSummary && taskSummary !== display.providerLabel ? `${display.providerLabel} · ${taskSummary}` : display.providerLabel)
+  const providerIconKey: AgentProvider | null = hasActiveAgent ? (display.providerKey as AgentProvider) : null
+  // When the AI provider symbol is already rendered on the row, omit the redundant provider name prefix.
+  const baseLabel = hasActiveAgent
+    ? (taskSummary || display.providerLabel)
     : `${fallbackTypeLabel} ${paneIndex + 1}`
   const label = pane.displayName?.trim() || baseLabel
-  const providerIconKey: AgentProvider | null = agentProfile?.provider
-    ?? (hasAgent ? (display.providerKey as AgentProvider) : null)
   const needsDecision = display.statusTone === 'needs-decision'
   // Where the status comes from (UX-07), for the detail's tooltip.
   const statusTitle = [display.attentionReason, display.originLabel].filter(Boolean).join(' · ') || undefined
@@ -202,10 +210,9 @@ export function PaneSessionRow({ pane, paneIndex, workspace, isActive, agentProf
         ) : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}>
           {providerIconKey ? <AgentProviderIcon provider={providerIconKey} size={14} /> : null}
           {pane.originPaneId && <span title={t('sidebar.session.delegated')} role="img" aria-label={t('sidebar.session.delegated')}><GitBranch size={12} aria-hidden="true" /></span>}
-          <span title={label} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onDoubleClick={handleDoubleClick}>{label}</span>
-          {/* The row is named by what it shows; its state is added for screen readers (an aria-label that left out the
-              visible text failed axe's label-content-name-mismatch). */}
-          <span className="sr-only">, {toneLabel}{display.originLabel ? `, ${display.originLabel}` : ''}{pane.originPaneId ? `, ${t('sidebar.session.delegated')}` : ''}</span>
+          <span data-truncate-tip title={label} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onDoubleClick={handleDoubleClick}>{label}</span>
+          {/* The row is named by what it shows; provider & state words are added for screen readers. */}
+          <span className="sr-only">{providerIconKey && taskSummary ? ` (${display.providerLabel})` : ''}, {toneLabel}{display.originLabel ? `, ${display.originLabel}` : ''}{pane.originPaneId ? `, ${t('sidebar.session.delegated')}` : ''}</span>
         </span>}
         meta={time || showUnreadDot ? <>
           {showUnreadDot ? <span className="pane-unread-dot" role="img" aria-label={t('sidebar.session.unread')} /> : null}

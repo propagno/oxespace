@@ -1,6 +1,7 @@
 import type { AppDatabase } from '../db'
 import { CONFIGURABLE_MCP_TOOL_GROUPS, estimateTokens, MCP_TOOL_GROUP_IDS, type ConfigurableMcpToolGroup, type McpToolCost, type McpToolGroupInfo, type McpToolGroupMode, type McpToolGroupsReport } from '../../../shared/types/mcp-tools'
 import type { FileSystemService } from './file-system.service'
+import { projectMcpJsonPlan, sessionToolPlan } from './conversation/tool-groups'
 import { MCP_TOOL_GROUPS } from './conversation/thread-mcp'
 import { ThreadPermissionStore } from './conversation/thread-permissions'
 import { acceptedConfig } from './policy'
@@ -31,14 +32,25 @@ export async function toolGroupsReport(rootPath: string | null): Promise<McpTool
     return {
       id, tools, configurable,
       mode: project?.mode ?? 'always',
-      source: id === 'team' || id === 'worker' || id === 'code' ? 'role' : project?.source ?? 'default',
+      source: id === 'team' || id === 'worker' || id === 'channel' || id === 'code' ? 'role' : project?.source ?? 'default',
       cost: { claude: { loaded: cost(loaded), deferred: cost(toolNameChars(tools)) }, codex: { loaded: cost(loaded) } }
     }
   })
   const core = groups.find(group => group.id === 'core')!.cost.claude.loaded.chars
   const offered = (all: boolean) => groups.filter(group => group.configurable && (all || group.mode !== 'off'))
     .reduce((sum, group) => sum + (group.mode === 'always' && !all ? group.cost.claude.loaded.chars : group.cost.claude.deferred.chars), 0)
-  return { rootPath, oxeYaml: applied.file, effectiveFrom: applied.effectiveFrom, pendingChange: config.change, groups, totals: { plainConversation: cost(core + offered(false)), everythingOnDemand: cost(core + offered(true)) } }
+  const descriptors = TOOL_REGISTRY.map(entry => entry.descriptor)
+  const profile = (profile: NonNullable<McpToolGroupsReport['profiles']>[number]['profile'], names?: readonly string[]) => {
+    const selected = names ? descriptors.filter(tool => names.includes(tool.name)) : descriptors
+    return { profile, tools: selected.length, bytes: Buffer.byteLength(JSON.stringify(selected)) }
+  }
+  const profiles = [
+    profile('catalog'), profile('project', projectMcpJsonPlan(modes).tools),
+    profile('codex', sessionToolPlan(true, {}, modes, { provider: 'codex' }).tools),
+    profile('claude', sessionToolPlan(true, {}, modes, { provider: 'claude' }).tools),
+    profile('compact', sessionToolPlan(false, {}, modes, { provider: 'claude' }).tools)
+  ]
+  return { profiles, rootPath, oxeYaml: applied.file, effectiveFrom: applied.effectiveFrom, pendingChange: config.change, groups, totals: { plainConversation: cost(core + offered(false)), everythingOnDemand: cost(core + offered(true)) } }
 }
 
 /** The workspace id the file service accepts for a registered project root: a Code workspace or an OXESpace conversation project. */

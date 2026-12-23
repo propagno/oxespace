@@ -1,0 +1,23 @@
+[package]
+name = "oxe-chat-node"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# The daemon aborts on panic. An addon loaded by Electron must unwind instead.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2.16.17", default-features = false, features = ["napi6"] }
+napi-derive = "2.16.13"
+
+[build-dependencies]
+napi-build = "2.6.0"
+
+[profile.release]
+panic = "unwind"
+strip = "symbols"

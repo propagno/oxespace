@@ -40,6 +40,22 @@ export interface TerminalPathHandlers {
 /** Candidate tokens: no spaces, quotes or brackets; `(line,col)` kept attached. */
 const TOKEN = /[^\s'"`<>[\]{}|;,()]+(?:\(\d+\s*,\s*\d+\))?/g
 
+/** Files people name without an extension; any other last segment needs one to be probed as a file. */
+const EXTENSIONLESS_FILES = new Set(['makefile', 'dockerfile', 'containerfile', 'jenkinsfile', 'vagrantfile', 'procfile', 'gemfile', 'rakefile', 'brewfile', 'justfile', 'license', 'licence', 'notice', 'readme', 'changelog', 'codeowners', 'authors', 'contributing'])
+
+/**
+ * OXE-541 · Whether the last segment of a project path names a file: an extension with a letter (`app.ts`, `a.h`), a
+ * dotfile (`.env`) or a known extensionless name (`Makefile`). Words an agent prints with a slash ("concluir/criar",
+ * "propagno/oxespace", "8/9", "release/1.6.3") are not, so a line of prose costs no existence check at all.
+ */
+export function looksLikeFilePath(relativePath: string): boolean {
+  const name = relativePath.slice(relativePath.lastIndexOf('/') + 1)
+  if (!name) return false
+  if (/^\.[^.]+$/.test(name)) return true
+  if (EXTENSIONLESS_FILES.has(name.toLowerCase())) return true
+  return /\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/.test(name)
+}
+
 /** The project paths on one line of text, by their 0-based start and end columns. */
 export function findPathsInLine(text: string, root: string): FoundTerminalPath[] {
   const found: FoundTerminalPath[] = []
@@ -49,7 +65,7 @@ export function findPathsInLine(text: string, root: string): FoundTerminalPath[]
     const { cleaned, leadTrimmed } = trimMarkdownPathToken(raw)
     const token = cleaned.replace(/[.:]+$/, '')
     const path = token ? parseProjectPath(token, root) : null
-    if (path) {
+    if (path && looksLikeFilePath(path.relativePath)) {
       const start = match.index + leadTrimmed
       found.push({ start, end: start + token.length, text: token, path })
     }

@@ -101,6 +101,24 @@ describe('AgentService', () => {
     db.close()
   })
 
+  test('first run checks only visible providers and never seeds a partial health check', async () => {
+    const db = openInMemoryDatabase()
+    try {
+      const service = new AgentService(db, { exec: mockExec })
+      mockExec.mockImplementation((file: string, args: string[]) => file === 'where.exe' ? args[0] : 'v1')
+      const visible = await service.discoverFirstRun()
+      expect(visible.map(entry => entry.provider)).toEqual(['claude', 'codex'])
+      expect(mockExec.mock.calls.filter(([file]) => file !== 'where.exe')).toHaveLength(2)
+      expect(service.getCachedReadiness()).toEqual([])
+      const full = await service.discover()
+      expect(full).toHaveLength(6)
+      mockExec.mockClear()
+      expect(await service.discoverFirstRun()).toEqual(visible)
+      expect(mockExec).not.toHaveBeenCalled()
+      expect(service.getCachedReadiness()).toEqual(full)
+    } finally { db.close() }
+  })
+
   test('discover returns ready and version when command succeeds', async () => {
     mockExec.mockImplementation((cmd: string, args: string[]) => {
       if (cmd === 'where.exe') throw new Error(`${args[0]} not found`)
@@ -129,14 +147,15 @@ describe('AgentService', () => {
       if (cmd === 'where.exe' && args[0] === 'copilot') return 'C:\\Users\\dudu-\\AppData\\Roaming\\npm\\copilot.cmd\r\n'
       if (cmd === 'where.exe') throw new Error(`${args[0]} not found`)
       if (cmd === 'C:\\Users\\dudu-\\.local\\bin\\claude.exe') return '2.1.133 (Claude Code)\n'
-      if (cmd === 'C:\\Users\\dudu-\\AppData\\Roaming\\npm\\copilot.cmd' && args[0] === '--version' && options?.shell === true) return 'GitHub Copilot v1.0.43\n'
+      // A .cmd shim runs through cmd.exe as one escaped line with no argument array (no DEP0190, a spaced path stays whole).
+      if (cmd === 'C:\\Users\\dudu-\\AppData\\Roaming\\npm\\copilot.cmd ^"--version^"' && args.length === 0 && options?.shell === true) return 'GitHub Copilot v1.0.43\n'
       // Codex/Antigravity/Cursor/Grok fall back to PATH resolution after `where.exe` failure.
       // On developer machines the command may resolve to a real .cmd shim already
       // present on PATH, so assert by executable basename rather than exact path.
-      if (/[\\/]?codex(?:\.cmd|\.exe)?$/i.test(cmd)) return 'codex 1.0.0\n'
-      if (/[\\/]?agy(?:\.cmd|\.exe)?$/i.test(cmd)) return 'antigravity 1.0.0\n'
-      if (/[\\/]?cursor-agent(?:\.cmd|\.exe)?$/i.test(cmd)) return 'cursor-agent 1.0.0\n'
-      if (/[\\/]?grok(?:\.cmd|\.exe)?$/i.test(cmd)) return 'grok 1.0.0\n'
+      if (/[\\/]?codex(?:\.cmd|\.exe)?(?: \^"--version\^")?$/i.test(cmd)) return 'codex 1.0.0\n'
+      if (/[\\/]?agy(?:\.cmd|\.exe)?(?: \^"--version\^")?$/i.test(cmd)) return 'antigravity 1.0.0\n'
+      if (/[\\/]?cursor-agent(?:\.cmd|\.exe)?(?: \^"--version\^")?$/i.test(cmd)) return 'cursor-agent 1.0.0\n'
+      if (/[\\/]?grok(?:\.cmd|\.exe)?(?: \^"--version\^")?$/i.test(cmd)) return 'grok 1.0.0\n'
       throw new Error(`unexpected command: ${cmd} ${args.join(' ')}`)
     })
 

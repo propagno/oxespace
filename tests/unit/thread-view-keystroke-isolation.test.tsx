@@ -1,3 +1,4 @@
+import { createElement } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useAccountStore } from '../../src/store/account.store'
@@ -19,7 +20,7 @@ vi.mock('../../src/components/Threads/ThreadTimelineEntry', async importOriginal
     ...actual,
     ThreadTimelineEntry: (props: Parameters<typeof actual.ThreadTimelineEntry>[0]) => {
       timelineEntryRenders(props.row.key)
-      return actual.ThreadTimelineEntry(props)
+      return createElement(actual.ThreadTimelineEntry, props)
     }
   }
 })

@@ -11,6 +11,8 @@ import {
   type AgentActivitySummary
 } from '../../../../shared/types/agent-activity'
 import { resolveAuditActor } from '../http-audit/history'
+import { observeMcpOperations } from '../../mcp-internal/operation-observer'
+import { readMcpTimeline } from './mcp-projection'
 
 export interface AgentActivityDeps {
   isProductionHost?: (workspaceId: string, host: string) => boolean
@@ -60,6 +62,14 @@ export class AgentActivity {
     private readonly db: AppDatabase,
     private readonly deps: AgentActivityDeps = {}
   ) {}
+
+  observeMcp(): void {
+    observeMcpOperations(this.db, () => this.notifyChanged())
+  }
+
+  mcpTimeline(threadId: string) {
+    return readMcpTimeline(this.db, threadId)
+  }
 
   private readonly changeListeners = new Set<(change: AgentActivityChange) => void>()
 

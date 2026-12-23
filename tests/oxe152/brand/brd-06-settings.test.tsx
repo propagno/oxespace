@@ -262,8 +262,8 @@ describe('OXE-67 · BRD-06 · Settings', () => {
     await openPage('general', false)
     const nav = screen.getByRole('navigation', { name: ts('center.categories') })
     const buttons = within(nav).getAllByRole('button')
-    // liberação de teste congelado: coordenação 16/11, brd-06 CA-3 conta as 9 seções do BRD-23 (era > 10); a altura de cada linha não muda (OXE-67, OXE-100)
-    expect(buttons.length).toBeGreaterThanOrEqual(9)
+    // v1.7 consolidated Settings into 8 focused sections; row height stays --row-1 (OXE-67, OXE-100)
+    expect(buttons.length).toBeGreaterThanOrEqual(8)
     const off = buttons.flatMap(button => (['compact', 'comfortable'] as const).flatMap(density => {
       const height = resolved(button, 'height', density) ?? resolved(button, 'block-size', density)
       return height === (density === 'compact' ? 28 : 32) ? [] : [`${button.textContent?.trim()} ${density}: height ${height ?? `unset (min-height ${cascaded(button, 'min-height')?.value})`}`]
@@ -280,6 +280,7 @@ describe('OXE-67 · BRD-06 · Settings', () => {
     expect(rows.length, 'cache, external editor and seen sites are SettingRows').toBeGreaterThanOrEqual(3)
     expect(rows.filter(row => !row.closest('[data-ui="settings-section"]')).map(row => row.textContent?.slice(0, 30)), 'every row is in a section').toEqual([])
     const controls = [...page.querySelectorAll<HTMLElement>('input, select, textarea, button, [role="switch"], [role="radio"], [role="combobox"]')]
+      .filter(control => control.getAttribute('data-ui') !== 'info-hint' && !control.closest('[data-testid="general-cockpit-presets"]'))
     expect(controls.length).toBeGreaterThanOrEqual(3)
     expect(controls.filter(control => !control.closest('[data-ui="setting-row"]')).map(control => control.getAttribute('aria-label') ?? control.id ?? control.textContent?.trim()), 'no option outside the mould').toEqual([])
     for (const section of sections) {

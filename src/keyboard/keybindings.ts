@@ -40,7 +40,8 @@ export const inEditor = (target: Element | null): boolean => Boolean(target?.clo
 /** Anywhere a key types text: inputs, text areas, editable content, editors and terminals. */
 export const inTextField = (target: Element | null): boolean => Boolean(target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) || inEditor(target)
 
-export const SCOPE_LABELS: Record<KeybindingScope, string> = { global: 'Everywhere', code: 'OxeCode', terminal: 'Terminal', thread: 'OxeChat', oxequery: 'OxeQuery' }
+export const VIEW_NAMES = { code: 'Code', thread: 'Chat', data: 'Query' } as const satisfies Record<AppView, string>
+export const SCOPE_LABELS: Record<KeybindingScope, string> = { global: 'Everywhere', code: VIEW_NAMES.code, terminal: 'Terminal', thread: VIEW_NAMES.thread, oxequery: VIEW_NAMES.data }
 
 export const KEYBINDINGS = [
   // Global

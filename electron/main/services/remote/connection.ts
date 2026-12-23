@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import {
-  readRemoteFrame, REMOTE_FORBIDDEN, REMOTE_LIMITS, REMOTE_PROTOCOL_VERSION, REMOTE_SUBSCRIPTIONS,
+  readRemoteFrame, REMOTE_CHANNELS_FEATURE, REMOTE_CLIENT_FEATURES_FEATURE, REMOTE_FORBIDDEN, REMOTE_LIMITS, REMOTE_PHONE_FEATURES, REMOTE_PROTOCOL_VERSION, REMOTE_SUBSCRIPTIONS,
   type RemoteAuthFrame, type RemoteAuthResult, type RemoteCommandFrame, type RemoteErrorCode, type RemoteErrorReason, type RemoteFrame,
   type RemoteSubscribeFrame, type RemoteSubscription, type RemoteUnsubscribeFrame
 } from '../../../../shared/remote/protocol'
@@ -20,7 +20,10 @@ import { WS_CLOSE } from './websocket'
 export const SUBSCRIBE_FRAME_KEYS = ['type', 'id', 'topic', 'target', 'sinceSeq', 'cursor', 'snapshotOnly'] as const
 
 /** What this desktop's hello lists beyond the version (1.5.0 F10; MOBILE F1, TECH LEAD 08/11). Server to phone only. */
-export const DESKTOP_FEATURES = ['terminal.snapshotOnly', 'pane.conversation', 'terminal.resize'] as const
+export const DESKTOP_FEATURES = ['terminal.snapshotOnly', 'pane.conversation', 'terminal.resize', REMOTE_CLIENT_FEATURES_FEATURE, 'auth.pop.v1', REMOTE_CHANNELS_FEATURE] as const
+/** A feature name in `auth.features` (front D2): a short dotted word, never free text. */
+export type RemotePhoneFeature = typeof REMOTE_PHONE_FEATURES[number]
+const FEATURE_NAME = /^[a-z][a-z0-9]*(?:\.[a-z0-9]+){0,3}$/
 
 export type AuthOutcome = { ok: true; deviceId: string; expiresAt: number; result: RemoteAuthResult } | { ok: false; code: RemoteErrorCode; reason?: RemoteErrorReason }
 
@@ -86,6 +89,8 @@ export class RemoteConnection {
   /** 32 random bytes, base64url, new for this connection: a refresh on it must sign exactly this. */
   readonly challenge = randomBytes(32).toString('base64url')
   deviceId: string | null = null
+  /** Front D2: what the phone listed in its first `auth` and this desktop knows; empty for an older phone. */
+  clientFeatures: ReadonlySet<RemotePhoneFeature> = new Set()
   private state: 'hello' | 'auth' | 'ready' = 'hello'
   private expiresAt = 0
   private readonly subscriptions = new Map<string, { close(): void }>()
@@ -190,10 +195,15 @@ export class RemoteConnection {
 
   private auth(frame: RemoteAuthFrame): void {
     const id = frameId(frame)
-    if (!id || !hasOnlyKeys(frame, ['type', 'id', 'accessToken', 'refresh'])) return this.fail('malformed', id)
+    if (!id || !hasOnlyKeys(frame, ['type', 'id', 'accessToken', 'refresh', 'features', 'proof'])) return this.fail('malformed', id)
+    const features = frame.features as unknown
+    if (features !== undefined && (!Array.isArray(features) || features.length > REMOTE_LIMITS.maxPhoneFeatures ||
+      !features.every(name => typeof name === 'string' && name.length <= 48 && FEATURE_NAME.test(name)))) return this.fail('malformed', id)
     const byToken = frame.accessToken !== undefined, byRefresh = frame.refresh !== undefined
     if (byToken === byRefresh) return this.fail('malformed', id)
     if (byToken && typeof frame.accessToken !== 'string') return this.fail('malformed', id)
+    // Front D3: a proof goes with a token only (a refresh is its own proof), and is a bounded base64url string.
+    if (frame.proof !== undefined && (!byToken || typeof frame.proof !== 'string' || frame.proof.length > 256 || !/^[A-Za-z0-9_-]+$/.test(frame.proof))) return this.fail('malformed', id)
     if (byRefresh) {
       const refresh = frame.refresh as unknown
       if (!isPlainObject(refresh) || !hasOnlyKeys(refresh, ['deviceId', 'nonce', 'signature']) ||
@@ -204,6 +214,8 @@ export class RemoteConnection {
     // One connection, one device: a token of another device does not switch it.
     if (this.deviceId && this.deviceId !== outcome.deviceId) return this.fail('forbidden', id)
     this.deviceId = outcome.deviceId
+    // Settled by the first sign-in; a renewal on the same connection does not change what the phone supports.
+    if (this.state !== 'ready') this.clientFeatures = new Set((features as string[] | undefined ?? []).filter((name): name is RemotePhoneFeature => (REMOTE_PHONE_FEATURES as readonly string[]).includes(name)))
     this.expiresAt = outcome.expiresAt
     this.armExpiry()
     const first = this.state !== 'ready'
@@ -225,6 +237,8 @@ export class RemoteConnection {
     if (!this.session(id)) return
     if (FORBIDDEN.has(frame.topic)) return this.error('forbidden', id)
     if (!(REMOTE_SUBSCRIPTIONS as readonly string[]).includes(frame.topic)) return this.error('not-found', id)
+    // Front C/D2: channels only for a phone that listed them; an older phone never gets a topic it cannot read.
+    if ((frame.topic === 'channels' || frame.topic === 'channel') && !this.clientFeatures.has(REMOTE_CHANNELS_FEATURE)) return this.error('forbidden', id)
     if (this.subscriptions.size >= REMOTE_LIMITS.maxSubscriptions) return this.error('too-many-subscriptions', id)
     const source = this.host.topic(frame.topic)
     if (!source) return this.error('not-found', id)

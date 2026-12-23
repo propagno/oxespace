@@ -2,6 +2,7 @@ package com.oxespace.mobile.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -28,6 +29,10 @@ import org.junit.runner.RunWith
  * v2 (CR-F10-9, TECH LEAD 09/11): a chip is matched by its exact label among the selectable nodes. v1 matched
  * `hasText(label, substring = true) and hasClickAction()`, which also took a row: a row is one clickable node whose
  * detail ("Working · 2 min") reuses the chip's word, so emulator run 42580922209 found two "Working" nodes.
+ *
+ * v3 (CR-OXE-527 (TECH LEAD, 29/11), OXE-527): the tab is matched by its label as text OR as content description. Since BRD-07 (OXE-69) a
+ * bar whose labels don't fit shows only the open tab's label; the others are icons named for TalkBack (contentDescription),
+ * so on the 320 dp emulator (run 46205687252) the Agents tab had no text node.
  */
 @RunWith(AndroidJUnit4::class)
 class AgentsTabOnDeviceTest {
@@ -50,7 +55,8 @@ class AgentsTabOnDeviceTest {
         compose.setContent { OxeTheme { LiveHome("Studio", null, live, {}, {}, {}, {}, {}) } }
         val res = compose.activity.resources
 
-        compose.onNode(hasText(res.getString(R.string.live_tabs_agents)) and hasClickAction()).performClick()
+        val agentsTab = res.getString(R.string.live_tabs_agents)
+        compose.onNode((hasText(agentsTab) or hasContentDescription(agentsTab)) and hasClickAction()).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Write the docs")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Run the build")).assertExists()
         for (chip in listOf(R.string.live_agents_chip_all, R.string.live_agents_chip_needs_you, R.string.live_agents_chip_working, R.string.live_agents_chip_failed, R.string.live_agents_chip_finished)) {

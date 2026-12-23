@@ -48,10 +48,27 @@ export class ThreadDelegationHost {
       this.assertIdentity(task, current.rootPath, current.provider)
     } else {
       const projectId = this.projectForPath ? await this.projectForPath(task.path) : task.project
-      const snapshot = manager.create({ workspaceId: task.workspaceId, projectId, rootPath: task.path, provider, agentProfileId: task.agentProfileId })
+      const snapshot = manager.create({
+        workspaceId: task.workspaceId,
+        projectId,
+        rootPath: task.path,
+        provider,
+        agentProfileId: task.agentProfileId,
+        ownedWorktree: {
+          path: task.path,
+          branch: task.branch,
+          projectRoot: task.cwd,
+          baseSha: task.baseSha,
+          createdAt: task.createdAt
+        }
+      })
       threadId = snapshot.thread.id
       task.destinationThreadId = threadId
       persistThread?.(threadId)
+      const title = task.objective.replace(/\s+/g, ' ').trim().slice(0, 80)
+      if (title && typeof manager.command === 'function') {
+        await manager.command(threadId, `/rename ${title}`).catch(() => {})
+      }
       await manager.configure(threadId, {
         access: task.mode === 'analysis' ? 'read-only' : 'workspace-write',
         approvalPolicy: 'on-request', networkAccess: false, mode: 'default', hooksEnabled: false,
@@ -63,8 +80,10 @@ export class ThreadDelegationHost {
     if (!current.nativeSessionId && manager.read(threadId).events.some(event => event.type === 'message' && event.role === 'user')) {
       throw new Error('BOOTSTRAP_OUTCOME_UNKNOWN: inspect the preserved conversation before starting a new session')
     }
-    if (!current.nativeSessionId) await manager.send(threadId, delegationBootstrap(task, this.profile?.(task.agentProfileId).systemPrompt))
-    else await manager.send(threadId, `Resume OXESpace delegation ${task.id} from its persisted context and checkpoints. Do not repeat completed work. Check oxespace_delegation_inbox before continuing.`)
+    // OXESpace writes these prompts; the requester's words arrive through the fenced delegation tools.
+    const system = { author: { kind: 'system', source: 'delegation' } } as const
+    if (!current.nativeSessionId) await manager.send(threadId, delegationBootstrap(task, this.profile?.(task.agentProfileId).systemPrompt), [], system)
+    else await manager.send(threadId, `Resume OXESpace delegation ${task.id} from its persisted context and checkpoints. Do not repeat completed work. Check oxespace_delegation_inbox before continuing.`, [], system)
     const nativeSessionId = await this.awaitSession(manager, threadId)
     const execution = this.executions.forOwner({ kind: 'thread', id: threadId })
     if (!execution) throw new Error('Thread execution registration failed')
@@ -80,6 +99,14 @@ export class ThreadDelegationHost {
     this.assertIdentity(task, task.nativeSession.canonicalRoot, task.nativeSession.provider)
     if (thread.nativeSessionId !== task.nativeSession.nativeSessionId) throw new Error('NATIVE_SESSION_MISMATCH')
     return this.start(task)
+  }
+
+  async sendMessage(task: DelegationTask, text: string): Promise<void> {
+    if (!task.destinationThreadId) return
+    const manager = await this.manager
+    const thread = manager.read(task.destinationThreadId).thread
+    this.assertIdentity(task, thread.rootPath, thread.provider)
+    await manager.send(task.destinationThreadId, text)
   }
 
   async stop(task: DelegationTask): Promise<void> {

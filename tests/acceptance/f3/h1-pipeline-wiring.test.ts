@@ -35,6 +35,10 @@ describe('H1 · the hook pipeline is the only way in', () => {
     const ingesting = files
       .filter(([file, text]) => file !== 'electron/main/services/http-audit/store.ts' && /\.ingest\s*\(/.test(text) && /http-audit\/store|HttpAuditLog/.test(text))
       .map(([file]) => file)
-    expect(ingesting.sort()).toEqual(['electron/main/services/agent-hooks/hook-pipeline.ts', 'electron/main/services/http-audit/codex-rollout.ts'])
+    expect(ingesting.sort()).toEqual([
+      'electron/main/services/agent-hooks/hook-pipeline.ts',
+      'electron/main/services/conversation/thread-http-audit.ts',
+      'electron/main/services/http-audit/codex-rollout.ts'
+    ])
   }, LIMIT)
 })

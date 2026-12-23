@@ -26,12 +26,12 @@ test('sidebar sessions and full-page settings preserve terminal DOM', async () =
       const appMenu = page.getByRole('button', { name: 'Application menu' })
       await expect.poll(async () => await menubar.isVisible() || await appMenu.isVisible()).toBe(true)
       if (await menubar.isVisible()) {
-        for (const name of ['File', 'Edit', 'View', 'Tools', 'Help']) await expect(menubar.getByRole('button', { name, exact: true })).toBeVisible()
-        await menubar.getByRole('button', { name: 'File', exact: true }).click()
+        for (const name of ['OXESpace', 'Workspace', 'View', 'Window']) await expect(menubar.getByRole('button', { name, exact: true })).toBeVisible()
+        await menubar.getByRole('button', { name: 'OXESpace', exact: true }).click()
       } else {
         await appMenu.click()
-        for (const name of ['File', 'Edit', 'View', 'Tools', 'Help']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
-        await page.getByRole('menuitem', { name: 'File', exact: true }).hover()
+        for (const name of ['OXESpace', 'Workspace', 'View', 'Window']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()
+        await page.getByRole('menuitem', { name: 'OXESpace', exact: true }).hover()
       }
       await expect(page.getByRole('menuitem', { name: /^Settings/ })).toBeVisible()
       await page.keyboard.press('Escape')
@@ -92,21 +92,23 @@ test('sidebar sessions and full-page settings preserve terminal DOM', async () =
     await nav.getByRole('button', { name: /^Appearance / }).click()
     await expect(nav.getByRole('button', { name: /^Appearance / })).toHaveAttribute('aria-current', 'page')
     await page.setViewportSize({ width: 850, height: 650 })
-    await expect(page.getByRole('group', { name: 'Settings category' })).toBeVisible()
+    const categoryPicker = page.getByRole('combobox', { name: 'Settings category', exact: true })
+    await expect(categoryPicker).toBeVisible()
     // The workspace's Projects and General are in its own scope.
     await page.getByRole('radiogroup', { name: 'Settings scope' }).getByRole('radio').last().click()
-    await page.getByRole('group', { name: 'Settings category' }).getByRole('button', { name: 'Projects', exact: true }).click()
-    await page.getByRole('group', { name: 'Settings category' }).getByRole('button', { name: 'General', exact: true }).click()
+    await categoryPicker.selectOption({ label: 'Projects' })
+    await expect(categoryPicker.locator('option:checked')).toHaveText('Projects')
+    await categoryPicker.selectOption({ label: 'General' })
     await expect(page.getByRole('radiogroup', { name: 'Default shell profile' })).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('settings-compact.png') })
     await page.setViewportSize({ width: 1920, height: 1080 })
-    // BRD-23 (OXE-100): back to the App scope; the nav lists sections, and Diagnostics is a page of Data & diagnostics.
+    // v1.7: back to the App scope; the nav lists 8 sections, and Diagnostics is a page of Data & System.
     await page.getByRole('radiogroup', { name: 'Settings scope' }).getByRole('radio', { name: 'App', exact: true }).click()
-    for (const category of ['Terminal', 'Notifications', 'About', 'Data & diagnostics']) {
+    for (const category of ['Terminal & Shortcuts', 'General', 'Data & System']) {
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
       await expect(page.locator('.settings-center-main')).toBeVisible()
     }
-    await page.getByRole('radiogroup', { name: 'Pages in this section' }).getByRole('radio', { name: 'Diagnostics', exact: true }).click()
+    await page.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'Diagnostics', exact: true }).click()
     await page.screenshot({ path: test.info().outputPath('settings-diagnostics.png') })
     await expect(page.getByRole('heading', { name: 'Diagnostics', exact: true })).toBeVisible()
     await page.emulateMedia({ reducedMotion: 'reduce' })

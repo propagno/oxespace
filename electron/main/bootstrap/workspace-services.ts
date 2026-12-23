@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import log from 'electron-log/main.js'
 import { join } from 'node:path'
 import { registerAppInfoIpc } from '../ipc/app-info.ipc'
+import { backgroundBroadcast } from '../services/background-broadcast'
 import { registerBackgroundIpc } from '../ipc/background.ipc'
 import { registerClipboardTextIpc } from '../ipc/clipboard.ipc'
 import { registerCopilotIpc } from '../ipc/copilot.ipc'
@@ -21,6 +22,7 @@ import { SkillService } from '../services/skill.service'
 import { WorkspaceService } from '../services/workspace.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
+import { onceBeforeQuit } from '../before-quit'
 
 export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   const {
@@ -49,39 +51,37 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     { registerGitIpc }, { registerSearchIpc }, { registerGitHubIpc }, { registerIntegrationIpc }, { registerRemoteIpc },
     { GitHubService }, { GitService }, { registerPullRequestIpc }, { paneConversationsFor }, { registerPaneConversationIpc },
     { createInternalMcpHandle }, { registerMcpInternalIpc }, { registerMcpToolsIpc }, { registerDataExportIpc }, { startSchedules },
-    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }
+    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }, { ProviderAccountsService }, { registerOxeAgentsIpc }
   ] = await Promise.all([
     import('../ipc/git.ipc'), import('../ipc/search.ipc'), import('../ipc/github.ipc'), import('../ipc/integration.ipc'), import('../ipc/remote.ipc'),
     import('../services/github.service'), import('../services/git.service'), import('../ipc/pull-request.ipc'), import('../services/remote/pane-conversation'), import('../ipc/pane-conversation.ipc'),
     import('../mcp-internal/bootstrap'), import('../ipc/mcp-internal.ipc'), import('../ipc/mcp-tools.ipc'), import('../ipc/data-export.ipc'), import('../services/schedules'),
     import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
-    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts')
+    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts'),
+    import('../services/conversation/provider-accounts.service'), import('../ipc/oxe-agents.ipc')
   ])
 
   const gitService = registerGitIpc()
   registerSearchIpc()
   // Agents search with their own instance: a new search cancels the previous one of the same service.
   const agentSearch = new SearchService()
-  const gitHubService = registerGitHubIpc(db)
+  const gitHubService = registerGitHubIpc(db, undefined, rootPath => gitService.invalidateStatus(rootPath))
   const pullRequestProvider = registerPullRequestIpc()
   gitHubService.configureWorktreeLifecycle({ stopTerminalsWithin: (dir) => terminalManager.stopWithin(dir) })
   registerIntegrationIpc(db)
 
   const backgroundListeners = new Set<() => void>()
-  const backgroundManager = new BackgroundManager(db, {
-    emitOutput: (event) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IPC_CHANNELS.background.onOutput, event)
-      }
-      for (const listener of backgroundListeners) listener()
-    },
-    emitUpdate: (event) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send(IPC_CHANNELS.background.onUpdate, event)
-      }
-      for (const listener of backgroundListeners) listener()
+  const broadcastJob = (channel: string, payload: unknown): void => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (window.isDestroyed() || window.webContents.isDestroyed()) continue
+      window.webContents.send(channel, payload)
     }
-  })
+    for (const listener of backgroundListeners) listener()
+  }
+  const backgroundManager = new BackgroundManager(db, backgroundBroadcast(
+    payload => broadcastJob(IPC_CHANNELS.background.onOutput, payload),
+    event => broadcastJob(IPC_CHANNELS.background.onUpdate, event)
+  ))
   registerBackgroundIpc(backgroundManager)
   registerSessionIpc(db)
 
@@ -99,6 +99,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     removeWorktree: (input: import('../../../shared/types/github').GitHubRemoveWorktreeInput) => gitHubService.removeWorktree(input)
   }
   const sharedAgentActivity: { current?: AgentActivity } = {}
+  const providerAccounts = new ProviderAccountsService(db)
+  const oxeAgentsService = registerOxeAgentsIpc()
   const threadManager = registerThreadIpc(db, {
     observed: thread => delegatedThreadObserver.current?.(thread),
     bridge: join(app.getPath('userData'), 'bin', 'oxespace-mcp.cjs'),
@@ -107,7 +109,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       const { waitForInternalMcp } = await import('../mcp-internal/ready')
       const meta = await waitForInternalMcp(() => db.prepare('SELECT port, token FROM internal_mcp_meta LIMIT 1').get() as { port: number; token: string } | undefined)
       if (!meta) throw Error('Internal MCP is still starting. Retry shortly.')
-      const execution = executions.register({ owner: { kind: 'thread', id: thread.id }, workspaceId: thread.workspaceId, cwd: thread.rootPath })
+      const execution = executions.register({ owner: { kind: 'thread', id: thread.id }, workspaceId: thread.workspaceId, cwd: thread.rootPath,
+        access: thread.mode === 'ask' || thread.mode === 'plan' ? 'read-only' : thread.access })
       return { ...execution, OXESPACE_MCP_PORT: String(meta.port), OXESPACE_MCP_TOKEN: meta.token, OXESPACE_WORKSPACE_ID: thread.workspaceId }
     },
     end: (threadId, executionId) => {
@@ -132,7 +135,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     readScreen: paneId => agentState.readScreen(paneId),
     agentOf: paneId => agentState.agentOf(paneId),
     agentState: paneId => agentState.get(paneId)
-  })
+  }, providerAccounts)
 
   // A18 (P7) · the task's Terminal tab reads every running pane: its launch folder, its agent's reported cwd and its
   // shell's OSC cwd (F4-P6); `agent` = the pane runs an agent CLI.
@@ -140,11 +143,15 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   void threadManager.manager.then(manager => {
     androidDisconnect.notify = e => { for (const k of e.sessionKeys) void manager.steer(k.replace(/^thread:/, ''), `Android device ${e.name} (${e.serial}) disconnected from adb.`).catch(() => {}) }
     manager.configureHostsProxy(hostsProxy)
+    void Promise.all([import('../services/http-audit/store'), import('../services/conversation/thread-http-audit')]).then(([{ HttpAuditLog }, { attachThreadHttpAudit }]) => {
+      const stopThreadHttpAudit = attachThreadHttpAudit(manager, new HttpAuditLog(db))
+      onceBeforeQuit(stopThreadHttpAudit)
+    }).catch(error => log.warn('Thread HTTP audit unavailable', error))
     manager.configurePanes(() => {
       const sources: import('../../../shared/types/thread-places').ThreadPaneSource[] = []
       for (const row of paneRows.all() as { id: string; workspace_id: string; display_name: string | null; agent_name: string | null }[]) {
         if (!terminalManager.hasSession(row.id)) continue
-        const launchDir = terminalManager.status(row.id).launchDirectory
+        const launchDir = terminalManager.launchDirectoryOf(row.id)
         if (!launchDir) continue
         const paneState = agentState.get(row.id)
         sources.push({
@@ -186,7 +193,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       }
     }
   })
-  app.once('before-quit', disposePaneConversationIpc)
+  onceBeforeQuit(disposePaneConversationIpc)
 
   // Schedules & Automations: cron/time + CI/PR/CLI events with mandatory isolated worktrees & unified Review Queue.
   const schedulesRuntime = startSchedules(db, {
@@ -208,7 +215,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       listReviewRequestedPrs: (rootPath) => gitHubService.listPullRequests({ workspaceId: '', rootPath, state: 'open' })
     }
   })
-  app.once('before-quit', () => schedulesRuntime.stop())
+  onceBeforeQuit(() => schedulesRuntime.stop())
 
   remotePairing.start = registerRemoteIpc(db, {
     threads: threadManager.manager,
@@ -231,10 +238,10 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
       text: englishText
     }
   }).startPairing
-  app.once('before-quit', registerAppInfoIpc(db))
+  onceBeforeQuit(registerAppInfoIpc(db))
 
   registerCopilotIpc()
-  const creditsService = registerAgentCreditsIpc()
+  const creditsService = registerAgentCreditsIpc((provider, accountId) => providerAccounts.resolveConfigDir(provider, accountId))
   const contextUsageService = registerContextUsageIpc(undefined, (paneId, provider) => {
     const own = paneAgentSessions.current(paneId)
     return own && own.agent === provider ? own.sessionId : null
@@ -295,6 +302,16 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     agentProfileId => delegationAgents.list().find(profile => profile.agentProfileId === agentProfileId) ?? {},
     async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
   )
+  // Front C · Channels: members work in their own conversations through the same manager, inheriting personal OxeAgents when linked.
+  ;(await import('../ipc/channel.ipc')).registerChannelIpc(db, threadManager.manager, {
+    resolveAgent: (slugOrId: string) => {
+      const needle = slugOrId.trim().toLowerCase()
+      const found = oxeAgentsService.list().find(a => a.slug.toLowerCase() === needle || a.id === slugOrId)
+      if (!found) return null
+      const provider = found.provider === 'claude' || found.provider === 'codex' || found.provider === 'antigravity' ? found.provider : 'claude'
+      return { id: found.id, slug: found.slug, name: found.name, role: found.role, provider, model: found.model, face: found.face }
+    }
+  })
 
   return {
     createInternalMcpHandle,
@@ -315,6 +332,8 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     sharedAgentActivity,
     skillService,
     mcpManager,
+    providerAccounts,
+    oxeAgentsService,
     creditsService,
     contextUsageService,
     oxeService,

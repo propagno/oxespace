@@ -7,7 +7,7 @@ import type {
 } from '../../../../shared/types/diagnostics'
 import { killProcessTree } from '../../utils/process-tree'
 import type { ManagedAgentProcessRecord, ManagedAgentProcessRegistry } from './agent-process-registry'
-import { walkDescendants, type OsProcessSampler } from './agent-processes'
+import type { OsProcessSample, OsProcessSampler } from './agent-processes'
 
 /**
  * Optional OS-specific containment seam (Windows Job Object `KILL_ON_JOB_CLOSE` / EcoQoS or Linux cgroups v2).
@@ -62,6 +62,7 @@ export interface AgentProcessControllerDeps {
  * External processes on the machine are strictly refused for every control operation.
  */
 export class AgentProcessController {
+  private readonly stopping = new WeakMap<ManagedAgentProcessRecord, Promise<AgentProcessActionResult>>()
   private readonly setOsPriority: (pid: number, priority: number) => void
   private readonly killTreeFn: (pid: number) => Promise<void>
   private readonly governance: ProcessGovernanceBackend
@@ -76,11 +77,21 @@ export class AgentProcessController {
     this.parentPid = deps.parentPid ?? process.ppid
   }
 
-  private isSafeTargetPid(pid: number): boolean {
-    if (!Number.isInteger(pid) || pid <= 1) return false
-    if (pid === this.selfPid || pid === this.parentPid) return false
-    if (process.platform === 'win32' && pid === 4) return false
-    return true
+  /**
+   * Builds the target filter for one sampled tree. OXESpace's own process and its parent are always refused when the
+   * sample is the live process table, which lists this process under its real parent. A sample that does not show this
+   * process under its real parent (an empty or failed sample is treated as live) describes other processes, so a PID in
+   * it that happens to equal ours is not this process and is governed like any other managed descendant.
+   */
+  private safeTargetFilter(samples: readonly OsProcessSample[]): (pid: number) => boolean {
+    const describesThisProcess =
+      samples.length === 0 || samples.some(sample => sample.pid === this.selfPid && sample.ppid === this.parentPid)
+    return (pid: number): boolean => {
+      if (!Number.isInteger(pid) || pid <= 1) return false
+      if (describesThisProcess && (pid === this.selfPid || pid === this.parentPid)) return false
+      if (process.platform === 'win32' && pid === 4) return false
+      return true
+    }
   }
 
   async setPriority(rootPid: number, priority: AgentProcessPriority): Promise<AgentProcessPriorityResult> {
@@ -99,8 +110,11 @@ export class AgentProcessController {
     }
 
     const samples = await this.deps.sampler().catch(() => [])
-    const descendants = walkDescendants(samples, pid)
-    const targets = [pid, ...descendants].filter(candidate => this.isSafeTargetPid(candidate))
+    const descendants = (await import('./agent-processes')).walkDescendants(samples, pid)
+    const targets = [pid, ...descendants].filter(this.safeTargetFilter(samples))
+    if (this.deps.registry.get(pid) !== entry || !targets.includes(pid)) {
+      return { ok: false, rootPid: pid, priority, appliedPids: [], failedPids: [], jobGoverned: false, error: 'Agent process changed during sampling' }
+    }
     const osValue = priorityToOsValue(priority)
 
     const appliedPids: number[] = []
@@ -125,7 +139,7 @@ export class AgentProcessController {
     }
 
     const ok = appliedPids.length > 0 || jobGoverned
-    if (ok) {
+    if (ok && this.deps.registry.get(pid) === entry) {
       this.deps.registry.setPriorityState(pid, priority, jobGoverned)
     }
 
@@ -172,10 +186,14 @@ export class AgentProcessController {
           ? await this.deps.hibernateManaged(entry)
           : false
       if (!handled) {
+        const current = this.deps.registry.get(pid)
+        if (current !== entry || current.state === 'active' || current.isHeld?.() || this.stopping.has(entry)) {
+          return { ok: false, rootPid: pid, error: 'Agent process is no longer available for hibernation' }
+        }
         if (entry.stop) await entry.stop()
         else await this.killTreeFn(pid)
       }
-      this.deps.registry.unregister(pid)
+      if (this.deps.registry.get(pid) === entry) this.deps.registry.unregister(pid)
       return { ok: true, rootPid: pid }
     } catch (error) {
       return {
@@ -197,17 +215,29 @@ export class AgentProcessController {
       }
     }
 
+    const pending = this.stopping.get(entry)
+    if (pending) return pending
+    const task = this.stopManaged(entry).finally(() => this.stopping.delete(entry))
+    this.stopping.set(entry, task)
+    return task
+  }
+
+  private async stopManaged(entry: ManagedAgentProcessRecord): Promise<AgentProcessActionResult> {
+    const pid = entry.rootPid
+    const changed = { ok: false, rootPid: pid, error: 'Agent process changed during termination' }
     const samples = await this.deps.sampler().catch(() => [])
-    const descendants = walkDescendants(samples, pid)
-    const terminatedPids = [pid, ...descendants].filter(candidate => this.isSafeTargetPid(candidate))
+    const descendants = (await import('./agent-processes')).walkDescendants(samples, pid)
+    const terminatedPids = [pid, ...descendants].filter(this.safeTargetFilter(samples))
 
     try {
+      if (this.deps.registry.get(pid) !== entry || !terminatedPids.includes(pid)) return changed
       await this.governance.closeGovernance?.(pid).catch(() => false)
-      if (entry.stop) {
-        await entry.stop().catch(() => undefined)
-      }
-      await this.killTreeFn(pid)
-      this.deps.registry.unregister(pid)
+      if (this.deps.registry.get(pid) !== entry) return changed
+      if (entry.stop) await entry.stop().catch(() => undefined)
+      // A successful transport close can remove its own record. Never signal
+      // that PID a second time once ownership is gone.
+      if (this.deps.registry.get(pid) === entry) await this.killTreeFn(pid)
+      if (this.deps.registry.get(pid) === entry) this.deps.registry.unregister(pid)
       return {
         ok: true,
         rootPid: pid,

@@ -7,10 +7,10 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-xl);
   background: var(--surface-overlay);
-  box-shadow: var(--elevation-3);
+  box-shadow: var(--elevation-4);
   transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
 }
 
@@ -18,22 +18,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--ov-1);
+  padding: var(--space-3-5, 14px) var(--space-5);
+  border-bottom: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent);
   flex: 0 0 auto;
 }
 
 .mcp-panel-title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--tx-secondary);
 }
 
 .mcp-panel-title strong { color: var(--tx-primary); font-size: var(--fs-md); font-weight: var(--weight-semibold); }
 
 .mcp-panel-scope {
-  padding: 2px 10px;
+  padding: var(--space-0-5) 10px;
   border-radius: var(--radius-full);
   background: var(--ov-1);
   color: var(--tx-secondary);
@@ -41,48 +41,67 @@
   font-weight: var(--weight-semibold);
 }
 
-.mcp-panel-actions { display: inline-flex; align-items: center; gap: 4px; }
+.mcp-panel-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
 
 .mcp-panel-sync-note {
-  margin: 10px 16px 0;
-  padding: 8px 12px;
-  background: var(--intent-info-bg);
-  border: 1px solid var(--intent-info-border);
+  margin: var(--space-2) var(--space-5) 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+  border: 1px solid var(--bd-subtle);
+  border-left: 3px solid var(--intent-info-solid);
   border-radius: var(--radius-md);
-  color: var(--intent-info-fg);
+  color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   line-height: 1.5;
 }
 
+.mcp-panel-conversation .mcp-panel-sync-note {
+  margin: 0 0 var(--space-2);
+}
+
 .mcp-panel-sync-note code {
-  background: var(--ov-2);
+  background: var(--surface-sunken);
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-xs);
   padding: 1px 5px;
   font-size: var(--fs-2xs);
+  color: var(--tx-primary);
+}
+
+.mcp-panel-add-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-2-5, 10px) var(--space-5) var(--space-2);
+  flex: 0 0 auto;
 }
 
 .mcp-panel-add {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  margin: 10px 14px 6px;
-  padding: 10px;
+  gap: var(--space-1-5);
+  min-height: var(--control-lg);
+  padding: var(--space-1-5) var(--space-3);
   border: 1px dashed var(--bd-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-semibold);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
   cursor: pointer;
-  transition: background var(--transition-base), border-color var(--transition-base), color var(--transition-base);
-  flex: 0 0 auto;
+  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .mcp-panel-add:hover {
   background: var(--fill-hover);
-  border-color: var(--bd-focus);
+  border-color: var(--bd-strong);
   color: var(--tx-primary);
+}
+
+.mcp-panel-add:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .mcp-panel-list {
@@ -90,10 +109,10 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 14px 14px;
+  padding: var(--space-1-5) 14px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .mcp-server-row {
@@ -196,7 +215,7 @@
 }
 
 .mcp-builtin-tools-title {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1-5);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-bold);
@@ -208,15 +227,15 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .mcp-builtin-tools li {
   display: grid;
   grid-template-columns: minmax(0, 0.45fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-3);
   align-items: baseline;
-  padding: 4px 0;
+  padding: var(--space-1) 0;
   border-bottom: 1px dashed var(--ov-1);
 }
 .mcp-builtin-tools li:last-child { border-bottom: 0; }
@@ -249,7 +268,7 @@
   color: inherit;
 }
 
-.mcp-server-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mcp-server-body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 
 .mcp-server-body strong {
   color: var(--tx-primary);
@@ -262,13 +281,13 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
 }
 
 .mcp-server-tag {
-  padding: 2px 8px;
+  padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-full);
   background: var(--ov-1);
   color: var(--tx-secondary);
@@ -286,11 +305,11 @@
 .mcp-tab-alert {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   background: var(--intent-danger-bg);
   color: var(--intent-danger-fg);
 }
-.mcp-tab-alert { margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-full); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
+.mcp-tab-alert { margin-left: var(--space-1-5); padding: 1px var(--space-1-5); border-radius: var(--radius-full); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
 
 /* Whether the agent connected: the one state that decides if the tools work. */
 .mcp-agent-state.is-connected { background: var(--intent-success-bg); color: var(--intent-success-fg); }
@@ -308,7 +327,7 @@
 .mcp-server-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   padding: 10px 14px;
   border-left: 1px solid var(--ov-1);
 }
@@ -320,7 +339,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
+  padding: var(--space-3) 14px;
   max-height: min(440px, calc(100vh - 300px));
   min-height: 0;
   overflow-y: auto;
@@ -333,8 +352,8 @@
 .mcp-inline-confirm {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--space-2);
+  padding: var(--space-2) 10px;
   border: 1px solid var(--intent-warning-border);
   border-radius: var(--radius-md);
   background: var(--intent-warning-bg);
@@ -367,22 +386,22 @@
 .mcp-server-config code strong {
   color: var(--accent-hover);
   font-weight: var(--weight-semibold);
-  margin-right: 4px;
+  margin-right: var(--space-1);
 }
 
 .mcp-server-tools-header {
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-bold);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 
 .mcp-tool-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
-  margin-bottom: 4px;
+  gap: var(--space-0-5);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-1);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-sm);
   background: var(--ov-1);
@@ -398,7 +417,7 @@
 .mcp-tool-card span { color: var(--tx-muted); font-size: var(--fs-2xs); line-height: var(--leading-snug); }
 
 .mcp-server-no-tools {
-  padding: 8px;
+  padding: var(--space-2);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   font-style: italic;
@@ -406,9 +425,9 @@
 }
 
 .mcp-panel-footer {
-  padding: 10px 16px;
-  border-top: 1px solid var(--bd-subtle);
-  background: var(--ov-1);
+  padding: var(--space-2-5, 10px) var(--space-5);
+  border-top: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent);
+  background: var(--surface-chrome);
   color: var(--tx-muted);
   font-size: var(--fs-2xs);
   line-height: 1.5;
@@ -416,7 +435,7 @@
 }
 
 .mcp-panel-footer code {
-  padding: 1px 6px;
+  padding: 1px var(--space-1-5);
   border-radius: var(--radius-sm);
   background: var(--fill-hover);
   color: var(--tx-secondary);
@@ -429,7 +448,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 6px 14px 14px;
+  margin: var(--space-1-5) 14px 14px;
   padding: 14px;
   max-height: min(520px, calc(100vh - 210px));
   overflow-y: auto;
@@ -444,7 +463,7 @@
 .mcp-create-form label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-bold);
@@ -482,14 +501,14 @@
 .mcp-create-form select:focus,
 .mcp-create-form textarea:focus { border-color: var(--accent-border); }
 
-.mcp-create-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.mcp-create-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 
 /* Onda 6: template picker hint inside the create form */
 .mcp-create-template-hint {
   display: block;
   font-size: var(--fs-2xs);
   color: var(--tx-muted);
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-style: italic;
 }
 
@@ -501,11 +520,11 @@
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-full);
   background: var(--ov-1);
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 
 .mcp-create-mode-tab {
-  padding: 4px 14px;
+  padding: var(--space-1) 14px;
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
@@ -571,13 +590,13 @@
 .mcp-import-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-0-5) var(--space-2); align-items: center; }
 .mcp-import-row code { overflow-wrap: anywhere; font-size: var(--fs-xs); }
 .mcp-import-row small { grid-column: 2; opacity: 0.75; }
-.mcp-import-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.mcp-import-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 
-.mcp-safety { display: grid; gap: 6px; }
-.mcp-safety-box { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); font-size: var(--fs-2xs); }
+.mcp-safety { display: grid; gap: var(--space-1-5); }
+.mcp-safety-box { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) 10px; border-radius: var(--radius-md); font-size: var(--fs-2xs); }
 .mcp-safety-box > svg { flex: none; margin-top: 1px; }
-.mcp-safety-box p, .mcp-safety-box ul { margin: 2px 0 0; }
-.mcp-safety-box ul { padding-left: 16px; }
+.mcp-safety-box p, .mcp-safety-box ul { margin: var(--space-0-5) 0 0; }
+.mcp-safety-box ul { padding-left: var(--space-4); }
 .mcp-safety-box li { overflow-wrap: anywhere; }
 /* The quoted excerpt keeps the box's colour at full strength (a dimmed one fell under 4.5:1); italics set it apart. */
 .mcp-safety-box q { font-style: italic; }
@@ -585,9 +604,9 @@
 .mcp-safety-box.is-danger { border: 1px solid var(--intent-danger-border); background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
 
 /* A quarantine from a changed configuration: what the server runs now, values of variables and headers never shown. */
-.mcp-runs-now { display: grid; gap: 4px; margin-top: 6px; }
-.mcp-runs-now dl { display: grid; gap: 4px; margin: 0; }
-.mcp-runs-now dl > div { display: grid; grid-template-columns: max-content 1fr; gap: 8px; align-items: baseline; }
+.mcp-runs-now { display: grid; gap: var(--space-1); margin-top: var(--space-1-5); }
+.mcp-runs-now dl { display: grid; gap: var(--space-1); margin: 0; }
+.mcp-runs-now dl > div { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2); align-items: baseline; }
 .mcp-runs-now dt { color: inherit; font-weight: var(--weight-semibold); }
-.mcp-runs-now dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; min-width: 0; }
+.mcp-runs-now dd { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; min-width: 0; }
 .mcp-runs-now code { overflow-wrap: anywhere; }

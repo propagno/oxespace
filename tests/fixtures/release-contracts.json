@@ -1,0 +1,1312 @@
+{
+  "adapters": [
+    {
+      "name": "codex",
+      "transport": "codex-app-server-jsonrpc",
+      "supported": [
+        "approvals",
+        "attachments",
+        "elicitation",
+        "modelSelection",
+        "nativeSessions",
+        "permissions",
+        "questions",
+        "queue",
+        "resume",
+        "steering"
+      ]
+    },
+    {
+      "name": "claude",
+      "transport": "claude-print-stream-json",
+      "supported": [
+        "approvals",
+        "attachments",
+        "modelSelection",
+        "nativeSessions",
+        "questions",
+        "resume",
+        "steering",
+        "stopTasks"
+      ]
+    },
+    {
+      "name": "antigravity",
+      "transport": "antigravity-acp-jsonrpc",
+      "supported": [
+        "approvals",
+        "attachments",
+        "modelSelection",
+        "nativeSessions",
+        "permissions",
+        "questions",
+        "queue",
+        "resume",
+        "steering",
+        "stopTasks"
+      ]
+    }
+  ],
+  "events": {
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "2"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "number"
+        },
+        "sequence": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "T"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "eventId",
+        "threadId",
+        "generation",
+        "sequence",
+        "createdAt",
+        "updatedAt",
+        "payload"
+      ]
+    },
+    "continuation-started": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "continuation-started"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "at"
+      ]
+    },
+    "session": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "session"
+          ]
+        },
+        "nativeSessionId": {
+          "type": "string"
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "type": "ThreadMcpServerStatus"
+          }
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "nativeSessionId"
+      ]
+    },
+    "native-signal": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "native-signal"
+          ]
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "at"
+      ]
+    },
+    "context-usage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "context-usage"
+          ]
+        },
+        "report": {
+          "type": "ThreadContextReport"
+        }
+      },
+      "required": [
+        "type",
+        "report"
+      ]
+    },
+    "location": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "location"
+          ]
+        },
+        "cwd": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "cwd"
+      ]
+    },
+    "turn-cost": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "turn-cost"
+          ]
+        },
+        "usd": {
+          "type": "number"
+        },
+        "inputTokens": {
+          "type": "number"
+        },
+        "outputTokens": {
+          "type": "number"
+        },
+        "cacheReadTokens": {
+          "type": "number"
+        },
+        "cacheCreationTokens": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "connection-closed": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "connection-closed"
+          ]
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "at"
+      ]
+    },
+    "turn-accepted": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "turn-accepted"
+          ]
+        },
+        "nativeTurnId": {
+          "type": "string"
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "nativeTurnId",
+        "at"
+      ]
+    },
+    "activity": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "activity"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "connecting",
+            "preparing",
+            "reasoning",
+            "responding"
+          ]
+        },
+        "at": {
+          "type": "number"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "phase",
+        "at"
+      ]
+    },
+    "message": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "message"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "assistant",
+            "user"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "historicalQuestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "options": {
+                "type": "string[] | null"
+              }
+            },
+            "required": [
+              "title",
+              "options"
+            ]
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "Omit<ThreadAttachment, 'path'>"
+          }
+        },
+        "context": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "number"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ]
+          }
+        },
+        "brief": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "execute-plan"
+          ]
+        },
+        "author": {
+          "type": "MessageAuthor"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "role",
+        "text"
+      ]
+    },
+    "delta": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "delta"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "text"
+      ]
+    },
+    "reasoning": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "reasoning"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "completedAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "text",
+        "startedAt"
+      ]
+    },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "tool"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "running",
+            "unknown"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "outputTruncated": {
+          "type": "boolean"
+        },
+        "exitCode": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "completedAt": {
+          "type": "number"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "ThreadFileChange"
+          }
+        },
+        "interrupted": {
+          "type": "boolean"
+        },
+        "interruptedHandled": {
+          "type": "string",
+          "enum": [
+            "continued",
+            "dismissed"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "name",
+        "state",
+        "detail"
+      ]
+    },
+    "subagent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "subagent"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "interrupted",
+            "running",
+            "unknown"
+          ]
+        },
+        "senderThreadId": {
+          "type": "string"
+        },
+        "receiverThreadIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "ThreadSubagent"
+          }
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "completedAt": {
+          "type": "number"
+        },
+        "signalAt": {
+          "type": "number"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "action",
+        "state",
+        "receiverThreadIds",
+        "agents"
+      ]
+    },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "approval"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "title",
+        "detail"
+      ]
+    },
+    "approval-resolved": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "approval-resolved"
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "request"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "request": {
+          "type": "ThreadRequest"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "request"
+      ]
+    },
+    "request-resolved": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "request-resolved"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "ThreadRequest['state']"
+        },
+        "resolution": {
+          "type": "ThreadRequestResolution"
+        },
+        "resolvedAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "state"
+      ]
+    },
+    "queue": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "queue"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "ThreadQueuedInput"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "item"
+      ]
+    },
+    "model-picker": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "model-picker"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "ThreadModel"
+          }
+        },
+        "selectedModel": {
+          "type": "string"
+        },
+        "selectedEffort": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "models"
+      ]
+    },
+    "configuration": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "configuration"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "type": "string"
+        },
+        "access": {
+          "type": "ThreadConfiguration['access']"
+        },
+        "networkAccess": {
+          "type": "boolean"
+        },
+        "approvalPolicy": {
+          "type": "ThreadConfiguration['approvalPolicy']"
+        },
+        "hooksEnabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "ThreadConfiguration['mode']"
+        },
+        "confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "turn-diff": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "turn-diff"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "ThreadFileChange"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "turnId",
+        "files"
+      ]
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "plan"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "explanation": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "inProgress",
+                  "pending"
+                ]
+              }
+            },
+            "required": [
+              "label",
+              "status"
+            ]
+          }
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "steps"
+      ]
+    },
+    "cli-command": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "cli-command"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "command"
+      ]
+    },
+    "completed": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "completed"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": "ThreadFailure['code']"
+        },
+        "failure": {
+          "type": "ThreadFailure"
+        }
+      },
+      "required": [
+        "type",
+        "status"
+      ]
+    },
+    "failure-details": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "failure-details"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "usage": {
+          "type": "ThreadUsage"
+        },
+        "usageUnavailable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
+    },
+    "place-drift": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "place-drift"
+          ]
+        },
+        "placeId": {
+          "type": "string"
+        },
+        "from": {
+          "type": "import('./thread-places').ThreadPlaceHead"
+        },
+        "to": {
+          "type": "import('./thread-places').ThreadPlaceHead"
+        },
+        "by": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "pane"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "title"
+            ]
+          }
+        },
+        "certain": {
+          "type": "false"
+        },
+        "seenAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "placeId",
+        "from",
+        "to",
+        "by",
+        "certain",
+        "seenAt"
+      ]
+    }
+  },
+  "forbidden": [
+    "accounts.sign_in",
+    "android.controls",
+    "app.open_external",
+    "app.open_in",
+    "approvals.admin",
+    "code.resume_bypass",
+    "containers.panel",
+    "delegation.authorize",
+    "diagnostics.agent_processes",
+    "git.repo_hook_approval",
+    "mcp.server_trust",
+    "mcp.tool_rules_admin",
+    "mcp_internal.token",
+    "mcp_internal.tool_groups_admin",
+    "oxequery.secrets",
+    "policy.accept_change",
+    "remote.gateway_admin",
+    "remote_hosts.admin",
+    "schedules.admin",
+    "settings.feature_usage",
+    "settings.hosts_proxy",
+    "thread.access",
+    "thread.approvals",
+    "web_preview.access"
+  ],
+  "schemes": [
+    "atalaia",
+    "catppuccin",
+    "default",
+    "dracula",
+    "flexoki",
+    "gruvbox",
+    "mandacaru",
+    "nord",
+    "obsidian",
+    "solarized",
+    "terracota",
+    "xilogravura",
+    "xingo"
+  ],
+  "tokens": [
+    "--accent",
+    "--accent-border",
+    "--accent-hover",
+    "--accent-soft",
+    "--accent-soft-hover",
+    "--ansi-black",
+    "--ansi-blue",
+    "--ansi-bright-black",
+    "--ansi-bright-blue",
+    "--ansi-bright-cyan",
+    "--ansi-bright-green",
+    "--ansi-bright-magenta",
+    "--ansi-bright-red",
+    "--ansi-bright-white",
+    "--ansi-bright-yellow",
+    "--ansi-cyan",
+    "--ansi-green",
+    "--ansi-magenta",
+    "--ansi-red",
+    "--ansi-white",
+    "--ansi-yellow",
+    "--attn",
+    "--attn-bg",
+    "--attn-border",
+    "--attn-fg",
+    "--avatar-1",
+    "--avatar-2",
+    "--avatar-3",
+    "--avatar-4",
+    "--avatar-5",
+    "--avatar-6",
+    "--bar-lg",
+    "--bar-md",
+    "--bar-sm",
+    "--bd-control",
+    "--bd-default",
+    "--bd-focus",
+    "--bd-strong",
+    "--bd-subtle",
+    "--brand-mark",
+    "--brand-sun",
+    "--control-lg",
+    "--control-md",
+    "--control-sm",
+    "--diff-add-bg",
+    "--diff-add-strong",
+    "--diff-del-bg",
+    "--diff-del-strong",
+    "--duration-base",
+    "--duration-blink",
+    "--duration-fast",
+    "--duration-hold",
+    "--duration-pulse",
+    "--duration-shimmer",
+    "--duration-slow",
+    "--duration-spin",
+    "--ease-drawer",
+    "--ease-emphasized",
+    "--ease-in-out",
+    "--ease-linear",
+    "--ease-out",
+    "--ease-standard",
+    "--elevation-1",
+    "--elevation-2",
+    "--elevation-3",
+    "--elevation-4",
+    "--fill-hover",
+    "--fill-pressed",
+    "--fill-selected",
+    "--fill-selected-strong",
+    "--focus-ring",
+    "--font-display",
+    "--font-mono",
+    "--font-ui",
+    "--fs-2xs",
+    "--fs-display",
+    "--fs-lg",
+    "--fs-md",
+    "--fs-sm",
+    "--fs-xl",
+    "--fs-xs",
+    "--intent-danger-bg",
+    "--intent-danger-bg-hover",
+    "--intent-danger-border",
+    "--intent-danger-fg",
+    "--intent-danger-solid",
+    "--intent-danger-solid-hover",
+    "--intent-info-bg",
+    "--intent-info-bg-hover",
+    "--intent-info-border",
+    "--intent-info-fg",
+    "--intent-info-solid",
+    "--intent-success-bg",
+    "--intent-success-border",
+    "--intent-success-fg",
+    "--intent-success-solid",
+    "--intent-warning-bg",
+    "--intent-warning-bg-hover",
+    "--intent-warning-border",
+    "--intent-warning-fg",
+    "--intent-warning-solid",
+    "--k-box",
+    "--k-db",
+    "--k-net",
+    "--layer-dropdown",
+    "--layer-modal",
+    "--layer-overlay",
+    "--layer-raised",
+    "--layer-sticky",
+    "--layer-toast",
+    "--layer-tooltip",
+    "--leading-normal",
+    "--leading-snug",
+    "--leading-tight",
+    "--logo-mark",
+    "--logo-tile",
+    "--measure-chat",
+    "--measure-prose",
+    "--motion-shift",
+    "--provider-antigravity",
+    "--provider-claude",
+    "--provider-codex",
+    "--provider-copilot",
+    "--provider-cursor",
+    "--provider-custom",
+    "--provider-grok",
+    "--radius-full",
+    "--radius-lg",
+    "--radius-md",
+    "--radius-sm",
+    "--radius-xl",
+    "--row-1",
+    "--row-2",
+    "--scrim",
+    "--space-0",
+    "--space-0-5",
+    "--space-1",
+    "--space-1-5",
+    "--space-10",
+    "--space-12",
+    "--space-2",
+    "--space-2-5",
+    "--space-3",
+    "--space-4",
+    "--space-5",
+    "--space-6",
+    "--space-8",
+    "--statusbar-height",
+    "--stretch-display",
+    "--stretch-title",
+    "--surface-base",
+    "--surface-canvas",
+    "--surface-chrome",
+    "--surface-inverse",
+    "--surface-overlay",
+    "--surface-raised",
+    "--surface-sunken",
+    "--syn-cm",
+    "--syn-fn",
+    "--syn-key",
+    "--syn-kw",
+    "--syn-num",
+    "--syn-pun",
+    "--syn-str",
+    "--syn-type",
+    "--syn-var",
+    "--syn-var-bg",
+    "--target-min",
+    "--term-bg",
+    "--term-fg",
+    "--term-line",
+    "--tx-accent",
+    "--tx-disabled",
+    "--tx-link",
+    "--tx-muted",
+    "--tx-on-accent",
+    "--tx-on-identity",
+    "--tx-on-solid",
+    "--tx-primary",
+    "--tx-secondary",
+    "--weight-bold",
+    "--weight-medium",
+    "--weight-regular",
+    "--weight-semibold",
+    "--ws-1",
+    "--ws-1-fg",
+    "--ws-2",
+    "--ws-2-fg",
+    "--ws-3",
+    "--ws-3-fg",
+    "--ws-4",
+    "--ws-4-fg",
+    "--ws-5",
+    "--ws-5-fg",
+    "--ws-6",
+    "--ws-6-fg",
+    "--ws-7",
+    "--ws-7-fg",
+    "--ws-8",
+    "--ws-8-fg"
+  ],
+  "tools": [
+    {"name":"oxespace_agents","workspace":false,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list","read","explain","wait","bus_inbox","bus_wait"]},"workspaceId":{"type":"string","maxLength":200},"paneId":{"type":"string","maxLength":200},"mode":{"type":"string","enum":["auto","screen","tail"]},"maxChars":{"type":"integer","minimum":500,"maximum":20000},"until":{"type":"array","items":{"type":"string","enum":["working","blocked","done","idle","unknown"]},"maxItems":5},"timeoutMs":{"type":"integer","minimum":100,"maximum":100000},"topic":{"type":"string","maxLength":120},"correlationId":{"type":"string","maxLength":120},"includeAcked":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":100},"replyToId":{"type":"string","maxLength":120}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_agents_change","workspace":false,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["start","transfer_attachments","prompt","interrupt","bus_send","bus_ack","close_pane"]},"agent":{"type":"string","maxLength":64},"model":{"type":"string","maxLength":100},"name":{"type":"string","maxLength":60},"worktree":{"type":"string","maxLength":500},"gitRef":{"type":"string","maxLength":200},"paneId":{"type":"string","maxLength":200},"workspaceId":{"type":"string","maxLength":200},"files":{"type":"array","items":{"type":"string","maxLength":500},"minItems":1,"maxItems":25},"targetDir":{"type":"string","maxLength":200},"text":{"type":"string","minLength":1,"maxLength":20000},"wait":{"type":"boolean"},"timeoutMs":{"type":"integer","minimum":1000,"maximum":100000},"toPaneId":{"type":"string","maxLength":200},"topic":{"type":"string","minLength":1,"maxLength":120},"payload":{},"attachments":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":25},"correlationId":{"type":"string","maxLength":120},"replyToId":{"type":"string","maxLength":120},"ttlMs":{"type":"integer","minimum":1000,"maximum":86400000},"messageId":{"type":"string","minLength":1,"maxLength":120}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_android_apk_install","workspace":true,"annotations":null,"limit":null,"groups":["android"],"schema":{"type":"object","properties":{"serial":{"type":"string"},"apkPath":{"type":"string"}},"required":["serial","apkPath"],"additionalProperties":false}},
+    {"name":"oxespace_android_app_launch","workspace":false,"annotations":null,"limit":null,"groups":["android"],"schema":{"type":"object","properties":{"serial":{"type":"string"},"packageName":{"type":"string"}},"required":["serial","packageName"],"additionalProperties":false}},
+    {"name":"oxespace_android_avd_start","workspace":false,"annotations":null,"limit":null,"groups":["android"],"schema":{"type":"object","properties":{"avdName":{"type":"string"}},"required":["avdName"],"additionalProperties":false}},
+    {"name":"oxespace_android_logcat_tail","workspace":false,"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"limit":null,"groups":["android"],"schema":{"type":"object","properties":{"serial":{"type":"string"},"maxLines":{"type":"number"},"packageName":{"type":"string"},"tag":{"type":"string"}},"required":["serial"],"additionalProperties":false}},
+    {"name":"oxespace_capabilities","workspace":true,"annotations":null,"limit":null,"groups":["core"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_capture_web_preview","workspace":true,"annotations":null,"limit":null,"groups":["preview"],"schema":{"type":"object","properties":{"fileName":{"type":"string"},"element":{"type":"string"}},"additionalProperties":false}},
+    {"name":"oxespace_channel_work","workspace":true,"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},"limit":null,"groups":["channel"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["history","assign","transfer","reply","result","cancel","members"]},"before":{"type":"integer","minimum":1},"member":{"type":"string","maxLength":40},"text":{"type":"string","minLength":1,"maxLength":16000},"taskId":{"type":"string","maxLength":100},"op":{"type":"string","enum":["add","remove"]},"label":{"type":"string","maxLength":40},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"model":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_channels","workspace":true,"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list","read"]},"scope":{"type":"string","enum":["workspace","all"]},"channelId":{"type":"string","maxLength":100},"after":{"type":"integer","minimum":0}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_channels_change","workspace":true,"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["post","create","update","archive","delete","add_member","remove_member","set_lead","pause_chain"]},"channelId":{"type":"string","maxLength":100},"key":{"type":"string","pattern":"^[A-Za-z0-9_-]{8,100}$"},"text":{"type":"string","minLength":1,"maxLength":16000},"name":{"type":"string","minLength":1,"maxLength":60},"purpose":{"type":"string","maxLength":500},"scope":{"type":"string","enum":["workspace","personal"]},"accessMode":{"type":"string","enum":["read-only","ask","full"]},"label":{"type":"string","maxLength":40},"agentSlug":{"type":"string","maxLength":100},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"model":{"type":"string","maxLength":200},"memberId":{"type":["string","null"],"maxLength":100},"members":{"type":"array","maxItems":8,"items":{"type":"object","properties":{"agentSlug":{"type":"string","maxLength":100},"label":{"type":"string","maxLength":40},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"model":{"type":"string","maxLength":200},"accessMode":{"type":"string","enum":["read-only","ask","full"]}},"additionalProperties":false}}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_container_action","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"container":{"type":"string","minLength":1,"maxLength":200},"action":{"type":"string","enum":["start","stop","restart"]}},"required":["container","action"],"additionalProperties":false}},
+    {"name":"oxespace_container_logs","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"container":{"type":"string","minLength":1,"maxLength":200},"tail":{"type":"integer","minimum":1,"maximum":200}},"required":["container"],"additionalProperties":false}},
+    {"name":"oxespace_containers_list","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_create_worktree","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"path":{"type":"string"},"branch":{"type":"string"},"createBranch":{"type":"boolean"},"baseRef":{"type":"string"},"fetchBase":{"type":"boolean"}},"required":["path","branch"],"additionalProperties":false}},
+    {"name":"oxespace_db_activity","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":200}},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_db_connections","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_db_describe","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"schema":{"type":"string","maxLength":255},"table":{"type":"string","maxLength":255},"database":{"type":"string","maxLength":255},"collection":{"type":"string","maxLength":255}},"required":["connection"],"additionalProperties":false}},
+    {"name":"oxespace_db_execute","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"sql":{"type":"string","minLength":1,"maxLength":100000}},"required":["connection","sql"],"additionalProperties":false}},
+    {"name":"oxespace_db_explain","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"sql":{"type":"string","minLength":1,"maxLength":100000}},"required":["connection","sql"],"additionalProperties":false}},
+    {"name":"oxespace_db_query","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"sql":{"type":"string","minLength":1,"maxLength":100000},"maxRows":{"type":"integer","minimum":1,"maximum":200}},"required":["connection","sql"],"additionalProperties":false}},
+    {"name":"oxespace_delegate_task","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"key":{"type":"string","minLength":1,"maxLength":16000},"agentProfileId":{"type":"string","minLength":1,"maxLength":16000},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"objective":{"type":"string","minLength":1,"maxLength":16000},"handoff":{"type":"string","minLength":1,"maxLength":16000},"acceptance":{"type":"string","minLength":1,"maxLength":16000},"targetWorkspaceId":{"type":"string","minLength":1,"maxLength":16000},"schemaVersion":{"type":"integer","enum":[2]},"surface":{"type":"string","enum":["thread","terminal"]},"mode":{"type":"string","enum":["analysis","isolated-change"]},"branchIntent":{"type":"object","additionalProperties":false,"required":["strategy"],"properties":{"strategy":{"type":"string","enum":["existing","create","generated"]},"name":{"type":"string","maxLength":240},"baseRef":{"type":"string","maxLength":240},"remote":{"type":"string","maxLength":120},"fetchBase":{"type":"boolean"},"reuseExistingWorktree":{"type":"boolean"},"reference":{"type":"string","maxLength":120},"workLabel":{"type":"string","maxLength":240},"template":{"type":"string","maxLength":240}}},"evidenceFiles":{"type":"array","maxItems":8,"items":{"type":"string","maxLength":512}},"sourceThreadIds":{"type":"array","maxItems":5,"uniqueItems":true,"items":{"type":"string","pattern":"^[a-fA-F0-9-]{36}$"}},"includeMemory":{"type":"boolean"},"dependsOn":{"type":"array","maxItems":12,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}},"required":["key","objective","handoff","acceptance"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_acknowledge","workspace":true,"annotations":null,"limit":null,"groups":["worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000},"cursor":{"type":"integer","minimum":0}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_checkpoint","workspace":true,"annotations":null,"limit":null,"groups":["worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000},"text":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId","text"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_context","workspace":true,"annotations":null,"limit":null,"groups":["worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_control","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000},"action":{"type":"string","enum":["resume","retry","new-session","cancel","approve"]}},"required":["taskId","action"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_inbox","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"after":{"type":"integer","minimum":0}},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_delegation_message","workspace":true,"annotations":null,"limit":null,"groups":["worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000},"text":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId","text"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_open","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"targetWorkspaceId":{"type":"string","minLength":1,"maxLength":16000},"targetPath":{"type":"string","minLength":1,"maxLength":1024},"agentProfileId":{"type":"string","minLength":1,"maxLength":16000},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"objective":{"type":"string","maxLength":2000},"handoff":{"type":"string","maxLength":16000},"acceptance":{"type":"string","maxLength":2000},"surface":{"type":"string","enum":["thread","terminal"]},"mode":{"type":"string","enum":["analysis","isolated-change"]},"branchIntent":{"type":"object","additionalProperties":false,"required":["strategy"],"properties":{"strategy":{"type":"string","enum":["existing","create","generated"]},"name":{"type":"string","maxLength":240},"baseRef":{"type":"string","maxLength":240},"remote":{"type":"string","maxLength":120},"fetchBase":{"type":"boolean"},"reuseExistingWorktree":{"type":"boolean"},"reference":{"type":"string","maxLength":120},"workLabel":{"type":"string","maxLength":240},"template":{"type":"string","maxLength":240}}},"evidenceFiles":{"type":"array","maxItems":8,"items":{"type":"string","maxLength":512}},"sourceThreadIds":{"type":"array","maxItems":5,"uniqueItems":true,"items":{"type":"string","pattern":"^[a-fA-F0-9-]{36}$"}}},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_delegation_preflight","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"targetWorkspaceId":{"type":"string","minLength":1,"maxLength":16000},"objective":{"type":"string","minLength":1,"maxLength":16000},"branchIntent":{"type":"object","additionalProperties":false,"required":["strategy"],"properties":{"strategy":{"type":"string","enum":["existing","create","generated"]},"name":{"type":"string","maxLength":240},"baseRef":{"type":"string","maxLength":240},"remote":{"type":"string","maxLength":120},"fetchBase":{"type":"boolean"},"reuseExistingWorktree":{"type":"boolean"},"reference":{"type":"string","maxLength":120},"workLabel":{"type":"string","maxLength":240},"template":{"type":"string","maxLength":240}}}},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_delegation_result","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_status","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_delegation_targets","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_delegation_update","workspace":true,"annotations":null,"limit":null,"groups":["worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000},"state":{"enum":["accepted","blocked","review"],"type":"string"},"text":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId","state","text"],"additionalProperties":false}},
+    {"name":"oxespace_device_screenshot","workspace":false,"annotations":null,"limit":null,"groups":["preview"],"schema":{"type":"object","properties":{"serial":{"type":"string"}},"required":["serial"],"additionalProperties":false}},
+    {"name":"oxespace_diagnostics","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_execution_context","workspace":true,"annotations":null,"limit":null,"groups":["worker"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_get_job_output","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"jobId":{"type":"string"},"sinceOffset":{"type":"integer","minimum":0},"delta":{"type":"boolean"}},"required":["jobId"],"additionalProperties":false}},
+    {"name":"oxespace_git","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["status","branch","diff_summary","diff","file_at_ref","checkpoints"]},"base":{"type":"string","maxLength":255},"head":{"type":"string","maxLength":255},"includeUncommitted":{"type":"boolean"},"mode":{"type":"string","enum":["merge-base","direct"]},"maxChars":{"type":"integer","minimum":1000,"maximum":60000},"ref":{"type":"string","maxLength":255},"path":{"type":"string","maxLength":1024}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_git_change","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["stage","stage_all","unstage","commit","create_branch","fetch","pull","create_checkpoint","checkout","push","restore_checkpoint","delete_checkpoint"]},"path":{"type":"string","maxLength":1024},"message":{"type":"string","minLength":1,"maxLength":5000},"name":{"type":"string","maxLength":200},"description":{"type":"string","maxLength":2000},"checkpointId":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_github","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["status","branches","pull_requests","pull_request_status","commits","commit","releases","workflows","runs","run","run_logs"]},"state":{"type":"string","enum":["open","closed","merged","all"]},"oid":{"type":"string","maxLength":64},"runId":{"type":"integer","minimum":1},"failedOnly":{"type":"boolean"}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_github_change","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["create_pull_request","set_auto_merge","create_release","run_workflow","rerun"]},"title":{"type":"string","maxLength":300},"body":{"type":"string","maxLength":5000},"base":{"type":"string","maxLength":200},"head":{"type":"string","maxLength":200},"draft":{"type":"boolean"},"number":{"type":"integer","minimum":1},"enable":{"type":"boolean"},"tagName":{"type":"string","maxLength":200},"notes":{"type":"string","maxLength":5000},"generateNotes":{"type":"boolean"},"prerelease":{"type":"boolean"},"workflowId":{"type":"string","maxLength":200},"ref":{"type":"string","maxLength":200},"fields":{"type":"object","additionalProperties":{"type":"string","maxLength":1000}},"runId":{"type":"integer","minimum":1},"failedOnly":{"type":"boolean"}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_integration","workspace":false,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["groups","handoffs"]},"groupId":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_list_agents","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{},"required":[],"additionalProperties":false}},
+    {"name":"oxespace_list_background_jobs","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"status":{"type":"string","enum":["running","pending","exited","failed","killed"]}},"additionalProperties":false}},
+    {"name":"oxespace_list_panes","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_list_scripts","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_list_workspaces","workspace":false,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_list_worktrees","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{},"additionalProperties":false}},
+    {"name":"oxespace_mcp_servers","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list"]}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_mcp_servers_change","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop"]},"serverId":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_mongo_aggregate","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"database":{"type":"string","maxLength":255},"collection":{"type":"string","maxLength":255},"pipeline":{"type":"string","maxLength":65536},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["connection","database","collection","pipeline"],"additionalProperties":false}},
+    {"name":"oxespace_mongo_find","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"database":{"type":"string","maxLength":255},"collection":{"type":"string","maxLength":255},"filter":{"type":"string","maxLength":16384},"projection":{"type":"string","maxLength":16384},"sort":{"type":"string","maxLength":16384},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["connection","database","collection"],"additionalProperties":false}},
+    {"name":"oxespace_mongo_write","workspace":false,"annotations":null,"limit":null,"groups":["data"],"schema":{"type":"object","properties":{"connection":{"type":"string","minLength":1,"maxLength":200},"database":{"type":"string","maxLength":255},"collection":{"type":"string","maxLength":255},"op":{"type":"string","enum":["insert","replace","delete"]},"document":{"type":"string","maxLength":262144},"expected":{"type":"string","maxLength":262144}},"required":["connection","database","collection","op"],"additionalProperties":false}},
+    {"name":"oxespace_open_web_preview","workspace":true,"annotations":null,"limit":null,"groups":["preview"],"schema":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"],"additionalProperties":false}},
+    {"name":"oxespace_oxeagent_open","workspace":false,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"slug":{"type":"string","minLength":1,"maxLength":80},"name":{"type":"string","minLength":1,"maxLength":160},"role":{"type":"string","maxLength":320},"brief":{"type":"string","maxLength":65536},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"model":{"type":"string","maxLength":200},"accountId":{"type":"string","maxLength":128},"mode":{"type":"string","enum":["agent","plan","ask"]},"defaultWorkspaceId":{"type":"string","maxLength":128},"face":{"type":"object","additionalProperties":false,"properties":{"shape":{"type":"string","enum":["mandacaru","chapeu","caranguejo","mangaba","caju","triangulo","renda","velho-chico","pirambu"]},"color":{"type":"string","maxLength":16},"eyeStyle":{"type":"string","enum":["curious","calm","focused","cheerful"]}}},"notes":{"type":"array","maxItems":200,"items":{"type":"string","maxLength":1000}},"aboutYou":{"type":"string","maxLength":65536},"skills":{"type":"array","maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["name","description","body"],"properties":{"slug":{"type":"string","maxLength":80},"name":{"type":"string","minLength":1,"maxLength":160},"description":{"type":"string","maxLength":600},"body":{"type":"string","maxLength":65536},"enabled":{"type":"boolean"}}}},"createIfMissing":{"type":"boolean"},"open":{"type":"boolean"},"openSettings":{"type":"boolean"},"initialPrompt":{"type":"string","maxLength":16000},"autoSend":{"type":"boolean"}},"additionalProperties":false}},
+    {"name":"oxespace_oxeagents","workspace":false,"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list","get"]},"slug":{"type":"string","minLength":1,"maxLength":128},"idOrSlug":{"type":"string","minLength":1,"maxLength":128}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_preview_interact","workspace":true,"annotations":null,"limit":null,"groups":["preview"],"schema":{"type":"object","properties":{"action":{"enum":["inspect","status","console","network","downloads","tabs","newTab","selectTab","closeTab","click","hover","fill","navigate","wait","scroll","pressKey","uploadFile"]},"expectedUrl":{"type":"string"},"selector":{"type":"string"},"ref":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"text":{"type":"string"},"url":{"type":"string"},"tabId":{"type":"string"},"deltaY":{"type":"number","minimum":-2000,"maximum":2000},"key":{"type":"string","enum":["Escape","Enter","Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Backspace","Space"]},"shift":{"type":"boolean"},"filePath":{"type":"string"}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_project_context","workspace":true,"annotations":null,"limit":null,"groups":["core"],"schema":{"type":"object","properties":{"query":{"type":"string","maxLength":1000}},"additionalProperties":false}},
+    {"name":"oxespace_quality_check","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"baseRef":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"acceptanceCriteria":{"type":"array","items":{"type":"string"}},"maxFindings":{"type":"number"}},"additionalProperties":false}},
+    {"name":"oxespace_remove_worktree","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"path":{"type":"string"},"force":{"type":"boolean"}},"required":["path"],"additionalProperties":false}},
+    {"name":"oxespace_run_script","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"scriptId":{"type":"string"},"paneRootPath":{"type":"string"}},"required":["scriptId"],"additionalProperties":false}},
+    {"name":"oxespace_search","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["text","files"]},"query":{"type":"string","minLength":1,"maxLength":1000},"isRegex":{"type":"boolean"},"caseSensitive":{"type":"boolean"},"globs":{"type":"array","items":{"type":"string","maxLength":200},"maxItems":20},"contextLines":{"type":"integer","minimum":0,"maximum":5},"limit":{"type":"integer","minimum":1,"maximum":5000}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_settings","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["workspace","policy"]}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_skills","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list","get"]},"name":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_skills_change","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["create"]},"name":{"type":"string","maxLength":64},"description":{"type":"string","maxLength":300},"body":{"type":"string","maxLength":5000},"scope":{"type":"string","enum":["workspace","user"]},"agents":{"type":"array","items":{"type":"string","enum":["claude","codex","antigravity"]},"maxItems":3}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_stop_background_job","workspace":true,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"],"additionalProperties":false}},
+    {"name":"oxespace_tasks","workspace":false,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list","ready","executions"]},"taskId":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_tasks_change","workspace":false,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["create","update","reorder","add_dependency","remove_dependency","verify","delete"]},"title":{"type":"string","maxLength":300},"description":{"type":"string","maxLength":10000},"context":{"type":"string","maxLength":10000},"acceptanceCriteria":{"type":"string","maxLength":10000},"verifyCommand":{"type":"string","maxLength":2000},"allowedFiles":{"type":"array","items":{"type":"string","maxLength":1024},"maxItems":200},"column":{"type":"string","enum":["backlog","ready","running","review","done"]},"taskId":{"type":"string","maxLength":200},"orderedIds":{"type":"array","items":{"type":"string","maxLength":200},"maxItems":500},"dependsOnTaskId":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_terminal","workspace":false,"annotations":null,"limit":null,"groups":["code"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["output"]},"paneId":{"type":"string","maxLength":200},"workspaceId":{"type":"string","maxLength":200},"maxChars":{"type":"integer","minimum":500,"maximum":20000}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_thread_create","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"key":{"type":"string","minLength":8,"maxLength":100},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"worktree":{"type":"string","maxLength":500},"gitRef":{"type":"string","maxLength":200}},"required":["key"],"additionalProperties":false}},
+    {"name":"oxespace_thread_read","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"threadId":{"type":"string"},"cursor":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}},"required":["threadId"],"additionalProperties":false}},
+    {"name":"oxespace_thread_send","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","properties":{"threadId":{"type":"string"},"key":{"type":"string","minLength":8,"maxLength":100},"text":{"type":"string","minLength":1,"maxLength":65536}},"required":["threadId","key","text"],"additionalProperties":false}},
+    {"name":"oxespace_threads","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["list","read","usage","native_sessions"]},"limit":{"type":"integer","minimum":1,"maximum":100},"includeArchived":{"type":"boolean"},"scope":{"type":"string","enum":["thread","project"]},"threadId":{"type":"string","maxLength":200},"cursor":{"type":"integer","minimum":0},"days":{"type":"integer","minimum":1,"maximum":365},"provider":{"type":"string","enum":["claude","codex","antigravity"]}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_threads_change","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["send","steer","interrupt","configure","rename","archive"]},"threadId":{"type":"string","maxLength":200},"text":{"type":"string","minLength":1,"maxLength":20000},"model":{"type":"string","maxLength":200},"reasoningEffort":{"type":"string","maxLength":30},"title":{"type":"string","maxLength":120}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_tools_enable","workspace":false,"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"limit":null,"groups":[],"schema":{"type":"object","properties":{"group":{"type":"string","enum":["orchestration","data","docs","preview","android","app","code"]}},"required":["group"],"additionalProperties":false}},
+    {"name":"oxespace_tools_search","workspace":false,"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"limit":null,"groups":[],"schema":{"type":"object","properties":{"query":{"type":"string","maxLength":300},"category":{"type":"string","maxLength":60},"includeExternal":{"type":"boolean"},"limit":{"type":"integer","minimum":1,"maximum":20}},"additionalProperties":false}},
+    {"name":"oxespace_usage","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["context","credits"]},"provider":{"type":"string","enum":["claude","codex","antigravity"]},"sessionId":{"type":"string","maxLength":200}},"required":["action"],"additionalProperties":false}},
+    {"name":"oxespace_work_cancel","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_work_message","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000},"text":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId","text"],"additionalProperties":false}},
+    {"name":"oxespace_work_plan","workspace":true,"annotations":null,"limit":null,"groups":["orchestration"],"schema":{"type":"object","required":["key","title","tasks"],"additionalProperties":false,"properties":{"key":{"type":"string","minLength":1,"maxLength":16000},"title":{"type":"string","minLength":1,"maxLength":16000},"agentProfileId":{"type":"string","minLength":1,"maxLength":16000},"surface":{"type":"string","enum":["thread","terminal"]},"tasks":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","required":["key","title","prompt"],"additionalProperties":false,"properties":{"key":{"type":"string","minLength":1,"maxLength":16000},"title":{"type":"string","minLength":1,"maxLength":16000},"prompt":{"type":"string","minLength":1,"maxLength":16000},"agentProfileId":{"type":"string","minLength":1,"maxLength":16000},"dependsOn":{"type":"array","maxItems":12,"items":{"type":"string","minLength":1,"maxLength":16000}}}}}}}},
+    {"name":"oxespace_work_result","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_work_status","workspace":true,"annotations":null,"limit":null,"groups":["orchestration","worker"],"schema":{"type":"object","properties":{"taskId":{"type":"string","minLength":1,"maxLength":16000}},"required":["taskId"],"additionalProperties":false}},
+    {"name":"oxespace_workspace_change","workspace":false,"annotations":null,"limit":null,"groups":["app"],"schema":{"type":"object","properties":{"action":{"type":"string","enum":["notify"]},"title":{"type":"string","minLength":1,"maxLength":100},"body":{"type":"string","maxLength":500}},"required":["action"],"additionalProperties":false}}
+  ]
+}

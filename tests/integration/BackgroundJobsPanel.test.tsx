@@ -1,3 +1,5 @@
+import type { ThreadEvent, ThreadSnapshot } from '../../shared/types/thread'
+import { observedCommands } from '../../src/components/Background/commandObservations'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -20,10 +22,66 @@ describe('Background activity', () => {
     } as never
   })
 
-  test('separates local jobs from delegated agent work', async () => {
+  test('shows a queued build separately from running jobs and allows keyboard cancellation', async () => {
+    const user = userEvent.setup()
+    window.oxe.background.stop = vi.fn().mockResolvedValue(undefined)
+    vi.mocked(window.oxe.background.list).mockResolvedValueOnce([{
+      id: 'queued', workspaceId: 'workspace-1', label: 'Build', command: 'npm run build',
+      cwd: '/repo', status: 'pending', startedAtMs: Date.now(), finishedAtMs: null, exitCode: null
+    }])
+    const view = render(<BackgroundJobsPanel workspaceId="workspace-1" />)
+    expect(await screen.findByText('Queued')).toBeVisible()
+    const stop = screen.getByRole('button', { name: /Stop.*Build/i })
+    stop.focus()
+    await user.keyboard('{Enter}')
+    expect(window.oxe.background.stop).toHaveBeenCalledWith('queued')
+    expect(screen.queryByText('Queued')).toBeNull()
+    view.unmount()
+  })
+
+  const started = '2026-12-15T22:47:15-03:00'
+  const launch: ThreadEvent = { type: 'tool', id: 'a', name: 'commandExecution', state: 'completed',
+    startedAt: Date.parse(started) - 1000, completedAt: Date.parse(started) + 1000, exitCode: 0,
+    detail: 'Start-Process pwsh -WindowStyle Hidden -PassThru',
+    output: '1234\n' + JSON.stringify({ owner: 1234, started, state: 'running' }, null, 2) }
+  const status: ThreadEvent = { ...launch, id: 'b', detail: 'Get-Content status.json', completedAt: Date.parse(started) + 120000,
+    output: JSON.stringify({ owner: 1234, started, state: 'failed', finished: '2026-12-15T22:49:15-03:00' }) + '\npassword=private-value' }
+
+  test('retains detached work after the turn and shows the reported failure despite launcher exit zero', async () => {
+    const user = userEvent.setup()
+    const snapshot = { thread: { id: 'chat', status: 'idle' }, events: [launch] } as ThreadSnapshot
+    const view = render(<BackgroundJobsPanel workspaceId="workspace-1" inConversation conversation={snapshot} />)
+    expect(screen.getByText('Last report said running')).toBeVisible()
+    expect(screen.queryByText('No background activity')).toBeNull()
+    view.rerender(<BackgroundJobsPanel workspaceId="workspace-1" inConversation conversation={{ ...snapshot, events: [launch, status] }} />)
+    expect(screen.getByText('Reported failure')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull()
+    await user.click(screen.getByText('External process · PID 1234'))
+    expect(screen.getByText(launch.detail)).toBeVisible()
+    expect(document.body.textContent).not.toContain('private-value')
+    view.unmount()
+  })
+
+  test('ignores recycled PIDs, stale reports and synchronous launchers', () => {
+    const recycled = { ...status, output: status.output!.replace(started, '2026-12-16T22:47:15-03:00') }
+    expect(observedCommands([launch, recycled], false)[0].report?.state).toBe('running')
+    expect(observedCommands([launch, status, launch], false)[0].report?.state).toBe('failed')
+    expect(observedCommands([{ ...launch, detail: 'Start-Process pwsh -Wait' }], false)).toEqual([])
+    expect(observedCommands([{ ...launch, output: undefined }], false)[0].report).toBeUndefined()
+  })
+
+  test('keeps active provider commands visible only in live conversations', () => {
+    const cmd = { ...launch, detail: 'npm test', state: 'running' as const, output: undefined, completedAt: undefined }
+    expect(observedCommands([cmd], true)).toHaveLength(1)
+    expect(observedCommands([cmd], false)).toHaveLength(0)
+  })
+
+  test('separates local jobs from delegated agent work and eagerly shows the delegated count badge', async () => {
     const user = userEvent.setup()
     render(<BackgroundJobsPanel workspaceId="workspace-1" />)
     expect(screen.getByText('No jobs')).toBeInTheDocument()
+    // Delegated work loads eagerly on mount and shows its count badge before clicking the tab.
+    expect(await screen.findByTestId('delegated-work-count')).toHaveTextContent('1')
     await user.click(screen.getByRole('button', { name: 'Delegated work' }))
     expect(await screen.findByText('Review the release')).toBeVisible()
     expect(screen.getByText('Checking tests.')).toBeVisible()

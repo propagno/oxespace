@@ -26,6 +26,7 @@ function report(dataMode: McpToolGroupMode = 'off'): McpToolGroupsReport {
       group('worker', 'always', ['oxespace_work_status']),
       group('code', 'always', ['oxespace_list_panes'])
     ],
+    profiles: [{ profile: 'project', tools: 14, bytes: 8460 }],
     totals: { plainConversation: cost(12_345, 5_144), everythingOnDemand: cost(13_000, 5_417) }
   }
 }
@@ -115,27 +116,29 @@ describe('Settings › Tools', () => {
     expect(within(data).getByText('Off', { selector: 'span' })).toBeVisible()
     expect(within(data).getByText('oxe.yaml')).toHaveAttribute('title', 'Set in the project\'s oxe.yaml (thread.tools).')
     expect(within(data).getAllByText('Not offered')).toHaveLength(3)
+    fireEvent.click(screen.getByText('Planned tools by profile'))
+    expect(screen.getByText('14 tools · 8,460 bytes')).toBeVisible()
     const orchestration = await panel('Orchestration')
     // On demand, Claude's fixed cost is the names; loaded and Codex are the definitions (numbers straight from the contract).
     expect(within(orchestration).getByText('≈ 13 tokens · 31 characters')).toBeVisible()
     expect(within(orchestration).getByText('≈ 417 tokens · 1,000 characters')).toBeVisible()
-    expect(within(orchestration).getByText('From the start; ≈ 417 tokens · 1,000 characters once used')).toBeVisible()
+    expect(within(orchestration).getByText('Estimated ≈ 417 tokens · 1,000 characters')).toBeVisible()
     const core = await panel('Core tools')
     expect(within(core).getAllByText('≈ 834 tokens · 2,000 characters')).toHaveLength(2)
     expect(within(core).queryByRole('radiogroup')).toBeNull()
     expect(screen.getByRole('radiogroup', { name: 'How Data is offered in this project' })).toBeVisible()
     expect(screen.getByText('≈ 5,144 tokens · 12,345 characters')).toBeVisible()
-    for (const name of ['Team', 'Delegated task', 'OxeCode terminal']) {
+    for (const name of ['Team', 'Delegated task', 'Code terminal']) {
       const role = await panel(name)
       expect(within(role).getByText('By role')).toBeVisible()
       expect(within(role).queryByRole('radiogroup')).toBeNull()
     }
   })
 
-  it('says per provider how tools are offered, Codex having every group not off from the start', async () => {
+  it('explains provider-agnostic MCP loading across all connected AI engines', async () => {
     mount()
-    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Codex Every group that is not off is available from the start; there is no turning a group on during a session.')
-    expect(screen.getByRole('note', { name: 'How each provider gets the tools' })).toHaveTextContent('Claude Groups always on send their definitions with every request.')
+    expect(await screen.findByTestId('tools-codex-note')).toHaveTextContent('Codex receives enabled groups at startup')
+    expect(screen.getByRole('note', { name: 'How AI engines load MCP tools' })).toHaveTextContent('Manage MCP servers')
   })
 
   it('turns a group on in the project through the contract and shows the new mode', async () => {
@@ -166,7 +169,7 @@ describe('Settings › Tools', () => {
     const select = await within(orchestration).findByRole('combobox', { name: 'Rule for oxespace_delegate_task' })
     fireEvent.change(select, { target: { value: 'deny' } })
     await waitFor(() => expect(api.setToolRule).toHaveBeenCalledWith({ rootPath: ROOT, server: 'oxespace-delegation', tool: 'oxespace_delegate_task', decision: 'deny' }))
-    expect(await within(orchestration).findByText('Blocked everywhere: OxeChat conversations, OxeCode terminals and MCP.')).toBeInTheDocument()
+    expect(await within(orchestration).findByText('Blocked everywhere: Chat conversations, Code terminals and MCP.')).toBeInTheDocument()
     expect(within(orchestration).getByText('Rules per tool · 1 set')).toBeInTheDocument()
 
     fireEvent.change(select, { target: { value: 'allow' } })
@@ -174,7 +177,7 @@ describe('Settings › Tools', () => {
     expect(api.setToolRule).toHaveBeenCalledTimes(1)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Run without asking' }))
     await waitFor(() => expect(api.setToolRule).toHaveBeenLastCalledWith({ rootPath: ROOT, server: 'oxespace-delegation', tool: 'oxespace_delegate_task', decision: 'allow' }))
-    expect(await within(orchestration).findByText(/Runs without asking in OxeChat conversations/)).toBeInTheDocument()
+    expect(await within(orchestration).findByText(/Runs without asking in Chat conversations/)).toBeInTheDocument()
   })
 
   it('does not offer running without asking for a tool you confirm each time, and keeps user rules read only', async () => {
@@ -231,7 +234,7 @@ describe('Settings › Tools', () => {
     expect(await panel('Essenciais')).toBeVisible()
     expect(await panel('Tarefa delegada')).toBeVisible()
     expect(within(data).getAllByText('Não oferecido')).toHaveLength(3)
-    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('Todo grupo que não está desligado fica disponível desde o início')
+    expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('O Codex recebe os grupos habilitados no início')
     expect(within(await panel('Orquestração')).getByText('≈ 13 tokens · 31 caracteres')).toBeVisible()
   })
 

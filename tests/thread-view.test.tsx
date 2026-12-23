@@ -1,3 +1,4 @@
+import { useThreadViewModeStore } from '../src/store/thread-view-mode.store'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +30,30 @@ function fixture() {
 }
 
 describe('Thread workspace UI', () => {
+  it('only subscribes to additional MCP receipts in Debug', async () => {
+    const f = fixture()
+    const stop = vi.fn()
+    const mcpTimeline = vi.fn(async () => [{ threadId: 'thread', payload: { id: 'external' } }])
+    Object.assign(window.oxe, { agentActivity: { mcpTimeline, onChanged: () => stop } })
+    const mode = useThreadViewModeStore.getState().mode
+    try {
+      render(<ThreadView workspace={f.workspace} />)
+      for (const value of ['summary', 'normal', 'verbose'] as const) {
+        act(() => useThreadViewModeStore.setState({ mode: value }))
+        expect(mcpTimeline).not.toHaveBeenCalled()
+      }
+      act(() => useThreadViewModeStore.setState({ mode: 'debug' }))
+      const receipts = await screen.findByTestId('thread-mcp-receipts')
+      expect(receipts.querySelector('summary')).toBeVisible()
+      expect(receipts).not.toHaveAttribute('open')
+      act(() => useThreadViewModeStore.setState({ mode: 'normal' }))
+      expect(screen.queryByTestId('thread-mcp-receipts')).toBeNull()
+      expect(stop).toHaveBeenCalled()
+    } finally {
+      act(() => useThreadViewModeStore.setState({ mode }))
+    }
+  })
+
   it('renders and copies an empty-text message containing recovered historical questions', async () => {
     const f = fixture()
     f.snapshot.events = [{ type: 'message', id: 'historical', role: 'assistant', text: '', historicalQuestions: [{ title: 'Which branch?', options: ['Current', 'New'] }] }]
@@ -40,15 +65,44 @@ describe('Thread workspace UI', () => {
     expect(f.writeText).toHaveBeenCalledWith(expect.stringContaining('Which branch?'))
     expect(f.writeText).toHaveBeenCalledWith(expect.stringContaining('answer not confirmed'))
   })
+  it('loads one batch on demand without chaining reads on timeline layout corrections', async () => {
+    const f = fixture()
+    f.snapshot.page = { before: 13262, total: 13262, live: 13262, hasMore: true }
+    const history = vi.fn(async (_id: string, before = 0, limit = 0) => ({
+      events: Array.from({ length: limit }, (_, i) => ({
+        type: 'message' as const, role: 'assistant' as const, id: String(before - limit + i), text: 'Earlier reply'
+      })),
+      before: before - limit, total: 13262, hasMore: true
+    }))
+    f.api.history = history
+    const { container } = render(<ThreadView workspace={f.workspace} />)
+    const timeline = container.querySelector<HTMLElement>('.thread-timeline')!
+    Object.defineProperties(timeline, { clientHeight: { value: 400 }, scrollHeight: { value: 4000 } })
+    const control = screen.getByTestId('thread-load-earlier-pill')
+    expect(control).toHaveTextContent('Load earlier messages (up to 50 events)')
+    await userEvent.click(control)
+    expect(history).toHaveBeenCalledExactlyOnceWith('thread', 13262, 50)
+    expect(useThreadStore.getState().snapshot?.events).toHaveLength(50)
+    fireEvent.scroll(timeline, { target: { scrollTop: 900 } })
+    fireEvent.scroll(timeline, { target: { scrollTop: 0 } })
+    expect(history).toHaveBeenCalledTimes(1)
+    fireEvent.scroll(timeline, { target: { scrollTop: 400 } })
+    fireEvent.wheel(timeline, { deltaY: -400 })
+    fireEvent.scroll(timeline, { target: { scrollTop: 20 } })
+    fireEvent.scroll(timeline, { target: { scrollTop: 0 } })
+    await waitFor(() => expect(useThreadStore.getState().snapshot?.events).toHaveLength(100))
+    expect(history).toHaveBeenCalledTimes(2)
+    expect(history).toHaveBeenLastCalledWith('thread', 13212, 50)
+  })
   it('shows an earlier-page failure beside the history control and retries without blocking the composer', async () => {
     const f = fixture()
     f.snapshot.page = { before: 0, hasMore: true, total: 0 }
     f.api.history = vi.fn().mockRejectedValueOnce(Error('Native history changed; reopen the session history')).mockResolvedValue({ events: [], before: 0, hasMore: true, total: 0 })
     render(<ThreadView workspace={f.workspace} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }))
+    await userEvent.click(screen.getByTestId('thread-load-earlier-pill'))
     expect(await screen.findByText('Native history changed; reopen the session history')).toBeVisible()
     expect(screen.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled()
-    await userEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }))
+    await userEvent.click(screen.getByTestId('thread-load-earlier-pill'))
     expect(await screen.findByText('No public messages in this section. Continue loading earlier messages if available.')).toBeVisible()
     expect(screen.queryByText('Native history changed; reopen the session history')).not.toBeInTheDocument()
   })
@@ -104,7 +158,7 @@ describe('Thread workspace UI', () => {
         { type: 'completed', status: 'completed' }
       ] } }))
       await waitFor(() => expect(screen.getByRole('button', { name: 'Conversation details' })).toHaveAttribute('aria-pressed', 'false'))
-      expect(screen.queryByLabelText('OxeChat workbench')).toBeNull()
+      expect(screen.queryByLabelText('Chat workbench')).toBeNull()
     } finally { width.mockRestore() }
   })
   it('keeps the composed request when the native session is busy elsewhere', async () => {
@@ -142,7 +196,7 @@ describe('Thread workspace UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Repo Restore' }))
     await waitFor(() => expect(useThreadStore.getState().hiddenProjects).toEqual(['other']))
     expect(screen.getByRole('button', { name: 'New conversation in Repo' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Other Restore' })).toBeVisible()
+    expect(document.querySelector('[data-ui="removed-projects-trigger"]')).not.toBeNull()
   })
   it('keeps conversations in creation order while one of them is active', () => {
     const f = fixture()
@@ -164,7 +218,8 @@ describe('Thread workspace UI', () => {
     const newer = screen.getByText('Newer conversation').closest('[role="button"]') as HTMLElement
     await waitFor(() => expect(older.tabIndex).toBe(0))
     expect(newer.tabIndex).toBe(-1)
-    expect(screen.getByRole('button', { name: 'Open Older conversation side by side' }).tabIndex).toBe(-1)
+    expect(screen.queryByRole('button', { name: /Open .* conversation side by side/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions for Older conversation' }).tabIndex).toBe(-1)
     older.focus()
     fireEvent.keyDown(older, { key: 'k' })
     expect(newer).toHaveFocus()
@@ -172,9 +227,21 @@ describe('Thread workspace UI', () => {
     expect(document.activeElement).toHaveAttribute('aria-expanded')
     fireEvent.keyDown(document.activeElement!, { key: 'End' })
     expect(older).toHaveFocus()
-    // The side-by-side button is disabled for the open conversation, so Right skips to its menu.
     fireEvent.keyDown(older, { key: 'ArrowRight' })
-    expect(screen.getByRole('button', { name: 'Actions for Older conversation' })).toHaveFocus()
+    const actions = screen.getByRole('button', { name: 'Actions for Older conversation' })
+    expect(actions).toHaveFocus()
+    await userEvent.click(actions)
+    expect(await screen.findByRole('menuitem', { name: 'Open to the side' })).toHaveAttribute('aria-disabled', 'true')
+  })
+  it('opens another conversation to the side through its menu', async () => {
+    const { snapshot, workspace } = fixture()
+    const other = { ...snapshot.thread, id: 'other', title: 'Other conversation' }
+    useThreadStore.setState({ threads: [snapshot.thread, other], snapshotCache: { other: { ...snapshot, thread: other } } })
+    render(<ThreadSidebar workspaces={[workspace]} onCreate={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Other conversation' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open to the side' }))
+    expect(useThreadStore.getState()).toMatchObject({ selectedId: 'thread', secondaryId: 'other' })
+    useThreadStore.getState().closeSecondary()
   })
   it('creates a thread in the project context and requires confirmation before deleting a conversation', async () => {
     const f = fixture(), onCreate = vi.fn()
@@ -201,9 +268,9 @@ describe('Thread workspace UI', () => {
     f.api.command = vi.fn(async () => { f.snapshot.thread.archived = false; return { kind: 'navigate', threadId: 'thread' } })
     useThreadStore.setState({ threads: [f.snapshot.thread] })
     render(<ThreadSidebar workspaces={[f.workspace]} onCreate={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Archived 1' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Restore Auth investigation' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Archived 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archived (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Restore Auth investigation' }))
     await waitFor(() => expect(f.api.command).toHaveBeenCalledWith('thread', '/resume thread'))
     await waitFor(() => expect(useThreadStore.getState().selectedId).toBe('thread'))
@@ -224,7 +291,7 @@ describe('Thread workspace UI', () => {
     expect(f.api.command).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Archive conversation' }))
     await waitFor(() => expect(f.api.command).toHaveBeenCalledWith('thread', '/archive confirm'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Archived 1' })).toHaveAttribute('aria-expanded', 'true'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archived (1)' })).toBeInTheDocument())
   })
   it('renames a session from its context menu and refreshes the visible list', async () => {
     const f = fixture()
@@ -251,27 +318,32 @@ describe('Thread workspace UI', () => {
     await user.click(screen.getByRole('button', { name: /^Unread conversation Auth investigation/ }))
     await waitFor(() => expect(useThreadStore.getState().unreadIds).toEqual([]))
   })
-  it('keeps execution status visible and independent from the unread marker', () => {
+  it('keeps execution status said and independent from the unread marker (OXE-552: calm states in the description)', () => {
     const f = fixture()
     useThreadStore.setState({ unreadIds: ['thread'] })
     render(<ThreadSidebar workspaces={[f.workspace]} onCreate={vi.fn()} />)
-    const status = () => screen.getByRole('button', { name: /^Unread conversation Auth investigation/ }).querySelector('.thread-session-state')
-    expect(status()).toHaveTextContent('Idle')
+    const row = () => screen.getByRole('button', { name: /^Unread conversation Auth investigation/ })
+    const status = () => row().querySelector('.thread-session-state')
+    expect(row()).toHaveAccessibleDescription(/Idle/)
+    expect(status(), 'a calm row has no line 2').toBeNull()
     expect(screen.getByLabelText('Unread conversation')).toBeVisible()
     act(() => useThreadStore.setState({ threads: [{ ...f.snapshot.thread, status: 'running' }] }))
-    expect(status()).toHaveTextContent('Working')
+    expect(row()).toHaveAccessibleDescription(/Working/)
+    expect(row().querySelector('[data-ui="status-signal"]')).toHaveAttribute('data-state', 'working')
+    expect(status()).toBeNull()
     expect(screen.getByLabelText('Unread conversation')).toBeVisible()
     act(() => useThreadStore.setState({ threads: [{ ...f.snapshot.thread, status: 'approval' }] }))
     expect(status()).toHaveTextContent('Needs you')
     act(() => useThreadStore.setState({ threads: [{ ...f.snapshot.thread, status: 'idle', lastTurnStatus: 'completed' }] }))
-    expect(status()).toHaveTextContent('Finished')
+    expect(row()).toHaveAccessibleDescription(/Finished/)
   })
-  it('leads each conversation row with its state, not the provider (BRD-02)', () => {
+  it('leads each conversation row with its provider icon, never the provider name (BRD-02, OXE-552)', () => {
     const f = fixture()
     render(<ThreadSidebar workspaces={[f.workspace]} onCreate={vi.fn()} />)
-    // BRD-02 (OXE-166, frozen oxc-1-sidebar:167): no provider product name or symbol on the row; the lead is the state.
     const row = screen.getByText('Auth investigation').closest('[data-ui="sidebar-row"]') as HTMLElement
-    expect(row.querySelector('.thread-session-indicator')).toHaveAttribute('data-status', 'ready')
+    expect(row.firstElementChild?.querySelector('.agent-provider-icon')).not.toBeNull()
+    expect(row.textContent).not.toMatch(/\b(Claude|Codex|Antigravity)\b/)
+    expect(row).toHaveAttribute('data-status', 'ready')
   })
   it('ignores a late catalog from the previously selected thread', async () => {
     const f = fixture()
@@ -405,7 +477,7 @@ describe('Thread workspace UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Model: / }))
     fireEvent.click(await screen.findByRole('button', { name: /Native model A native catalog entry/ }))
     await waitFor(() => expect(f.api.configure).toHaveBeenCalledWith('thread', { model: 'native-model', reasoningEffort: 'low' }, 0))
-    fireEvent.click(screen.getByRole('button', { name: /^Model: / }))
+    fireEvent.click(screen.getByRole('button', { name: /^Effort: / }))
     fireEvent.click(await screen.findByRole('button', { name: 'High', exact: true }))
     await waitFor(() => expect(f.api.configure).toHaveBeenLastCalledWith('thread', { model: 'native-model', reasoningEffort: 'high' }, 1))
     expect(f.api.send).not.toHaveBeenCalled()
@@ -443,7 +515,7 @@ describe('Thread workspace UI', () => {
     await screen.findAllByRole('option')
     const entry = screen.getAllByRole('option').find(option => option.querySelector('strong')?.textContent === '/new')
     expect(entry, 'the list offers /new').toBeDefined()
-    expect(entry).toHaveTextContent('OxeChat')
+    expect(entry).toHaveTextContent('Chat')
     fireEvent.click(entry!)
     await waitFor(() => expect(f.api.command).toHaveBeenCalledWith('thread', '/new'))
     expect(f.api.send).not.toHaveBeenCalled()
@@ -579,6 +651,44 @@ describe('Thread workspace UI', () => {
     await waitFor(() => expect(f.api.interrupt).toHaveBeenCalledWith('thread'))
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled()
   })
+  it('stops immediately, suppresses duplicate clicks and lets the user retry a failed stop', async () => {
+    const f = fixture()
+    f.snapshot.thread.status = 'running'
+    let reject!: (error: Error) => void
+    vi.mocked(f.api.interrupt).mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail }))
+    render(<ThreadView workspace={f.workspace} />)
+    const stop = await screen.findByRole('button', { name: 'Stop turn' })
+    fireEvent.click(stop)
+    expect(f.api.interrupt).toHaveBeenCalledWith('thread')
+    expect(stop).toHaveAttribute('aria-busy', 'true')
+    fireEvent.click(stop)
+    expect(f.api.interrupt).toHaveBeenCalledTimes(1)
+    reject(new Error('Stop failed'))
+    await screen.findByRole('button', { name: 'Stop turn' })
+    fireEvent.click(stop)
+    expect(f.api.interrupt).toHaveBeenCalledTimes(2)
+  })
+  it('allows a retry after a missing confirmation and ignores a late refusal', async () => {
+    const f = fixture()
+    f.snapshot.thread.status = 'running'
+    let reject!: (error: Error) => void
+    vi.mocked(f.api.interrupt)
+      .mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail }))
+      .mockImplementationOnce(() => new Promise<void>(() => {}))
+    render(<ThreadView workspace={f.workspace} />)
+    const stop = await screen.findByRole('button', { name: 'Stop turn' })
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(stop)
+      act(() => vi.advanceTimersByTime(10_000))
+      expect(stop).not.toHaveAttribute('aria-busy', 'true')
+      fireEvent.click(stop)
+      expect(f.api.interrupt).toHaveBeenCalledTimes(2)
+      await act(async () => { reject(new Error('Late refusal')) })
+      expect(stop).toHaveAttribute('aria-busy', 'true')
+      expect(screen.queryByText('Late refusal')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
   it('Stop goes through while a message is still being accepted (CHAT-2)', async () => {
     // A session resumed after the app closed can take long to accept the message. The turn already shows as running;
     // the one-action-at-a-time guard dropped every Stop, and the composer's was disabled.
@@ -616,7 +726,8 @@ describe('Thread workspace UI', () => {
       { type: 'message', id: 'answer', role: 'assistant', text: 'Answer' }, { type: 'completed', status: 'completed' }]
     render(<ThreadView workspace={f.workspace} />)
     const sent = screen.getByText('Can you read the image?').closest('article') as HTMLElement
-    expect(within(sent).getByLabelText('Message attachments')).toHaveTextContent('screenshot.png')
+    const attachments = within(sent).getByLabelText('Message attachments')
+    expect(within(attachments).getByRole('button', { name: 'screenshot.png' })).toBeInTheDocument()
     expect(within(sent).getByRole('button', { name: 'Copy prompt' })).toBeInTheDocument()
     expect(within(sent).queryByRole('button', { name: /edit/i })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Edit and retry this message' })).toBeNull()

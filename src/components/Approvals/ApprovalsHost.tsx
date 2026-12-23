@@ -1,3 +1,4 @@
+import { respondToThreadRequest } from '../Threads/respondToThreadRequest'
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactElement } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import type { ThreadRequest } from '../../../shared/types/thread'
@@ -38,26 +39,27 @@ function collectSnapshots(
 
 function findPendingThreadApproval(
   requestId: string | null,
+  threadId: string | null,
   snapshot: ReturnType<typeof useThreadStore.getState>['snapshot'],
   snapshotCache: ReturnType<typeof useThreadStore.getState>['snapshotCache']
 ): OpenedThreadApproval | null {
   if (!requestId) return null
   const entries = collectSnapshots(snapshot, snapshotCache)
   for (const snap of entries.values()) {
-    for (const event of snap.events) {
-      if (event.type === 'request' && event.request.id === requestId && event.request.state === 'pending') {
-        const agent = threadAgentName(snap.thread.provider)
-        const conversation = snap.thread.title || i18n.t('thread:notify.untitled')
-        return {
-          threadId: snap.thread.id,
-          workspaceId: snap.thread.workspaceId,
-          rootPath: snap.thread.rootPath,
-          ownedWorktreeBranch: snap.thread.ownedWorktree?.branch ?? null,
-          request: event.request,
-          agent,
-          conversation
-        }
-      }
+    if (threadId && snap.thread.id !== threadId) continue
+    // A pending card can be outside the currently loaded page of timeline events.
+    const pending = snap.pendingRequests?.find(item => item.id === requestId)
+    const event = pending ? undefined : snap.events.find(item => item.type === 'request' && item.request.id === requestId)
+    const request = pending ?? (event?.type === 'request' ? event.request : undefined)
+    if (request?.state !== 'pending') continue
+    return {
+      threadId: snap.thread.id,
+      workspaceId: snap.thread.workspaceId,
+      rootPath: snap.thread.rootPath,
+      ownedWorktreeBranch: snap.thread.ownedWorktree?.branch ?? null,
+      request,
+      agent: threadAgentName(snap.thread.provider),
+      conversation: snap.thread.title || i18n.t('thread:notify.untitled')
     }
   }
   return null
@@ -119,11 +121,29 @@ export function ApprovalsHost(): ReactElement | null {
 
   const pendingView = usePendingView()
   const openedRequestId = useOpenRequest(state => state.requestId)
+  const reviewImpact = useOpenRequest(state => state.reviewImpact)
   const openedThreadId = useOpenRequest(state => state.threadId)
   /** The opened request already sent to OxeChat (OXE-332): once per opening, not on every snapshot refresh. */
   const sentToThread = useRef<string | null>(null)
-  const snapshot = useThreadStore(state => state.snapshot)
-  const snapshotCache = useThreadStore(state => state.snapshotCache)
+  const pendingApprovalSig = useThreadStore(state => {
+    let sig = ''
+    const seen = new Set<string>()
+    const visit = (snap: typeof state.snapshot | undefined) => {
+      if (!snap || seen.has(snap.thread.id)) return
+      seen.add(snap.thread.id)
+      for (const request of snap.pendingRequests ?? []) {
+        if (request.kind === 'approval' && request.state === 'pending') sig += `pending:${snap.thread.id}:${request.id}:${request.generation}|`
+      }
+      for (const ev of snap.events) {
+        if (ev.type === 'request' && ev.request.kind === 'approval' && ev.request.state === 'pending') {
+          sig += `${snap.thread.id}:${ev.request.id}:${ev.request.generation}|`
+        }
+      }
+    }
+    visit(state.snapshot)
+    for (const snap of Object.values(state.snapshotCache)) visit(snap)
+    return sig
+  })
   const selectedThreadId = useThreadStore(state => state.selectedId)
   const secondaryThreadId = useThreadStore(state => state.secondaryId)
 
@@ -141,11 +161,12 @@ export function ApprovalsHost(): ReactElement | null {
     return ids
   }, [selectedThreadId, secondaryThreadId])
 
-  const openedTarget = useMemo(
-    () => findPendingThreadApproval(openedRequestId, snapshot, snapshotCache),
-    [openedRequestId, snapshot, snapshotCache]
-  )
-  const needsImpactPreview = Boolean(openedTarget?.request.impact && !openedTarget.request.impact.reversible)
+  const openedTarget = useMemo(() => {
+    if (!openedRequestId && !pendingApprovalSig) return null
+    const { snapshot, snapshotCache } = useThreadStore.getState()
+    return findPendingThreadApproval(openedRequestId, openedThreadId, snapshot, snapshotCache)
+  }, [openedRequestId, openedThreadId, pendingApprovalSig])
+  const needsImpactPreview = Boolean(openedTarget?.request.impact && (reviewImpact || !openedTarget.request.impact.reversible))
   // OXE-332: a request whose conversation is not cached loads it (select reads it); the request shows once it arrives.
   const hasOpenedTarget = Boolean(openedTarget)
   useEffect(() => {
@@ -153,10 +174,11 @@ export function ApprovalsHost(): ReactElement | null {
     if (!hasOpenedTarget && openedThreadId) void useThreadStore.getState().select(openedThreadId)
   }, [openedRequestId, openedThreadId, hasOpenedTarget])
 
-  const toastTarget = useMemo(
-    () => findBackgroundToastApproval(snapshot, snapshotCache, visibleThreadIds, dismissedToastIds, openedRequestId),
-    [snapshot, snapshotCache, visibleThreadIds, dismissedToastIds, openedRequestId]
-  )
+  const toastTarget = useMemo(() => {
+    if (!pendingApprovalSig) return null
+    const { snapshot, snapshotCache } = useThreadStore.getState()
+    return findBackgroundToastApproval(snapshot, snapshotCache, visibleThreadIds, dismissedToastIds, openedRequestId)
+  }, [pendingApprovalSig, visibleThreadIds, dismissedToastIds, openedRequestId])
   const [approvalsQueueLength, setApprovalsQueueLength] = useState<number | null>(null)
   const hasToastTarget = Boolean(toastTarget)
   useEffect(() => {
@@ -182,6 +204,7 @@ export function ApprovalsHost(): ReactElement | null {
   }, [hasToastTarget])
   const queuedCount = useMemo(() => {
     if (!toastTarget || approvalsQueueLength === null) return 0
+    const { snapshot, snapshotCache } = useThreadStore.getState()
     let pending = approvalsQueueLength
     for (const snap of collectSnapshots(snapshot, snapshotCache).values()) {
       for (const event of snap.events) {
@@ -189,7 +212,7 @@ export function ApprovalsHost(): ReactElement | null {
       }
     }
     return Math.max(0, pending - 1)
-  }, [toastTarget, approvalsQueueLength, snapshot, snapshotCache])
+  }, [toastTarget, approvalsQueueLength, pendingApprovalSig])
   const needsBranchLookup = Boolean(toastTarget && !toastTarget.ownedWorktreeBranch)
   const gitBranchStatus = useGitBranch(
     toastTarget?.workspaceId ?? '',
@@ -286,14 +309,15 @@ export function ApprovalsHost(): ReactElement | null {
     {queueOpen && QueueModal ? <QueueModal initialSelectedId={initialQueueSelectedId} onClose={() => { setQueueOpen(false); setInitialQueueSelectedId(null) }} /> : null}
     {showPreview && openedTarget && PreviewModal ? (
       <PreviewModal
+        key={`${openedTarget.threadId}:${openedTarget.request.id}:${openedTarget.request.generation}`}
         request={openedTarget.request}
         agent={openedTarget.agent}
         conversation={openedTarget.conversation}
         onClose={() => useOpenRequest.getState().close()}
         onRespond={async response => {
           useOpenRequest.getState().close()
-          if (window.oxe?.thread?.respond) {
-            await window.oxe.thread.respond(openedTarget.threadId, openedTarget.request.id, response)
+          if (window.oxe?.thread?.respondPending || window.oxe?.thread?.respond) {
+            await respondToThreadRequest(openedTarget.threadId, openedTarget.request, response)
             await useThreadStore.getState().refresh(openedTarget.threadId)
           }
         }}
@@ -314,15 +338,15 @@ export function ApprovalsHost(): ReactElement | null {
         onSeeImpact={() => {
           setDismissedToastIds(prev => new Set(prev).add(toastTarget.request.id))
           if (toastTarget.request.impact && !toastTarget.request.impact.reversible) {
-            useOpenRequest.getState().open(toastTarget.request.id)
+            useOpenRequest.getState().open(toastTarget.request.id, toastTarget.threadId)
           } else {
             void useThreadStore.getState().select(toastTarget.threadId)
           }
         }}
         onRespond={async response => {
           setDismissedToastIds(prev => new Set(prev).add(toastTarget.request.id))
-          if (window.oxe?.thread?.respond) {
-            await window.oxe.thread.respond(toastTarget.threadId, toastTarget.request.id, response)
+          if (window.oxe?.thread?.respondPending || window.oxe?.thread?.respond) {
+            await respondToThreadRequest(toastTarget.threadId, toastTarget.request, response)
             await useThreadStore.getState().refresh(toastTarget.threadId)
           }
         }}

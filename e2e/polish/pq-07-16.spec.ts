@@ -1,3 +1,5 @@
+// CR-T1 (TECH LEAD, 29/11): the stand-in agent writes answers.json atomically (a temp file, then a rename), so the
+// test's poll never parses a half-written file ("Unexpected end of JSON input", run 46290128312). No assertion or timing changed.
 // Frozen end-to-end acceptance test for 1.5.2 Polimento · OxeQuery (Jira OXE-229, PQ-07·16, CA-5), in the built app
 // with real services (OXESPACE_E2E_MOCK_NATIVE=0), a real PostgreSQL container and a stand-in agent in the pane's
 // terminal making 250 real reads through the internal MCP (250 audit entries, no paid account). Written by the
@@ -83,13 +85,15 @@ const [out, planFile] = process.argv.slice(2)
 const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
 const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OXESPACE_MCP_TOKEN, 'X-OXE-Workspace-Id': process.env.OXESPACE_WORKSPACE_ID,
   'X-OXE-Execution-Id': process.env.OXESPACE_EXECUTION_ID, 'X-OXE-Execution-Token': process.env.OXESPACE_EXECUTION_TOKEN }
+// CR-T1: a temp file, then a rename; Windows refuses the rename while the test is reading the file, so it is tried again at once.
+const save = data => { fs.writeFileSync(out + '.tmp', data); for (let tries = 1; ; tries++) { try { fs.renameSync(out + '.tmp', out); return } catch (error) { if (tries >= 1000 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error } } }
 const results = []
 const call = (name, args, id) => fetch('http://127.0.0.1:' + process.env.OXESPACE_MCP_PORT + '/rpc', { method: 'POST', headers, signal: AbortSignal.timeout(180000),
   body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) }).then(r => r.text(), e => 'error: ' + e.message)
 ;(async () => {
   for (const step of plan) {
     await new Promise(r => setTimeout(r, step.wait || 0))
-    for (let i = 0; i < (step.times || 1); i++) { results.push((await call(step.tool, step.args, results.length)).slice(0, 300)); if (i % 25 === 0 || i === (step.times || 1) - 1) fs.writeFileSync(out, JSON.stringify(results)); if (step.pace) await new Promise(r => setTimeout(r, step.pace)) }
+    for (let i = 0; i < (step.times || 1); i++) { results.push((await call(step.tool, step.args, results.length)).slice(0, 300)); if (i % 25 === 0 || i === (step.times || 1) - 1) save(JSON.stringify(results)); if (step.pace) await new Promise(r => setTimeout(r, step.pace)) }
   }
 })()
 `

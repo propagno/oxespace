@@ -10,15 +10,21 @@ Thanks for helping. This page is the short version; the
 - **Larger changes:** open an issue first so the approach can be agreed before
   you invest time. Small fixes and documentation improvements can go straight to a pull request.
 
+## Start with a public contribution
+
+Use a fork and a short branch from main. GitHub issue links are sufficient. Jira, OxeBuild, commit trailers and provider credentials are optional. Read [ownership and security decisions](docs/GOVERNANCE.md) and [architecture](docs/ARCHITECTURE.md). The human submitting a patch is responsible for provenance, rights and evidence, including AI-assisted work.
+
 ## Set up
 
 ```bash
 git clone https://github.com/propagno/oxespace.git
 cd oxespace
 npm ci
-npm run rebuild:native:electron
+npm run verify:native
 npm run dev
 ```
+
+If native verification fails, run `npm run native:doctor`, then `npm run rebuild:native:electron`. On Windows install Visual Studio C++ tools and the Windows SDK.
 
 Requirements: Node.js 22, Git, and a C/C++ toolchain for the native modules
 (`node-pty`, `better-sqlite3`). On Linux see the
@@ -44,7 +50,7 @@ validation in the main process, tests for the behaviour you changed, no new
 
 1. Branch from `main`: `feat/…`, `fix/…`, `docs/…`.
 2. Keep the change focused; unrelated clean-ups go in their own pull request.
-3. Use clear commit messages in the form already used in the history —
+3. Use a conventional title for the final squash. Intermediate commits may be informal —
    `feat: …`, `fix: …`, `test: …`, `docs: …`, `release: …`.
 4. Fill in the pull request template. CI (typecheck, lint, tests, build, e2e on
    Windows and Linux) must pass.
@@ -52,7 +58,7 @@ validation in the main process, tests for the behaviour you changed, no new
 
 ## Releases
 
-Maintainers cut releases through the single *CI and Release* workflow; see
+Only @propagno may merge or release. Release calls CI and verifies the packages before publishing. See
 [docs/RELEASE_PIPELINE.md](docs/RELEASE_PIPELINE.md). Contributors do not need to
 bump versions.
 

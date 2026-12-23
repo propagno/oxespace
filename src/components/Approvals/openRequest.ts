@@ -4,15 +4,17 @@ export interface OpenRequestState {
   requestId: string | null
   /** The conversation the opened request belongs to, when the opener knows it (OXE-332): lets the host load it uncached. */
   threadId: string | null
-  open: (id: string, threadId?: string) => void
+  reviewImpact: boolean
+  open: (id: string, threadId?: string, intent?: 'impact') => void
   close: () => void
 }
 
 export const useOpenRequest = create<OpenRequestState>(set => ({
   requestId: null,
   threadId: null,
-  open: (id, threadId) => set({ requestId: id, threadId: threadId ?? null }),
-  close: () => set({ requestId: null, threadId: null })
+  reviewImpact: false,
+  open: (id, threadId, intent) => set({ requestId: id, threadId: threadId ?? null, reviewImpact: intent === 'impact' }),
+  close: () => set({ requestId: null, threadId: null, reviewImpact: false })
 }))
 
 export function startOpenRequestListener(): () => void {

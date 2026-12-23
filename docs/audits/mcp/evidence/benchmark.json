@@ -1,0 +1,3612 @@
+{
+  "meta": {
+    "node": "v22.22.2",
+    "os": "win32",
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz",
+    "initMs": 217.6822000000002,
+    "tok": "4.1.0"
+  },
+  "profiles": {
+    "claude": {
+      "planned": 60,
+      "n": 60,
+      "B": 46235,
+      "chars": 46235,
+      "o": 10740,
+      "cl": 10446,
+      "names": {
+        "B": 1488,
+        "chars": 1488,
+        "o": 398,
+        "cl": 390
+      },
+      "missing": []
+    },
+    "codex": {
+      "planned": 61,
+      "n": 61,
+      "B": 47306,
+      "chars": 47306,
+      "o": 10972,
+      "cl": 10673,
+      "names": {
+        "B": 1512,
+        "chars": 1512,
+        "o": 404,
+        "cl": 396
+      },
+      "missing": []
+    },
+    "antigravity": {
+      "planned": 61,
+      "n": 61,
+      "B": 47306,
+      "chars": 47306,
+      "o": 10972,
+      "cl": 10673,
+      "names": {
+        "B": 1512,
+        "chars": 1512,
+        "o": 404,
+        "cl": 396
+      },
+      "missing": []
+    },
+    "claudeOff": {
+      "planned": 7,
+      "n": 7,
+      "B": 4790,
+      "chars": 4790,
+      "o": 1078,
+      "cl": 1062,
+      "names": {
+        "B": 192,
+        "chars": 192,
+        "o": 47,
+        "cl": 46
+      },
+      "missing": []
+    },
+    "project": {
+      "planned": 13,
+      "n": 13,
+      "B": 7400,
+      "chars": 7400,
+      "o": 1649,
+      "cl": 1624,
+      "names": {
+        "B": 338,
+        "chars": 338,
+        "o": 85,
+        "cl": 84
+      },
+      "missing": []
+    }
+  },
+  "parts": {
+    "name": {
+      "n": 84,
+      "B": 2024,
+      "chars": 2024,
+      "o": 558,
+      "cl": 543
+    },
+    "description": {
+      "n": 84,
+      "B": 21875,
+      "chars": 21873,
+      "o": 4836,
+      "cl": 4819
+    },
+    "inputSchema": {
+      "n": 84,
+      "B": 34336,
+      "chars": 34334,
+      "o": 8349,
+      "cl": 7979
+    },
+    "outputSchema": {
+      "n": 0,
+      "B": 0,
+      "chars": 0,
+      "o": 0,
+      "cl": 0
+    },
+    "meta": {
+      "n": 7,
+      "B": 739,
+      "chars": 739,
+      "o": 196,
+      "cl": 189
+    }
+  },
+  "all": {
+    "B": 62372,
+    "chars": 62368,
+    "o": 14536,
+    "cl": 14126
+  },
+  "arr": {
+    "B": 62328,
+    "chars": 62324,
+    "o": 14520,
+    "cl": 14111
+  },
+  "names": {
+    "B": 2109,
+    "chars": 2109,
+    "o": 558,
+    "cl": 543
+  },
+  "params": 325,
+  "required": 91,
+  "depth": 7,
+  "dupes": [
+    [
+      "oxespace_capabilities",
+      "oxespace_execution_context",
+      "oxespace_diagnostics",
+      "oxespace_list_workspaces",
+      "oxespace_list_panes",
+      "oxespace_list_worktrees",
+      "oxespace_list_scripts"
+    ],
+    [
+      "oxespace_delegation_targets",
+      "oxespace_list_agents",
+      "oxespace_db_connections",
+      "oxespace_containers_list"
+    ],
+    [
+      "oxespace_delegation_result",
+      "oxespace_delegation_status",
+      "oxespace_delegation_context",
+      "oxespace_work_status",
+      "oxespace_work_result",
+      "oxespace_work_cancel"
+    ],
+    [
+      "oxespace_delegation_checkpoint",
+      "oxespace_delegation_message",
+      "oxespace_work_message"
+    ],
+    [
+      "oxespace_db_execute",
+      "oxespace_db_explain"
+    ]
+  ],
+  "name": {
+    "top": [
+      {
+        "a": "oxespace_mcp_servers",
+        "b": "oxespace_mcp_servers_change",
+        "j": 0.6666666666666666
+      },
+      {
+        "a": "oxespace_tools_search",
+        "b": "oxespace_search",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_list_agents",
+        "b": "oxespace_agents",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_channels",
+        "b": "oxespace_channels_change",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_git",
+        "b": "oxespace_git_change",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_github",
+        "b": "oxespace_github_change",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_threads",
+        "b": "oxespace_threads_change",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_tasks",
+        "b": "oxespace_tasks_change",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_skills",
+        "b": "oxespace_skills_change",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_agents",
+        "b": "oxespace_agents_change",
+        "j": 0.5
+      }
+    ],
+    "aboveHalf": 11
+  },
+  "description": {
+    "top": [
+      {
+        "a": "oxespace_work_status",
+        "b": "oxespace_work_result",
+        "j": 0.5555555555555556
+      },
+      {
+        "a": "oxespace_android_apk_install",
+        "b": "oxespace_android_app_launch",
+        "j": 0.5
+      },
+      {
+        "a": "oxespace_mongo_find",
+        "b": "oxespace_mongo_aggregate",
+        "j": 0.3870967741935484
+      },
+      {
+        "a": "oxespace_db_execute",
+        "b": "oxespace_mongo_write",
+        "j": 0.38461538461538464
+      },
+      {
+        "a": "oxespace_work_status",
+        "b": "oxespace_work_cancel",
+        "j": 0.36363636363636365
+      },
+      {
+        "a": "oxespace_delegation_status",
+        "b": "oxespace_work_status",
+        "j": 0.35
+      },
+      {
+        "a": "oxespace_work_plan",
+        "b": "oxespace_work_message",
+        "j": 0.35
+      },
+      {
+        "a": "oxespace_work_status",
+        "b": "oxespace_work_message",
+        "j": 0.35
+      },
+      {
+        "a": "oxespace_work_message",
+        "b": "oxespace_work_cancel",
+        "j": 0.35
+      },
+      {
+        "a": "oxespace_delegation_result",
+        "b": "oxespace_work_result",
+        "j": 0.34615384615384615
+      }
+    ],
+    "aboveHalf": 2
+  },
+  "results": {
+    "caps": {
+      "B": 8831,
+      "chars": 8831,
+      "o": 2025,
+      "cl": 2006
+    },
+    "search": {
+      "B": 3761,
+      "chars": 3757,
+      "o": 844,
+      "cl": 839
+    },
+    "log": {
+      "B": 88927,
+      "chars": 88927,
+      "o": 21511,
+      "cl": 21510
+    },
+    "cut": {
+      "B": 33043,
+      "chars": 33039,
+      "o": 7867,
+      "cl": 7865
+    },
+    "stats": {
+      "compacted": false,
+      "truncated": true,
+      "originalChars": 86389,
+      "compactedChars": 86389,
+      "finalChars": 32064,
+      "charsSaved": 54325
+    }
+  },
+  "handlers": {
+    "caps": [
+      0.2108,
+      0.4224
+    ],
+    "search": [
+      0.6069,
+      6.4263
+    ]
+  },
+  "selection": [
+    {
+      "n": 25,
+      "strategy": "all",
+      "top": 18,
+      "hit": 19,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 2,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.6187,
+            6.8879
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 953
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.5127,
+            2.1178
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1093
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            0.6208,
+            0.8698
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1217
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "got": "oxespace_list_worktrees",
+          "rank": 1,
+          "latency": [
+            0.4619,
+            0.9662
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1189
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "got": "oxespace_delegation_preflight",
+          "rank": 2,
+          "latency": [
+            0.4048,
+            0.4843
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1057
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            0.2313,
+            0.2491
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 720
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "got": "oxespace_delegation_status",
+          "rank": 1,
+          "latency": [
+            0.7361,
+            10.9735
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 1121
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            1.1942,
+            15.5675
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 1127
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            0.2036,
+            9.4028
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 253
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "got": "oxespace_tasks",
+          "rank": 0,
+          "latency": [
+            0.5604,
+            8.4325
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 1239
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.2857,
+            0.3074
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 859
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_git",
+          "rank": 0,
+          "latency": [
+            0.6079,
+            30.1841
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1276
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            0.069,
+            0.3981
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.2294,
+            0.419
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 702
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            0.5709,
+            1.8168
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1296
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.3874,
+            0.9087
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 983
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            0.5422,
+            8.8415
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 923
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            0.2862,
+            0.6973
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 859
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            0.4249,
+            0.7423
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1299
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            0.3545,
+            0.3675
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1130
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            0.4663,
+            0.6154
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 1193
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            0.2163,
+            1.2196
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 554
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "got": "oxespace_git_change",
+          "rank": 1,
+          "latency": [
+            0.2744,
+            5.1789
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1095
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            0.1886,
+            0.2315
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 888
+        }
+      ]
+    },
+    {
+      "n": 25,
+      "strategy": "group",
+      "top": 20,
+      "hit": 20,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 0,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.2281,
+            2.4917
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 472
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.3397,
+            0.5887
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 710
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            0.6039,
+            24.6389
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1217
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "category": "code",
+          "got": "oxespace_list_worktrees",
+          "rank": 1,
+          "latency": [
+            0.0553,
+            0.1109
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 191
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "category": "code",
+          "got": "oxespace_remove_worktree",
+          "rank": 1,
+          "latency": [
+            0.1099,
+            0.4391
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 383
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "category": "orchestration",
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            0.0387,
+            0.0495
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 81
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_delegation_status",
+          "rank": 1,
+          "latency": [
+            0.1807,
+            0.2466
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 832
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            0.2637,
+            0.7065
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 704
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "category": "app",
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            0.0639,
+            0.1969
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 124
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_db_connections",
+          "rank": 1,
+          "latency": [
+            0.2882,
+            3.1322
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 119
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.0255,
+            0.0325
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 119
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_git",
+          "rank": 0,
+          "latency": [
+            0.5033,
+            1.2556
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1276
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            0.051,
+            0.1084
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.0913,
+            0.411
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 390
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            0.1042,
+            0.4585
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 513
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.1901,
+            0.2108
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 472
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "category": "orchestration",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            0.0564,
+            0.0982
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 183
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "category": "code",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            0.0657,
+            0.0979
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 260
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            0.424,
+            0.7951
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1299
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            0.0877,
+            0.1984
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 484
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "category": "android",
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            0.0393,
+            0.0541
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 150
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "category": "preview",
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            0.0273,
+            0.0591
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 140
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "category": "app",
+          "got": "oxespace_git_change",
+          "rank": 1,
+          "latency": [
+            0.2024,
+            0.7586
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 472
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "category": "app",
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            0.2388,
+            0.2592
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 588
+        }
+      ]
+    },
+    {
+      "n": 84,
+      "strategy": "all",
+      "top": 14,
+      "hit": 19,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 6,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.7804,
+            6.5592
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1314
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "got": "oxespace_github",
+          "rank": 2,
+          "latency": [
+            1.0203,
+            5.544
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1651
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            0.7586,
+            1.1205
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1503
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "got": "oxespace_diagnostics",
+          "rank": 2,
+          "latency": [
+            0.854,
+            22.2389
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1590
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "got": "oxespace_create_worktree",
+          "rank": 5,
+          "latency": [
+            0.4989,
+            0.588
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1271
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            0.3507,
+            0.4134
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 921
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "got": "oxespace_work_status",
+          "rank": 2,
+          "latency": [
+            0.4647,
+            0.6173
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 948
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            0.5247,
+            1.2756
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 936
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            0.4342,
+            0.6104
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1011
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "got": "oxespace_tasks",
+          "rank": 0,
+          "latency": [
+            0.6697,
+            5.2353
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 1195
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.2971,
+            0.3284
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 676
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            0.7341,
+            1.0245
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1345
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            0.294,
+            0.3655
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.3023,
+            0.6553
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 502
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            0.6402,
+            0.6954
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1274
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.8636,
+            22.0621
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1388
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            0.4786,
+            1.0816
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1061
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            0.5012,
+            0.6403
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 746
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            1.0338,
+            3.3376
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1528
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            0.8592,
+            3.5814
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1323
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            0.7878,
+            2.344
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 1071
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            0.6889,
+            1.0326
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 1282
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "got": "oxespace_create_worktree",
+          "rank": 2,
+          "latency": [
+            0.7678,
+            6.3276
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1565
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            0.464,
+            1.562
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 684
+        }
+      ]
+    },
+    {
+      "n": 84,
+      "strategy": "group",
+      "top": 16,
+      "hit": 19,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 4,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.5886,
+            2.9615
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1314
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "category": "app",
+          "got": "oxespace_github",
+          "rank": 2,
+          "latency": [
+            0.7491,
+            5.7144
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1567
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            0.7664,
+            4.6681
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1503
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "category": "code",
+          "got": "oxespace_list_worktrees",
+          "rank": 1,
+          "latency": [
+            0.2634,
+            4.6148
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 759
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "category": "code",
+          "got": "oxespace_create_worktree",
+          "rank": 2,
+          "latency": [
+            0.395,
+            3.1901
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1301
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "category": "orchestration",
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            0.2357,
+            0.3624
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 885
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_status",
+          "rank": 2,
+          "latency": [
+            0.2327,
+            1.4896
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 788
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            0.228,
+            1.1017
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 793
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "category": "app",
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            0.2326,
+            0.2492
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 660
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_db_describe",
+          "rank": 0,
+          "latency": [
+            0.4073,
+            0.9594
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 891
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.1038,
+            0.1837
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 119
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            1.1187,
+            1.7176
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1345
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            0.1665,
+            0.1787
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.2662,
+            0.5304
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 781
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            0.6322,
+            1.7316
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1276
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.4988,
+            0.9225
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1097
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "category": "orchestration",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            0.3413,
+            0.3883
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 445
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "category": "code",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            0.3115,
+            0.3498
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 956
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            0.8453,
+            2.5799
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1528
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            0.4354,
+            1.2161
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1226
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "category": "android",
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            0.1045,
+            0.1774
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 446
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "category": "preview",
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            0.2125,
+            0.3129
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 671
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "category": "app",
+          "got": "oxespace_git_change",
+          "rank": 1,
+          "latency": [
+            0.6531,
+            0.9222
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1452
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "category": "app",
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            0.5499,
+            0.7762
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1514
+        }
+      ]
+    },
+    {
+      "n": 250,
+      "strategy": "all",
+      "top": 14,
+      "hit": 18,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 6,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            1.7564,
+            7.6394
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1767
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "got": "oxespace_github",
+          "rank": 4,
+          "latency": [
+            5.3603,
+            19.1923
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1713
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            2.2997,
+            9.7883
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1572
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "got": "oxespace_diagnostics",
+          "rank": 4,
+          "latency": [
+            1.3059,
+            3.097
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1516
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "got": "oxespace_create_worktree",
+          "rank": 0,
+          "latency": [
+            1.9111,
+            13.0511
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1679
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            1.0402,
+            1.7992
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1256
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "got": "oxespace_work_status",
+          "rank": 5,
+          "latency": [
+            1.3773,
+            2.4063
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 639
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            1.5789,
+            5.6772
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 1365
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            1.352,
+            82.5615
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 936
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "got": "oxespace_tasks",
+          "rank": 0,
+          "latency": [
+            3.5563,
+            48.7034
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 1769
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.9333,
+            2.2063
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 494
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            2.5554,
+            5.1485
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1509
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            0.5689,
+            1.6372
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.7441,
+            0.9952
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 494
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            1.4248,
+            3.778
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1034
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            1.6789,
+            7.7323
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1767
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            1.0678,
+            2.6424
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1033
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            1.3891,
+            1.5942
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1113
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            1.5428,
+            2.5082
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1516
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            1.4563,
+            2.3378
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1279
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            1.5271,
+            18.5762
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 844
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            1.7398,
+            15.6259
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 1402
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "got": "oxespace_create_worktree",
+          "rank": 4,
+          "latency": [
+            1.9545,
+            63.7585
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1683
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            1.4812,
+            2.8535
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 953
+        }
+      ]
+    },
+    {
+      "n": 250,
+      "strategy": "group",
+      "top": 16,
+      "hit": 19,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 4,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            0.886,
+            18.2216
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1767
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "category": "app",
+          "got": "oxespace_github",
+          "rank": 4,
+          "latency": [
+            0.952,
+            8.8078
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1767
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            1.6438,
+            3.3333
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1572
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "category": "code",
+          "got": "oxespace_list_worktrees",
+          "rank": 1,
+          "latency": [
+            0.5106,
+            4.3932
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1330
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "category": "code",
+          "got": "oxespace_create_worktree",
+          "rank": 4,
+          "latency": [
+            0.4035,
+            0.4841
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1141
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "category": "orchestration",
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            0.3509,
+            0.8116
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 716
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_status",
+          "rank": 5,
+          "latency": [
+            0.4104,
+            2.6256
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 624
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            1.0692,
+            16.2046
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 700
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "category": "app",
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            1.3367,
+            30.3291
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 954
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_db_describe",
+          "rank": 0,
+          "latency": [
+            0.9501,
+            1.7066
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 1162
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.1128,
+            0.1229
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 119
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            2.2342,
+            9.3583
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1509
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            0.4769,
+            16.4272
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.2239,
+            1.4888
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 481
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            1.0331,
+            2.7177
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1121
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            1.0519,
+            33.3152
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1767
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "category": "orchestration",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            0.4867,
+            1.9288
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 858
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "category": "code",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            2.2219,
+            5.3715
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1096
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            4.563,
+            18.8953
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1516
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            0.5972,
+            41.2297
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1186
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "category": "android",
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            0.2005,
+            0.2814
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 844
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "category": "preview",
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            1.5041,
+            11.8585
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 1585
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "category": "app",
+          "got": "oxespace_git_change",
+          "rank": 1,
+          "latency": [
+            1.0294,
+            12.9819
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1767
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "category": "app",
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            0.7307,
+            1.0668
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1637
+        }
+      ]
+    },
+    {
+      "n": 1000,
+      "strategy": "all",
+      "top": 14,
+      "hit": 14,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 6,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            5.4863,
+            35.8666
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1771
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            11.7955,
+            59.172
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1696
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            4.8366,
+            5.9731
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1612
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "got": "oxespace_diagnostics",
+          "rank": 0,
+          "latency": [
+            18.2572,
+            46.5382
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 728
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "got": "oxespace_create_worktree",
+          "rank": 0,
+          "latency": [
+            15.4545,
+            81.484
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1544
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            15.0168,
+            54.2613
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1766
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "got": "oxespace_work_status",
+          "rank": 0,
+          "latency": [
+            5.8562,
+            44.9737
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 704
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            12.8855,
+            60.2992
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 1440
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            4.8428,
+            13.5978
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 920
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "got": "oxespace_tasks",
+          "rank": 0,
+          "latency": [
+            8.4687,
+            92.2902
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 1823
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            3.3297,
+            89.8536
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 492
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            11.3602,
+            56.8237
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1696
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            8.1776,
+            122.6797
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            4.131,
+            98.3842
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 492
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            5.1675,
+            40.6922
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 601
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            4.8433,
+            89.4005
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1742
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            3.7349,
+            52.5892
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 727
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            8.3258,
+            14.4958
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1823
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            13.3106,
+            34.0267
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1275
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            11.1149,
+            71.0654
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 996
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            5.6823,
+            1117.7896
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 792
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            14.8135,
+            370.1452
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 1160
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "got": "oxespace_create_worktree",
+          "rank": 0,
+          "latency": [
+            4.5798,
+            17.9819
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1544
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            4.7692,
+            17.9409
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1467
+        }
+      ]
+    },
+    {
+      "n": 1000,
+      "strategy": "group",
+      "top": 16,
+      "hit": 16,
+      "fp": 3,
+      "fn": 0,
+      "tn": 1,
+      "wrong": 4,
+      "calls": 23,
+      "rows": [
+        {
+          "query": "git status",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "status"
+          },
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            1.8178,
+            8.8028
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1771
+        },
+        {
+          "query": "mostrar diferenças do git",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff"
+          },
+          "category": "app",
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            1.9489,
+            2.2896
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1696
+        },
+        {
+          "query": "what changed since yesterday?",
+          "expected": null,
+          "got": "oxespace_thread_read",
+          "rank": 0,
+          "latency": [
+            5.0348,
+            8.0405
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1612
+        },
+        {
+          "query": "liste os worktrees",
+          "expected": "oxespace_list_worktrees",
+          "args": {},
+          "category": "code",
+          "got": "oxespace_list_worktrees",
+          "rank": 1,
+          "latency": [
+            1.1574,
+            1.8182
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1838
+        },
+        {
+          "query": "delete worktree at demo",
+          "expected": "oxespace_remove_worktree",
+          "args": {
+            "path": "demo"
+          },
+          "category": "code",
+          "got": "oxespace_create_worktree",
+          "rank": 0,
+          "latency": [
+            1.05,
+            1.4491
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1544
+        },
+        {
+          "query": "list agents",
+          "expected": "oxespace_list_agents",
+          "args": {},
+          "category": "orchestration",
+          "got": "oxespace_list_agents",
+          "rank": 1,
+          "latency": [
+            1.0208,
+            1.7338
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 877
+        },
+        {
+          "query": "delegation status for d1",
+          "expected": "oxespace_delegation_status",
+          "args": {
+            "taskId": "d1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_status",
+          "rank": 0,
+          "latency": [
+            1.1952,
+            1.4877
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 704
+        },
+        {
+          "query": "get work result for w1",
+          "expected": "oxespace_work_result",
+          "args": {
+            "taskId": "w1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_work_result",
+          "rank": 1,
+          "latency": [
+            1.498,
+            2.7821
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 705
+        },
+        {
+          "query": "start MCP server demo",
+          "expected": "oxespace_mcp_servers_change",
+          "args": {
+            "action": "start",
+            "serverId": "demo"
+          },
+          "category": "app",
+          "got": "oxespace_mcp_servers_change",
+          "rank": 1,
+          "latency": [
+            1.4307,
+            23.3405
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 920
+        },
+        {
+          "query": "mostre as conexões de banco",
+          "expected": "oxespace_db_connections",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_db_describe",
+          "rank": 0,
+          "latency": [
+            1.1069,
+            2.2439
+          ],
+          "queryTokens": 7,
+          "itemsTokens": 1080
+        },
+        {
+          "query": "list containers",
+          "expected": "oxespace_containers_list",
+          "args": {},
+          "category": "data",
+          "got": "oxespace_containers_list",
+          "rank": 1,
+          "latency": [
+            0.4512,
+            11.9788
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 119
+        },
+        {
+          "query": "explain the difference between git and github",
+          "expected": null,
+          "got": "oxespace_github",
+          "rank": 0,
+          "latency": [
+            8.1035,
+            15.5492
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 1696
+        },
+        {
+          "query": "obrigado",
+          "expected": null,
+          "got": null,
+          "rank": 0,
+          "latency": [
+            2.0436,
+            2.2154
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1
+        },
+        {
+          "query": "1. list background jobs",
+          "expected": "oxespace_list_background_jobs",
+          "args": {},
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_list_background_jobs",
+          "rank": 1,
+          "latency": [
+            0.8014,
+            2.1474
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 475
+        },
+        {
+          "query": "2. get job output for j1",
+          "expected": "oxespace_get_job_output",
+          "args": {
+            "jobId": "j1"
+          },
+          "flow": "A",
+          "category": "code",
+          "got": "oxespace_get_job_output",
+          "rank": 1,
+          "latency": [
+            0.9309,
+            9.6311
+          ],
+          "queryTokens": 8,
+          "itemsTokens": 601
+        },
+        {
+          "query": "1. git diff summary",
+          "expected": "oxespace_git",
+          "args": {
+            "action": "diff_summary"
+          },
+          "flow": "B",
+          "category": "app",
+          "got": "oxespace_git",
+          "rank": 1,
+          "latency": [
+            1.6407,
+            2.9572
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1742
+        },
+        {
+          "query": "2. quality check",
+          "expected": "oxespace_quality_check",
+          "args": {},
+          "flow": "B",
+          "category": "orchestration",
+          "got": "oxespace_quality_check",
+          "rank": 1,
+          "latency": [
+            1.0471,
+            6.5581
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1007
+        },
+        {
+          "query": "3. list ready tasks",
+          "expected": "oxespace_tasks",
+          "args": {
+            "action": "ready"
+          },
+          "flow": "B",
+          "category": "code",
+          "got": "oxespace_tasks",
+          "rank": 1,
+          "latency": [
+            1.4667,
+            2.1462
+          ],
+          "queryTokens": 5,
+          "itemsTokens": 1823
+        },
+        {
+          "query": "delete it",
+          "expected": null,
+          "got": "oxespace_git_change",
+          "rank": 0,
+          "latency": [
+            4.5723,
+            28.8332
+          ],
+          "queryTokens": 2,
+          "itemsTokens": 1275
+        },
+        {
+          "query": "read thread t1",
+          "expected": "oxespace_thread_read",
+          "args": {
+            "threadId": "t1"
+          },
+          "category": "orchestration",
+          "got": "oxespace_thread_read",
+          "rank": 1,
+          "latency": [
+            1.849,
+            27.4672
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 996
+        },
+        {
+          "query": "show Android logcat for emulator",
+          "expected": "oxespace_android_logcat_tail",
+          "args": {
+            "serial": "emulator"
+          },
+          "category": "android",
+          "got": "oxespace_android_logcat_tail",
+          "rank": 1,
+          "latency": [
+            0.4413,
+            8.7511
+          ],
+          "queryTokens": 6,
+          "itemsTokens": 792
+        },
+        {
+          "query": "open web preview http://localhost:5000",
+          "expected": "oxespace_open_web_preview",
+          "args": {
+            "url": "http://localhost:5000"
+          },
+          "category": "preview",
+          "got": "oxespace_open_web_preview",
+          "rank": 1,
+          "latency": [
+            0.5629,
+            0.9776
+          ],
+          "queryTokens": 9,
+          "itemsTokens": 1160
+        },
+        {
+          "query": "git create branch sample",
+          "expected": "oxespace_git_change",
+          "args": {
+            "action": "create_branch",
+            "name": "sample"
+          },
+          "category": "app",
+          "got": "oxespace_git_change",
+          "rank": 1,
+          "latency": [
+            2.4367,
+            25.5882
+          ],
+          "queryTokens": 4,
+          "itemsTokens": 1742
+        },
+        {
+          "query": "list project skills",
+          "expected": "oxespace_skills",
+          "args": {
+            "action": "list"
+          },
+          "category": "app",
+          "got": "oxespace_skills",
+          "rank": 1,
+          "latency": [
+            1.798,
+            13.1301
+          ],
+          "queryTokens": 3,
+          "itemsTokens": 1467
+        }
+      ]
+    }
+  ],
+  "scale": [
+    {
+      "n": 10,
+      "B": 6268,
+      "chars": 6266,
+      "o": 1429,
+      "cl": 1379,
+      "names": {
+        "B": 281,
+        "chars": 281,
+        "o": 74,
+        "cl": 67
+      },
+      "serialize": [
+        0.036,
+        0.0367
+      ],
+      "parse": [
+        0.0588,
+        0.326
+      ],
+      "lookup": [
+        0.0007,
+        0.0011
+      ],
+      "map": [
+        0.0016,
+        0.0042
+      ],
+      "rank": [
+        0.0617,
+        0.1608
+      ]
+    },
+    {
+      "n": 25,
+      "B": 14852,
+      "chars": 14850,
+      "o": 3486,
+      "cl": 3348,
+      "names": {
+        "B": 672,
+        "chars": 672,
+        "o": 178,
+        "cl": 164
+      },
+      "serialize": [
+        0.1503,
+        0.9656
+      ],
+      "parse": [
+        0.1609,
+        2.2681
+      ],
+      "lookup": [
+        0.0013,
+        0.0014
+      ],
+      "map": [
+        0.0031,
+        0.0036
+      ],
+      "rank": [
+        0.0456,
+        0.1201
+      ]
+    },
+    {
+      "n": 50,
+      "B": 35133,
+      "chars": 35131,
+      "o": 8274,
+      "cl": 8009,
+      "names": {
+        "B": 1236,
+        "chars": 1236,
+        "o": 334,
+        "cl": 321
+      },
+      "serialize": [
+        0.3041,
+        1.4431
+      ],
+      "parse": [
+        0.3069,
+        0.5695
+      ],
+      "lookup": [
+        0.0025,
+        0.0271
+      ],
+      "map": [
+        0.0069,
+        0.0282
+      ],
+      "rank": [
+        0.3232,
+        0.5875
+      ],
+      "start": 732.481200000002,
+      "cold": 65.6326999999983,
+      "warm": [
+        3.4757,
+        5.3563
+      ],
+      "parallel": [
+        4.9964,
+        10.0368
+      ],
+      "count": 51,
+      "cpuMs": 47,
+      "rssDelta": 1888256
+    },
+    {
+      "n": 84,
+      "B": 62372,
+      "chars": 62368,
+      "o": 14536,
+      "cl": 14126,
+      "names": {
+        "B": 2109,
+        "chars": 2109,
+        "o": 558,
+        "cl": 543
+      },
+      "serialize": [
+        0.3662,
+        0.6034
+      ],
+      "parse": [
+        0.5454,
+        1.437
+      ],
+      "lookup": [
+        0.0013,
+        0.0018
+      ],
+      "map": [
+        0.0068,
+        0.0121
+      ],
+      "rank": [
+        0.6684,
+        1.4904
+      ],
+      "start": 761.6682000000001,
+      "cold": 86.21840000000157,
+      "warm": [
+        5.0652,
+        8.4755
+      ],
+      "parallel": [
+        8.3027,
+        12.5601
+      ],
+      "count": 51,
+      "cpuMs": 63,
+      "rssDelta": 1179648
+    },
+    {
+      "n": 100,
+      "B": 72773,
+      "chars": 72767,
+      "o": 16959,
+      "cl": 16462,
+      "names": {
+        "B": 2590,
+        "chars": 2590,
+        "o": 707,
+        "cl": 681
+      },
+      "serialize": [
+        0.5397,
+        3.1391
+      ],
+      "parse": [
+        0.6828,
+        6.8628
+      ],
+      "lookup": [
+        0.0019,
+        0.0021
+      ],
+      "map": [
+        0.008,
+        0.0093
+      ],
+      "rank": [
+        0.7487,
+        1.8718
+      ],
+      "start": 1302.7008000000023,
+      "cold": 79.1981999999989,
+      "warm": [
+        6.5444,
+        16.0649
+      ],
+      "parallel": [
+        13.7572,
+        19.768
+      ],
+      "count": 51,
+      "cpuMs": 47,
+      "rssDelta": 13721600
+    },
+    {
+      "n": 250,
+      "B": 185599,
+      "chars": 185587,
+      "o": 43537,
+      "cl": 42314,
+      "names": {
+        "B": 6601,
+        "chars": 6601,
+        "o": 1990,
+        "cl": 1945
+      },
+      "serialize": [
+        1.5708,
+        6.557
+      ],
+      "parse": [
+        2.2132,
+        13.3705
+      ],
+      "lookup": [
+        0.0044,
+        0.0049
+      ],
+      "map": [
+        0.0159,
+        0.1578
+      ],
+      "rank": [
+        1.4431,
+        3.311
+      ],
+      "start": 1225.2494000000006,
+      "cold": 217.58200000000215,
+      "warm": [
+        53.9866,
+        141.1762
+      ],
+      "parallel": [
+        159.7711,
+        331.8707
+      ],
+      "count": 51,
+      "cpuMs": 235,
+      "rssDelta": 4239360
+    },
+    {
+      "n": 500,
+      "B": 372131,
+      "chars": 372107,
+      "o": 87401,
+      "cl": 84955,
+      "names": {
+        "B": 13364,
+        "chars": 13364,
+        "o": 4146,
+        "cl": 4056
+      },
+      "serialize": [
+        3.415,
+        26.4608
+      ],
+      "parse": [
+        4.0923,
+        8.1232
+      ],
+      "lookup": [
+        0.0085,
+        0.01
+      ],
+      "map": [
+        0.0305,
+        0.0427
+      ],
+      "rank": [
+        3.2778,
+        21.5297
+      ],
+      "start": 553.1360000000022,
+      "cold": 286.16820000000007,
+      "warm": [
+        88.5516,
+        139.4796
+      ],
+      "parallel": [
+        142.7128,
+        244.3737
+      ],
+      "count": 51,
+      "cpuMs": 468,
+      "rssDelta": 8237056
+    },
+    {
+      "n": 1000,
+      "B": 744097,
+      "chars": 744049,
+      "o": 174814,
+      "cl": 169926,
+      "names": {
+        "B": 27055,
+        "chars": 27055,
+        "o": 8459,
+        "cl": 8279
+      },
+      "serialize": [
+        10.1258,
+        27.7123
+      ],
+      "parse": [
+        13.387,
+        28.2863
+      ],
+      "lookup": [
+        0.0169,
+        0.0306
+      ],
+      "map": [
+        0.0708,
+        0.7674
+      ],
+      "rank": [
+        7.8245,
+        45.3747
+      ],
+      "start": 1529.7214999999997,
+      "cold": 1583.5669000000053,
+      "warm": [
+        264.8028,
+        667.9443
+      ],
+      "parallel": [
+        558.1163,
+        1527.3865
+      ],
+      "count": 51,
+      "cpuMs": 593,
+      "rssDelta": 23781376
+    }
+  ],
+  "instructions": {
+    "B": 321,
+    "chars": 321,
+    "o": 75,
+    "cl": 73
+  }
+}

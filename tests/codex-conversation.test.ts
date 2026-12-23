@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { CodexConversationAdapter, type ConversationTransport } from '../electron/main/services/conversation/codex-conversation'
 import type { ThreadEvent } from '../shared/types/thread'
 
-function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unknown = {}, observation: { thread?: unknown; turns?: unknown; revert?: (params: Record<string, unknown>) => { error: string } | void } = {}) {
+function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unknown = {}, observation: { thread?: unknown; turns?: unknown; revert?: (params: Record<string, unknown>) => { error: string } | void; isRuntimeCurrent?: () => boolean } = {}) {
   let receive: (chunk: Uint8Array) => void = () => {}
   let closeListener: () => void = () => {}
   const requests: Record<string, unknown>[] = []
@@ -31,12 +31,24 @@ function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unkno
     onClose: listener => { closeListener = listener },
     close: vi.fn(async () => {})
   }
-  const adapter = new CodexConversationAdapter(transport)
+  const adapter = new CodexConversationAdapter(transport, undefined, observation.isRuntimeCurrent)
   const events: ThreadEvent[] = []
   return { adapter, transport, requests, events, emit: (message: unknown) => receive(Buffer.from(JSON.stringify(message) + '\n')), emitClose: () => closeListener() }
 }
 
 describe('Codex conversation adapter', () => {
+  it('replaces an updated executable only after the active turn ends', async () => {
+    let current = true
+    const f = fixture({}, false, {}, { isRuntimeCurrent: () => current })
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, () => {})
+    expect(await f.adapter.canReuse()).toBe(true)
+    await f.adapter.send('Work')
+    current = false
+    expect(await f.adapter.canReuse()).toBe(true)
+    f.emit({ method: 'turn/completed', params: { threadId: 'native-A', turn: { id: 'turn-A', status: 'completed' } } })
+    expect(await f.adapter.canReuse()).toBe(false)
+    await f.adapter.dispose()
+  })
   it.each(['ready', 'completed', 'replaced', 'persistent', 'other'])('bounds early cancellation retries and retains turn ownership (%s)', async scenario => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => f.events.push(event))

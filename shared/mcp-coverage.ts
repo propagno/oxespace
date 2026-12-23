@@ -42,15 +42,15 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
 
   // ---- Code: workspaces, panes, terminals --------------------------------------
-  'code.workspaces': { label: 'List workspaces', tools: { oxespace_list_workspaces: 'read' }, ipc: ['workspace.list'] },
+  'code.workspaces': { label: 'List, create and activate workspaces', tools: { oxespace_list_workspaces: 'read', ...each('oxespace_workspace_change', 'confirm', ['create', 'activate']) }, ipc: ['workspace.list', 'workspace.create', 'workspace.setActive'] },
   'code.workspace_settings': {
     label: 'Read the workspace\'s settings',
     tools: each('oxespace_settings', 'read', ['workspace'])
   },
   'code.workspace_admin': {
-    label: 'Create, delete, reorder or switch workspaces; change their settings and panel layout',
+    label: 'Delete or reorder workspaces; change their settings and panel layout',
     excluded: 'The person\'s layout and preferences. Deleting a workspace is never exposed.',
-    ipc: ['workspace.create', 'workspace.setActive', 'workspace.delete', 'workspace.reorder', 'workspace.pickFolder', 'workspace.rootStatus', 'workspace.relink', 'workspace.updateSettings', 'workspace.shellProfiles',
+    ipc: ['workspace.delete', 'workspace.reorder', 'workspace.pickFolder', 'workspace.rootStatus', 'workspace.relink', 'workspace.updateSettings', 'workspace.shellProfiles',
       'workspace.update*State', 'workspace.splitPane', 'workspace.updatePaneType', 'workspace.updatePaneName', 'workspace.setPaneRootPath', 'workspace.createGitHubTerminalPane']
   },
   'code.panes': {
@@ -94,7 +94,11 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     excluded: 'A profile chooses an executable and arguments that run on this machine; the person edits it.',
     ipc: ['agent.create', 'agent.update', 'agent.delete', 'agent.discover']
   },
-  'code.scripts': { label: 'Project scripts', tools: { oxespace_list_scripts: 'read', oxespace_run_script: 'write' } },
+  'code.scripts': { label: 'Project scripts', tools: { oxespace_list_scripts: 'read', oxespace_run_script: 'confirm' } },
+  'context.operations': { label: 'Execution status, result recovery and cancellation', tools: {
+    ...each('oxespace_operation_read', 'read', ['list', 'status', 'result']),
+    ...each('oxespace_operations', 'read', ['list', 'status', 'result']), ...each('oxespace_operations', 'write', ['cancel'])
+  } },
   'code.background_jobs': {
     label: 'Background jobs',
     tools: { oxespace_list_background_jobs: 'read', oxespace_get_job_output: 'read', oxespace_stop_background_job: 'write' },
@@ -161,7 +165,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     // B15: open_web_preview is confirm, and a local http(s) URL (localhost, *.localhost, 127.0.0.1, [::1], any port,
     // written plainly) skips the question and runs as write. Any other host asks first; other schemes, file: included, are refused.
     tools: { oxespace_open_web_preview: 'confirm', oxespace_preview_interact: 'write', oxespace_capture_web_preview: 'read' },
-    ipc: ['browserPreview.session', 'browserPreview.mount', 'browserPreview.bounds', 'browserPreview.designMode', 'browserPreview.setZoom', 'browserPreview.reload',
+    ipc: ['browserPreview.listTabs', 'browserPreview.session', 'browserPreview.mount', 'browserPreview.bounds', 'browserPreview.designMode', 'browserPreview.setZoom', 'browserPreview.reload',
       'browserPreview.back', 'browserPreview.forward', 'browserPreview.captureElement', 'browserPreview.captureElementFile', 'browserPreview.captureSessionArtifact', 'browserPreview.close', 'browserPreview.setDevice']
   },
   'web_preview.access': { label: 'Let the preview reach external sites or end an agent browser grant', forbidden: 'Raises or revokes person-controlled access.', ipc: ['browserPreview.setAccess', 'browserPreview.revokeGrant'] },
@@ -254,8 +258,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'thread.read': {
     label: 'List and read Threads, their usage, and CLI sessions of the folder',
     tools: { ...each('oxespace_threads', 'read', ['list', 'read', 'usage', 'native_sessions']), oxespace_thread_read: 'read' },
-    ipc: ['thread.list', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles',
-      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.commands', 'thread.listCustomAgents', 'session.list']
+    ipc: ['thread.list', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles', 'thread.turnsFiles',
+      'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.providerModels', 'thread.commands', 'thread.listCustomAgents', 'thread.prSummaries', 'session.list']
   },
   'thread.sessions': {
     label: 'Sessions and their parallel chats: list, read, create a chat, open a chat (OXE-170)',
@@ -269,21 +273,21 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
       ...each('oxespace_threads_change', 'confirm', ['send', 'steer', 'interrupt', 'configure', 'rename', 'archive']),
       oxespace_thread_create: 'write', oxespace_thread_send: 'write'
     },
-    ipc: ['thread.create', 'thread.send', 'thread.steer', 'thread.interrupt', 'thread.stopTask', 'thread.configure', 'thread.pin', 'thread.keepAfterPr', 'thread.updateQueued', 'thread.deleteQueued',
+    ipc: ['thread.create', 'thread.send', 'thread.steer', 'thread.interrupt', 'thread.stopTask', 'thread.configure', 'thread.pin', 'thread.keepAfterPr', 'thread.clearArchived', 'thread.updateQueued', 'thread.deleteQueued',
       'thread.reorderQueued', 'thread.resumeQueue', 'thread.sendQueuedNow', 'thread.retryTurn', 'thread.steerQueued']
   },
   'thread.history_edit': {
     label: 'Undo a turn\'s edits, export, import, recover, attach files, slash commands',
     excluded: 'Rewrites or acts inside another conversation\'s session; the person does it. Agents drive Threads with send and steer.',
     ipc: ['thread.undoTurnFile', 'thread.undoTurnHunk', 'thread.exportPortable', 'thread.importPortable', 'thread.recover',
-      'thread.attach', 'thread.removeAttachment', 'thread.command', 'thread.observe', 'thread.debugEvents', 'thread.worktreeInspect', 'thread.worktreeFinish',
+      'thread.attach', 'thread.removeAttachment', 'thread.command', 'thread.observe', 'thread.setStreamTargets', 'thread.debugEvents', 'thread.worktreeInspect', 'thread.worktreeFinish',
       // Run plan (OXE-167): the person's choice to leave Plan; an agent never runs a plan on the person's behalf.
       'thread.executePlan', 'thread.editPrompt']
   },
   'thread.project_admin': {
-    label: 'Add, relink or hide Thread projects; idle suspension; the access a new conversation starts with; shell check',
+    label: 'Add, relink or hide Thread projects; idle suspension; the access a new conversation starts with; shell check; backup models and the account pool; Claude artifacts in OxeChat',
     excluded: 'The person\'s settings.',
-    ipc: ['thread.addProject', 'thread.relinkProject', 'thread.setProjectHidden', 'thread.idleSuspendMinutes', 'thread.setIdleSuspendMinutes', 'thread.newConversationAccess', 'thread.setNewConversationAccess', 'thread.shellCheck']
+    ipc: ['thread.addProject', 'thread.relinkProject', 'thread.setProjectHidden', 'thread.idleSuspendMinutes', 'thread.setIdleSuspendMinutes', 'thread.newConversationAccess', 'thread.setNewConversationAccess', 'thread.shellCheck', 'thread.setBackupModels', 'thread.accountPool', 'thread.setAccountPool', 'thread.claudeArtifacts', 'thread.setClaudeArtifacts']
   },
   'thread.sections': {
     label: 'Sections of the conversation list (F13)',
@@ -326,16 +330,21 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     excluded: 'Deletes or copies the person\'s CLI history across projects. Agents read the project with oxespace_project_context and oxespace_search.',
     ipc: ['session.fork', 'session.delete', 'session.cleanup', 'session.search']
   },
+  'thread.oxe_agents': {
+    label: 'Personal OxeAgents: list, inspect, configure and open personal agents (~/.oxespace/agents)',
+    tools: { oxespace_oxeagents: 'read', oxespace_oxeagent_open: 'write' },
+    ipc: ['oxeAgents.*']
+  },
 
   // ---- Delegation, work -----------------------------------------------------------
   'delegation.use': {
     label: 'Delegate a task and follow it',
     tools: {
-      oxespace_delegate_task: 'write', oxespace_delegation_targets: 'read', oxespace_delegation_preflight: 'read', oxespace_delegation_status: 'read', oxespace_delegation_inbox: 'read',
+      oxespace_delegate_task: 'write', oxespace_delegation_open: 'write', oxespace_delegation_targets: 'read', oxespace_delegation_preflight: 'read', oxespace_delegation_status: 'read', oxespace_delegation_inbox: 'read',
       oxespace_delegation_result: 'read', oxespace_delegation_control: 'write', oxespace_delegation_context: 'read', oxespace_delegation_update: 'write',
       oxespace_delegation_checkpoint: 'write', oxespace_delegation_message: 'write', oxespace_delegation_acknowledge: 'write'
     },
-    ipc: ['delegation.create', 'delegation.status', 'delegation.preview', 'delegation.control']
+    ipc: ['delegation.create', 'delegation.status', 'delegation.preview', 'delegation.control', 'delegation.message', 'delegation.details']
   },
   'delegation.authorize': {
     label: 'Authorize delegation targets and adopt delegations',
@@ -451,11 +460,26 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     tools: { oxespace_diagnostics: 'read' },
     ipc: ['diagnostics.incidents']
   },
+  'channels.use': {
+    label: 'Channels (beta): list, read and post in a channel of the project',
+    tools: { oxespace_channels: 'read', oxespace_channels_change: 'write', oxespace_channel_work: 'write' },
+    ipc: ['channel.state', 'channel.list', 'channel.listAll', 'channel.read', 'channel.send']
+  },
+  'channels.admin': {
+    label: 'Channels (beta): create, rename, archive, delete, pause chain, choose members and the lead, cancel the task of a member',
+    excluded: 'The person sets up who works in a channel; agents post into channels that exist.',
+    ipc: ['channel.create', 'channel.update', 'channel.addMember', 'channel.removeMember', 'channel.setLead', 'channel.archive', 'channel.delete', 'channel.pauseChain', 'channel.cancel']
+  },
+  'media.preview': {
+    label: 'Inline media preview, gallery index, reveal in folder, open externally, copy image and save-as (OXE-590)',
+    excluded: 'The person\'s visual media viewer and native desktop file actions (reveal, save-as, clipboard, open externally).',
+    ipc: ['media.importTemporaryImage', 'media.resolve', 'media.resolveBatch', 'media.threadGallery', 'media.revealInFolder', 'media.openExternal', 'media.copyImage', 'media.saveAs']
+  },
   'remote.devices_read': { label: 'Remote gateway status and paired phones', excluded: 'The person\'s devices, shown in Settings › Devices; agents have no use for them.', ipc: ['remote.status', 'remote.devices'] },
   'remote.gateway_admin': {
-    label: 'Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane, keep a pane off the phone, allow private VPN addresses',
+    label: 'Turn the remote gateway on or off, pair, answer, revoke or rename a phone, name the desktop, let a phone type into a pane, keep a pane off the phone, allow private VPN addresses, check the guided VPN steps',
     forbidden: 'Opens a network surface and grants device access.',
-    ipc: ['remote.setEnabled', 'remote.startPairing', 'remote.cancelPairing', 'remote.answerPairing', 'remote.revoke', 'remote.rename', 'remote.setDesktopName', 'remote.setPhoneWrite', 'remote.setPhoneHidden', 'remote.setAllowVpn', 'remote.firewallStatus', 'remote.firewallRepair', 'remote.firewallUndo']
+    ipc: ['remote.setEnabled', 'remote.startPairing', 'remote.cancelPairing', 'remote.answerPairing', 'remote.revoke', 'remote.rename', 'remote.setDesktopName', 'remote.setPhoneWrite', 'remote.setPhoneHidden', 'remote.setAllowVpn', 'remote.firewallStatus', 'remote.firewallRepair', 'remote.firewallUndo', 'remote.vpnDiagnostics']
   },
   'mcp.tool_rules_admin': { label: 'Choose, per MCP tool, to run it without asking, ask, or block it', forbidden: 'Approvals and access stay with the person.', ipc: ['mcpInternal.setToolRule'] },
   'settings.data_export': {
@@ -476,7 +500,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'agent_activity.read': {
     label: 'List, detail and badge of agent activity',
     excluded: "The person's review of what agents did across changes, databases, containers and HTTP.",
-    ipc: ['agentActivity.list', 'agentActivity.detail', 'agentActivity.badge', 'agentActivity.changed']
+    ipc: ['agentActivity.list', 'agentActivity.detail', 'agentActivity.badge', 'agentActivity.changed', 'mcpReceipts.timeline']
   },
   'code.pane_conversation': {
     label: "A terminal agent's conversation on the desktop (A53)",
@@ -503,7 +527,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'diagnostics.agent_processes': {
     label: 'Agent and subagent process monitor, Eco priority, Idle Reaper and killTree controls (OXE-450)',
     forbidden: 'OS process priority, idle reaping, tree termination and governance policies stay strictly with the person; agents never inspect raw process lists or terminate sibling agents.',
-    ipc: ['diagnostics.agentProcesses']
+    ipc: ['diagnostics.agentProcesses', 'diagnostics.resourceUsage', 'diagnostics.killProcessGroup']
   },
 
   // ---- push events from main to the window ----------------------------------------------

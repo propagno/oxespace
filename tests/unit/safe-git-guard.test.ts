@@ -27,6 +27,7 @@ const SAFE_MODULES = new Set(['electron/main/utils/safe-git.ts', 'electron/main/
 const ALLOWLIST: Record<string, string> = {
   'electron/main/e2e/mock-ipc.ts': 'E2E mock IPC, loaded only by OXESPACE_E2E mock launches (tests/unit/main-entry-imports.test.ts); its git lists branches and worktrees of the fixture repo the test made.',
   'electron/main/services/copilotCredits.service.ts': 'gh only, with ghEnv() from safe-git (no GIT_* of main, no hooks, no fsmonitor, no ext::); runs `gh api` with no repository as cwd.',
+  'electron/main/services/pull-request/thread-pr-tracker.ts': 'gh only, with ghEnv() from safe-git (no GIT_* of main, no hooks, no fsmonitor, no ext::); runs `gh api graphql` with no repository as cwd.',
   'electron/main/services/github/gh-exec.ts': "gh only: `gh --version` through GhExec.spawn, which gives every command ghEnv() and refuses git; GhExec's git goes through prepareGit / preparePersonGit."
 }
 

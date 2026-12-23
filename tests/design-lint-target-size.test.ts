@@ -55,9 +55,9 @@ export function px(value: string | undefined, scope: Record<string, string>, dep
   return Number.isFinite(result) ? result : undefined
 }
 
-function box(file: string, selectors: string[], density: Density, dir = UI): { width: number; height: number } {
+function box(file: string, selectors: string[], density: Density, dir = UI, base?: Record<string, string>): { width: number; height: number } {
   const all = rules(readFileSync(join(dir, file), 'utf8'))
-  const declarations: Record<string, string> = {}
+  const declarations: Record<string, string> = { ...base }
   for (const selector of selectors) {
     const found = all.filter(rule => rule.selector === selector)
     if (!found.length) throw new Error(`${file}: no rule for ${selector}`)
@@ -143,7 +143,8 @@ describe('design lint: target size (WCAG 2.5.8)', () => {
     const MEASURED = new Set<string>(TARGETS.map(target => target.file.replace('.module.css', '.tsx')))
     const report = readdirSync(UI).filter(name => name.endsWith('.tsx')).flatMap(file => {
       const source = readFileSync(join(UI, file), 'utf8')
-      const hits = [...source.matchAll(/role=["']button["']|<a\b[^>]*\bon(?:Click|KeyDown)=/g)]
+      // CSS attribute selectors passed to Element.matches are not JSX attributes.
+      const hits = [...source.matchAll(/(?<!\[)\brole\s*=\s*\{?\s*["']button["']|<a\b[^>]*\bon(?:Click|KeyDown)=/g)]
       return hits.length && !MEASURED.has(file) ? [`${file}: ${hits.length} clickable element(s) not measured by TARGETS`] : []
     })
     expect(report).toEqual([])
@@ -156,11 +157,17 @@ describe('design lint: target size (WCAG 2.5.8)', () => {
    * rule is the one measured. e2e/target-size.spec.ts measures the same in the running app.
    */
   const LEGACY: Array<{ name: string; file: string; selectors: string[]; fillsWidth?: string }> = [
-    { name: 'Settings scope row', file: 'src/components/Settings/SettingsCenter.css', selectors: ['.settings-scope-choices button'], fillsWidth: 'a row spans the scope box; in the narrow layout its label makes it wider' },
     { name: 'OxeQuery checkbox label (Favorite)', file: 'src/components/OxeQuery/OxeQuery.css', selectors: ["label:is(.oq-check, .oq-inline):has(> input[type='checkbox'])"], fillsWidth: 'the 16 px box, the gap and the label text' },
     { name: 'workspace name in the Code sidebar', file: 'src/styles/layout.css', selectors: ['.ws-group-name'], fillsWidth: 'the name spans its row' }
   ]
   for (const density of DENSITIES) {
+    it('measures the Settings scope with its SegmentedControl base and local overrides (' + density + ')', () => {
+      const segment = rules(readFileSync(join(UI, 'Field.module.css'), 'utf8')).filter(rule => rule.selector === '.segment')
+      const base = Object.assign({}, ...segment.map(rule => rule.declarations))
+      const size = box('src/components/Settings/SettingsCenter.css', ['.settings-scope-select [data-ui="segmented-option"]'], density, ROOT, base)
+      expect(size.height).toBeGreaterThanOrEqual(TARGET_MIN)
+      // The flex row distributes width at runtime. The Electron test checks both axes.
+    })
     it(`the hand-made targets the homologation measured are at least ${TARGET_MIN} px (${density})`, () => {
       const report = LEGACY.flatMap(target => {
         const size = box(target.file, target.selectors, density, ROOT)

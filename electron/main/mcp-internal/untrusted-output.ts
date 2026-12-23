@@ -18,7 +18,16 @@ const FENCED: Record<string, { source: string; actions?: readonly string[] }> = 
   oxespace_github: { source: 'GitHub' },
   oxespace_threads: { source: 'another conversation', actions: ['read'] },
   oxespace_thread_read: { source: 'another conversation' },
+  oxespace_channels: { source: 'a channel', actions: ['read'] },
+  oxespace_channel_work: { source: 'a channel', actions: ['history', 'reply'] },
   oxespace_integration: { source: 'a handoff', actions: ['handoffs'] },
+  // Every delegation read carries text another agent wrote: messages, handoffs, checkpoints and results.
+  oxespace_delegation_inbox: { source: 'a delegated task' },
+  oxespace_delegation_context: { source: 'a delegated task' },
+  oxespace_delegation_result: { source: 'a delegated task' },
+  oxespace_delegation_status: { source: 'a delegated task' },
+  oxespace_work_result: { source: 'a delegated task' },
+  oxespace_work_status: { source: 'a delegated task' },
   oxespace_android_logcat_tail: { source: 'an Android device logcat' }
 }
 

@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/oxed-git",
+  "crates/oxed-index",
+  "crates/oxed-mcp",
+  "crates/oxed-patch",
+  "crates/oxed-protocol",
+  "crates/oxed-query",
+  "crates/oxed-remote",
+  "crates/oxed-runtime",
+  "crates/oxed-search",
+  "crates/oxed-security",
+  "crates/oxed-workflow",
+  "oxe-pty-daemon",
+]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"
+opt-level = "z"
+panic = "abort"

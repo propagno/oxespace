@@ -34,10 +34,25 @@ class Watched<Store : StreamListener>(val store: Store) : StreamListener {
     /** False until the first snapshot arrives, so a screen can say it's loading. */
     @Volatile var loaded = false
         private set
+    /** Front D4: when the saved copy on screen was made (epoch ms), until the desktop's own snapshot replaces it. */
+    @Volatile var cachedAt: Long? = null
+        private set
+    /** Front D4: called after each snapshot from the desktop (the offline cache saves it). */
+    @Volatile var afterSnapshot: ((Store) -> Unit)? = null
 
     override fun onSnapshot(pages: List<JsonElement>) {
         store.onSnapshot(pages)
         loaded = true
+        cachedAt = null
+        tick.value++
+        afterSnapshot?.invoke(store)
+    }
+
+    /** Front D4: shows a saved copy until the desktop answers; never once a live snapshot arrived. */
+    fun restore(page: kotlinx.serialization.json.JsonObject, savedAt: Long) {
+        if (loaded) return
+        store.onSnapshot(listOf(page))
+        cachedAt = savedAt
         tick.value++
     }
 
@@ -104,7 +119,11 @@ class AgentsFeed(val store: AgentsStore = AgentsStore()) : StreamListener {
  * What the phone follows on the paired desktop. The lists are followed for as long as the app runs; a conversation
  * or a terminal only while its screen is open. Streams survive reconnections and resume from their cursors.
  */
-class LiveRepository(val streams: LiveStreams = LiveStreams()) {
+class LiveRepository(
+    val streams: LiveStreams = LiveStreams(),
+    /** Front D4: the last page of each conversation opened, encrypted; null keeps nothing on disk. */
+    private val cache: com.oxespace.mobile.protocol.cache.OfflineCache? = null,
+) {
     val workspaces = workspacesStore().also { streams.follow(RemoteSubscription.WORKSPACES, listener = it) }
     val threads = ThreadsStore().also { streams.follow(RemoteSubscription.THREADS, listener = it) }
     val pendingRequests = pendingRequestsStore().also { streams.follow(RemoteSubscription.PENDING_REQUESTS, listener = it) }
@@ -112,13 +131,47 @@ class LiveRepository(val streams: LiveStreams = LiveStreams()) {
     val delegations = delegationsStore().also { streams.follow(RemoteSubscription.DELEGATIONS, listener = it) }
     /** 1.5.0 A43: the Agents tab's rows, only from the C5 `agents` topic. */
     val agents = AgentsFeed().also { streams.follow(RemoteSubscription.AGENTS, listener = it) }
+    /** Front C/D2: the desktop's channels, read-only. An older desktop refuses the topic and the list stays hidden. */
+    val channels = com.oxespace.mobile.protocol.live.ChannelsStore().also { streams.follow(RemoteSubscription.CHANNELS, listener = it) }
+    private val channelLines = mutableMapOf<String, Pair<Followed, com.oxespace.mobile.protocol.live.ChannelLinesStore>>()
+
+    /** Follows one channel while its screen is open; the same one twice shares the stream. */
+    fun openChannel(channelId: String): com.oxespace.mobile.protocol.live.ChannelLinesStore = synchronized(channelLines) {
+        channelLines.getOrPut(channelId) {
+            val store = com.oxespace.mobile.protocol.live.ChannelLinesStore()
+            streams.follow(RemoteSubscription.CHANNEL, channelId, store) to store
+        }.second
+    }
+
+    fun closeChannel(channelId: String) = synchronized(channelLines) { channelLines.remove(channelId)?.let { streams.unfollow(it.first) } }
 
     private val open = mutableMapOf<String, Pair<Followed, Watched<*>>>()
 
     /** Follows one conversation while its screen is open; the same one twice shares the stream. */
     fun openThread(threadId: String): Watched<ThreadTimeline> = openOne("thread:$threadId") {
         val watched = Watched(ThreadTimeline())
+        cache?.let { cache ->
+            cache.load(threadId)?.let { page ->
+                val savedAt = (page[com.oxespace.mobile.protocol.cache.OfflineCache.SAVED_AT] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                watched.restore(page, savedAt)
+            }
+            watched.afterSnapshot = { timeline -> saveQuietly(threadId, timeline) }
+        }
         streams.follow(RemoteSubscription.THREAD, threadId, watched) to watched
+    }
+
+    /** Front D4: a failed save (full disk, a key the system dropped) only means no copy; it never breaks the screen. */
+    private fun saveQuietly(threadId: String, timeline: ThreadTimeline) {
+        val page = timeline.page()
+        if ((page["items"] as? kotlinx.serialization.json.JsonArray).isNullOrEmpty()) return
+        conversationScope.launch {
+            try { cache?.save(threadId, page) } catch (_: Exception) { }
+        }
+    }
+
+    /** Front D4: on unpairing or revocation nothing of the desktop's conversations stays on the phone. */
+    fun forgetSaved() {
+        try { cache?.wipe() } catch (_: Exception) { }
     }
 
     fun openTerminal(paneId: String): Watched<TerminalBuffer> = openOne("terminal:$paneId") {
@@ -165,7 +218,11 @@ class LiveRepository(val streams: LiveStreams = LiveStreams()) {
         conversationScope.launch { streams.commands.markSeen(com.oxespace.mobile.protocol.RemoteAgentMarkSeenArgs(kind, key.id)) }
     }
 
-    fun closeThread(threadId: String) = close("thread:$threadId")
+    fun closeThread(threadId: String) {
+        // The latest state, events included, is what the next offline opening shows.
+        synchronized(open) { (open["thread:$threadId"]?.second?.store as? ThreadTimeline)?.let { if ((it.items.isNotEmpty())) saveQuietly(threadId, it) } }
+        close("thread:$threadId")
+    }
     fun closeTerminal(paneId: String) = close("terminal:$paneId")
 
     @Suppress("UNCHECKED_CAST")

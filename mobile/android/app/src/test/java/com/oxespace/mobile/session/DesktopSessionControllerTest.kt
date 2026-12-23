@@ -60,6 +60,7 @@ class DesktopSessionControllerTest {
         val keys = FakeKeys()
         val links = mutableListOf<FakeLink>()
         val lan = MutableStateFlow(true)
+        var forgotten = 0
         val controller = DesktopSessionController(
             scope = scope.backgroundScope.let { TestScope(UnconfinedTestDispatcher(scope.testScheduler)) },
             store = store,
@@ -68,6 +69,7 @@ class DesktopSessionControllerTest {
             onLan = lan,
             backoff = Backoff(baseMs = 1_000, maxMs = 8_000, random = random),
             now = { scope.testScheduler.currentTime },
+            onForget = { forgotten++ },
         )
         val link get() = links.last()
     }
@@ -228,6 +230,8 @@ class DesktopSessionControllerTest {
         assertEquals(DesktopStatus.Unpaired(revokedFrom = "Studio", revoked = true), h.controller.status.value)
         assertTrue(h.keys.deleted)
         assertNull(h.store.desktop)
+        // Front D4: the offline copies of its conversations go with it.
+        assertEquals(1, h.forgotten)
         advanceTimeBy(120_000); runCurrent()
         h.lan.value = false
         h.lan.value = true
@@ -332,6 +336,7 @@ class DesktopSessionControllerTest {
         h.controller.unpair()
         assertTrue(h.keys.deleted)
         assertNull(h.store.desktop)
+        assertEquals(1, h.forgotten)
         assertEquals(DesktopStatus.Unpaired(), h.controller.status.value)
         assertEquals(1, h.link.closed)
     }

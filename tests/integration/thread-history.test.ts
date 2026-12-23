@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { applyThreadDelta } from '../../src/store/threadDelta'
+import * as rust from '../../electron/main/services/conversation/rust-chat'
+import { openInMemoryDatabase, runMigrations, type AppDatabase } from '../../electron/main/db'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
 import type { ThreadSnapshot } from '../../shared/types/thread'
 
@@ -15,6 +17,53 @@ function fixture() {
 }
 const patch = '--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n'
 describe('indexed Thread history', () => {
+  it('seeks by revision and returns only complete deltas in slot order, even with ties', () => {
+    const { history, snapshot, db } = fixture()
+    for (let i = 1; i <= 501; i++) snapshot.events.push({ type: 'message', id: 'm' + i, role: 'assistant', text: 'ação 🚀' })
+    history.write(snapshot)
+    const { epoch } = history.readWindow('thread').sync!
+    // The newest revision edits an early slot. Several earlier edits share a revision.
+    db.prepare("UPDATE conversation_threads SET revision=6 WHERE id='thread'").run()
+    db.prepare(`UPDATE conversation_events SET rev=CASE
+      WHEN seq=1 THEN 6 WHEN seq=2 THEN 3 WHEN seq=3 THEN 2 WHEN seq=0 THEN 1 ELSE 4 END
+      WHERE thread_id='thread'`).run()
+    for (const [revision, count] of [[6, 0], [5, 1], [3, 499], [2, 500], [1, 501]]) {
+      const delta = history.readSince('thread', { epoch, revision })
+      if (count > 500) {
+        expect(delta).toEqual({ ok: false, reset: 'limit' })
+        continue
+      }
+      const expected = db.prepare('SELECT seq FROM conversation_events WHERE thread_id=? AND rev>? ORDER BY seq')
+        .pluck().all('thread', revision)
+      expect(expected).toHaveLength(count)
+      expect(delta.ok && delta.events.map(e => e.seq)).toEqual(expected)
+    }
+  })
+
+  it('retains the complete file manifest across writes and reloads beyond 100 paths', () => {
+    const f = fixture()
+    const files = Array.from({ length: 101 }, (_, i) => ({ path: `src/${i}.ts`, kind: 'update' as const }))
+    f.snapshot.events.push({ type: 'turn-diff', id: 'diff', turnId: 'turn', files },
+      { type: 'tool', id: 'tool', name: 'Edit', detail: '', state: 'completed', files })
+    f.history.write(f.snapshot)
+    for (const snapshot of [f.snapshot, f.history.read('thread')]) {
+      for (const event of snapshot.events.slice(-2)) expect(event).toMatchObject({ files })
+    }
+  })
+
+  it('filters credentials before debug labels, search and payload rendering', () => {
+    const f = fixture()
+    f.snapshot.events.push({ type: 'tool', id: 'shell', name: 'Shell', state: 'completed',
+      detail: 'password=synthetic-canary', output: 'Authorization: Bearer synthetic-canary' })
+    f.history.write(f.snapshot)
+    expect(JSON.stringify(f.history.readWindow('thread').events)).not.toContain('synthetic-canary')
+    // Legacy rows must also be redacted on read, before matching the filter.
+    f.db.prepare('UPDATE conversation_events SET data_json = ? WHERE thread_id = ? AND seq = 1')
+      .run(JSON.stringify(f.snapshot.events[1]), 'thread')
+    expect(JSON.stringify(f.history.debugEvents('thread'))).not.toContain('synthetic-canary')
+    expect(f.history.debugEvents('thread', { filter: 'synthetic-canary' }).matched).toBe(0)
+  })
+
   it('reads a conversation\'s metadata without its events, and leaves a pre-journal row to read()', () => {
     const f = fixture()
     // A legacy row has no journal yet: the metadata read declines so the caller migrates it first.
@@ -166,6 +215,22 @@ describe('indexed Thread history', () => {
     expect(previous.events[0]).toMatchObject({ id: 'm600' })
     expect(previous.before).toBe(600)
   })
+  it('budgets earlier pages in UTF-8 bytes without skipping a single oversized message', () => {
+    const f = fixture()
+    const texts = ['first', 'x'.repeat(600 * 1024), '🌊'.repeat(70000), 'ç'.repeat(140000), 'last']
+    f.snapshot.events = texts.map((text, i) => ({ type: 'message', id: 'msg-' + i, role: 'user', text }))
+    f.history.write(f.snapshot)
+    const latest = f.history.page('thread', 5, 50)
+    expect(latest.events).toEqual(f.snapshot.events.slice(3))
+    expect(latest.before).toBe(3)
+    const middle = f.history.page('thread', latest.before, 50)
+    expect(middle.events).toEqual(f.snapshot.events.slice(2, 3))
+    const large = f.history.page('thread', middle.before, 50)
+    expect(large.events).toEqual(f.snapshot.events.slice(1, 2))
+    const first = f.history.page('thread', large.before, 50)
+    expect(first.hasMore).toBe(false)
+    expect([...first.events, ...large.events, ...middle.events, ...latest.events]).toEqual(f.snapshot.events)
+  })
   it('refuses to persist a paginated renderer projection over complete history', () => {
     const f = fixture()
     f.snapshot.events = Array.from({ length: 12 }, (_, index) => ({ type: 'message' as const, id: `m${index}`, role: 'user' as const, text: `Message ${index}` }))
@@ -189,6 +254,20 @@ describe('indexed Thread history', () => {
     expect(f.history.page('thread', undefined, 1)).toMatchObject({ total: 10021, events: [{ id: 'long-next' }] })
     expect(f.history.page('thread', 1, 1).events).toMatchObject([{ id: 'long-0' }])
   })
+  it.each(['sent', 'acknowledged', 'running'] as const)('keeps delivery separate from failure after %s', state => {
+    const f = fixture()
+    const op = f.history.beginOperation({ threadId: 'thread', turnId: 't', generation: 1, kind: 'turn' })
+    f.snapshot.turns = [{ id: 't', operationId: op.id, sequence: 1, status: 'failed', configuration: {} }]
+    f.snapshot.events = [{ type: 'message', id: 't', role: 'user', text: 'First' }, { type: 'completed', status: 'failed' }]
+    f.history.transitionOperation('thread', op.id, state)
+    f.history.transitionOperation('thread', op.id, 'failed', 'Synthetic failure', f.snapshot.turns[0])
+    f.history.write(f.snapshot)
+    const restored = f.history.readWindow('thread', 1)
+    expect(restored.deliveries?.t.state).toBe(state === 'sent' ? 'rejected' : 'delivered')
+    expect(restored.turns?.[0].status).toBe('failed')
+    expect(f.history.operations('thread').find(value => value.id === op.id)?.state).toBe('failed')
+  })
+
   it('projects delivery state for sent turns and queued inputs', () => {
     const f = fixture()
     const sent = f.history.beginOperation({ threadId: 'thread', turnId: 'turn-1', generation: 1, kind: 'turn' })
@@ -219,6 +298,79 @@ describe('indexed Thread history', () => {
 describe('thread history incremental reads', () => {
   const user = (id: string, text = id): ThreadSnapshot['events'][number] => ({ type: 'message', id, role: 'user', text })
 
+  it('upgrades an existing v122 row, tracks edits after reopening and resets a same-length replacement', () => {
+    const { db, snapshot, history } = fixture()
+    const turn = { id: 'user', sequence: 1, status: 'completed' as const, configuration: {} }
+    history.write({ ...snapshot, turns: [turn] })
+    db.exec('DROP INDEX conversation_turns_revision; ALTER TABLE conversation_turns DROP COLUMN rev; PRAGMA user_version=122')
+    runMigrations(db)
+    runMigrations(db)
+    const reopened = new ThreadHistory(db)
+    const held = reopened.readWindow('thread')
+    expect(held.turns).toEqual([turn])
+    const cursor = { ...held.sync!, turnPatches: true as const }
+    expect(reopened.readSince('thread', cursor)).toMatchObject({ ok: true, turns: [] })
+    const edited = { ...turn, status: 'interrupted' as const }
+    reopened.write({ ...snapshot, turns: [edited] })
+    expect(reopened.readSince('thread', cursor)).toMatchObject({ ok: true, turns: [edited] })
+    reopened.write({ ...snapshot, events: [user('other')], turns: [{ ...turn, id: 'other' }] })
+    expect(reopened.readSince('thread', cursor)).toEqual({ ok: false, reset: 'epoch' })
+    expect(reopened.readWindow('thread').turns?.map(t => t.id)).toEqual(['other'])
+  })
+
+  it('refuses partial turn patches beyond the response limit even when event slots are unchanged', () => {
+    const { snapshot, history } = fixture()
+    const turns = Array.from({ length: 501 }, (_, i) => ({ id: 'u' + i, sequence: i + 1, status: 'completed' as const, configuration: {} }))
+    const events = turns.map(t => user(t.id))
+    history.write({ ...snapshot, events, turns })
+    const cursor = history.readWindow('thread').sync!
+    history.write({ ...snapshot, events, turns: turns.map(t => ({ ...t, completedAt: 1 })) }, { eventsFrom: events.length, turnsFrom: 0 })
+    expect(history.readSince('thread', { ...cursor, turnPatches: true })).toEqual({ ok: false, reset: 'limit' })
+    const legacy = history.readSince('thread', cursor)
+    expect(legacy.ok && legacy.turns).toHaveLength(501)
+  })
+
+  it('filters the catalog by id without reading conversation windows', () => {
+    const { history } = fixture()
+    expect(history.listThreads(['missing', 'thread', 'thread'])).toEqual(history.listThreads())
+    expect(history.listThreads([])).toEqual([])
+    expect(history.listThreads(['missing'])).toEqual([])
+  })
+
+  it('merges old edits and appends across revisions and reopens without replacing unchanged turns', () => {
+    const { history, snapshot, db } = fixture()
+    const turns = Array.from({ length: 300 }, (_, i) => ({
+      id: 'u' + i, sequence: i + 1, status: 'completed' as const, configuration: {}, operationId: 'op' + i
+    }))
+    const events = turns.map(turn => user(turn.id))
+    history.write({ ...snapshot, turns, events })
+    const held = history.readWindow('thread')
+    const cursor = { ...held.sync!, turnPatches: true as const }
+    expect(history.readSince('thread', cursor)).toMatchObject({ ok: true, turns: [] })
+    const edited = turns.map((turn, i) => i === 1 ? { ...turn, editedInto: 'u300' } : turn)
+    history.write({ ...snapshot, turns: edited, events }, { eventsFrom: events.length, turnsFrom: 1 })
+    edited.push({ ...turns[0], sequence: 301, id: 'u300', operationId: 'new' })
+    history.write({ ...snapshot, turns: edited, events: [...events, user('u300')] }, { eventsFrom: events.length })
+    const reopened = new ThreadHistory(db)
+    const delta = reopened.readSince('thread', cursor)
+    if (!delta.ok) throw Error(delta.reset)
+    expect(delta.turns.map(turn => turn.sequence)).toEqual([2, 301])
+    const next = applyThreadDelta(held, delta)!
+    expect(next.turns?.[100]).toBe(held.turns?.[100])
+    const full = reopened.readWindow('thread')
+    expect(next.turns).toEqual(full.turns)
+    expect(next.deliveries).toEqual(full.deliveries)
+    expect(next.events.slice(-full.events.length)).toEqual(full.events)
+    expect(reopened.readSince('thread', held.sync!)).toMatchObject({ ok: true, turns: full.turns })
+    expect(applyThreadDelta(next, delta)).toBeNull()
+    const sparse = { ...held, turns: [held.turns![2]] }
+    expect(applyThreadDelta(sparse, { ...delta, turns: [delta.turns[0]] })).toBeNull()
+    expect(applyThreadDelta(held, { ...delta, turns: [{ ...delta.turns[0], id: 'other' }] })).toBeNull()
+    expect(applyThreadDelta(held, { ...delta, turns: [{ ...delta.turns[0], sequence: 399 }] })).toBeNull()
+    history.write({ ...snapshot, events: [user('only')] })
+    expect(history.readSince('thread', cursor)).toEqual({ ok: false, reset: 'epoch' })
+  })
+
   it('returns only the rows written after the cursor, then resets after a truncation', () => {
     const f = fixture(), thread = f.snapshot.thread
     f.history.write({ thread, events: [user('a'), user('b')], turns: [] })
@@ -244,6 +396,37 @@ describe('thread history incremental reads', () => {
 })
 
 describe('Thread debug events', () => {
+  it('preserves the same page and count with native candidates, bad responses or offline transport', async () => {
+    const f = fixture()
+    for (let i = 0; i < 300; i++) f.snapshot.events.push({ type: 'message', role: 'assistant', id: 'm' + i, text: i % 5 ? 'ordinary' : 'found' })
+    f.history.write(f.snapshot)
+    const options = { filter: 'found, !unused, before:2099', limit: 3, before: 290 }
+    const expected = f.history.debugEvents('thread', options)
+    expect(expected.hasMore).toBe(true)
+    const enable = vi.spyOn(rust, 'rustChatEnabled').mockReturnValue(true)
+    const transport = vi.spyOn(rust, 'rustChat').mockImplementation(async (_op, input) => {
+      const { rows } = input as { rows: string[] }
+      return { version: 1, candidates: rows.flatMap((row, i) => row.includes('found') ? [i] : []) }
+    })
+    try {
+      expect(await f.history.searchDebugEvents('thread', options)).toEqual(expected)
+      expect(transport).toHaveBeenCalledWith('history', expect.objectContaining({ include: ['found'], exclude: ['unused'] }))
+      for (const result of [undefined, { version: 1, candidates: [5, 5] }, { version: 1, candidates: [999] }, { version: 2, candidates: [] }]) {
+        transport.mockResolvedValueOnce(result)
+        expect(await f.history.searchDebugEvents('thread', options)).toEqual(expected)
+      }
+      transport.mockClear()
+      await f.history.searchDebugEvents('thread', { filter: 'before:2020' })
+      await f.history.searchDebugEvents('thread', { filter: 'found', before: 20 })
+      enable.mockReturnValue(false)
+      expect(await f.history.searchDebugEvents('thread', options)).toEqual(expected)
+      expect(transport).not.toHaveBeenCalled()
+    } finally {
+      enable.mockRestore()
+      transport.mockRestore()
+    }
+  })
+
   function withTimeline() {
     const f = fixture()
     f.snapshot.events.push(

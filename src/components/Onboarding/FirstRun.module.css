@@ -1,4 +1,5 @@
 .screen {
+  position: relative;
   flex: 1;
   min-height: 0;
   width: 100%;
@@ -11,7 +12,13 @@
   color: var(--tx-primary);
 }
 
+.watermark {
+  top: var(--space-6);
+  right: var(--space-6);
+}
+
 .inner {
+  position: relative;
   width: min(760px, 100%);
   display: flex;
   flex-direction: column;
@@ -25,8 +32,29 @@
   gap: var(--space-3);
 }
 
+.themeStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1);
+}
+
+.themePill {
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  color: var(--tx-secondary);
+}
+
+.themePillActive {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--tx-accent);
+}
+
 /* BRD-12 / PU-03·5: the display title is --fs-display in --font-display at --stretch-display, bold, tight leading,
-   balanced wrap and no tracking (the type scale sets it), measured by the conformance run. */
+   optical negative tracking for large display size, and balanced wrap. */
 .heroTitle {
   margin: 0;
   font-family: var(--font-display);
@@ -37,6 +65,8 @@
   text-wrap: balance;
   color: var(--tx-primary);
 }
+
+/* Subtle entrance handled via standard transition so no persistent fill-mode animations linger in document.getAnimations(). */
 
 @media (max-width: 960px) {
   .screen {

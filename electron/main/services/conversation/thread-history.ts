@@ -1,9 +1,13 @@
+import { ExecutionJournal, type Change } from './execution-journal'
+import { evidenceCopy, toolEvidence } from './thread-evidence'
 import { createHash, randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../../db'
 import type { Statement } from 'better-sqlite3'
 import type { ThreadDebugPage, ThreadDebugRow, ConversationThread, ThreadArtifact, ThreadDelivery, ThreadDelta, ThreadSyncCursor, ThreadRequest, ThreadEvent, ThreadTurn, ThreadSnapshot, ThreadHistoryPage, ThreadOperation, ThreadOperationKind, ThreadOperationState, ThreadPendingRequestSummary } from '../../../../shared/types/thread'
 import { parseThreadPatch } from '../../../../shared/threadPatch'
-import { compileDebugFilter, summarizeThreadEvent } from '../../../../shared/threadDebug'
+import { compileDebugFilter, debugFilterTerms, summarizeThreadEvent } from '../../../../shared/threadDebug'
+import { rustChat, rustChatEnabled } from './rust-chat'
+import { selectInterruptedTools } from './thread-crash-recovery'
 import { canTransitionThreadOperation, createThreadEventEnvelope, deriveThreadDelivery } from './thread-event-envelope'
 import { MainRefusal } from '../main-refusal'
 import { parseThreadRow, readThreadTitle } from './thread-title'
@@ -12,13 +16,39 @@ const DELIVERY_LIMIT = 250
 /** A client further behind than this rereads the window instead of paging deltas. */
 const DELTA_LIMIT = 500
 const PATCH_LIMIT = 512 * 1024
+const EARLIER_PAGE_BYTES = 512 * 1024
 const ARTIFACT_LIMIT = 64 * 1024 * 1024
 /** Events the debug inspector reads per request, and the size of each payload it returns. */
 const DEBUG_SCAN_LIMIT = 20000
 const DEBUG_PAYLOAD_LIMIT = 20000
 const DEBUG_SEARCH_LIMIT = 100000
+type DebugOptions = { filter?: string; before?: number; limit?: number }
+type DebugRecord = { seq: number; turn_id: string | null; data_json: string; event_id: string | null; operation_id: string | null; created_at: number | null; execution_seq: number | null; execution_id: string | null }
+
+async function historyCandidates(rows: DebugRecord[], filter: string): Promise<DebugRecord[]> {
+  const { include, exclude } = debugFilterTerms(filter)
+  if (include.length + exclude.length === 0 || include.length + exclude.length > 32) return rows
+  let bytes = 0
+  for (const row of rows) {
+    bytes += Buffer.byteLength(row.data_json)
+    if (bytes > 1024 * 1024) return rows
+  }
+  const result = await rustChat<{ version: number; candidates: number[] }>('history', { include, exclude, rows: rows.map(row => row.data_json) })
+  if (result?.version !== 1 || !Array.isArray(result.candidates) || result.candidates.length > rows.length) return rows
+  let previous = -1
+  for (const index of result.candidates) {
+    if (!Number.isInteger(index) || index <= previous || index >= rows.length) return rows
+    previous = index
+  }
+  return result.candidates.map(index => rows[index])
+}
 
 export interface ThreadHistoryWriteOptions {
+  /** Create the operation in the same transaction as its first message. */
+  startTurnId?: string
+  queuedInputId?: string
+  /** Only the explicit person-initiated Continue command sets these occurrence references or unambiguous legacy IDs. */
+  continuedToolIds?: ReadonlySet<string>
   /** First event that may have changed. Earlier rows remain untouched. */
   eventsFrom?: number
   /** First turn that may have changed. Defaults to the current tail. */
@@ -38,7 +68,10 @@ export interface ThreadOperationInput {
 
 /** Indexed events and separately fetched immutable evidence. Legacy JSON stays readable. */
 export class ThreadHistory {
-  constructor(private readonly db: AppDatabase) {}
+  private readonly journal: ExecutionJournal
+  constructor(private readonly db: AppDatabase) { this.journal = new ExecutionJournal(db) }
+
+  replayExecution(id: string) { return this.journal.replay(id) }
 
   /** OXE-351 (b): each SQL text is compiled once for this database and reused; a better-sqlite3 statement can run again. */
   private readonly statements = new Map<string, Statement<unknown[]>>()
@@ -56,7 +89,9 @@ export class ThreadHistory {
     const row = this.prepare('SELECT data_json, events_json, history_version FROM conversation_threads WHERE id = ?').get(id) as { data_json: string; events_json: string; history_version: number } | undefined
     if (!row) throw new MainRefusal('thread.notFound', {})
     if (!row.history_version) this.write({ thread: JSON.parse(row.data_json), events: JSON.parse(row.events_json) })
-    return { thread: parseThreadRow<ConversationThread>(row.data_json),
+    const thread = parseThreadRow<ConversationThread>(row.data_json)
+    this.journal.reconcile(thread, true)
+    return { thread,
       events: (this.prepare('SELECT data_json FROM conversation_events WHERE thread_id = ? ORDER BY seq').all(id) as { data_json: string }[]).map(value => JSON.parse(value.data_json)),
       turns: (this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence')").all(id) as { data_json: string }[]).map(value => JSON.parse(value.data_json)) }
   }
@@ -101,15 +136,20 @@ export class ThreadHistory {
   }
 
   /** Every conversation with its latest turn status and delegated handoff parent from SQLite (OXE-346). */
-  listThreads(): ConversationThread[] {
+  listThreads(selection?: string | string[]): ConversationThread[] {
+    // Legacy manager calls select a workspace. Sidebar refreshes pass an array of thread IDs.
+    const filter = typeof selection === 'string'
+      ? " WHERE json_extract(data_json, '$.workspaceId') = ?"
+      : selection ? ' WHERE id IN (SELECT value FROM json_each(?))' : ''
+    const params = selection === undefined ? [] : [typeof selection === 'string' ? selection : JSON.stringify(selection)]
     return (this.prepare(`SELECT data_json,
       (SELECT json_extract(turn.data_json, '$.status') FROM conversation_turns turn
        WHERE turn.thread_id = conversation_threads.id
-       ORDER BY CAST(json_extract(turn.data_json, '$.sequence') AS INTEGER) DESC LIMIT 1) AS last_turn_status,
+       ORDER BY json_extract(turn.data_json, '$.sequence') DESC LIMIT 1) AS last_turn_status,
       (SELECT handoff.origin_thread_id FROM mcp_thread_handoffs handoff
        WHERE handoff.destination_thread_id = conversation_threads.id
        ORDER BY handoff.created_at ASC LIMIT 1) AS handoff_origin_id
-      FROM conversation_threads`).all() as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null; handoff_origin_id: string | null }[])
+      FROM conversation_threads${filter}`).all(...params) as { data_json: string; last_turn_status: ConversationThread['lastTurnStatus'] | null; handoff_origin_id: string | null }[])
       .map(row => {
         const thread = parseThreadRow<ConversationThread>(row.data_json)
         if (!thread.lastTurnStatus && row.last_turn_status) thread.lastTurnStatus = row.last_turn_status
@@ -127,8 +167,9 @@ export class ThreadHistory {
       this.write({ thread: JSON.parse(row.data_json), events: JSON.parse(row.events_json) })
       row = this.prepare('SELECT data_json, events_json, history_version FROM conversation_threads WHERE id = ?').get(id) as typeof row
     }
-    const page = this.page(id, undefined, limit)
     const thread = parseThreadRow<ConversationThread>(row!.data_json)
+    this.journal.reconcile(thread)
+    const page = this.page(id, undefined, limit)
     if (!thread.parentThreadId) {
       const origin = this.handoffOrigin(id)
       if (origin) thread.parentThreadId = origin
@@ -157,18 +198,33 @@ export class ThreadHistory {
     if (!row.history_version || !row.epoch) return { ok: false, reset: 'unknown' }
     if (row.epoch !== cursor.epoch) return { ok: false, reset: 'epoch' }
     if (cursor.revision > row.revision) return { ok: false, reset: 'unknown' }
-    const rows = this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND rev > ? ORDER BY seq LIMIT ?').all(id, cursor.revision, DELTA_LIMIT + 1) as { seq: number; data_json: string }[]
+    // Seek by revision first. A page that overflows is discarded in full, so
+    // only a complete delta ever needs to be ordered by its timeline slots.
+    // For resets, probe the covering index before materializing hundreds of
+    // potentially large message bodies. Keep the guard below for concurrent writers.
+    if (this.prepare('SELECT 1 FROM conversation_events WHERE thread_id = ? AND rev > ? LIMIT 1 OFFSET ?')
+      .get(id, cursor.revision, DELTA_LIMIT)) return { ok: false, reset: 'limit' }
+    const rows = this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND rev > ? ORDER BY rev LIMIT ?').all(id, cursor.revision, DELTA_LIMIT + 1) as { seq: number; data_json: string }[]
     if (rows.length > DELTA_LIMIT) return { ok: false, reset: 'limit' }
+    rows.sort((a, b) => a.seq - b.seq)
     const thread: ConversationThread = JSON.parse(row.data_json)
     if (!thread.parentThreadId) {
       const origin = this.handoffOrigin(id)
       if (origin) thread.parentThreadId = origin
     }
-    const turns = this.turns(id)
+    // Patches include edits at any depth. Delivery reconciliation needs only the
+    // latest operations, even when a much older prompt has just been edited.
+    const changed = cursor.turnPatches ? this.prepare('SELECT data_json FROM conversation_turns WHERE thread_id = ? AND rev > ? LIMIT ?')
+      .all(id, cursor.revision, DELTA_LIMIT + 1) as { data_json: string }[] : undefined
+    if (changed && changed.length > DELTA_LIMIT) return { ok: false, reset: 'limit' }
+    const turns = changed ? changed.map(value => JSON.parse(value.data_json) as ThreadTurn).sort((a, b) => a.sequence - b.sequence) : this.turns(id)
+    const recent = changed ? (this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence') DESC LIMIT ?")
+      .all(id, DELIVERY_LIMIT) as { data_json: string }[]).reverse().map(value => JSON.parse(value.data_json) as ThreadTurn) : turns
+    if (changed && !thread.lastTurnStatus) thread.lastTurnStatus = recent.at(-1)?.status
     const live = (this.prepare('SELECT COUNT(*) AS count FROM conversation_events WHERE thread_id = ?').get(id) as { count: number }).count
-    return { ok: true, epoch: row.epoch, revision: row.revision, live, thread, turns,
+    return { ok: true, epoch: row.epoch, revision: row.revision, live, thread, turns, ...(changed && { turnsFromRevision: cursor.revision }),
       events: rows.map(value => ({ seq: value.seq, event: JSON.parse(value.data_json) as ThreadEvent })),
-      deliveries: this.deliveries(id, thread, turns), pendingRequests: this.pendingRequests(id, thread) }
+      deliveries: this.deliveries(id, thread, recent), pendingRequests: this.pendingRequests(id, thread) }
   }
 
   private cursor(id: string): ThreadSyncCursor | undefined {
@@ -229,7 +285,7 @@ export class ThreadHistory {
 
   private pendingRequests(id: string, thread: ConversationThread): ThreadRequest[] {
     if (thread.status !== 'approval') return []
-    return (this.prepare("SELECT data_json FROM conversation_events WHERE thread_id = ? AND json_extract(data_json, '$.type') = 'request' AND json_extract(data_json, '$.request.state') = 'pending' ORDER BY seq LIMIT 100").all(id) as { data_json: string }[])
+    return (this.prepare("SELECT data_json FROM conversation_events WHERE thread_id = ? AND json_extract(data_json, '$.type') = 'request' AND json_extract(data_json, '$.request.state') = 'pending' ORDER BY seq").all(id) as { data_json: string }[])
       .map(value => (JSON.parse(value.data_json) as Extract<ThreadEvent, { type: 'request' }>).request)
   }
 
@@ -240,6 +296,7 @@ export class ThreadHistory {
    */
   private deliveries(threadId: string, thread: ConversationThread, turns: ThreadTurn[]): Record<string, ThreadDelivery> {
     const byOperation = new Map<string, string>()
+    const acknowledged = new Set(turns.slice(-DELIVERY_LIMIT).filter(turn => turn.inputAcknowledged).map(turn => turn.operationId))
     for (const turn of turns.slice(-DELIVERY_LIMIT)) if (turn.operationId) byOperation.set(turn.operationId, turn.id)
     for (const item of thread.queue ?? []) if (item.operationId) byOperation.set(item.operationId, item.id)
     if (!byOperation.size) return {}
@@ -248,7 +305,7 @@ export class ThreadHistory {
     const result: Record<string, ThreadDelivery> = {}
     for (const row of rows) {
       const key = byOperation.get(row.id)
-      if (key) result[key] = deriveThreadDelivery({ state: row.state, ...(row.error ? { error: row.error } : {}), updatedAt: row.updated_at })
+      if (key) result[key] = deriveThreadDelivery({ state: row.state, inputAcknowledged: acknowledged.has(row.id), ...(row.error ? { error: row.error } : {}), updatedAt: row.updated_at })
     }
     return result
   }
@@ -275,18 +332,37 @@ export class ThreadHistory {
    * Events with their envelopes, filtered, newest matches read first and returned oldest first.
    * `before` is a sequence number: only earlier events are read, which is how older rows are paged in.
    */
-  debugEvents(threadId: string, options: { filter?: string; before?: number; limit?: number } = {}): ThreadDebugPage {
+  debugEvents(threadId: string, options: DebugOptions = {}): ThreadDebugPage {
+    return this.debugPage(this.debugRecords(threadId, options), options)
+  }
+
+  async searchDebugEvents(threadId: string, options: DebugOptions = {}): Promise<ThreadDebugPage> {
+    const rows = this.debugRecords(threadId, options)
+    // One immutable SQLite read, even if the daemon goes away or the conversation changes in flight.
+    const selected = options.filter && rows.length >= 256 && rustChatEnabled('history')
+      ? await historyCandidates(rows, options.filter) : rows
+    return this.debugPage(selected, options, rows.length)
+  }
+
+  private debugRecords(threadId: string, options: DebugOptions): DebugRecord[] {
+    return this.prepare(`SELECT e.seq, e.turn_id, e.data_json, v.event_id, v.operation_id, v.created_at,
+        f.seq AS execution_seq, f.event_id AS execution_id
+      FROM conversation_events e LEFT JOIN conversation_event_envelopes v ON v.thread_id = e.thread_id AND v.seq = e.seq
+      LEFT JOIN thread_execution_v3 f ON f.thread_id = e.thread_id AND f.seq = (
+        SELECT seq FROM thread_execution_v3 WHERE thread_id = e.thread_id AND slot = e.seq ORDER BY seq DESC LIMIT 1
+      )
+      WHERE e.thread_id = ? AND (? IS NULL OR e.seq < ?) ORDER BY e.seq DESC LIMIT ?`)
+      .all(threadId, options.before ?? null, options.before ?? null, DEBUG_SCAN_LIMIT) as DebugRecord[]
+  }
+
+  private debugPage(rows: DebugRecord[], options: DebugOptions, scanned = rows.length): ThreadDebugPage {
     const limit = Math.min(Math.max(options.limit ?? 200, 1), 500)
     const keep = compileDebugFilter(options.filter ?? '')
-    const rows = this.prepare(`SELECT e.seq, e.turn_id, e.data_json, v.event_id, v.operation_id, v.created_at
-      FROM conversation_events e LEFT JOIN conversation_event_envelopes v ON v.thread_id = e.thread_id AND v.seq = e.seq
-      WHERE e.thread_id = ? AND (? IS NULL OR e.seq < ?) ORDER BY e.seq DESC LIMIT ?`)
-      .all(threadId, options.before ?? null, options.before ?? null, DEBUG_SCAN_LIMIT) as { seq: number; turn_id: string | null; data_json: string; event_id: string | null; operation_id: string | null; created_at: number | null }[]
     const picked: ThreadDebugRow[] = []
     let matched = 0
     for (const row of rows) {
       let event: ThreadEvent
-      try { event = JSON.parse(row.data_json) as ThreadEvent } catch { continue }
+      try { event = evidenceCopy(JSON.parse(row.data_json) as ThreadEvent) } catch { continue }
       const summary = summarizeThreadEvent(event)
       const createdAt = row.created_at ?? 0
       const search = `${event.type}
@@ -297,7 +373,10 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       matched += 1
       if (picked.length >= limit) continue
       const json = JSON.stringify(event, null, 2)
+      const execution = row.execution_seq !== null && row.execution_id !== null
+        ? { sequence: row.execution_seq, eventId: row.execution_id } : undefined
       picked.push({
+        ...(execution ? { execution } : {}),
         seq: row.seq, createdAt, type: event.type, label: summary.label,
         ...(row.event_id ? { eventId: row.event_id } : {}), ...(row.operation_id ? { operationId: row.operation_id } : {}), ...(row.turn_id ? { turnId: row.turn_id } : {}),
         ...(summary.state ? { state: summary.state } : {}), ...(summary.durationMs !== undefined ? { durationMs: summary.durationMs } : {}), ...(summary.exitCode !== undefined ? { exitCode: summary.exitCode } : {}),
@@ -305,7 +384,7 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
         ...(json.length > DEBUG_PAYLOAD_LIMIT ? { payloadTruncated: true } : {})
       })
     }
-    return { rows: picked.reverse(), matched, hasMore: matched > picked.length, scanLimited: rows.length >= DEBUG_SCAN_LIMIT }
+    return { rows: picked.reverse(), matched, hasMore: matched > picked.length, scanLimited: scanned >= DEBUG_SCAN_LIMIT }
   }
 
   page(threadId: string, before?: number, limit = 200): ThreadHistoryPage {
@@ -317,11 +396,22 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     const total = liveCount + native.count
     const upper = before === undefined ? liveCount : before
     if (!Number.isInteger(upper) || upper < (native.first ?? 0) || upper > liveCount) throw Error('Invalid history cursor')
-    const rows = this.prepare('SELECT seq, data_json FROM (SELECT seq, data_json FROM conversation_events WHERE thread_id = ? UNION ALL SELECT seq, data_json FROM conversation_native_history WHERE thread_id = ?) WHERE seq < ? ORDER BY seq DESC LIMIT ?').all(threadId, threadId, upper, limit) as { seq: number; data_json: string }[]
-    rows.reverse()
-    const next = rows[0]?.seq ?? upper
+    const statement = this.prepare('SELECT seq, data_json FROM (SELECT seq, data_json FROM conversation_events WHERE thread_id = ? UNION ALL SELECT seq, data_json FROM conversation_native_history WHERE thread_id = ?) WHERE seq < ? ORDER BY seq DESC LIMIT ?')
+    // Walk newest first so a byte-limited page stays contiguous. Stop before
+    // decoding the rest. A single large event must still advance the cursor.
+    const events: ThreadEvent[] = []
+    let bytes = 0, next = upper
+    for (const row of statement.iterate(threadId, threadId, upper, limit) as Iterable<{ seq: number; data_json: string }>) {
+      if (before !== undefined) {
+        bytes += Buffer.byteLength(row.data_json)
+        if (events.length && bytes > EARLIER_PAGE_BYTES) break
+      }
+      events.push(JSON.parse(row.data_json))
+      next = row.seq
+    }
+    events.reverse()
     const hasMore = next > (native.first ?? 0) || Boolean((JSON.parse(exists.data_json) as ConversationThread).nativeHistoryCursor)
-    return { events: rows.map(row => JSON.parse(row.data_json)), ...(hasMore ? { before: next } : {}), hasMore, total }
+    return { events, ...(hasMore ? { before: next } : {}), hasMore, total }
   }
 
   hasImportedBefore(threadId: string, before: number): boolean {
@@ -364,11 +454,16 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     return operation
   }
 
-  transitionOperation(threadId: string, operationId: string, state: ThreadOperationState, error?: string): ThreadOperation | undefined {
+  transitionOperation(threadId: string, operationId: string, state: ThreadOperationState, error?: string, owner?: ThreadTurn): ThreadOperation | undefined {
     const row = this.prepare('SELECT * FROM conversation_operations WHERE thread_id = ? AND id = ?').get(threadId, operationId) as {
       id: string; thread_id: string; turn_id: string | null; generation: number; kind: ThreadOperationKind; state: ThreadOperationState; error: string | null; created_at: number; updated_at: number
     } | undefined
     if (!row || !canTransitionThreadOperation(row.state, state)) return row ? this.operationFromRow(row) : undefined
+    // Save the delivery evidence in the owning turn JSON before the terminal
+    // outcome replaces the operation state. A rejected launch never reached ACK.
+    if (state === 'failed' && owner?.operationId === operationId && (row.state === 'acknowledged' || row.state === 'running')) {
+      owner.inputAcknowledged = true
+    }
     const updatedAt = Date.now()
     this.prepare('UPDATE conversation_operations SET state = ?, error = ?, updated_at = ? WHERE thread_id = ? AND id = ?')
       .run(state, error ?? null, updatedAt, threadId, operationId)
@@ -415,27 +510,51 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     if (snapshot.page?.hasMore || snapshot.page?.before !== undefined || snapshot.page && snapshot.events.length !== snapshot.page.total) {
       throw Error('Cannot persist a paginated Thread projection as complete history')
     }
+    const continued = options.continuedToolIds?.size
+      ? selectInterruptedTools(snapshot, options.continuedToolIds)
+      : undefined
     this.db.transaction(() => {
+      // Resolve external edits before this write can acknowledge them with a new head.
+      this.journal.reconcile(snapshot.thread)
+      if (options.startTurnId) {
+        if (!options.operationId) throw Error('Missing turn operation id')
+        if (options.queuedInputId) {
+          const item = snapshot.thread.queue?.find(entry => entry.id === options.queuedInputId)
+          if (item?.state !== 'sending' || item.nativeId) throw Error('Missing local queue claim')
+          snapshot.thread.queue = snapshot.thread.queue?.filter(entry => entry.id !== item.id)
+          if (item.operationId) this.transitionOperation(snapshot.thread.id, item.operationId, 'completed')
+        }
+        this.beginOperation({ id: options.operationId, threadId: snapshot.thread.id, turnId: options.startTurnId, generation: snapshot.thread.generation ?? 1, kind: 'turn' })
+      }
       const stamp = this.prepare('SELECT epoch, revision FROM conversation_threads WHERE id = ?').get(snapshot.thread.id) as { epoch: string | null; revision: number } | undefined
       const revision = (stamp?.revision ?? 0) + 1
-      const eventsFrom = Math.max(0, Math.min(options.eventsFrom ?? 0, snapshot.events.length))
-      let bytes = (this.prepare('SELECT COALESCE(SUM(bytes), 0) AS bytes FROM conversation_artifacts WHERE thread_id = ?').get(snapshot.thread.id) as { bytes: number }).bytes
-      const previous = new Map((this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; data_json: string }[]).map(row => [row.seq, row.data_json]))
-      const envelopes = new Map((this.prepare('SELECT seq, event_id, operation_id, created_at FROM conversation_event_envelopes WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; event_id: string; operation_id: string | null; created_at: number }[]).map(row => [row.seq, row]))
-      let turnId = eventsFrom > 0
+      const operationFrom = Math.max(0, Math.min(options.eventsFrom ?? 0, snapshot.events.length))
+      const eventsFrom = continued?.length ? Math.min(operationFrom, snapshot.events.indexOf(continued[0])) : operationFrom
+      const pending = snapshot.events.slice(eventsFrom)
+      // Persist the decision with the prompt or queue in this same transaction.
+      // Stage copies so a rollback leaves the cached tools available for retry.
+      if (continued) for (const tool of continued) pending[pending.indexOf(tool)] = { ...tool, interruptedHandled: 'continued' }
+      const needsArtifacts = pending.some(event => (event.type === 'tool' || event.type === 'turn-diff') && event.files?.some(file => file.patch !== undefined))
+      let bytes = needsArtifacts
+        ? (this.prepare('SELECT COALESCE(SUM(bytes), 0) AS bytes FROM conversation_artifacts WHERE thread_id = ?').get(snapshot.thread.id) as { bytes: number }).bytes
+        : 0
+      const previous = pending.length ? new Map((this.prepare('SELECT seq, data_json FROM conversation_events WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; data_json: string }[]).map(row => [row.seq, row.data_json])) : new Map<number, string>()
+      const envelopes = pending.length ? new Map((this.prepare('SELECT seq, event_id, operation_id, created_at FROM conversation_event_envelopes WHERE thread_id = ? AND seq >= ?').all(snapshot.thread.id, eventsFrom) as { seq: number; event_id: string; operation_id: string | null; created_at: number }[]).map(row => [row.seq, row])) : new Map<number, { seq: number; event_id: string; operation_id: string | null; created_at: number }>()
+      let turnId = eventsFrom > 0 && pending.length
         ? ((this.prepare('SELECT turn_id FROM conversation_events WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT 1').get(snapshot.thread.id, eventsFrom) as { turn_id: string | null } | undefined)?.turn_id ?? null)
         : null
       // One statement per write, not one per event: preparing ~2,000 of them blocked the main process ~20 ms when /resume
       // imported a long native session (OXE-157).
-      const pending = snapshot.events.slice(eventsFrom)
       const upsertEvent = pending.length ? this.prepare('INSERT INTO conversation_events (thread_id, seq, turn_id, data_json, rev) VALUES (?, ?, ?, ?, ?) ON CONFLICT(thread_id, seq) DO UPDATE SET turn_id = excluded.turn_id, data_json = excluded.data_json, rev = excluded.rev') : null
       const upsertEnvelope = pending.length ? this.prepare(`INSERT INTO conversation_event_envelopes (thread_id, seq, event_id, operation_id, turn_id, generation, schema_version, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(thread_id, seq) DO UPDATE SET event_id = excluded.event_id, operation_id = excluded.operation_id, turn_id = excluded.turn_id, generation = excluded.generation, schema_version = excluded.schema_version, updated_at = excluded.updated_at`) : null
+      const changes: Change[] = []
       pending.forEach((event, offset) => {
         const seq = eventsFrom + offset
-        if (event.type === 'message' && event.role === 'user') turnId = event.id
-        if ((event.type === 'tool' || event.type === 'turn-diff') && event.files) event.files = event.files.slice(0, 100).map(file => {
+        if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer') turnId = event.id
+        // The patch byte budget limits content only. Never discard the file manifest.
+        if ((event.type === 'tool' || event.type === 'turn-diff') && event.files) event.files = event.files.map(file => {
           const { patch, ...metadata } = file
           if (patch === undefined) return metadata
           const input = Buffer.from(patch), truncated = input.length > PATCH_LIMIT || Boolean(file.truncated)
@@ -450,24 +569,39 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
           const parsed = parseThreadPatch(content)
           return { ...metadata, artifactId: id, truncated, ...(metadata.source !== 'tool-input' && parsed.hunks.length && !truncated ? { additions: parsed.additions, deletions: parsed.deletions } : {}) }
         })
-        const data = JSON.stringify(event)
-        if (previous.get(seq) !== data) upsertEvent!.run(snapshot.thread.id, seq, turnId, data, revision)
+        const data = JSON.stringify(event.type === 'tool' ? toolEvidence(event) : event)
+        const changed = previous.get(seq) !== data
+        if (changed) upsertEvent!.run(snapshot.thread.id, seq, turnId, data, revision)
         const existing = envelopes.get(seq)
-        const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId: options.operationId ?? existing?.operation_id ?? undefined, turnId: turnId ?? undefined, createdAt: existing?.created_at })
-        upsertEnvelope!.run(snapshot.thread.id, seq, envelope.eventId, envelope.operationId ?? null, envelope.turnId ?? null, envelope.generation, envelope.schemaVersion, envelope.createdAt, envelope.updatedAt)
+        const operationId = (seq >= operationFrom ? options.operationId : undefined) ?? existing?.operation_id ?? undefined
+        if (changed) changes.push({ slot: seq, event, turnId: turnId ?? undefined, operationId })
+        if (changed || !existing) {
+          const envelope = createThreadEventEnvelope({ payload: event, threadId: snapshot.thread.id, sequence: seq, generation: snapshot.thread.generation ?? 1, eventId: existing?.event_id, operationId, turnId: turnId ?? undefined, createdAt: existing?.created_at })
+          upsertEnvelope!.run(snapshot.thread.id, seq, envelope.eventId, envelope.operationId ?? null, envelope.turnId ?? null, envelope.generation, envelope.schemaVersion, envelope.createdAt, envelope.updatedAt)
+        }
       })
       // Removing events (rewind, recovery) cannot be expressed as a delta.
       const truncated = this.prepare('DELETE FROM conversation_events WHERE thread_id = ? AND seq >= ?').run(snapshot.thread.id, snapshot.events.length).changes > 0
-      const epoch = truncated || !stamp?.epoch ? randomUUID() : stamp.epoch
+      this.journal.append(snapshot.thread, changes, snapshot.events.length, truncated, () => {
+        let owner: string | undefined
+        return snapshot.events.map((original, slot) => {
+          // Checkpoints must include the same staged decisions as the journal facts.
+          const event = slot < eventsFrom ? original : pending[slot - eventsFrom]
+          if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer') owner = event.id
+          return { event, slot, turnId: owner }
+        })
+      })
+      let epoch = truncated || !stamp?.epoch ? randomUUID() : stamp.epoch
       const turns = snapshot.turns ?? []
       const turnsFrom = Math.max(0, Math.min(options.turnsFrom ?? (options.eventsFrom === undefined ? 0 : Math.max(0, turns.length - 1)), turns.length))
-      const upsertTurn = turns.length > turnsFrom ? this.prepare('INSERT INTO conversation_turns (thread_id, id, data_json) VALUES (?, ?, ?) ON CONFLICT(thread_id, id) DO UPDATE SET data_json = excluded.data_json') : null
-      for (const turn of turns.slice(turnsFrom)) upsertTurn!.run(snapshot.thread.id, turn.id, JSON.stringify(turn))
+      const upsertTurn = turns.length > turnsFrom ? this.prepare('INSERT INTO conversation_turns (thread_id, id, data_json, rev) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id, id) DO UPDATE SET data_json = excluded.data_json, rev = excluded.rev WHERE conversation_turns.data_json != excluded.data_json') : null
+      for (const turn of turns.slice(turnsFrom)) upsertTurn!.run(snapshot.thread.id, turn.id, JSON.stringify(turn), revision)
       // Full rewrites (rewind/import/recovery) may remove turns. Tail writes only
       // append/update and must not scan the complete event table.
-      if (eventsFrom === 0 && turnsFrom === 0) this.prepare('DELETE FROM conversation_turns WHERE thread_id = ? AND id NOT IN (SELECT turn_id FROM conversation_events WHERE thread_id = ? AND turn_id IS NOT NULL)').run(snapshot.thread.id, snapshot.thread.id)
+      if (eventsFrom === 0 && turnsFrom === 0 && this.prepare('DELETE FROM conversation_turns WHERE thread_id = ? AND id NOT IN (SELECT turn_id FROM conversation_events WHERE thread_id = ? AND turn_id IS NOT NULL)').run(snapshot.thread.id, snapshot.thread.id).changes) epoch = randomUUID()
       this.prepare("UPDATE conversation_threads SET data_json = ?, events_json = '[]', history_version = 1, epoch = ?, revision = ? WHERE id = ?").run(JSON.stringify(snapshot.thread), epoch, revision, snapshot.thread.id)
     })()
+    if (continued) for (const tool of continued) tool.interruptedHandled = 'continued'
   }
 
   private operationFromRow(row: { id: string; thread_id: string; turn_id: string | null; generation: number; kind: ThreadOperationKind; state: ThreadOperationState; error: string | null; created_at: number; updated_at: number }): ThreadOperation {

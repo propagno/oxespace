@@ -14,6 +14,9 @@ describe('diagnostics contract (B8.3)', () => {
       clearIncidents: 'diagnostics:clear-incidents', onIncidentsChanged: 'diagnostics:incidents-changed', previewBundle: 'diagnostics:preview-bundle',
       reportRendererError: 'diagnostics:report-renderer-error',
       agentProcesses: 'diagnostics:agent-processes',
+      onWindowVisible: 'diagnostics:window-visible',
+      resourceUsage: 'diagnostics:resource-usage',
+      killProcessGroup: 'diagnostics:kill-process-group',
       exportBundle: 'diagnostics:export-bundle', analysisSummary: 'diagnostics:analysis-summary', reportPerf: 'diagnostics:report-perf'
     })
   })
@@ -48,6 +51,8 @@ describe('diagnostics contract (B8.3)', () => {
   it('exposes the new calls through the preload', async () => {
     const ipc: PreloadIpc = { invoke: vi.fn().mockResolvedValue(undefined), on: vi.fn(), removeListener: vi.fn() }
     const diagnostics = createOxeApi(ipc).diagnostics
+    await diagnostics.resourceUsage!()
+    expect(diagnostics).not.toHaveProperty('killProcessGroup')
     await diagnostics.watch!()
     await diagnostics.watch!({ intervalMs: 10_000 })
     await diagnostics.unwatch!({ subscriptionId: 's' })
@@ -57,6 +62,7 @@ describe('diagnostics contract (B8.3)', () => {
     await diagnostics.exportBundle!()
     await diagnostics.analysisSummary!()
     expect(vi.mocked(ipc.invoke).mock.calls).toEqual([
+      [IPC_CHANNELS.diagnostics.resourceUsage],
       [IPC_CHANNELS.diagnostics.watch, {}], [IPC_CHANNELS.diagnostics.watch, { intervalMs: 10_000 }], [IPC_CHANNELS.diagnostics.unwatch, { subscriptionId: 's' }],
       [IPC_CHANNELS.diagnostics.incidents, { limit: 20 }], [IPC_CHANNELS.diagnostics.clearIncidents], [IPC_CHANNELS.diagnostics.previewBundle],
       [IPC_CHANNELS.diagnostics.exportBundle], [IPC_CHANNELS.diagnostics.analysisSummary]

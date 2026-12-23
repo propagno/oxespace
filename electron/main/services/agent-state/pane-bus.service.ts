@@ -266,7 +266,8 @@ export class PaneBusService {
     return Boolean(row)
   }
 
-  waitForReply(query: PaneBusWaitQuery): Promise<{ timedOut: boolean; message: PaneBusMessage | null }> {
+  waitForReply(query: PaneBusWaitQuery, signal?: AbortSignal): Promise<{ timedOut: boolean; message: PaneBusMessage | null }> {
+    signal?.throwIfAborted()
     const existing = this.inbox({
       toPaneId: query.toPaneId,
       topic: query.topic,
@@ -277,19 +278,25 @@ export class PaneBusService {
     if (existing) return Promise.resolve({ timedOut: false, message: existing })
 
     const timeoutMs = Math.max(100, Math.min(Math.trunc(query.timeoutMs ?? 30_000), MAX_BUS_WAIT_MS))
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        this.waiters.delete(waiter)
+        clearTimeout(waiter.timer)
+        signal?.removeEventListener('abort', abort)
+      }
+      const abort = () => { cleanup(); reject(signal?.reason) }
       const waiter: Waiter = {
         query,
         resolve: (result) => {
-          this.waiters.delete(waiter)
-          clearTimeout(waiter.timer)
+          cleanup()
           resolve(result)
         },
         timer: setTimeout(() => {
-          this.waiters.delete(waiter)
+          cleanup()
           resolve({ timedOut: true, message: null })
         }, timeoutMs)
       }
+      signal?.addEventListener('abort', abort, { once: true })
       waiter.timer.unref?.()
       this.waiters.add(waiter)
     })

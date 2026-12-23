@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react'
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { i18n } from '../i18n'
 import { Button, IconButton } from './Button'
@@ -8,6 +8,7 @@ import { REPEAT_ANNOUNCE_MS, dismissToast, useToasts, type ToastItem } from './T
 
 /** How long a new region waits before taking the toasts already waiting, so assistive technology has registered it. */
 export const ANNOUNCE_AFTER_MOUNT_MS = 150
+const SWIPE_DISMISS_PX = 76
 
 const ICON = { info: Info, success: CheckCircle2, warning: AlertTriangle, danger: XCircle }
 
@@ -34,10 +35,23 @@ function useSpokenCount(count: number): number {
   return spoken
 }
 
-function ToastView({ item, paused, close }: { item: ToastItem; paused: boolean; close: (id: number, element: HTMLElement | null) => void }): ReactElement {
+function ToastView({
+  item,
+  stackIndex,
+  paused,
+  close
+}: {
+  item: ToastItem
+  stackIndex: number
+  paused: boolean
+  close: (id: number, element: HTMLElement | null) => void
+}): ReactElement {
   const intent = item.intent ?? 'info'
   const Icon = ICON[intent]
   const ref = useRef<HTMLDivElement>(null)
+  const dragStart = useRef<number | null>(null)
+  const [swipeX, setSwipeX] = useState(0)
+  const [swiping, setSwiping] = useState(false)
   useAutoDismiss(item, paused)
   const spoken = useSpokenCount(item.count)
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -46,8 +60,49 @@ function ToastView({ item, paused, close }: { item: ToastItem; paused: boolean; 
     item.onDismiss?.()
     close(item.id, ref.current)
   }
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('button, a')) return
+    dragStart.current = event.clientX
+    setSwiping(true)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+    if (dragStart.current === null) return
+    const delta = Math.max(0, event.clientX - dragStart.current)
+    setSwipeX(delta)
+  }
+  const endSwipe = (): void => {
+    if (dragStart.current === null) return
+    const finalX = swipeX
+    dragStart.current = null
+    setSwiping(false)
+    if (finalX >= SWIPE_DISMISS_PX) {
+      item.onDismiss?.()
+      close(item.id, ref.current)
+      return
+    }
+    setSwipeX(0)
+  }
+  const style = {
+    '--toast-index': stackIndex,
+    '--swipe-x': `${swipeX}px`
+  } as CSSProperties
   // Failures are assertive; everything else is spoken by the polite region around the stack.
-  return <div ref={ref} data-toast={intent} className={cx(styles.toast, styles[intent])} role={intent === 'danger' ? 'alert' : undefined} onKeyDown={onKeyDown}>
+  return <div
+    ref={ref}
+    data-toast={intent}
+    data-stack-index={stackIndex}
+    data-front={stackIndex === 0 ? 'true' : undefined}
+    data-swiping={swiping ? 'true' : undefined}
+    style={style}
+    className={cx(styles.toast, styles[intent])}
+    role={intent === 'danger' ? 'alert' : undefined}
+    onKeyDown={onKeyDown}
+    onPointerDown={onPointerDown}
+    onPointerMove={onPointerMove}
+    onPointerUp={endSwipe}
+    onPointerCancel={endSwipe}
+  >
     <Icon size={16} className={styles.toastIcon} aria-hidden="true" />
     <div>
       <div className={styles.toastTitle}><strong>{item.title}</strong>{item.count > 1 && <span className={styles.toastCount} aria-hidden="true"> ×{item.count}</span>}</div>
@@ -60,8 +115,9 @@ function ToastView({ item, paused, close }: { item: ToastItem; paused: boolean; 
 }
 
 /**
- * The toast stack (mounted by Toaster). The region is always in the page, so screen readers hear each new toast
- * without it taking focus. Hovering it or moving focus into it pauses every timer (WCAG 2.2.1).
+ * The Sonner-inspired stacked toast deck (mounted by Toaster).
+ * Multiple notifications nest in 3D depth at rest and fan out smoothly on hover or focus,
+ * pausing every timer while inspected (WCAG 2.2.1). Drag right to dismiss any card.
  */
 export default function ToastStack(): ReactElement {
   const items = useToasts(state => state.items)
@@ -109,8 +165,23 @@ export default function ToastStack(): ReactElement {
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
   const paused = hovered || focused || hidden
-  return <section ref={region} className={styles.toasts} aria-label={i18n.t('ui.toast.region')} aria-live="polite" aria-atomic="false"
-    onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocus={onFocus} onBlur={onBlur}>
-    {listening && items.map(item => <ToastView key={item.id} item={item} paused={paused} close={close} />)}
+  const expanded = hovered || focused
+  return <section
+    ref={region}
+    className={styles.toasts}
+    data-ui="toast-deck"
+    data-expanded={expanded ? 'true' : 'false'}
+    data-stack-count={items.length}
+    aria-label={i18n.t('ui.toast.region')}
+    aria-live="polite"
+    aria-atomic="false"
+    onMouseEnter={() => setHovered(true)}
+    onMouseLeave={() => setHovered(false)}
+    onFocus={onFocus}
+    onBlur={onBlur}
+  >
+    {listening && items.map((item, index) => (
+      <ToastView key={item.id} item={item} stackIndex={items.length - 1 - index} paused={paused} close={close} />
+    ))}
   </section>
 }

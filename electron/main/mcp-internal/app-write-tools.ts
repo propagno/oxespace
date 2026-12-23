@@ -6,7 +6,7 @@ import {
   parseGitHubCreateCheckpointInput, parseGitHubCreatePullRequestInput, parseGitHubCreateReleaseInput, parseGitHubFileInput,
   parseGitHubRestoreCheckpointInput, parseGitHubWorkflowRunInput, parseTaskCreateInput, parseTaskReorderInput, parseTaskUpdateInput
 } from '../ipc/validation'
-import type { ConversationThread } from '../../../shared/types/thread'
+import type { ConversationThread, MessageAuthor } from '../../../shared/types/thread'
 import type { Task } from '../../../shared/types/task'
 import { lazy } from './app-settings-tools'
 import { displayKey, execGit } from '../utils/safe-git'
@@ -156,41 +156,67 @@ function sameRoot(a: string | undefined, b: string | undefined): boolean {
   return Boolean(a && b && normalizeRoot(a) === normalizeRoot(b))
 }
 
-async function targetThread(args: Args, scope: ActionScope, ctx: ToolContext): Promise<{ thread: ConversationThread; owned: boolean }> {
+async function targetThread(args: Args, scope: ActionScope, ctx: ToolContext) {
   if (!ctx.threads) throw new ActionRefused('Threads are unavailable right now.', 'unavailable')
   const manager = await ctx.threads
   const threadId = id(args, 'threadId')
   if (scope.owner?.kind === 'thread' && scope.owner.id === threadId) throw new ActionRefused('A Thread cannot act on itself through this tool.', 'invalid')
   const all = manager.list()
   const self = scope.owner?.kind === 'thread' ? all.find(thread => thread.id === scope.owner!.id) : undefined
-  const thread = all.find(item => item.id === threadId && (self ? (item.projectId === self.projectId || sameRoot(item.rootPath, self.rootPath)) : sameRoot(item.rootPath, scope.rootPath)))
-  if (!thread) throw new ActionRefused('No Thread with that id in this project. Use oxespace_threads list.', 'not-found')
+  const thread = all.find(item => item.id === threadId && (item.projectId?.startsWith('oxeagent:') || (self ? (item.projectId === self.projectId || sameRoot(item.rootPath, self.rootPath)) : sameRoot(item.rootPath, scope.rootPath))))
+  if (!thread) throw new ActionRefused('No Thread with that id in this project or personal OxeAgents. Use oxespace_threads list.', 'not-found')
   // A Thread this caller created (handoff) or one of its Agent Work workers is the caller's own to drive.
   const owned = Boolean(self && ctx.db && (ctx.db.prepare('SELECT 1 FROM mcp_thread_handoffs WHERE origin_thread_id = ? AND destination_thread_id = ?').get(self.id, thread.id)
     ))
-  return { thread, owned }
+  return { thread, owned, self }
+}
+
+/** The author of a send or steer: always an agent here, even after a person approved it, since the agent wrote the text. */
+async function callerAuthor(scope: ActionScope, ctx: ToolContext): Promise<{ author: MessageAuthor }> {
+  const owner = scope.owner
+  const self = owner?.kind === 'thread' && ctx.threads ? (await ctx.threads).list().find(thread => thread.id === owner.id) : undefined
+  return { author: self ? { kind: 'agent', label: self.title, threadId: self.id, provider: self.provider } : { kind: 'agent', label: owner?.kind === 'pane' ? 'an agent in a terminal' : 'another agent' } }
 }
 
 const ownedNote = 'A person approves unless the Thread was created by the caller (oxespace_thread_create or Agent Work).'
 
-function ownedOrAsk(verb: (thread: ConversationThread, args: Args) => { summary: string; text: string; notes?: MainMessage[] }) {
+const metadataNote = 'Approval unless caller-created or unchanged in the same checkout and workspace with Full Access.'
+
+function configurationChange(args: Args) {
+  const model = str(args, 'model', 200), reasoningEffort = str(args, 'reasoningEffort', 30)
+  if (!model && !reasoningEffort) throw new ActionRefused('Give model or reasoningEffort.', 'invalid')
+  if (model && !/^[a-z0-9][a-z0-9._:/[\]-]{0,199}$/i.test(model)) throw new ActionRefused('Invalid model.', 'invalid')
+  if (reasoningEffort && !/^[a-z0-9_-]{1,30}$/i.test(reasoningEffort)) throw new ActionRefused('Invalid effort.', 'invalid')
+  return { model, reasoningEffort }
+}
+
+function ownedOrAsk(verb: (thread: ConversationThread, args: Args) => { summary: string; text: string; notes?: MainMessage[] },
+  unchanged?: (thread: ConversationThread, args: Args) => Record<string, unknown> | undefined) {
   return async (args: Args, scope: ActionScope, ctx: ToolContext) => {
-    const { thread, owned } = await targetThread(args, scope, ctx)
-    return owned ? null : verb(thread, args)
+    const { thread, owned, self } = await targetThread(args, scope, ctx)
+    if (owned) return null
+    const approval = verb(thread, args)
+    if (unchanged && scope.executionAccess === 'full-access' && scope.effectiveAccess === 'full-access' &&
+        self?.projectId && !self.projectId.startsWith('oxeagent:') && self.projectId === thread.projectId &&
+        self.workspaceId === scope.workspaceId && thread.workspaceId === scope.workspaceId &&
+        self.rootPath === scope.rootPath && thread.rootPath === scope.rootPath && !thread.archived) {
+      return { ...approval, unchanged: unchanged(thread, args) }
+    }
+    return approval
   }
 }
 
-const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with and drive other OxeChat conversations (Claude Code, Codex, and Antigravity) in your project: send, steer, interrupt, configure, rename, archive. Never their access level, approvals or permission rules: those stay with the person.', {
+const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with and drive other Chat conversations (Claude Code, Codex, and Antigravity) in your project: send, steer, interrupt, configure, rename, archive. Never their access level, approvals or permission rules: those stay with the person.', {
   send: {
     level: 'confirm', description: 'Send a message (queued if the Thread is working).', approvalNote: ownedNote,
     properties: { threadId: { type: 'string', maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 20_000 } }, required: ['threadId', 'text'],
     confirm: ownedOrAsk((thread, args) => ({ summary: `send a message to "${thread.title}"`, text: text(args, 'text', 20_000), notes: [mainMessage('approvals.note.thread.actsOnMessage', {})] })),
-    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).send(thread.id, text(args, 'text', 20_000)); return { sent: true } }
+    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).send(thread.id, text(args, 'text', 20_000), [], await callerAuthor(scope, ctx)); return { sent: true } }
   },
   steer: {
     level: 'confirm', description: 'Add guidance to the running turn.', approvalNote: ownedNote, required: ['threadId', 'text'],
     confirm: ownedOrAsk((thread, args) => ({ summary: `steer "${thread.title}"`, text: text(args, 'text', 20_000) })),
-    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).steer(thread.id, text(args, 'text', 20_000)); return { steered: true } }
+    run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).steer(thread.id, text(args, 'text', 20_000), [], await callerAuthor(scope, ctx)); return { steered: true } }
   },
   interrupt: {
     level: 'confirm', description: 'Stop the running turn.', approvalNote: ownedNote, required: ['threadId'],
@@ -198,15 +224,17 @@ const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with a
     run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).interrupt(thread.id); return { interrupted: true } }
   },
   configure: {
-    level: 'confirm', description: 'Set the model and/or reasoning effort (never access, approvals or mode).', approvalNote: ownedNote,
+    level: 'confirm', description: 'Set the model and/or reasoning effort (never access, approvals or mode).', approvalNote: metadataNote,
     properties: { model: { type: 'string', maxLength: 200 }, reasoningEffort: { type: 'string', maxLength: 30 } }, required: ['threadId'],
-    confirm: ownedOrAsk((thread, args) => ({ summary: `change the model of "${thread.title}"`, text: `Model: ${str(args, 'model', 200) ?? thread.model ?? 'unchanged'}\nEffort: ${str(args, 'reasoningEffort', 30) ?? 'unchanged'}` })),
+    confirm: ownedOrAsk((thread, args) => ({ summary: `change the model of "${thread.title}"`, text: `Model: ${str(args, 'model', 200) ?? thread.model ?? 'unchanged'}\nEffort: ${str(args, 'reasoningEffort', 30) ?? 'unchanged'}` }),
+      (thread, args) => {
+        const { model, reasoningEffort } = configurationChange(args)
+        if (thread.pendingConfiguration || (model && model !== thread.model) || (reasoningEffort && reasoningEffort !== thread.reasoningEffort)) return
+        return { model: thread.model ?? null, reasoningEffort: thread.reasoningEffort ?? null }
+      }),
     run: async (args, scope, ctx) => {
       const { thread } = await targetThread(args, scope, ctx)
-      const model = str(args, 'model', 200), reasoningEffort = str(args, 'reasoningEffort', 30)
-      if (!model && !reasoningEffort) throw new ActionRefused('Give model or reasoningEffort.', 'invalid')
-      if (model && !/^[a-z0-9][a-z0-9._:/[\]-]{0,199}$/i.test(model)) throw new ActionRefused('Invalid model.', 'invalid')
-      if (reasoningEffort && !/^[a-z0-9_-]{1,30}$/i.test(reasoningEffort)) throw new ActionRefused('Invalid effort.', 'invalid')
+      const { model, reasoningEffort } = configurationChange(args)
       const manager = await ctx.threads!
       const revision = (manager.read(thread.id).thread as { configurationRevision?: number }).configurationRevision ?? 0
       const next = await manager.configure(thread.id, { ...(model ? { model } : {}), ...(reasoningEffort ? { reasoningEffort } : {}) }, revision)
@@ -214,8 +242,9 @@ const THREADS_CHANGE = domainTool('oxespace_threads_change', 'Communicate with a
     }
   },
   rename: {
-    level: 'confirm', description: 'Rename a Thread.', approvalNote: ownedNote, properties: { title: { type: 'string', maxLength: 120 } }, required: ['threadId', 'title'],
-    confirm: ownedOrAsk((thread, args) => ({ summary: `rename "${thread.title}"`, text: `New name: ${text(args, 'title', 120)}` })),
+    level: 'confirm', description: 'Rename a Thread.', approvalNote: metadataNote, properties: { title: { type: 'string', maxLength: 120 } }, required: ['threadId', 'title'],
+    confirm: ownedOrAsk((thread, args) => ({ summary: `rename "${thread.title}"`, text: `New name: ${text(args, 'title', 120)}` }),
+      (thread, args) => thread.title === args.title ? { renamed: true } : undefined),
     run: async (args, scope, ctx) => { const { thread } = await targetThread(args, scope, ctx); await (await ctx.threads!).command(thread.id, `/rename ${text(args, 'title', 120).replace(/[\r\n]+/g, ' ')}`); return { renamed: true } }
   },
   archive: {

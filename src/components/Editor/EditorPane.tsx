@@ -1,6 +1,6 @@
 import Editor from '@monaco-editor/react'
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback, type ReactElement } from 'react'
-import { Code2, Eye, GitCompareArrows } from 'lucide-react'
+import { Code2, Eye, GitCompareArrows, Pencil, RotateCcw, Save } from 'lucide-react'
 import { openInChanges } from '../../store/changes-request.store'
 import { WORKBENCH_PANELS } from '../Workbench/panelCatalog'
 import type { editor as monacoEditor } from 'monaco-editor'
@@ -18,7 +18,7 @@ import { Button } from '../../ui/Button'
 import { EditorTabs } from './EditorTabs'
 import { FileBrowser } from './FileBrowser'
 import { useTranslation } from 'react-i18next'
-import { EmptyState, ErrorState, LoadingState } from '../../ui'
+import { EmptyState, ErrorState, LoadingState, SearchInput, toast } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { chunk, lazyFrom } from '../../lib/chunk'
 
@@ -30,13 +30,117 @@ const BinaryPreview = lazyFrom(chunk(() => import('../Preview/BinaryPreview')), 
 interface EditorPaneProps {
   workspaceId: string
   rootPath: string
+  /** Suppresses the redundant sidebar "Files" subheading when hosted inside a DockPanel that already shows it. */
+  hideSidebarTitle?: boolean
 }
 
 // Stable identities so the zustand selectors don't return a fresh object each render.
 const EMPTY_TABS: never[] = []
 const EMPTY_FILES = {} as Record<string, never>
 
-export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactElement {
+const RECURSIVE_FILTER_DEBOUNCE_MS = 150
+const recursiveFilesCache = new Map<string, string[]>()
+
+/** Resets the per-workspace recursive file list cache (intended for test isolation). */
+export function resetRecursiveFilesCache(): void {
+  recursiveFilesCache.clear()
+}
+
+function compareFileTreeNodes(a: FileTreeNode, b: FileTreeNode): number {
+  if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
+  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+}
+
+function sortFileTree(nodes: FileTreeNode[]): FileTreeNode[] {
+  nodes.sort(compareFileTreeNodes)
+  for (const node of nodes) {
+    if (node.type === 'directory' && node.children) sortFileTree(node.children)
+  }
+  return nodes
+}
+
+function collectDirectoryPaths(nodes: readonly FileTreeNode[], out = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.type === 'directory') {
+      out.add(node.relativePath)
+      if (node.children) collectDirectoryPaths(node.children, out)
+    }
+  }
+  return out
+}
+
+/**
+ * Filters a flat list of workspace-relative file paths by case-insensitive substring
+ * match against path or filename, returning a sorted nested FileTreeNode[] tree plus
+ * the set of ancestor directory paths that should auto-expand.
+ */
+export function buildFilteredFileTree(
+  paths: readonly string[],
+  query: string
+): { nodes: FileTreeNode[]; expandedPaths: Set<string> } {
+  const needle = query.trim().toLowerCase()
+  const expandedPaths = new Set<string>()
+  if (!needle) return { nodes: [], expandedPaths }
+
+  const rootNodes: FileTreeNode[] = []
+  const dirMap = new Map<string, FileTreeNode>()
+  const seenFiles = new Set<string>()
+
+  for (const rawPath of paths) {
+    const normalized = rawPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
+    if (!normalized || seenFiles.has(normalized)) continue
+    if (!normalized.toLowerCase().includes(needle)) continue
+    seenFiles.add(normalized)
+
+    const segments = normalized.split('/').filter(Boolean)
+    if (segments.length === 0) continue
+
+    let parentChildren = rootNodes
+    let currentDir = ''
+    for (let i = 0; i < segments.length - 1; i++) {
+      const seg = segments[i]
+      currentDir = currentDir ? `${currentDir}/${seg}` : seg
+      let dirNode = dirMap.get(currentDir)
+      if (!dirNode) {
+        dirNode = { name: seg, relativePath: currentDir, type: 'directory', size: null, children: [] }
+        dirMap.set(currentDir, dirNode)
+        parentChildren.push(dirNode)
+      }
+      expandedPaths.add(currentDir)
+      parentChildren = dirNode.children!
+    }
+
+    const fileName = segments[segments.length - 1]
+    parentChildren.push({ name: fileName, relativePath: normalized, type: 'file', size: null })
+  }
+
+  return { nodes: sortFileTree(rootNodes), expandedPaths }
+}
+
+/** Recursively filters loaded file tree nodes by case-insensitive substring match against name or relativePath. */
+export function filterFileTree(nodes: readonly FileTreeNode[], query: string): FileTreeNode[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return nodes as FileTreeNode[]
+  const result: FileTreeNode[] = []
+  for (const node of nodes) {
+    const selfMatches =
+      node.name.toLowerCase().includes(needle) ||
+      node.relativePath.toLowerCase().includes(needle)
+    if (node.type === 'directory') {
+      const children = node.children ? filterFileTree(node.children, needle) : []
+      if (selfMatches) {
+        result.push(children.length > 0 ? { ...node, children } : node)
+      } else if (children.length > 0) {
+        result.push({ ...node, children })
+      }
+    } else if (selfMatches) {
+      result.push(node)
+    }
+  }
+  return result
+}
+
+export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: EditorPaneProps): ReactElement {
   const { t } = useTranslation('code')
   const paneRef = useRef<HTMLDivElement | null>(null)
   const resizeFrameRef = useRef<number | null>(null)
@@ -54,9 +158,27 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
     useEditorStore(useShallow((state) => ({ closeOtherTabs: state.closeOtherTabs, closeTab: state.closeTab, markExternalChange: state.markExternalChange, moveTab: state.moveTab, openFile: state.openFile, restoreSession: state.restoreSession, togglePin: state.togglePin })))
   const monacoHostRef = useRef<HTMLDivElement | null>(null)
   const [tree, setTree] = useState<FileTreeNode[]>([])
+  const [treeFilter, setTreeFilter] = useState('')
   const [treeError, setTreeError] = useState<string | null>(null)
   const [isLoadingTree, setIsLoadingTree] = useState(false)
   const [treeAttempt, setTreeAttempt] = useState(0)
+  const recursiveCacheKey = `${workspaceId}\0${rootPath}`
+  const [recursiveFiles, setRecursiveFiles] = useState<string[] | null>(() => recursiveFilesCache.get(recursiveCacheKey) ?? null)
+  const [prevRecursiveScope, setPrevRecursiveScope] = useState({ key: recursiveCacheKey, attempt: treeAttempt })
+  if (prevRecursiveScope.key !== recursiveCacheKey || prevRecursiveScope.attempt !== treeAttempt) {
+    if (prevRecursiveScope.attempt !== treeAttempt) recursiveFilesCache.delete(recursiveCacheKey)
+    setPrevRecursiveScope({ key: recursiveCacheKey, attempt: treeAttempt })
+    setRecursiveFiles(recursiveFilesCache.get(recursiveCacheKey) ?? null)
+  }
+  const hasTreeFilter = treeFilter.trim().length > 0
+  const { nodes: filteredTree, expandedPaths: filteredExpandedPaths } = useMemo(() => {
+    if (!hasTreeFilter) return { nodes: tree, expandedPaths: undefined as Set<string> | undefined }
+    if (recursiveFiles && recursiveFiles.length > 0) {
+      return buildFilteredFileTree(recursiveFiles, treeFilter)
+    }
+    const localMatches = filterFileTree(tree, treeFilter)
+    return { nodes: localMatches, expandedPaths: collectDirectoryPaths(localMatches) }
+  }, [hasTreeFilter, recursiveFiles, tree, treeFilter])
   const reveal = useEditorStore((state) => state.reveal[workspaceId] ?? null)
   const [editorSize, setEditorSize] = useState({ width: 0, height: 0 })
   const editorRef = useRef<monacoEditor.IStandaloneCodeEditor | null>(null)
@@ -67,6 +189,9 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
     return !path || path !== active[workspaceId] || previewKind(path) !== 'markdown'
   })
   const [showNoEditorNote, setShowNoEditorNote] = useState(false)
+  const [quickEditMode, setQuickEditMode] = useState(false)
+  const [draftByPath, setDraftByPath] = useState<Record<string, string>>({})
+  const [savingFile, setSavingFile] = useState(false)
 
   useEffect(() => {
     window.localStorage.setItem('oxe.editor-tree-width', String(treeWidth))
@@ -115,6 +240,26 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
   }, [restoreSession, rootPath, workspaceId])
 
   useEffect(() => {
+    if (!hasTreeFilter || recursiveFiles !== null) return
+    const listFiles = window.oxe?.search?.listFiles
+    if (!listFiles) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void listFiles({ workspaceId, rootPath })
+        .then((result) => {
+          if (cancelled || !result || result.error || !Array.isArray(result.files)) return
+          recursiveFilesCache.set(recursiveCacheKey, result.files)
+          setRecursiveFiles(result.files)
+        })
+        .catch(() => { /* fall back to shallow tree filtering */ })
+    }, RECURSIVE_FILTER_DEBOUNCE_MS)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [hasTreeFilter, recursiveCacheKey, recursiveFiles, rootPath, workspaceId])
+
+  useEffect(() => {
     let cancelled = false
     setIsLoadingTree(true)
     setTreeError(null)
@@ -146,16 +291,58 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
     useEditorStore.getState().clearReveal(workspaceId, reveal.seq)
   }, [reveal, file, editorReady, workspaceId])
 
+  const activePath = file?.relativePath ?? null
+  const activeDraft = activePath !== null && activePath in draftByPath ? draftByPath[activePath] : file?.content ?? ''
+  const isDirty = Boolean(activePath && file && activePath in draftByPath && draftByPath[activePath] !== file.content)
+
+  const handleSaveQuickEdit = useCallback(async (): Promise<void> => {
+    if (!activePath || !file || !isDirty || savingFile) return
+    const nextContent = draftByPath[activePath]
+    if (typeof nextContent !== 'string') return
+    setSavingFile(true)
+    try {
+      const fsApi = window.oxe?.fs as { writeFile?: (input: { workspaceId: string; rootPath: string; relativePath: string; content: string }) => Promise<unknown> } | undefined
+      if (typeof fsApi?.writeFile === 'function') {
+        await fsApi.writeFile({ workspaceId, rootPath, relativePath: activePath, content: nextContent })
+        setDraftByPath(prev => {
+          const copy = { ...prev }
+          delete copy[activePath]
+          return copy
+        })
+        void openFile({ workspaceId, rootPath, relativePath: activePath })
+        toast({ intent: 'success', title: t('editor.savedToast', { file: activePath }) })
+      } else {
+        toast({ intent: 'warning', title: t('editor.saveUnavailableToast') })
+      }
+    } catch (error) {
+      toast({ intent: 'danger', title: humanizeError(error) })
+    } finally {
+      setSavingFile(false)
+    }
+  }, [activePath, draftByPath, file, isDirty, openFile, rootPath, savingFile, t, workspaceId])
+
+  const handleDiscardQuickEdit = useCallback((): void => {
+    if (!activePath) return
+    setDraftByPath(prev => {
+      if (!(activePath in prev)) return prev
+      const copy = { ...prev }
+      delete copy[activePath]
+      return copy
+    })
+    toast({ intent: 'info', title: t('editor.discardedToast') })
+  }, [activePath, t])
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && file) {
         event.preventDefault()
+        if (quickEditMode && isDirty) void handleSaveQuickEdit()
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [file])
+  }, [file, quickEditMode, isDirty, handleSaveQuickEdit])
 
   useEffect(() => {
     const element = monacoHostRef.current
@@ -216,7 +403,6 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
     void openFile({ workspaceId, rootPath, relativePath })
   }
 
-  const activePath = file?.relativePath ?? null
   const activeKind = activePath ? previewKind(activePath) : null
   const binaryFile = activePath && activeKind && isBinaryPreview(activeKind)
     ? { relativePath: activePath, kind: activeKind }
@@ -227,15 +413,45 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
     const next = state.reveal[workspaceId]
     if (next && next !== previous.reveal[workspaceId] && previewKind(next.relativePath) === 'markdown') setShowRendered(false)
   }), [workspaceId])
-  const emptyDirtyPaths = useMemo(() => new Set<string>(), [])
+  const dirtyPaths = useMemo(() => {
+    const set = new Set<string>()
+    for (const [pathKey, content] of Object.entries(draftByPath)) {
+      const disk = workspaceFiles[pathKey]?.content
+      if (disk !== undefined && content !== disk) set.add(pathKey)
+    }
+    return set
+  }, [draftByPath, workspaceFiles])
 
   return (
     <div className="editor-pane" ref={paneRef}>
       <aside className="editor-sidebar" style={{ flexBasis: visibleTreeWidth }}>
-        <div className="editor-sidebar-title">{t('panels.files')}</div>
+        {!hideSidebarTitle ? <div className="editor-sidebar-title">{t('panels.files')}</div> : null}
+        <div className="editor-sidebar-filter">
+          <SearchInput
+            size="sm"
+            data-ui="editor-tree-filter"
+            value={treeFilter}
+            onChange={setTreeFilter}
+            aria-label={t('editor.filterLabel')}
+            placeholder={t('editor.filterPlaceholder')}
+            clearLabel={t('editor.clearFilter')}
+          />
+        </div>
         {isLoadingTree ? <LoadingState label={t('editor.loadingFiles')} /> : null}
         {treeError ? <ErrorState compact title={t('editor.treeFailed')} message={treeError} onRetry={() => setTreeAttempt((value) => value + 1)} /> : null}
-        {!isLoadingTree && !treeError ? <FileBrowser nodes={tree} rootPath={rootPath} workspaceId={workspaceId} selectedPath={activePath} onOpenFile={handleOpenFile} /> : null}
+        {!isLoadingTree && !treeError && tree.length > 0 && filteredTree.length === 0 ? (
+          <EmptyState compact title={t('editor.noFilterMatch')} />
+        ) : null}
+        {!isLoadingTree && !treeError && (tree.length === 0 || filteredTree.length > 0) ? (
+          <FileBrowser
+            nodes={filteredTree}
+            rootPath={rootPath}
+            workspaceId={workspaceId}
+            selectedPath={activePath}
+            expandedPaths={filteredExpandedPaths}
+            onOpenFile={handleOpenFile}
+          />
+        ) : null}
       </aside>
       <div
         className="editor-tree-resize"
@@ -270,7 +486,7 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
         <EditorTabs
           tabs={tabs}
           activePath={activePath}
-          dirtyPaths={emptyDirtyPaths}
+          dirtyPaths={dirtyPaths}
           onActivate={handleOpenFile}
           onClose={(relativePath) => closeTab(workspaceId, relativePath)}
           onCloseOthers={(relativePath) => closeOtherTabs(workspaceId, relativePath)}
@@ -279,15 +495,52 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
           pathScope={{ workspaceId, rootPath }}
         />
         <header className="editor-toolbar">
-          <span className="editor-path">{activePath ?? t('editor.noFile')}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="editor-path">
+            {activePath ?? t('editor.noFile')}
+            {isDirty ? <span aria-label={t('editor.unsavedIndicator')} data-testid="editor-dirty-dot"> •</span> : null}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {activePath && !file?.virtual && (
               <>
-                <span className="editor-readonly-notice">
-                  {t('editor.readOnly', { defaultValue: 'Read only · edit in your editor' })}
-                </span>
+                <Button
+                  variant={quickEditMode ? 'secondary' : 'ghost'}
+                  size="sm"
+                  aria-pressed={quickEditMode}
+                  data-testid="editor-quick-edit-toggle"
+                  icon={<Pencil size={12} aria-hidden="true" />}
+                  onClick={() => {
+                    if (isMarkdown && showRendered && !quickEditMode) setShowRendered(false)
+                    setQuickEditMode(value => !value)
+                  }}
+                >
+                  {quickEditMode ? t('editor.quickEditActive') : t('editor.quickEdit')}
+                </Button>
+                {isDirty && (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={savingFile}
+                      data-testid="editor-quick-edit-save"
+                      icon={<Save size={12} aria-hidden="true" />}
+                      onClick={() => void handleSaveQuickEdit()}
+                    >
+                      {t('editor.save')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={savingFile}
+                      data-testid="editor-quick-edit-discard"
+                      icon={<RotateCcw size={12} aria-hidden="true" />}
+                      onClick={handleDiscardQuickEdit}
+                    >
+                      {t('editor.discard')}
+                    </Button>
+                  </>
+                )}
                 <Button variant="secondary" size="sm" onClick={() => void handleOpenInEditor()}>
-                  {t('editor.openInEditor', { defaultValue: 'Open in editor' })}
+                  {t('editor.openInEditor', { defaultValue: 'Open in IDE' })}
                 </Button>
               </>
             )}
@@ -338,14 +591,18 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
             </div>
           ) : null}
           {!binaryFile && file && !(isMarkdown && showRendered) ? (
-            <div className="editor-monaco-host" ref={monacoHostRef} data-read-only-editor="">
+            <div className="editor-monaco-host" ref={monacoHostRef} data-read-only-editor={quickEditMode ? undefined : ''}>
               <Editor
                 height={editorHeight}
                 width={editorWidth}
                 theme={MONACO_THEME}
                 language={file.language}
-                value={file.content}
+                value={activeDraft}
                 loading={<LoadingState label={t('editor.loadingEditor')} />}
+                onChange={(nextValue) => {
+                  if (!quickEditMode || !activePath || nextValue === undefined) return
+                  setDraftByPath(prev => ({ ...prev, [activePath]: nextValue }))
+                }}
                 options={{
                   minimap: { enabled: false },
                   fontSize: 13,
@@ -357,7 +614,8 @@ export function EditorPane({ rootPath, workspaceId }: EditorPaneProps): ReactEle
                     horizontal: 'visible',
                     vertical: 'visible'
                   },
-                  readOnly: true
+                  readOnly: !quickEditMode,
+                  readOnlyMessage: { value: t('editor.readOnly') }
                 }}
                 onMount={(editor) => {
                   editorRef.current = editor

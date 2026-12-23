@@ -1,7 +1,6 @@
 package com.oxespace.mobile.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,8 +29,11 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.approval.allowHoldMsFor
 import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.OxeMotion
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
@@ -99,11 +103,21 @@ fun CriticalDelayAllow(
     modifier: Modifier = Modifier,
 ) {
     val colors = Oxe.colors
-    val wait = remember(requestKey, holdMs) { Animatable(if (holdMs > 0L) 0f else 1f) }
+    // Wall-clock wait progress stays accurate even when ANIMATOR_DURATION_SCALE = 0f (reduced motion),
+    // matching RequestScreen's delay(hold) without flashing "ready" prematurely.
+    var waitProgress by remember(requestKey, holdMs) { mutableFloatStateOf(if (holdMs > 0L) 0f else 1f) }
     LaunchedEffect(requestKey, holdMs) {
-        if (holdMs > 0L) wait.animateTo(1f, tween(durationMillis = holdMs.toInt(), easing = LinearEasing))
+        if (holdMs <= 0L) {
+            waitProgress = 1f
+            return@LaunchedEffect
+        }
+        val start = withFrameMillis { it }
+        while (waitProgress < 1f) {
+            val now = withFrameMillis { it }
+            waitProgress = ((now - start).toFloat() / holdMs.toFloat()).coerceIn(0f, 1f)
+        }
     }
-    val left = ceil((1f - wait.value) * holdMs / 1000f).toInt()
+    val left = ceil((1f - waitProgress) * holdMs / 1000f).toInt()
     var pressedMs by remember(requestKey) { mutableLongStateOf(0L) }
     val haptic = LocalHapticFeedback.current
     val onHeldNow by rememberUpdatedState(onHeld)
@@ -112,22 +126,50 @@ fun CriticalDelayAllow(
         onHeldNow()
     }
     val scope = rememberCoroutineScope()
+    val motion = Oxe.motion
     val shape = RoundedCornerShape(OxeRadius.lg)
+    val rawHoldProgress = if (enabled) criticalAllowPressProgress(pressedMs) else 0f
+    // Wave 4 asymmetric hold-to-approve sweep: linear fill while holding, swift easeOut snap-back on early release.
+    val visualFill by animateFloatAsState(
+        targetValue = rawHoldProgress,
+        animationSpec = if (rawHoldProgress > 0f || motion.durationFast == 0) {
+            tween(durationMillis = 0)
+        } else {
+            tween(durationMillis = motion.durationFast, easing = OxeMotion.easeOut)
+        },
+        label = "criticalHoldSweep",
+    )
+    val holdScale by animateFloatAsState(
+        targetValue = if (rawHoldProgress > 0f && motion.durationFast > 0) 0.985f else 1f,
+        animationSpec = tween(durationMillis = motion.durationFast, easing = OxeMotion.easeOut),
+        label = "criticalHoldScale",
+    )
+    val fillTint = colors.accentSoft
     Row(
         modifier
             .heightIn(min = 48.dp)
+            .graphicsLayer {
+                scaleX = holdScale
+                scaleY = holdScale
+            }
             .clip(shape)
-            .background(if (enabled) colors.surfaceRaised else colors.surfaceSunken)
-            .border(1.dp, if (enabled) colors.borderDefault else colors.borderSubtle, shape)
+            .background(if (enabled) colors.surfaceRaised else colors.fillHover)
+            .drawBehind {
+                if (visualFill > 0f) {
+                    drawRect(color = fillTint, size = Size(size.width * visualFill.coerceIn(0f, 1f), size.height))
+                }
+            }
+            .border(1.dp, if (rawHoldProgress > 0f) colors.accent else colors.borderControl, shape)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 stateDescription = holdHint
                 if (!enabled) disabled()
                 else onLongClick(label = holdHint) { held(); true }
             }
-            .pointerInput(enabled) {
+            .pointerInput(enabled, requestKey) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(onPress = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     var done = false
                     val fill = scope.launch {
                         val start = withFrameMillis { it }
@@ -140,9 +182,13 @@ fun CriticalDelayAllow(
                             }
                         }
                     }
-                    tryAwaitRelease()
-                    if (!done) fill.cancel()
-                    pressedMs = 0L
+                    // A scroll, removal or new request must also end the in-progress hold.
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        fill.cancel()
+                        pressedMs = 0L
+                    }
                 })
             }
             .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
@@ -151,7 +197,7 @@ fun CriticalDelayAllow(
     ) {
         val ring = colors.accent
         val track = colors.borderDefault
-        val progress = if (enabled) criticalAllowPressProgress(pressedMs) else wait.value
+        val progress = if (enabled) criticalAllowPressProgress(pressedMs) else waitProgress
         Canvas(Modifier.size(18.dp)) {
             val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
             drawArc(track, 0f, 360f, useCenter = false, style = stroke)
@@ -161,12 +207,12 @@ fun CriticalDelayAllow(
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = OxeType.weightSemibold),
-            color = if (enabled) colors.textPrimary else colors.textDisabled,
-            maxLines = 1,
+            color = if (enabled) colors.textPrimary else colors.textSecondary,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (!enabled && left > 0) {
             Spacer(Modifier.width(OxeSpace.space1))
-            Text(countdown(left), style = MaterialTheme.typography.labelLarge, color = colors.textMuted, maxLines = 1)
+            Text(countdown(left), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
         }
     }
 }

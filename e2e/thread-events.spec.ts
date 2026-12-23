@@ -85,3 +85,55 @@ test('/events lists, filters and inspects the saved events of a conversation', a
     await app.close()
   }
 })
+
+test('changing execution details preserves approval, keyboard focus and the original send', async () => {
+  test.setTimeout(120_000)
+  const { app, page, workspaceRoot } = await launchApp()
+  try {
+    await resizeWindow(app, 1280, 800)
+    await installThreadFixtures(app, workspaceRoot)
+    await openDemoWorkspace(page, workspaceRoot)
+    await registerThreadProject(app, page, workspaceRoot)
+    await openThreadWithState(app, page, workspaceRoot, 'approval')
+    const card = page.locator('[data-request-id="approval-1"] section[tabindex]').first()
+    const sends = () => app.evaluate(() => (globalThis as unknown as { e2eThreadSends: string[] }).e2eThreadSends)
+    await expect(card).toBeVisible()
+    const before = await sends()
+    for (const [mode, value] of [['Minimal','summary'], ['Detailed','verbose'], ['Debug','debug'], ['Standard','normal']]) {
+      await page.getByRole('button', { name: 'More actions', exact: true }).click()
+      await page.getByText('Execution details', { exact: true }).hover()
+      await page.getByText(mode, { exact: true }).click()
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('oxe.thread.viewMode'))).toBe(value)
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.thread-virtual-space')).toHaveCount(1)
+      await expect(page.getByRole('button', { name: 'Inspect execution events' })).toHaveCount(value === 'debug' ? 1 : 0)
+      await page.locator('.thread-request-links button').click()
+      await expect(card).toBeFocused()
+      await expect(card).toContainText('npm run typecheck')
+      expect(await sends()).toEqual(before)
+    }
+  } finally { await app.close() }
+})
+
+test('a pending approval stays reachable in dark mode at 200% zoom', async () => {
+  test.setTimeout(120_000)
+  const { app, page, workspaceRoot } = await launchApp({ appearance: 'dark' })
+  try {
+    await resizeWindow(app, 1280, 900)
+    await installThreadFixtures(app, workspaceRoot)
+    await openDemoWorkspace(page, workspaceRoot)
+    await registerThreadProject(app, page, workspaceRoot)
+    await openThreadWithState(app, page, workspaceRoot, 'approval')
+    const link = page.locator('.thread-request-links button')
+    await expect(link).toBeVisible()
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(2))
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(650)
+    await link.focus()
+    await page.keyboard.press('Enter')
+    const card = page.locator('[data-request-id="approval-1"] section[tabindex]').first()
+    await expect(card).toBeFocused()
+    await expect(card).toBeInViewport()
+    await expect(link).toBeInViewport()
+    expect(await link.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  } finally { await app.close() }
+})

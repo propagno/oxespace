@@ -55,7 +55,11 @@ if (shipped) {
     const wanted = name === TEST_COPY_FUSE ? FuseState.ENABLE : reference[index]
     if (wire[index] !== wanted) problems.push(`${name}: ${wire[index]} (want ${wanted})`)
   }
-  const a = readFileSync(app), b = readFileSync(shipped)
+  // On macOS the wire lives in Electron Framework, not the app launcher.
+  const binary = path => path.endsWith('.app')
+    ? join(path, 'Contents', 'Frameworks', 'Electron Framework.framework', 'Electron Framework')
+    : path
+  const a = readFileSync(binary(app)), b = readFileSync(binary(shipped))
   let differing = a.length === b.length ? 0 : Infinity
   for (let index = 0; index < a.length && differing <= 1; index++) if (a[index] !== b[index]) differing++
   console.log(`[fuses] test copy: ${differing} byte(s) differ from the shipped binary`)

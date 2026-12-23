@@ -2,7 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { togglePanel } from './helpers/panels'
+import { isPortuguese, togglePanel } from './helpers/panels'
 
 /**
  * Flows that carry the 1.0 maturity claim of the items added for the release, written once and
@@ -83,7 +83,7 @@ async function openSinglePaneWorkspace(page: Page, workspace: string): Promise<v
   // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
   await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
   const firstRun = page.getByTestId('first-run')
-  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
+  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^Code\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
   await page.waitForSelector('[data-testid="workspace-grid"], [data-testid="workspace-split-grid"]', { timeout: 30_000 })
 }
 
@@ -142,10 +142,11 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
     try {
       // BRD-12 (OXE-77): a fresh profile opens on the first run; its agents step says, for each agent CLI, whether it
       // is ready, missing (How to install) or needs a sign-in. The first launch checks the machine once.
+      const pt = await isPortuguese(page)
       const firstRun = page.getByTestId('first-run')
       await expect(firstRun).toBeVisible()
-      await expect(firstRun.getByRole('heading', { name: 'Connect an agent' })).toBeVisible()
-      await expect(firstRun.getByText(/^(Ready|How to install|Sign in(\b|$))/).first()).toBeVisible({ timeout: 60_000 })
+      await expect(firstRun.getByRole('heading', { name: pt ? 'Conectar um agente' : 'Connect an agent' })).toBeVisible()
+      await expect(firstRun.getByText(pt ? /^(Pronto|Como instalar|Entrar\b)/ : /^(Ready|How to install|Sign in(\b|$))/).first()).toBeVisible({ timeout: 60_000 })
     } finally {
       await app.close()
     }
@@ -162,13 +163,15 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
     try {
       await openSinglePaneWorkspace(page, dirs.workspace)
 
-      // Open Settings › Git and verify the "gh auth login" command and copy button.
-      await page.getByRole('button', { name: /Open settings/i }).first().click()
-      await page.getByRole('button', { name: /^Git\b/i }).click()
+      const pt = await isPortuguese(page)
+      // Open Settings › Devices & Integrations › GitHub and verify the "gh auth login" command and copy button.
+      await page.getByRole('button', { name: pt ? /Abrir (as )?configurações/i : /Open settings/i }).first().click()
+      await page.getByRole('button', { name: pt ? /^Dispositivos & Integrações/i : /^Devices & Integrations\b/i }).click()
+      await page.getByRole('tablist', { name: pt ? 'Páginas desta seção' : 'Pages in this section' }).getByRole('tab', { name: 'GitHub', exact: true }).click()
       const ghPage = page.getByTestId('settings-github-page')
       await expect(ghPage).toBeVisible()
       await expect(ghPage).toContainText('gh auth login')
-      await expect(ghPage.getByRole('button', { name: /Copy.*gh auth login/i })).toBeVisible()
+      await expect(ghPage.getByRole('button', { name: pt ? /Copiar.*gh auth login/i : /Copy.*gh auth login/i })).toBeVisible()
     } finally {
       await app.close()
     }
@@ -186,7 +189,7 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
       const panel = page.getByTestId('workspace-editor-panel')
       await expect(panel).toBeVisible()
 
-      const tree = panel.getByRole('tree', { name: 'Files' })
+      const tree = panel.getByRole('tree', { name: await isPortuguese(page) ? /Arquivos|Editor/ : /Files|Editor/ })
       await expect(tree).toBeVisible()
       const src = tree.getByRole('treeitem', { name: 'src', exact: true })
       await expect(src).toHaveAttribute('aria-expanded', 'false')
@@ -220,12 +223,13 @@ export function registerMaturityFlows(options: MaturityFlowsOptions): void {
     const dirs = scratch('oxequery')
     const { app, page } = await boot(options, dirs.database)
     try {
-      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+      const pt = await isPortuguese(page)
+      await page.getByRole('tablist', { name: pt ? 'Visão do aplicativo' : 'Application view' }).getByRole('tab', { name: 'Query' }).click()
       await expect(page.locator('.oq-view')).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByRole('complementary', { name: 'OxeQuery sidebar' })).toBeVisible()
+      await expect(page.getByRole('complementary', { name: pt ? 'Barra lateral do Query' : 'Query sidebar' })).toBeVisible()
 
       // The connection dialog: focus moves into it, Escape closes it and focus returns to the trigger.
-      const trigger = page.getByRole('button', { name: 'New connection' }).first()
+      const trigger = page.getByRole('button', { name: pt ? 'Nova conexão' : 'New connection' }).first()
       await trigger.focus()
       await trigger.click()
       const dialog = page.getByRole('dialog')

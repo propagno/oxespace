@@ -1,5 +1,9 @@
 // Frozen acceptance test for 1.5.2 OxeChat F4 "UI" (OXE program oxespace-152-chat, phase F4, Jira OXE-166, OXC-1).
-// Written by the planner; the executor must not edit it. Source: the written target v2 approved by the user on 15/11
+// Written by the planner; the executor must not edit it.
+// CR-S1 (PO, 29/11; OXE-552 "Lista calma"): the two-line row of every conversation is released. A conversation is the
+// SidebarRow of its variant: two lines (data-lines="2") when line 2 says something (the worktree branch and +N −N, or the
+// state of one that needs you, failed or works), one line otherwise; a stopped one says Interrupted in its tooltip and
+// accessible description instead of on line 2. Source: the written target v2 approved by the user on 15/11
 // (oxechat-final-target.md, OXC-1, canvas 796YHhr9AjmYNVkakawr9c boards 1, 5, 6, 13), the user's rule relayed on 15/11
 // ("mesmo padrão, tudo tem que sair como foi projetado na interface") and the coordinator's binding of 15/11: the card's
 // task adds the data-ui its measures read and turns ITS OWN brd-02.json measures to enforced (PR #842 wrote them pending).
@@ -47,8 +51,8 @@ import { changeLanguage, i18n } from '../../../src/i18n'
 import type { ConversationThread, ThreadApi, ThreadProjectSummary } from '../../../shared/types/thread'
 
 const ROOT = process.cwd()
-const tt = (key: string, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
-const tc = (key: string): string => i18n.t(key, { ns: 'common' }) as string
+const tt = (key: import('i18next').ParseKeys<'thread'>, options: Record<string, unknown> = {}): string => i18n.t(key, { ns: 'thread', ...options }) as string
+const tc = (key: import('i18next').ParseKeys<'common'>): string => i18n.t(key, { ns: 'common' }) as string
 
 /** The card's measures (brd-02.json, #842) are enforced and in the lock (OXE-149: a delivered BRD turns its own on). */
 function notEnforced(ids: readonly string[]): string[] {
@@ -142,36 +146,44 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     expect(footer.map(button => button.getAttribute('aria-label'))).toEqual(expect.arrayContaining([tt('sidebar.agentAccounts'), tc('nav.openSettings')]))
   })
 
-  it('orders the groups: Fixadas, Projetos, each project with its sections then Sem seção, Arquivadas last and collapsed', async () => {
+  it('orders the groups: Fixadas, Projetos, each project with its sections then Sem seção, and keeps Arquivadas behind the archived modal trigger', async () => {
     await renderSidebar()
     const label = (text: string): HTMLElement => {
       const found = [...all('[data-ui="sidebar-section"]'), ...all('[data-ui="sidebar-group"]')].find(item => item.textContent?.trim().startsWith(text))
       expect(found, `"${text}" is a sidebar section or group`).toBeTruthy()
       return found!
     }
-    const order = [label(tt('sidebar.pinnedHeading')), label(tt('sidebar.projects')), label('Atlas'), label('Reviews'), label(tt('sections.none')), label('Borealis'), label(tt('sidebar.archived'))]
+    const order = [label(tt('sidebar.pinnedHeading')), label(tt('sidebar.projects')), label('Atlas'), label('Reviews'), label(tt('sections.none')), label('Borealis')]
     for (let index = 1; index < order.length; index++) expect(before(order[index - 1], order[index]), `${order[index - 1].textContent?.trim()} before ${order[index].textContent?.trim()}`).toBe(true)
-    const archived = order.at(-1)!
-    expect(archived.querySelector('[aria-expanded]') ?? archived, 'Arquivadas starts collapsed').toHaveAttribute('aria-expanded', 'false')
+    const archivedTrigger = within(aside()).getByRole('button', { name: `${tt('sidebar.archived')} (1)` })
+    expect(archivedTrigger, 'Arquivadas trigger opens the modal').toBeInTheDocument()
     expect(within(aside()).queryByText('Old spike')).toBeNull()
     expect(before(rowOf('Fix the login bug'), label(tt('sections.none'))), 'the sectioned row comes before Sem seção').toBe(true)
   })
 
-  it('draws each conversation as a two-line SidebarRow: title, then worktree branch, changes only when there are some, and the stop word', async () => {
+  it('draws each conversation as the SidebarRow of its variant: title with worktree branch and stop state in the description', async () => {
     await renderSidebar()
     for (const title of ['Fix the login bug', 'Run the migration', 'Stopped refactor', 'Clean the database', 'Weekly audit']) {
       const row = rowOf(title)
-      expect(row, title).toHaveAttribute('data-lines', '2')
       expect(row.querySelector('[data-ui="row-title"]'), `${title} has a row-title`).toHaveTextContent(title)
-      expect(row.querySelector('[data-ui="row-meta"]'), `${title} has a row-meta`).toBeTruthy()
       expect(row.textContent, `${title}: no provider name on the row`).not.toMatch(/\b(Claude|Codex|Antigravity)\b/)
     }
-    await waitFor(() => expect(rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')).toHaveTextContent(/\+12/))
-    const meta = rowOf('Fix the login bug').querySelector('[data-ui="row-meta"]')!
-    expect(meta).toHaveTextContent('fix/login')
-    expect(meta.textContent).toMatch(/[−-]3/)
+    // Line 2 only when it says something: the conversations that need you.
+    for (const title of ['Run the migration', 'Clean the database']) {
+      expect(rowOf(title), title).toHaveAttribute('data-lines', '2')
+      expect(rowOf(title).querySelector('[data-ui="row-meta"]'), `${title} has a row-meta`).toBeTruthy()
+    }
+    for (const title of ['Fix the login bug', 'Stopped refactor', 'Weekly audit']) {
+      expect(rowOf(title), title).toHaveAttribute('data-lines', '1')
+      expect(rowOf(title).querySelector('[data-ui="row-meta"]'), `${title} is calm: no line 2`).toBeNull()
+    }
+    await waitFor(() => expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/\+12/))
+    expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/fix\/login/)
+    expect(rowOf('Fix the login bug').textContent).not.toMatch(/fix\/login|\+12|[−-]3/)
+    expect(rowOf('Fix the login bug')).toHaveAccessibleDescription(/[−-]3/)
     expect(rowOf('Run the migration').querySelector('[data-ui="row-meta"]')!.textContent, 'no changes, no counts').not.toMatch(/\+\d|[−-]\d/)
-    expect(rowOf('Stopped refactor').querySelector('[data-ui="row-meta"]')).toHaveTextContent(tt('timeline.interrupted'))
+    expect(rowOf('Stopped refactor')).toHaveAccessibleDescription(new RegExp(tt('timeline.interrupted')))
+    expect(rowOf('Stopped refactor').closest('[data-thread-row]')?.getAttribute('title')).toContain(tt('timeline.interrupted'))
   })
 
   it('marks one selection: only the selected conversation is aria-current="true"', async () => {
@@ -192,7 +204,7 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     await waitFor(() => expect(api.respondPending).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'b', requestId: 'r-b', generation: 3, response: expect.objectContaining({ decision: 'accept' }) })))
   })
 
-  it.each([['en', 'Clean the database', 'request.highRisk'], ['pt-BR', 'Clean the database', 'request.highRisk'], ['en', 'Purge the cache', 'request.destructive'], ['pt-BR', 'Purge the cache', 'request.destructive']])(
+  it.each([['en', 'Clean the database', 'request.highRisk'], ['pt-BR', 'Clean the database', 'request.highRisk'], ['en', 'Purge the cache', 'request.destructive'], ['pt-BR', 'Purge the cache', 'request.destructive']] as const)(
     'needs you, critical (%s, %s): the request card risk label, never the agent text, and only Ver impacto, which opens it', async (locale, title, key) => {
       await changeLanguage(locale)
       await renderSidebar()

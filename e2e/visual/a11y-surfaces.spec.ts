@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { scanSurface, writeReport, type Violation } from '../helpers/a11y'
+import { blockingFindings } from '../helpers/a11y-gate'
+import type { WorkbenchPanelId } from '../../src/components/Workbench/panelCatalog'
 import { launchApp, layoutAtWidth, openDemoWorkspace, resizeWindow, type Appearance } from '../helpers/launch'
 import { seedGitRepo } from '../helpers/seed'
 import { installThreadFixtures, openThreadWithState, registerThreadProject, setThreadState, THREAD_STATES, type ThreadStateName } from '../helpers/thread-fixtures'
@@ -14,15 +16,14 @@ import { openSettings } from '../helpers/settings'
  * reaches, in both themes. Run with `npm run test:a11y`.
  *
  * It records every finding in a JSON-lines report. By default it does not fail. With OXE_A11Y_STRICT=1
- * (the pull-request gate in .github/workflows/a11y-axe.yml) it fails on critical and serious findings;
- * moderate and minor ones, and surfaces it could not reach, stay in the report. The report goes to
+ * (the pull-request gate in .github/workflows/ci.yml) it fails on missing surfaces and critical or serious findings.
+ * Moderate and minor violations stay in the report. The report goes to
  * OXE_A11Y_REPORT, default <tmp>/oxespace-a11y-report.jsonl: not under test-results, which Playwright
  * empties on every run.
  */
+const code: typeof import('../../shared/locales/en/code.json') = JSON.parse(readFileSync(join(process.cwd(), 'shared/locales/en/code.json'), 'utf8'))
 const REPORT = process.env.OXE_A11Y_REPORT ?? join(tmpdir(), 'oxespace-a11y-report.jsonl')
 const STRICT = process.env.OXE_A11Y_STRICT === '1'
-/** What the strict gate fails on: the findings that block someone from using the screen. */
-const blocking = (found: Violation[]): string[] => found.filter(v => v.impact === 'critical' || v.impact === 'serious').map(v => `${v.surface} ${v.rule} (${v.impact})`)
 const THEMES: Appearance[] = ['light', 'dark']
 const THREAD_SURFACES: ThreadStateName[] = ['empty', 'conversation', 'approval', 'question', 'usage-failure', 'workbench']
 
@@ -41,7 +42,7 @@ test.beforeAll(() => {
 test.afterAll(() => {
   if (!STRICT) return
   const found = existsSync(REPORT) ? readFileSync(REPORT, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line) as Violation) : []
-  expect(blocking(found), 'critical or serious accessibility findings').toEqual([])
+  expect(blockingFindings(found), 'missing surfaces or blocking accessibility findings').toEqual([])
 })
 
 async function record(violations: Violation[], found: Violation[]): Promise<void> {
@@ -63,9 +64,13 @@ async function reach(surface: string, found: Violation[], page: Page, open: () =
   }
 }
 
-async function openTool(page: Page, name: RegExp): Promise<void> {
-  await page.getByTestId('btn-open-tools').click()
-  await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name }).click()
+async function openTool(page: Page, id: WorkbenchPanelId): Promise<void> {
+  const toggle = page.getByTestId(`panel-toggle-${id}`).filter({ visible: true })
+  const inBar = await toggle.isVisible()
+  if (!inBar) await page.getByTestId('btn-open-tools').click()
+  await expect(toggle).toHaveRole(inBar ? 'button' : 'menuitemcheckbox')
+  await expect(toggle).toHaveAccessibleName(id === 'changes' ? /^Changes(?:,|$)/ : code.panels[id])
+  await toggle.click()
 }
 
 for (const theme of THEMES) {
@@ -94,7 +99,7 @@ for (const theme of THEMES) {
       await record(await scanSurface(page, `${theme}/workspace`), found)
 
       await page.getByTestId('btn-open-tools').click()
-      await expect(page.getByRole('menu', { name: 'Panels' })).toBeVisible()
+      await expect(page.getByRole('menu', { name: /Panels|More tools/ })).toBeVisible()
       await record(await scanSurface(page, `${theme}/tools-menu`), found)
       await page.keyboard.press('Escape')
 
@@ -108,7 +113,7 @@ for (const theme of THEMES) {
       await record(await scanSurface(page, `${theme}/command-bar`), found)
       await page.keyboard.press('Escape')
 
-      await openTool(page, /^Changes$/)
+      await openTool(page, 'changes')
       const panel = page.getByTestId('changes-panel')
       await expect(panel).toBeVisible()
       await panel.getByRole('complementary', { name: 'Changed files' }).getByRole('treeitem', { name: 'app.ts' }).click()
@@ -124,25 +129,31 @@ for (const theme of THEMES) {
       })
 
       await reach(`${theme}/github`, found, page, async () => {
-        await openTool(page, /^Commit & pull request$/)
+        await openTool(page, 'git')
         await expect(page.getByTestId('workspace-github-panel')).toBeVisible()
       })
 
       await reach(`${theme}/find-in-files`, found, page, async () => {
-        await openTool(page, /^Find in files$/)
+        await openTool(page, 'search')
         await expect(page.getByTestId('workspace-search-panel')).toBeVisible()
       })
       await reach(`${theme}/editor`, found, page, async () => {
-        await openTool(page, /^Files$/)
+        await openTool(page, 'files')
         const editor = page.getByTestId('workspace-editor-panel')
         await expect(editor).toBeVisible()
-        await editor.getByRole('tree', { name: 'Files' }).getByRole('treeitem', { name: 'README.md' }).click()
+        await editor.getByRole('tree', { name: code.panels.files }).getByRole('treeitem', { name: 'README.md' }).click()
         await expect(editor.getByRole('tab', { name: /README\.md/ })).toBeVisible()
       })
       await reach(`${theme}/web-preview`, found, page, async () => {
-        await openTool(page, /^Browser$/)
+        await openTool(page, 'browser')
         await expect(page.getByTestId('workspace-web-preview-panel')).toBeVisible()
       })
+      await reach(`${theme}/containers`, found, page, async () => {
+        await openTool(page, 'containers')
+        await expect(page.getByTestId('workspace-containers-panel')).toBeVisible()
+      })
+      // Close the docked Containers panel so switching out of OxeCode does not promote containersOpen to a modal over OxeQuery.
+      if (await page.getByTestId('workspace-containers-panel').isVisible()) await openTool(page, 'containers')
       // Dialogs moved onto the ui Dialog (feat/ui-dialogs-1.1). Each is opened, scanned and closed.
       const dialogScan = async (name: string, open: () => Promise<void>, dialog: () => ReturnType<Page['getByRole']>): Promise<void> => {
         await reach(`${theme}/dialog-${name}`, found, page, async () => {
@@ -152,10 +163,9 @@ for (const theme of THEMES) {
         await page.keyboard.press('Escape')
         await expect(dialog()).toHaveCount(0, { timeout: 5_000 }).catch(() => undefined)
       }
-      await dialogScan('team', () => page.keyboard.press('Control+Shift+T'), () => page.getByRole('dialog', { name: 'Project team', exact: true }))
       await dialogScan('delegated-work', () => page.getByRole('button', { name: 'Delegated work', exact: true }).click(), () => page.getByRole('dialog', { name: 'Delegated work', exact: true }))
       await dialogScan('worktree-removal', async () => {
-        await openTool(page, /^Worktrees$/)
+        await openTool(page, 'worktrees')
         await page.getByRole('button', { name: /^Remove worktree / }).first().click()
       }, () => page.getByRole('dialog').filter({ hasText: /Remove/ }).first())
       await reach(`${theme}/settings`, found, page, async () => {
@@ -188,15 +198,11 @@ for (const theme of THEMES) {
       }, () => page.getByRole('dialog').last())
       await page.getByRole('button', { name: 'Close settings', exact: true }).click().catch(() => undefined)
       await reach(`${theme}/oxequery`, found, page, async () => {
-        await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+        await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
         await expect(page.locator('.oq-view')).toBeVisible({ timeout: 15_000 })
       })
-      await reach(`${theme}/oxequery-containers`, found, page, async () => {
-        await page.getByRole('button', { name: 'All containers' }).click()
-        await expect(page.locator('.oq-containers')).toBeVisible()
-      })
       await reach(`${theme}/oxequery-connection-dialog`, found, page, async () => {
-        await page.getByRole('button', { name: 'New connection' }).first().click()
+        await page.locator('.oq-view').getByRole('button', { name: 'New connection' }).first().click()
         await expect(page.getByRole('dialog')).toBeVisible()
       })
       // The mock answers a test through an SSH tunnel with an unknown host key.
@@ -278,7 +284,7 @@ for (const theme of THEMES) {
         await actions.locator('xpath=..').hover()
         await actions.click()
         await page.getByRole('menuitem', { name: 'Project settings' }).click()
-      }, () => page.getByRole('dialog', { name: /^OxeChat project/ }))
+      }, () => page.getByRole('dialog', { name: /^Chat project/ }))
       await dialogScan('thread-accounts', () => page.getByRole('button', { name: 'Agent accounts', exact: true }).click(), () => page.getByRole('dialog', { name: 'Agent accounts' }))
       // Command confirmations come from the real command router; Escape cancels them, so nothing is archived.
       // The fixtures stand in for the main process, so the confirmations are opened from the row menu (the
@@ -287,7 +293,7 @@ for (const theme of THEMES) {
       await dialogScan('thread-confirm-delete', () => rowMenu('Delete conversation'), () => page.getByRole('dialog', { name: /^Delete/ }))
       await dialogScan('delegation-create', async () => {
         await page.getByRole('button', { name: 'More actions' }).first().click()
-        await page.getByRole('menuitem', { name: 'Delegate work' }).click()
+        await page.getByRole('menuitem', { name: /^Delegate/ }).click()
       }, () => page.getByRole('dialog', { name: 'Delegate work' }))
       await dialogScan('thread-confirm-full-access', async () => {
         await page.getByRole('button', { name: /^Permissions: / }).click()

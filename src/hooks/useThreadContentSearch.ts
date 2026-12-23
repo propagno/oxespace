@@ -1,3 +1,4 @@
+import { progressiveSessionSearch } from './progressiveSessionSearch'
 import { useEffect, useMemo, useState } from 'react'
 
 const MIN_QUERY_CHARS = 3
@@ -33,22 +34,25 @@ export function useThreadContentSearch(query: string): ReadonlySet<string> {
 
 /** The same search, with where each conversation matched (by native session id): the list shows it under the title. */
 export function useThreadContentMatches(query: string): ReadonlyMap<string, ThreadContentMatch> {
-  const [ids, setIds] = useState<ReadonlyMap<string, ThreadContentMatch>>(NO_MATCHES)
-
+  const [matches, setMatches] = useState<{ text: string; ids: ReadonlyMap<string, ThreadContentMatch> }>()
+  const text = query.trim()
   useEffect(() => {
-    const text = query.trim()
-    if (text.length < MIN_QUERY_CHARS) { setIds(NO_MATCHES); return }
-    let active = true
-    const timer = window.setTimeout(() => {
-      void Promise.resolve(window.oxe?.session?.search?.({ query: text, limit: 50 }))
-        .then((result) => {
-          // The first hit of a session is its best one.
-          if (active) setIds(result ? new Map([...result.hits].reverse().map((hit) => [hit.sessionId, { snippet: hit.snippet, role: hit.role }])) : NO_MATCHES)
-        })
-        .catch(() => { if (active) setIds(NO_MATCHES) })
-    }, DEBOUNCE_MS)
-    return () => { active = false; window.clearTimeout(timer) }
-  }, [query])
+    if (text.length < MIN_QUERY_CHARS) return
+    return progressiveSessionSearch({ query: text, limit: 50 }, DEBOUNCE_MS, result => {
+      // The first hit of a session is its best one.
+      const ids = new Map<string, ThreadContentMatch>()
+      for (const hit of result?.hits ?? []) {
+        if (!ids.has(hit.sessionId)) ids.set(hit.sessionId, { snippet: hit.snippet, role: hit.role })
+      }
+      setMatches(previous => {
+        if (previous?.text === text && previous.ids.size === ids.size && [...ids].every(([id, hit]) => {
+          const old = previous.ids.get(id)
+          return old && old.role === hit.role && old.snippet === hit.snippet
+        })) return previous
+        return { text, ids: ids.size ? ids : NO_MATCHES }
+      })
+    })
+  }, [text])
 
-  return ids
+  return matches?.text === text ? matches.ids : NO_MATCHES
 }

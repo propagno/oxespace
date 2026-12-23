@@ -178,7 +178,12 @@ describe('OXE-449 integration · Antigravity native session discovery and /resum
 
       const linked = await runThreadCommand(harness.host, harness.activeId, `/resume ${ID_1}`)
       expect(linked.kind).toBe('navigate')
-      expect(harness.host.read(linked.threadId!).thread.nativeSessionId).toBe(ID_1)
+      const imported = harness.host.read(linked.threadId!)
+      expect(imported.thread.nativeSessionId).toBe(ID_1)
+      harness.host.save({ ...imported, events: [] }, { eventsFrom: 0 })
+      const resumed = await runThreadCommand(harness.host, harness.activeId, `/resume ${ID_1}`)
+      expect(resumed.threadId).toBe(linked.threadId)
+      expect(harness.host.read(linked.threadId!).events).toHaveLength(2)
     } finally {
       harness.sqlite.close()
     }

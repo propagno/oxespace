@@ -42,6 +42,16 @@ describe('deriveThreadTitle', () => {
     expect(deriveThreadTitle('Why is the build red? It passed yesterday.')).toBe('Why is the build red?')
   })
 
+  it('strips Markdown markers and generic opening phrases for a cleaner scannable title', () => {
+    expect(deriveThreadTitle('## **Refatorar** `auth_service.ts` para usar [JWT](https://jwt.io)')).toBe('Refatorar auth_service.ts para usar JWT')
+    expect(deriveThreadTitle('Crie neste repositório um gerenciador de filas com retry exponencial')).toBe('Gerenciador de filas com retry exponencial')
+    expect(deriveThreadTitle('Por favor, quero que você corrija o bug de login no OAuth')).toBe('Corrija o bug de login no OAuth')
+    expect(deriveThreadTitle('Can you please fix the flaky WebSocket reconnect test?')).toBe('Fix the flaky WebSocket reconnect test?')
+    expect(deriveThreadTitle('Olá!\nInvestigue o vazamento de memória no worker')).toBe('Investigue o vazamento de memória no worker')
+    // Preserves snake_case identifiers when stripping italic underscores.
+    expect(deriveThreadTitle('Atualizar `user_profile_id` em _produção_')).toBe('Atualizar user_profile_id em produção')
+  })
+
   it('reads the legacy "New thread" placeholder as empty, and only that exact literal', () => {
     expect(readThreadTitle('New thread')).toBe('')
     expect(readThreadTitle(null)).toBe('')

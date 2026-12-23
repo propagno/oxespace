@@ -1,6 +1,9 @@
 import type { DelegationBranchIntent } from '../../../../shared/types/delegation'
+import { mainMessage } from '../../../../shared/messages'
+import { MainMessageError } from '../../ipc/main-message-error'
 
 const DEFAULT_TEMPLATE = 'oxe/{slug}-{shortId}'
+const DEFAULT_REFERENCE_TEMPLATE = 'oxe/{reference}-{slug}-{shortId}'
 const PLACEHOLDERS = new Set(['reference', 'slug', 'shortId', 'date'])
 
 export function branchSlug(value: string, max = 48): string {
@@ -11,17 +14,21 @@ export function branchSlug(value: string, max = 48): string {
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^[.\/-]+|[.\/-]+$/g, '')
     .replace(/-{2,}/g, '-')
-    .slice(0, max) || 'task'
+    .slice(0, max)
+    .replace(/[.\/-]+$/g, '') || 'task'
 }
 
 export function validateExplicitBranchName(name: unknown): string {
-  if (typeof name !== 'string' || !name.trim() || name.length > 240) throw new Error('BRANCH_NAME_REQUIRED')
-  const value = name
-  if (value !== value.trim() || value.startsWith('-') || value === '@') throw new Error(`INVALID_BRANCH_REF: ${value}`)
-  if (/\s|[~^:?*\\\[\]]|\.\.|@\{|\/\/|^\/|\/$|^\.|\.$|\.lock(?:\/|$)/.test(value)) {
-    throw new Error(`INVALID_BRANCH_REF: ${value}`)
+  if (typeof name !== 'string' || !name.trim() || name.length > 240) {
+    throw new MainMessageError(mainMessage('delegation.branchNameRequired', {}), 'BRANCH_NAME_REQUIRED')
   }
-  if (value.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.'))) throw new Error(`INVALID_BRANCH_REF: ${value}`)
+  const value = name
+  const invalid = () => new MainMessageError(mainMessage('delegation.invalidBranchRef', { branch: value }), `INVALID_BRANCH_REF: ${value}`)
+  if (value !== value.trim() || value.startsWith('-') || value === '@') throw invalid()
+  if (/\s|[~^:?*\\\[\]]|\.\.|@\{|\/\/|^\/|\/$|^\.|\.$|\.lock(?:\/|$)/.test(value)) {
+    throw invalid()
+  }
+  if (value.split('/').some(part => !part || part.startsWith('.') || part.endsWith('.'))) throw invalid()
   return value
 }
 
@@ -43,12 +50,19 @@ export function renderDelegationBranch(
     return { intent: normalized, branch: validateExplicitBranchName(normalized.name) }
   }
 
-  const template = normalized.template?.trim() || DEFAULT_TEMPLATE
-  const unknown = [...template.matchAll(/\{([^{}]+)\}/g)].map(match => match[1]).filter(name => !PLACEHOLDERS.has(name))
-  if (unknown.length) throw new Error(`UNKNOWN_BRANCH_PLACEHOLDER: ${unknown[0]}`)
-  const requiredReference = template.includes('{reference}')
+  const explicitTemplate = normalized.template?.trim()
   const reference = normalized.reference?.trim()
-  if (requiredReference && !reference) throw new Error('BRANCH_REFERENCE_REQUIRED')
+  const template = (!explicitTemplate || explicitTemplate === DEFAULT_TEMPLATE) && reference
+    ? DEFAULT_REFERENCE_TEMPLATE
+    : (explicitTemplate || DEFAULT_TEMPLATE)
+  const unknown = [...template.matchAll(/\{([^{}]+)\}/g)].map(match => match[1]).filter(name => !PLACEHOLDERS.has(name))
+  if (unknown.length) {
+    throw new MainMessageError(mainMessage('delegation.unknownBranchPlaceholder', { placeholder: unknown[0] }), `UNKNOWN_BRANCH_PLACEHOLDER: ${unknown[0]}`)
+  }
+  const requiredReference = template.includes('{reference}')
+  if (requiredReference && !reference) {
+    throw new MainMessageError(mainMessage('delegation.branchReferenceRequired', {}), 'BRANCH_REFERENCE_REQUIRED')
+  }
   const now = input.now ?? new Date()
   const values: Record<string, string> = {
     reference: reference ? branchSlug(reference, 64) : '',
@@ -61,5 +75,8 @@ export function renderDelegationBranch(
 }
 
 export function checkoutDirectoryName(branch: string, taskId: string): string {
-  return `${branchSlug(branch.replaceAll('/', '-'), 72)}-${taskId.slice(0, 8).toLowerCase()}`
+  const shortId = taskId.slice(0, 8).toLowerCase()
+  const slug = branchSlug(branch.replaceAll('/', '-'), 72)
+  if (slug === shortId || slug.endsWith(`-${shortId}`)) return slug
+  return `${slug}-${shortId}`
 }

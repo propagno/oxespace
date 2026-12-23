@@ -1,4 +1,5 @@
 import type { AppDatabase } from '../../db'
+import { redactSecrets } from '../../../../shared/secrets'
 
 export const ACTION_AUDIT_RETENTION_DAYS = 90
 
@@ -35,7 +36,7 @@ export class ActionAudit {
       this.db.prepare(`INSERT INTO agent_action_audit (ts, actor, workspace_id, tool, action, level, text_hash, text, decision, outcome, duration_ms, error_code)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         this.now(), entry.actor.slice(0, 200), entry.workspaceId ?? null, entry.tool, entry.action.slice(0, 64), entry.level,
-        entry.textHash ?? null, entry.text?.slice(0, 2000) ?? null, entry.decision, entry.outcome, entry.durationMs ?? null, entry.errorCode ?? null)
+        entry.textHash ?? null, entry.text == null ? null : redactSecrets(entry.text).slice(0, 2000), entry.decision, entry.outcome, entry.durationMs ?? null, entry.errorCode ?? null)
     } catch { /* the trail is best effort; the operation has already been decided */ }
   }
 

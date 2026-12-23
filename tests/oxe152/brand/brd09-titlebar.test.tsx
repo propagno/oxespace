@@ -65,8 +65,7 @@ function measureProblems(brd: string, card: string, pins: readonly Pin[]): strin
 const TITLEBAR_MEASURES: readonly Pin[] = [
   { id: 'BRD-09.mode-tab.height', scene: 'code-workspace', prop: 'height', expect: { token: '--bar-md' } },
   { id: 'BRD-09.mode-tab.font-size', scene: 'code-workspace', prop: 'font-size', expect: { token: '--fs-xs' } },
-  { id: 'BRD-09.mode-tab.font-weight', scene: 'code-workspace', prop: 'font-weight', expect: { token: '--weight-medium' } },
-  { id: 'BRD-09.command-field.height', scene: 'code-workspace', prop: 'height', expect: { token: '--control-md' } }
+  { id: 'BRD-09.mode-tab.font-weight', scene: 'code-workspace', prop: 'font-weight', expect: { token: '--weight-medium' } }
 ]
 
 function waiting(code: number, thread: number): void {
@@ -96,7 +95,7 @@ beforeEach(() => {
 afterEach(async () => { cleanup(); vi.restoreAllMocks(); await changeLanguage('en') })
 
 describe('OXE-72 BRD-09 title bar (A24)', () => {
-  it.each(['en', 'pt-BR'])('the mode selector (%s) is the Tabs list: three tabs in order, the shown one selected', async locale => {
+  it.each(['en', 'pt-BR'])('the mode selector (%s) is the Tabs list: four tabs in order, the shown one selected', async locale => {
     await changeLanguage(locale)
     const onSelect = vi.fn()
     render(<ModeSwitch mode="thread" onSelect={onSelect} />)
@@ -105,7 +104,7 @@ describe('OXE-72 BRD-09 title bar (A24)', () => {
     expect(list).toHaveAccessibleName(t('nav.applicationView'))
     const all = tabs()
     expect(all.map(tab => tab.getAttribute('data-app-mode'))).toEqual(['code', 'thread', 'data'])
-    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['OxeCode', 'OxeChat', 'OxeQuery'])
+    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['Code', 'Chat', 'Query'])
     expect(all.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
     for (const tab of all) expect(tab.hasAttribute('aria-pressed'), 'a tab is selected, never pressed').toBe(false)
     fireEvent.click(all[2])

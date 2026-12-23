@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { ThreadAuditEntry, ThreadPermissionRule } from '../../../shared/types/thread'
 import { useTranslation } from 'react-i18next'
-import { Button, Checkbox, EmptyState, ErrorState, IconButton, Select, TextField, LoadingState, toast } from '../../ui'
+import { Button, Checkbox, EmptyState, ErrorState, IconButton, InfoHint, Select, TextField, LoadingState, toast } from '../../ui'
 import { i18n } from '../../i18n'
 import { humanizeError } from '../../utils/humanizeError'
 import { formatDateTime } from '../../utils/formatTime'
@@ -54,8 +54,7 @@ export default function ThreadPermissionsPanel({ threadId }: { threadId: string 
       <p>{t('permissions.autoReadsHint')}</p>
     </section>}
     <section>
-      <h3>{t('permissions.rules')}</h3>
-      <p>{t('permissions.rulesHint')}</p>
+      <h3>{t('permissions.rules')}<InfoHint content={t('permissions.rulesHint')} label={t('permissions.rules')} /></h3>
       {rules === null ? <LoadingState label={t('permissions.loading')} /> : rules.length === 0 ? <EmptyState compact title={t('permissions.none')}>{t('permissions.noneHint')}</EmptyState> : <ul className="thread-permissions-rules">
         {rules.map(rule => <li key={rule.id}>
           <span className={`thread-permissions-decision is-${rule.decision}`}>{t(`permissions.${rule.decision}`)}</span>

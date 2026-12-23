@@ -10,8 +10,10 @@ import { useTerminalStore } from '../../store/terminal.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useResolvedTerminalPrefs, useTerminalPrefsStore } from '../../store/terminal-prefs.store'
 import { TerminalView } from '../Terminal/TerminalView'
+import { queueViewMount } from '../Terminal/viewMountQueue'
 import { sharedWarmWebglPool } from '../Terminal/webglPool'
 import { estimateTerminalGrid } from '../Terminal/terminalViewHelpers'
+import { coldSpawnRank, sharedColdSpawnScheduler } from './coldSpawnScheduler'
 // The pane's usage chips read quotas and context after the terminal is up; they load on their own.
 // OXE-308: lazyFrom, so a chip whose chunk has arrived renders at once instead of holding the fallback.
 const CopilotCreditsStatus = lazyFrom(chunk(() => import('../Terminal/CopilotCreditsStatus')), module => module.CopilotCreditsStatus)
@@ -38,6 +40,7 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   // made every TerminalPane rerender whenever any other terminal produced
   // output (up to 10 updates/s per pane).
   const state = useTerminalStore((s) => s.getStatus(pane.id))
+  const hasPendingCommand = useTerminalStore((s) => Boolean(s.pendingCommands[pane.id]))
   const getStatus = useTerminalStore((s) => s.getStatus)
   const setStatus = useTerminalStore((s) => s.setStatus)
   const consumePendingCommand = useTerminalStore((s) => s.consumePendingCommand)
@@ -50,6 +53,9 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   const isRunning = state.status === 'running' || state.status === 'starting'
   // OXE-355 · A failed process leaves its output on screen, read only. Only a non-zero exit records an error.
   const exitedWithFailure = state.status === 'exited' && Boolean(state.error)
+  // OXE-503 · Back from the visited workspaces' eviction with its shell running: the view mounts after the switch paints, one per task.
+  const [mountDeferred, setMountDeferred] = useState(() => state.detached && isRunning)
+  useEffect(() => (mountDeferred ? queueViewMount(() => setMountDeferred(false)) : undefined), [mountDeferred])
   // Starting again mounts a new view and runs its attach handshake, as starting from the idle screen does.
   const [viewRun, setViewRun] = useState({ id: 0, failed: exitedWithFailure })
   if (viewRun.failed !== exitedWithFailure) {
@@ -80,6 +86,9 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   }, [allProfiles, pane.agentProfileId])
   const typedCommandRef = useRef('')
   const paneRef = useRef<HTMLDivElement | null>(null)
+  // OXE-513 · Leaves the cold-spawn queue (or frees its slot) when the pane goes away before its shell settles.
+  const coldSpawnCancelRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { coldSpawnCancelRef.current?.() }, [])
   const measuredSizeRef = useRef<{ cols: number; rows: number } | null>(null)
   const resolveStartGeometry = useCallback((): { cols: number; rows: number } | undefined => {
     const measured = measuredSizeRef.current
@@ -186,7 +195,17 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
         p = p ? `${CAVEMAN_PROMPT}\n\n${p}` : CAVEMAN_PROMPT
       }
 
-      await window.oxe.terminal.start({ paneId: pane.id, workspaceId, agentCommand, initialPrompt: p, resumeAgent: !explicitRetry && terminalPrefs.resumeAgentSessions !== false, ...resolveStartGeometry() })
+      const spawn = (): Promise<void> => window.oxe.terminal.start({ paneId: pane.id, workspaceId, agentCommand, initialPrompt: p, resumeAgent: !explicitRetry && terminalPrefs.resumeAgentSessions !== false, ...resolveStartGeometry() })
+      // OXE-513 · A first spawn in an OxeCode workspace waits its turn (at most 2 new shells at once, the active
+      // workspace's own never held); a start the person asked for goes at once.
+      if (explicitRetry || !useWorkspaceStore.getState().workspaces.some((w) => w.id === workspaceId)) await spawn()
+      else {
+        const inActiveWorkspace = (): boolean => useWorkspaceStore.getState().activeWorkspaceId === workspaceId
+        const ticket = sharedColdSpawnScheduler().schedule({ paneId: pane.id, workspaceId, inActiveWorkspace, rank: () => coldSpawnRank(paneRef.current, inActiveWorkspace()), run: spawn })
+        coldSpawnCancelRef.current = ticket.cancel
+        const outcome = await ticket.done
+        if (outcome.cancelled) { setStatus(pane.id, 'idle'); return }
+      }
       setStatus(pane.id, 'running')
     } catch (error) {
       setStatus(pane.id, 'error', toMessage(error))
@@ -249,16 +268,16 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
   }, [allProfiles, getStatus, pane, setPaneAgent, setLastIntent, state.agentName])
 
   useEffect(() => {
-    if (!autoStart || state.status !== 'idle') return
+    if ((!autoStart && !hasPendingCommand) || state.status !== 'idle') return
     // Restore-time race: workspaces hydrate before agent profiles. If this pane
     // has an agent binding persisted but profiles aren't loaded yet,
     // resolveAgentInfo() returns no command and terminal.service falls back to
     // shell_profile_id — which on the first pane is 'builtin-claude' and ends
     // up launching Claude instead of the persisted Copilot/Codex/etc. Wait for
     // profiles before auto-starting bound panes.
-    if (pane.agentProfileId && allProfiles.length === 0) return
+    if (pane.agentProfileId && allProfiles.length === 0 && !hasPendingCommand) return
     const frame = window.requestAnimationFrame(() => { void start() }); return () => window.cancelAnimationFrame(frame)
-  }, [autoStart, start, state.status, pane.agentProfileId, allProfiles.length])
+  }, [autoStart, hasPendingCommand, start, state.status, pane.agentProfileId, allProfiles.length])
 
   const restart = useCallback(async (): Promise<void> => {
     setStatus(pane.id, 'starting')
@@ -395,7 +414,7 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
       {isRunning || exitedWithFailure ? (
         <div className="terminal-content">
           <ErrorBoundary id="terminal" label={tc('terminalPane.boundary')}>
-          <TerminalView
+          {mountDeferred ? null : <TerminalView
             key={viewRun.id}
             paneId={pane.id}
             workspaceId={workspaceId}
@@ -420,7 +439,7 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
               // checks `entry.error` first). exitCode 0 is falsy → undefined.
               setStatus(pane.id, 'exited', exitCode ? tc('terminalPane.exitedWith', { code: exitCode }) : undefined)
             }}
-          />
+          />}
           </ErrorBoundary>
         </div>
       ) : (
@@ -433,12 +452,19 @@ export function TerminalPane({ autoStart, pane, workspaceId, workspaceRootPath }
             disabled={state.status === 'starting'}
           >
             <Play size={14} aria-hidden="true" />
-            {state.status === 'starting' ? tc('terminalPane.starting') : tc('terminalPane.startButton')}
+            {/* A pane that starts on its own says so from its first frame: the start runs one frame later, after
+                OXE-513's queue, and "Start terminal" flashed in between (latencia.mp4, f034). */}
+            {state.status === 'starting' || (autoStart && state.status === 'idle' && !state.error) ? tc('terminalPane.starting') : tc('terminalPane.startButton')}
           </button>
         </div>
       )}
 
-      <div className="terminal-statusbar" data-testid="terminal-statusbar">
+      <div
+        className="terminal-statusbar"
+        data-testid="terminal-statusbar"
+        data-compact={state.status === 'running' && !contextProvider && !isCopilotPane && !agentCreditsProvider ? 'true' : undefined}
+        data-open={moreOpen ? 'true' : undefined}
+      >
         <span className={`statusbar-dot ${statusDotClass}`} aria-hidden="true" />
         {/* The header says what the terminal is doing; the footer names the process only when it is not simply running. */}
         <span className={`statusbar-text${state.status === 'running' ? ' sr-only' : ''}`} data-testid="terminal-status-label">{tc(`terminalPane.status.${state.status}`)}</span>

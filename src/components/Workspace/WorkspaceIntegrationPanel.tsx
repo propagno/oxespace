@@ -1,8 +1,8 @@
-import { Maximize2, Network, X } from 'lucide-react'
+import { ChevronsRight, Maximize2, Minimize2, Network } from 'lucide-react'
 import type { ReactElement } from 'react'
 import type { Workspace } from '../../../shared/types/workspace'
 import { IntegrationPanel } from '../Integration/IntegrationPanel'
-import { Button } from '../../ui'
+import { DockPanel, IconButton } from '../../ui'
 import { i18n } from '../../i18n'
 
 const tc = i18n.getFixedT(null, 'code')
@@ -19,32 +19,25 @@ interface WorkspaceIntegrationPanelProps {
 }
 
 export function WorkspaceIntegrationPanel({ activePaneId, isExpanded, onCollapse, onRunCommand, onSelectWorkspace, onToggleExpanded, workspace, workspaces }: WorkspaceIntegrationPanelProps): ReactElement {
+  const expandLabel = isExpanded ? tc('workspace.panel.restore') : tc('workspace.panel.expand')
   return (
-    <aside
+    <DockPanel
+      testId="workspace-integration-panel"
       className={`workspace-editor-panel workspace-integration-panel${isExpanded ? ' expanded' : ''}`}
-      data-testid="workspace-integration-panel"
+      icon={<Network size={14} aria-hidden="true" />}
+      title={tc('tools.integration.label')}
+      actions={<IconButton label={expandLabel} title={expandLabel} icon={isExpanded ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />} onClick={onToggleExpanded} />}
+      close={<IconButton label={tc('workspace.panel.collapse')} title={tc('workspace.panel.collapse')} icon={<ChevronsRight size={14} aria-hidden="true" />} onClick={onCollapse} />}
     >
-      <header className="workspace-editor-header">
-        <div className="workspace-editor-title">
-          <Network size={14} aria-hidden="true" />
-          <strong>{tc('tools.integration.label')}</strong>
-        </div>
-        <div className="workspace-editor-actions">
-          <Button variant="ghost" size="sm" square aria-label={tc('workspace.panel.expand')} title={tc('workspace.panel.expand')} onClick={onToggleExpanded}>
-            <Maximize2 size={14} aria-hidden="true" />
-          </Button>
-          <Button variant="ghost" size="sm" square aria-label={tc('workspace.panel.collapse')} title={tc('workspace.panel.collapse')} onClick={onCollapse}>
-            <X size={14} aria-hidden="true" />
-          </Button>
-        </div>
-      </header>
-      <IntegrationPanel
-        activePaneId={activePaneId}
-        workspace={workspace}
-        workspaces={workspaces}
-        onRunInTerminal={onRunCommand}
-        onSelectWorkspace={onSelectWorkspace}
-      />
-    </aside>
+      <div className="workspace-editor-content">
+        <IntegrationPanel
+          activePaneId={activePaneId}
+          workspace={workspace}
+          workspaces={workspaces}
+          onRunInTerminal={onRunCommand}
+          onSelectWorkspace={onSelectWorkspace}
+        />
+      </div>
+    </DockPanel>
   )
 }

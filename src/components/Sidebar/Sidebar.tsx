@@ -1,5 +1,5 @@
-import { ChevronDown, FolderOpen, PanelsTopLeft, Plus, Search, Waypoints } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { ChevronDown, Command, FolderOpen, PanelsTopLeft, Plus, Search, Waypoints } from 'lucide-react'
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { IntegrationGroup } from '../../../shared/types/integration'
 import type { Workspace } from '../../../shared/types/workspace'
 import { useIntegrationStore } from '../../store/integration.store'
@@ -15,7 +15,7 @@ import { useNavigationSearch } from '../Navigation/useNavigationSearch'
 import { SidebarIntegrationRow } from './SidebarIntegrationRow'
 import { WorkspaceGroup } from './WorkspaceGroup'
 import { PaneSessionRow } from './PaneSessionRow'
-import { RemoteHostsSection } from './RemoteHostsSection'
+import { chunk, lazyFrom } from '../../lib/chunk'
 import { useAgentStore } from '../../store/agent.store'
 import { useUIStore } from '../../store/ui.store'
 import { useTerminalStore } from '../../store/terminal.store'
@@ -24,6 +24,8 @@ import './SidebarNavigation.css'
 import { cachedBranchLabel } from '../../hooks/useGitBranch'
 import { shortcutLabel } from '../../keyboard/keybindings'
 import { useListKeyboard } from '../../hooks/useListKeyboard'
+// OXE-505: the remote hosts (OXE-447) are not part of the first screen; their section and dialog load in a chunk of their own.
+const RemoteHostsSection = lazyFrom(chunk(() => import('./RemoteHostsSection')), m => m.RemoteHostsSection)
 
 interface SidebarProps {
   onDelegations?: () => void
@@ -71,12 +73,17 @@ export function Sidebar({
   panelMenu,
   onSelectWorkspace,
   onToggleCollapse,
-  integrationGroups = [],
+  integrationGroups,
   workspaces,
 }: SidebarProps): ReactElement {
   const { t } = useTranslation('code')
   const { t: tc } = useTranslation('common')
   const [searchQuery, setSearchQuery] = useState('')
+  const storeIntegrationGroups = useIntegrationStore((state) => state.groups)
+  const resolvedIntegrationGroups = integrationGroups ?? storeIntegrationGroups
+  useEffect(() => {
+    if (integrationGroups === undefined) void useIntegrationStore.getState().load(null)
+  }, [integrationGroups])
   const width = useNavigationPrefs(s => s.width)
   const expanded = useNavigationPrefs(s => s.expanded)
   const setWidth = useNavigationPrefs(s => s.setWidth)
@@ -183,7 +190,7 @@ export function Sidebar({
   const railPrimary: RailAction[] = [
     { id: 'new-workspace', label: t('sidebar.newWorkspace'), icon: Plus, testId: 'btn-new-workspace', onClick: onNewWorkspace },
     ...(onDelegations ? [{ id: 'delegated-work', label: t('background.delegated'), icon: Waypoints, onClick: onDelegations }] : []),
-    { id: 'search', label: t('sidebar.search', { shortcut: shortcutLabel('palette.search') }), ariaLabel: t('sidebar.searchLabel'), icon: Search, onClick: onOpenSearch },
+    { id: 'search', label: t('sidebar.search', { shortcut: shortcutLabel('palette.search') }), ariaLabel: t('sidebar.searchLabel'), icon: Command, onClick: onOpenSearch },
     ...(workspaces.length > 0 && !searchQuery ? [{
       id: 'toggle-all',
       label: t('sidebar.toggleAll'),
@@ -235,7 +242,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="sidebar sidebar-redesign" style={{ width, minWidth: width, flexBasis: width }}>
+    <aside className="sidebar sidebar-redesign">
       <Splitter edge orientation="vertical" label={t('sidebar.width')} value={width} min={SIDEBAR_MIN_WIDTH} max={SIDEBAR_MAX_WIDTH} defaultValue={SIDEBAR_WIDTH} step={SIDEBAR_RESIZE_STEP} onChange={setWidth} />
       {/* The version is in the status bar and in About. As a title on this whole panel it opened a tooltip over the menu
           bar whenever the pointer rested on any empty part of the sidebar. */}
@@ -246,14 +253,14 @@ export function Sidebar({
         // Escape clears the text first (the filter does), then the state.
         onKeyDown={event => { if (event.key === 'Escape' && !searchQuery && stateFilter !== 'all') { event.preventDefault(); event.stopPropagation(); setStateFilter('code', 'all') } }} />
       <SegmentedControl className="sidebar-state-filter" label={t('sidebar.stateFilter.label')} value={stateFilter} onChange={value => setStateFilter('code', value)}
-        options={STATE_FILTERS.map(value => ({ value, label: <><span className="sidebar-state-label">{t(`sidebar.stateFilter.${STATE_KEYS[value]}`)}</span>{' '}<span className="sidebar-state-count">{stateCounts[value]}</span></> }))} />
+        options={STATE_FILTERS.map(value => ({ value, label: <><span className="sidebar-state-label"><span className="sidebar-state-long">{t(`sidebar.stateFilter.${STATE_KEYS[value]}`)}</span><span className="sidebar-state-short" aria-hidden="true">{t(`sidebar.stateFilter.short.${STATE_KEYS[value]}`)}</span></span>{' '}<span className="sidebar-state-count" data-attention={value === 'needs-you' && stateCounts[value] > 0 ? 'true' : undefined}>{stateCounts[value]}</span></> }))} />
 
       <nav ref={attachList} onKeyDown={onListKeyDown} className="ws-group-list" aria-label={t('sidebar.workspaces')}>
 
-        {integrationGroups.length > 0 ? (
+        {resolvedIntegrationGroups.length > 0 ? (
           <section className="sidebar-integration-list" aria-label={t('sidebar.integrationGroups')}>
             <SidebarSection label={t('sidebar.integrations')} />
-            {integrationGroups.map((group) => (
+            {resolvedIntegrationGroups.map((group) => (
               <SidebarIntegrationRow
                 key={group.id}
                 group={group}
@@ -326,7 +333,7 @@ export function Sidebar({
             )
           })
         )}
-        <RemoteHostsSection activeWorkspaceId={activeWorkspaceId} onActivatePane={activatePane} />
+        <Suspense fallback={null}><RemoteHostsSection activeWorkspaceId={activeWorkspaceId} onActivatePane={activatePane} /></Suspense>
       </nav>
       <SidebarFooterBar className="nav-rail-footer" context={panelMenu ? railContext : undefined} />
       </div>

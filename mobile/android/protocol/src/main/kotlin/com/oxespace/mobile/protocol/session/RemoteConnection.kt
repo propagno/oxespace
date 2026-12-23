@@ -122,7 +122,7 @@ class RemoteConnection(
                 opened = true
                 socket = webSocket
                 connectedHost = host
-                val session = SessionProtocol(target.deviceId, target.fingerprint, sign, tokens, now, { UUID.randomUUID().toString() })
+                val session = SessionProtocol(target.deviceId, target.fingerprint, sign, tokens, now, { UUID.randomUUID().toString() }, clientFeatures = PHONE_FEATURES)
                 protocol = session
                 send(webSocket, session.onOpen())
                 publish(session)
@@ -235,5 +235,7 @@ class RemoteConnection(
         const val NORMAL = 1000
         const val PROTOCOL_ERROR = 1002
         const val TOO_BIG = 1009
+        /** Front D2/D3 and C: what this phone announces to a desktop that reads it (channels: read-only). */
+        val PHONE_FEATURES = setOf("auth.pop.v1", com.oxespace.mobile.protocol.REMOTE_CHANNELS_FEATURE)
     }
 }

@@ -72,7 +72,7 @@ export function McpOAuthAction({ server, disabled = false }: McpOAuthActionProps
 
   return connected ? (
     <Button
-      variant="ghost"
+      variant="secondary"
       size="sm"
       disabled={disabled || busy}
       data-testid="mcp-oauth-disconnect"
@@ -84,7 +84,7 @@ export function McpOAuthAction({ server, disabled = false }: McpOAuthActionProps
     </Button>
   ) : (
     <Button
-      variant="ghost"
+      variant="secondary"
       size="sm"
       disabled={disabled || busy}
       data-testid="mcp-oauth-connect"

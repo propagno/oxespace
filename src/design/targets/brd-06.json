@@ -85,7 +85,7 @@
     {
       "id": "BRD-06.option.count",
       "scene": "settings-general",
-      "select": "[data-ui=settings-section] > :not(header) > :not([data-ui=setting-row])",
+      "select": "[data-ui=settings-section] > :not(header) > :not([data-ui=setting-row]):not([data-testid=general-cockpit-presets])",
       "prop": "count",
       "expect": {
         "eq": 0

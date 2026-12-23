@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { openInMemoryDatabase } from '../../electron/main/db/index'
 import { WorkspaceService } from '../../electron/main/services/workspace.service'
+import type { DaemonPtyModule } from '../../electron/main/services/terminal/daemon-pty-module'
 import { TerminalManager } from '../../electron/main/services/terminal.service'
 import { HOST_GONE_EXIT_CODE, type PtyHostEvent, type PtyHostRequest } from '../../electron/main/services/terminal/pty-host-protocol'
 import { utilityPtyModule, type PtyHostProcess } from '../../electron/main/services/terminal/utility-pty'
@@ -60,7 +61,31 @@ describe('OXE-500 · the quit budget', () => {
     expect(trace.steps.find(step => step.name === 'terminals')).toMatchObject({ ms: 0, detail: '16 exited, 0 pending' })
     expect(trace.steps.find(step => step.name === 'android')).toMatchObject({ ms: 0, detail: 'failed: adb gone' })
     expect(slowQuit(trace)).toBe(true)
-    expect(formatQuitTrace(trace)).toBe(`[quit] ${QUIT_BUDGET_MS} ms | terminals 0 (16 exited, 0 pending) | threads pending | android 0 (failed: adb gone) | mcp pending | pending: threads, mcp`)
+    expect(formatQuitTrace(trace)).toBe(`[quit] ${QUIT_BUDGET_MS} ms | terminals 0 (16 exited, 0 pending) | threads pending | android 0 (failed: adb gone) | mcp pending (budget already expired) | pending: threads, mcp`)
+  })
+
+  test('a rejected final stop after timeout is handled without waiting or losing the pending steps', async () => {
+    vi.useFakeTimers()
+    const calls: string[] = []
+    const log = vi.fn()
+    runQuitSequence({
+      terminalsDrained: new Promise(() => undefined),
+      steps: [],
+      last: ['mcp', () => {
+        calls.push('mcp')
+        return Promise.reject(new Error('late stop failure'))
+      }],
+      disposePtyHost: () => calls.push('dispose'),
+      quitApp: () => calls.push('quit'),
+      exitApp: () => calls.push('exit'),
+      log, warn: () => undefined,
+      onComplete: () => calls.push('complete')
+    })
+    await vi.advanceTimersByTimeAsync(QUIT_BUDGET_MS)
+    expect(calls).toEqual(['mcp', 'complete', 'dispose', 'quit'])
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('terminals pending | mcp pending (budget already expired) | pending: terminals, mcp'))
+    await vi.advanceTimersByTimeAsync(QUIT_EXIT_FALLBACK_MS)
+    expect(calls).toEqual(['mcp', 'complete', 'dispose', 'quit', 'exit'])
   })
 
   test('the quit sequence runs its steps at once, the MCP after them, then quits once and backs app.quit up with exit', async () => {
@@ -125,6 +150,103 @@ describe('OXE-500 · the quit budget', () => {
 })
 
 describe('OXE-500 · the PTY host ends with the quit', () => {
+  test('a missing daemon reply leaves time for MCP under the default quit budget', async () => {
+    const term = fakePty()
+    const daemon = {
+      shutdown: vi.fn(() => {
+        term.emitExit()
+        return new Promise<never>(() => {})
+      }),
+      owns: () => true, dispose: vi.fn()
+    }
+    const { db, manager } = await managerWith(1, {
+      platform: 'win32', pty: { spawn: () => term }, daemon: daemon as unknown as DaemonPtyModule
+    })
+    vi.useFakeTimers()
+    const calls: string[] = []
+    const log = vi.fn()
+    try {
+      runQuitSequence({
+        terminalsDrained: manager.stopAllAndDrain(), steps: [],
+        last: ['mcp', async () => { calls.push('mcp') }],
+        quitApp: () => calls.push('quit'), exitApp: vi.fn(),
+        log, warn: vi.fn(), onComplete: vi.fn()
+      })
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_DEADLINE_MS - 1)
+      expect(calls).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toEqual(['mcp', 'quit'])
+      expect(daemon.dispose).toHaveBeenCalledOnce()
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('daemon timeout'))
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('mcp pending'))
+    } finally { db.close() }
+  })
+
+  test.each(['ok', 'unavailable', 'stalled'] as const)('daemon shutdown %s uses a single drain and falls back only for survivors', async mode => {
+    const term = fakePty()
+    const shutdown = vi.fn(async () => {
+      if (mode === 'stalled') return new Promise<never>(() => {})
+      if (mode === 'unavailable') throw Error('pipe closed')
+      term.emitExit()
+      return { terminated: 1 }
+    })
+    const daemon = { shutdown, owns: (pty: unknown) => pty === term, dispose: vi.fn() } as unknown as DaemonPtyModule
+    const { db, manager } = await managerWith(1, { platform: 'win32', pty: { spawn: () => term }, daemon })
+    vi.useFakeTimers()
+    try {
+      const forceKill = vi.fn(() => term.emitExit())
+      const drain = manager.stopAllAndDrain({ forceKill, deadlineMs: 800 })
+      expect(manager.stopAllAndDrain()).toBe(drain)
+      expect(term.kill).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(800)
+      expect(await drain).toMatchObject({ pending: 0 })
+      expect(shutdown).toHaveBeenCalledOnce()
+      expect(forceKill).toHaveBeenCalledTimes(mode === 'ok' ? 0 : 1)
+    } finally { db.close() }
+  })
+
+  test.each([false, true])('host walk settles after grace, shell already exited: %s', async exited => {
+    const term = fakePty()
+    let finish!: () => void
+    const walk = new Promise<void>(resolve => { finish = resolve })
+    const host = { dispose: vi.fn(), stopOnQuit: () => walk }
+    const { db, manager } = await managerWith(1, {
+      platform: 'win32', pty: { spawn: () => term }, utilityPty: host
+    })
+    vi.useFakeTimers()
+    try {
+      const drained = manager.stopAllAndDrain()
+      await vi.advanceTimersByTimeAsync(400)
+      expect(term.kill).not.toHaveBeenCalled()
+      if (exited) term.emitExit()
+      finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(term.kill).toHaveBeenCalledTimes(exited ? 0 : 1)
+      if (!exited) term.emitExit()
+      expect(await drained).toMatchObject({ pending: 0 })
+      expect(host.dispose).not.toHaveBeenCalled()
+    } finally { db.close() }
+  })
+
+  test('Windows avoids per-shell kills during a host walk but still enforces the deadline', async () => {
+    const term = fakePty()
+    const host = { dispose: vi.fn(), stopOnQuit: vi.fn(() => new Promise<void>(() => {})) }
+    const { db, manager } = await managerWith(1, {
+      platform: 'win32', pty: { spawn: () => term }, utilityPty: host
+    })
+    vi.useFakeTimers()
+    try {
+      const drained = manager.stopAllAndDrain({ warn: vi.fn() })
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_GRACE_MS)
+      expect(host.stopOnQuit).toHaveBeenCalledWith(term)
+      expect(term.kill).not.toHaveBeenCalled()
+      expect(host.dispose).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(QUIT_DRAIN_DEADLINE_MS - QUIT_DRAIN_GRACE_MS)
+      expect(await drained).toMatchObject({ pending: 1 })
+      expect(host.dispose).toHaveBeenCalledOnce()
+    } finally { db.close() }
+  })
+
   test('o host de PTY é encerrado depois da drenagem, mesmo quando ela falha', async () => {
     // Every terminal exits: nothing is left in the host, which ends with the app as before (not cut mid-close).
     const ptys: Array<ReturnType<typeof fakePty>> = []

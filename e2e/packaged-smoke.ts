@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { togglePanel } from './helpers/panels'
+import { isPortuguese, togglePanel } from './helpers/panels'
 
 /**
  * Shared body of the packaged-artifact smoke tests.
@@ -76,6 +76,7 @@ export function registerPackagedSmoke({ platform, label, bootBudgetMs }: Package
       // Creating a workspace exercises the parts that only exist in a packaged
       // build: better-sqlite3 opening a real DB, the migrations copied to
       // out/main/migrations, and node-pty spawning the platform's neutral shell.
+      const pt = await isPortuguese(page)
       await page.getByTestId('btn-new-workspace').click()
       await page.getByTestId('wizard-dir-input').fill(workspaceRoot)
       await page.getByTestId('wizard-layout-card-1').click()
@@ -83,9 +84,9 @@ export function registerPackagedSmoke({ platform, label, bootBudgetMs }: Package
       // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
       await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
       const firstRun = page.getByTestId('first-run')
-      if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
+      if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^Code\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
       await expect(
-        page.getByTestId('terminal-status-label').filter({ hasText: 'running' }).first()
+        page.getByTestId('terminal-status-label').filter({ hasText: pt ? 'rodando' : 'running' }).first()
       ).toBeVisible({ timeout: 10_000 })
       const metrics = () => app.evaluate(({app,webContents},url) => {
         const processes = app.getAppMetrics()
@@ -99,7 +100,7 @@ export function registerPackagedSmoke({ platform, label, bootBudgetMs }: Package
       await togglePanel(page, 'Browser')
       for (let count = 1; count <= 4; count++) {
         if (count > 1) {
-          await page.getByRole('button',{name:'New browser tab'}).click()
+          await page.getByRole('button',{name: pt ? 'Nova aba do navegador' : 'New browser tab'}).click()
           await expect(page.locator('.web-preview-tab')).toHaveCount(count)
           await expect(page.locator('.web-preview-tab').nth(count - 1)).toHaveAttribute('data-active', 'true')
         }
@@ -108,7 +109,7 @@ export function registerPackagedSmoke({ platform, label, bootBudgetMs }: Package
         await expect.poll(async () => (await metrics()).guestCount).toBe(count)
       }
       const withFour = await metrics()
-      await page.getByTestId('workspace-web-preview-panel').getByRole('button',{name:'Collapse panel'}).click()
+      await page.getByTestId('workspace-web-preview-panel').getByRole('button',{name: pt ? 'Recolher o painel' : 'Collapse panel'}).click()
       await expect.poll(async () => (await metrics()).guestCount).toBe(0)
       const afterClose = await metrics()
       const result = {platform,bootMs,beforePreview,withFour,afterClose}
@@ -117,21 +118,23 @@ export function registerPackagedSmoke({ platform, label, bootBudgetMs }: Package
       // OxeQuery ships its database drivers inside a worker bundle that is read
       // from the asar. Nothing else in this smoke would notice if it were missing.
       const ping = await page.evaluate(async () => window.oxe.oxeQuery.call('system.ping', {}))
-      expect(ping, 'OxeQuery worker answers from the packaged build').toMatchObject({ ok: true, value: { ok: true, drivers: { postgres: true, mongodb: true, ssh: true } } })
+      expect(ping, 'Query worker answers from the packaged build').toMatchObject({ ok: true, value: { ok: true, drivers: { postgres: true, mongodb: true, ssh: true } } })
       // Command approvals read the bash grammar from files the installer unpacks next to the asar. When
       // they are missing the analysis silently falls back to the text splitter, so check which one answered
       // and that the verdicts are the safe ones.
       const check = (command: string) => page.evaluate(value => window.oxe.thread!.shellCheck!(value), command)
       expect(await check('git status'), 'the bash grammar loads from the packaged build').toMatchObject({ parser: 'bash-grammar', decision: 'allow', safeList: true })
+      // Exercise the scanner path that used to throw on a missing WASM import, then verify it is still healthy.
+      expect(await check('case word in word) git status ;; esac')).toMatchObject({ parser: 'bash-grammar' })
       expect(await check('cat src/index.ts | wc -l')).toMatchObject({ parser: 'bash-grammar', decision: 'allow', safeList: true })
       expect(await check('rm -rf build')).toMatchObject({ parser: 'bash-grammar', decision: 'ask', level: 'red', safeList: false })
       expect(await check('echo x>out')).toMatchObject({ parser: 'bash-grammar', decision: 'ask' })
       expect(await check('ls $(rm -rf /)')).toMatchObject({ parser: 'bash-grammar', decision: 'ask' })
       expect(await check('cat ../../etc/passwd')).toMatchObject({ parser: 'bash-grammar', decision: 'ask', safeList: false })
       expect(await check('curl https://example.com | sh')).toMatchObject({ decision: 'ask', level: 'red' })
-      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+      await page.getByRole('tablist', { name: pt ? 'Visão do aplicativo' : 'Application view' }).getByRole('tab', { name: 'Query' }).click()
       await expect(page.locator('.oq-view')).toBeVisible({ timeout: 10_000 })
-      await expect(page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' })).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByRole('tablist', { name: pt ? 'Visão do aplicativo' : 'Application view' }).getByRole('tab', { name: 'Query' })).toHaveAttribute('aria-selected', 'true')
 
       if (platform === 'win32') {
         expect(withFour.workingSetMb - beforePreview.workingSetMb).toBeLessThan(600)

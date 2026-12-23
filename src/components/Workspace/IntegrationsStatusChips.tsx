@@ -7,8 +7,14 @@ import { useResolvedTerminalPrefs } from '../../store/terminal-prefs.store'
 import { selectMcpServers, useMcpStore } from '../../store/mcp.store'
 import { humanizeError } from '../../utils/humanizeError'
 import { i18n } from '../../i18n'
+import { isDocumentShown } from '../../lib/userActivity'
 
 const tc = i18n.getFixedT(null, 'code')
+/**
+ * OXE-516: how often the active workspace asks for the GitHub CLI's sign-in and the built-in MCP's state. It asked
+ * every 15 s, hidden or not, and each ask waited on three gh processes; main keeps the CLI's answer 5 minutes now.
+ */
+export const INTEGRATIONS_POLL_MS = 60_000
 
 interface IntegrationsStatusChipsProps {
   workspace: Workspace
@@ -53,42 +59,48 @@ export function IntegrationsStatusChips({ workspace, isActive = true }: Integrat
     if (!isActive) return
     let mounted = true
     let interval: ReturnType<typeof setInterval> | null = null
-    const checkStatus = async () => {
-      // Check GitHub
+    let lastAt = 0
+    let retry: ReturnType<typeof setTimeout> | null = null
+    const checkGitHub = async (attempt = 0): Promise<void> => {
       try {
-        const result = await window.oxe.github.getCliStatus({ workspaceId: workspace.id, rootPath: workspace.rootPath })
-        if (mounted) {
-          setGithubStatus({ loggedIn: result.authenticated })
-        }
+        const result = await window.oxe.github.getCliStatus({ workspaceId: workspace.id, rootPath: workspace.rootPath, poll: true })
+        // OXE-516: main answered before gh did; keep what is shown and ask again shortly.
+        if (result?.pending) { if (mounted && attempt < 20) retry = setTimeout(() => { void checkGitHub(attempt + 1) }, 1_500); return }
+        if (mounted) setGithubStatus({ loggedIn: result.authenticated })
       } catch (err) {
-        if (mounted) {
-          setGithubStatus({ loggedIn: false, error: humanizeError(err) })
-        }
-      }
-
-      // Check Built-in MCP
-      try {
-        const mcpStatus = await window.oxe.mcpInternal.getStatus()
-        if (mounted) {
-          setBuiltInMcpRunning(mcpStatus.running)
-        }
-      } catch (err) {
-        if (mounted) {
-          setBuiltInMcpRunning(false)
-        }
+        if (mounted) setGithubStatus({ loggedIn: false, error: humanizeError(err) })
       }
     }
+    const checkMcp = async (): Promise<void> => {
+      try {
+        const mcpStatus = await window.oxe.mcpInternal.getStatus()
+        if (mounted) setBuiltInMcpRunning(mcpStatus.running)
+      } catch {
+        if (mounted) setBuiltInMcpRunning(false)
+      }
+    }
+    // Both at once: the built-in MCP's state never waits behind gh. Never while the window is hidden.
+    const checkStatus = (): void => {
+      if (!isDocumentShown()) return
+      lastAt = Date.now()
+      void checkGitHub()
+      void checkMcp()
+    }
+    const onVisible = (): void => { if (isDocumentShown() && Date.now() - lastAt >= INTEGRATIONS_POLL_MS) checkStatus() }
 
     // Keep process-spawning GitHub checks and MCP IPC away from the
     // workspace visibility swap. Cached status remains visible meanwhile.
     const initialTimer = setTimeout(() => {
-      void checkStatus()
-      interval = setInterval(checkStatus, 15000)
+      checkStatus()
+      interval = setInterval(checkStatus, INTEGRATIONS_POLL_MS)
     }, 350)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       mounted = false
       clearTimeout(initialTimer)
+      if (retry) clearTimeout(retry)
       if (interval) clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [isActive, workspace.rootPath, workspace.id])
 

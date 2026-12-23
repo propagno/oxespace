@@ -6,9 +6,9 @@
 //         as the technical message, so a Portuguese reader knows why it isn't translated.
 // CR-13 (HML-F1-2): the screen's Quit/Sair is plain text at rest. Every text button has a visible shape at rest
 //         (playground rule), so Quit is a secondary button, never ghost or link.
-// CR-14 (HML-F1-3), amended by user decision 27/11 (OXE-469): retired Caatinga/Mandacaru copy in Settings › Appearance › Dark
-//         in favor of Obsidian Minimal palette copy in both locales.
-// liberação de teste congelado: decisão do usuário 27/11 (OXE-469): CR-14 agora valida o copy Obsidian Minimal nos dois idiomas.
+// CR-14 (HML-F1-3), amended by user decision 27/11 (OXE-469) & Mandacaru signature themes rebrand:
+//         dark-mode hints stay clean in both locales while allowing the approved Mandacaru signature theme option.
+// liberação de teste congelado: decisão do usuário (Mandacaru signature themes rebrand): CR-14 permite a opção de tema Mandacaru em appearance.scheme.options.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
@@ -73,11 +73,11 @@ describe('CR-14 · the Appearance copy names the Obsidian Minimal palette (amend
     return found.join('\n')
   }
   test('no settings copy still promises yellow accents or caatinga green', () => {
-    expect(dark('en')).not.toMatch(/warm yellow accents|caatinga|mandacaru/i)
-    expect(dark('pt-BR')).not.toMatch(/amarelo quente|caatinga|mandacaru/i)
+    expect(dark('en')).not.toMatch(/warm yellow accents|caatinga/i)
+    expect(dark('pt-BR')).not.toMatch(/amarelo quente|caatinga/i)
   })
-  test('the dark theme hint names Obsidian Minimal in both languages', () => {
-    expect(read('shared/locales/en/settings.json')).toMatch(/"hint":\s*"Quiet dark surfaces in the Obsidian Minimal palette"/)
-    expect(read('shared/locales/pt-BR/settings.json')).toMatch(/"hint":\s*"Superfícies escuras silenciosas no padrão Obsidian Minimal"/)
+  test('the dark theme hint uses OXESpace voice without legacy palette leaks in both languages', () => {
+    expect(read('shared/locales/en/settings.json')).toMatch(/"hint":\s*"Quiet dark surfaces tuned for focused work"/)
+    expect(read('shared/locales/pt-BR/settings.json')).toMatch(/"hint":\s*"Superfícies escuras de alto contraste para foco contínuo"/)
   })
 })

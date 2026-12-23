@@ -90,12 +90,43 @@ export function summarizeInputSchema(schema: Record<string, unknown> | undefined
   }
 }
 
+const ignored = new Set('as os de da do das dos um uma por em for the and of to it isso isto at please por favor'.split(' '))
+const vocabulary = new Map(Object.entries({
+  mostrar: 'show', mostre: 'show', listar: 'list', liste: 'list', exibir: 'show',
+  banco: 'db', bancos: 'db', conexoes: 'connections', conexao: 'connections', consulta: 'query',
+  diferencas: 'diff', diferenca: 'diff', alteracoes: 'diff', historico: 'history',
+  agentes: 'agents', agente: 'agent', tarefas: 'tasks', tarefa: 'task', arquivos: 'files',
+  delegacao: 'delegation', estado: 'status', situacao: 'status', saida: 'output', resultado: 'result',
+  criar: 'create', crie: 'create', excluir: 'remove', apagar: 'remove', remover: 'remove',
+  remova: 'remove', iniciar: 'start', servidor: 'server',
+  abrir: 'open', abra: 'open', cancelar: 'cancel', leia: 'read', ler: 'read', projeto: 'project'
+}))
+
 function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .map(token => token.trim())
-    .filter(token => token.length >= 2)
+  const words = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/)
+  return [...new Set(words.filter(word => word.length >= 2 && !ignored.has(word))
+    .map(word => vocabulary.get(word) ?? word))]
+}
+
+const mutations = new Set(['create', 'new', 'delete', 'remove', 'cancel', 'change', 'start', 'stop', 'update', 'write'])
+function needsContext(tokens: string[]) {
+  if (['explain', 'explique'].includes(tokens[0]) && tokens.some(t => ['difference', 'diff', 'between', 'entre'].includes(t))) return true
+  if (tokens.length === 1 && mutations.has(tokens[0])) return true
+  return ['what', 'quando', 'when'].includes(tokens[0]) && tokens.includes('changed') &&
+    !tokens.some(t => ['thread', 'git', 'task', 'worktree', 'project', 'files', 'branch'].includes(t))
+}
+
+// Internal descriptors are immutable for the lifetime of a registry. Never
+// retain external schemas or policy decisions between requests.
+const schemaTerms = new WeakMap<object, string>()
+function schemaSearchText(candidate: ToolSearchCandidate) {
+  const schema = candidate.inputSchema
+  if (!schema || candidate.source !== 'internal') return rawSchemaSearchText(schema)
+  const cached = schemaTerms.get(schema)
+  if (cached !== undefined) return cached
+  const terms = rawSchemaSearchText(schema)
+  if (typeof schema === 'object') schemaTerms.set(schema, terms)
+  return terms
 }
 
 function rawSchemaSearchText(schema: Record<string, unknown> | undefined): string {
@@ -137,12 +168,14 @@ function rawSchemaSearchText(schema: Record<string, unknown> | undefined): strin
 export function rankToolCandidates(
   candidates: readonly ToolSearchCandidate[],
   options: { query?: string; category?: string; limit?: number } = {}
-): { totalMatches: number; items: ToolSearchMatch[] } {
+): { totalMatches: number; items: ToolSearchMatch[]; needsClarification?: boolean } {
   const query = (options.query ?? '').trim().toLowerCase()
   const category = (options.category ?? '').trim().toLowerCase()
   const limit = Math.max(1, Math.min(MAX_TOOL_SEARCH_LIMIT, Math.floor(options.limit ?? DEFAULT_TOOL_SEARCH_LIMIT)))
   const tokens = query ? tokenize(query) : []
 
+  if (query && needsContext(tokens)) return { totalMatches: 0, items: [], needsClarification: true }
+  const mutation = tokens.some(t => mutations.has(t))
   const scored: Array<{ candidate: ToolSearchCandidate; score: number }> = []
 
   for (const candidate of candidates) {
@@ -166,7 +199,7 @@ export function rankToolCandidates(
       const descLower = typeof candidate.description === 'string' && candidate.description.length > 0
         ? candidate.description.toLowerCase()
         : ''
-      const schemaLower = rawSchemaSearchText(candidate.inputSchema)
+      const schemaLower = schemaSearchText(candidate)
 
       if (nameLower === query) score += 120
       else if (nameLower.startsWith(query)) score += 65
@@ -174,14 +207,25 @@ export function rankToolCandidates(
 
       if (serverLower === query || groupLower === query) score += 35
 
+      const parts = nameLower.split('_')
+      let exact = 0
       for (const token of tokens) {
-        if (nameLower.includes(token)) score += 25
+        if (parts.includes(token)) {
+          score += 48
+          exact++
+        } else if (nameLower.includes(token)) score += 18
         if (serverLower.includes(token) || groupLower.includes(token)) score += 15
         if (descLower.includes(token)) score += 10
         if (schemaLower.includes(token)) score += 6
       }
 
       if (score === 0) continue
+      if (candidate.source === 'internal' && exact) {
+        if (parts.includes('change')) score += mutation ? 35 : -25
+        if (parts.includes('remove') && tokens.includes('delete')) score += 45
+        if (parts.includes('create') && tokens.includes('new')) score += 45
+        if (parts.slice(1).every(part => tokens.includes(part))) score += 24
+      }
     }
 
     scored.push({ candidate, score })
@@ -293,7 +337,7 @@ function resolveCallerWorkspace(ctx: ToolContext): { workspaceId: string | null;
   }
 
   const explicit = ctx.workspaceId ? ctx.workspaceServ.get(ctx.workspaceId) : null
-  const active = explicit ?? ctx.workspaceServ.list().find(ws => ws.isActive === true) ?? null
+  const active = ctx.workspaceId ? explicit : ctx.workspaceServ.list().find(ws => ws.isActive === true) ?? null
   return { workspaceId: active?.id ?? null, rootPath: active?.rootPath }
 }
 
@@ -341,7 +385,7 @@ export async function runToolsSearch(catalogue: () => ToolEntry[], args: unknown
       for (const entry of catalogue()) {
         const name = entry.descriptor.name
         if (name === 'oxespace_tools_search') continue
-        if (isToolBlocked(name)) continue
+        if ((ctx.offered && !ctx.offered.has(name)) || isToolBlocked(name)) continue
         candidates.push({
           name,
           server: 'oxespace',
@@ -360,13 +404,14 @@ export async function runToolsSearch(catalogue: () => ToolEntry[], args: unknown
         candidates.push(...externalCandidates(safeServers))
       }
 
-      const { totalMatches, items } = rankToolCandidates(candidates, { query, category, limit })
+      const { totalMatches, items, needsClarification } = rankToolCandidates(candidates, { query, category, limit })
       return reply({
         status: 'ok',
         data: {
           query,
           ...(category ? { category } : {}),
           totalMatches,
+          ...(needsClarification ? { needsClarification, hint: 'Specify an operation and its target, or answer without a tool.' } : {}),
           returned: items.length,
           truncated: totalMatches > items.length,
           tools: items.map(({ score: _score, ...rest }) => rest)

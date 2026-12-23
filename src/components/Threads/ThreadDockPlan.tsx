@@ -1,7 +1,10 @@
+import { memo } from 'react'
 import { Check, ChevronDown, Circle, ListChecks } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent } from '../../../shared/types/thread'
+import { taskNotification } from '../../../shared/native-session-text'
 import { Spinner } from '../../ui'
+import { latestPlanEvent } from './threadPresentation'
 
 type PlanEvent = Extract<ThreadEvent, { type: 'plan' }>
 
@@ -11,8 +14,8 @@ type PlanEvent = Extract<ThreadEvent, { type: 'plan' }>
  */
 export function activePlan(events: ThreadEvent[]): PlanEvent | null {
   let lastPrompt = -1
-  events.forEach((event, index) => { if (event.type === 'message' && event.role === 'user') lastPrompt = index })
-  const plan = events.slice(lastPrompt + 1).filter((event): event is PlanEvent => event.type === 'plan').at(-1)
+  events.forEach((event, index) => { if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) lastPrompt = index })
+  const plan = latestPlanEvent(events.slice(lastPrompt + 1))
   return plan && plan.steps.some(step => step.status !== 'completed') ? plan : null
 }
 
@@ -20,7 +23,7 @@ export function activePlan(events: ThreadEvent[]): PlanEvent | null {
  * The current step of the agent's plan, pinned above the composer so it stays in view while the
  * conversation scrolls (the timeline keeps the full plan card too).
  */
-export function ThreadDockPlan({ events }: { events: ThreadEvent[] }) {
+export const ThreadDockPlan = memo(function ThreadDockPlan({ events }: { events: ThreadEvent[] }) {
   const { t } = useTranslation('thread')
   const plan = activePlan(events)
   if (!plan) return null
@@ -39,4 +42,4 @@ export function ThreadDockPlan({ events }: { events: ThreadEvent[] }) {
       <span>{step.label}</span>
     </li>)}</ol>
   </details>
-}
+})

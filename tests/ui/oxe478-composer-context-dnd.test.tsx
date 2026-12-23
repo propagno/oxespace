@@ -466,23 +466,22 @@ describe('OXE-478 · OxeChat Composer Context & Drag-and-Drop', () => {
     it('exposes Git changes, Terminal output, Folder, and Conversation inside the + Context menu', async () => {
       const user = userEvent.setup()
       const { composer, textarea } = setupView()
-      const toolbar = composer.querySelector<HTMLElement>('[data-ui="composer-toolbar"]')!
 
-      await user.click(within(toolbar).getByRole('button', { name: 'Context' }))
+      await user.click(within(composer).getByRole('button', { name: 'Context' }))
       const menu = await screen.findByRole('menu')
       const labels = within(menu).getAllByRole('menuitem').map(el => el.textContent?.trim() ?? '')
 
-      expect(labels.some(text => text.startsWith('Git changes'))).toBe(true)
+      expect(labels.some(text => text.startsWith('Git diff'))).toBe(true)
       expect(labels.some(text => text.startsWith('Terminal output'))).toBe(true)
       expect(labels.some(text => text.startsWith('Folder'))).toBe(true)
       expect(labels.some(text => text.startsWith('Conversation'))).toBe(true)
 
-      // Selecting Git changes from + Context immediately creates the @changes chip.
-      await user.click(within(menu).getAllByRole('menuitem').find(el => (el.textContent ?? '').startsWith('Git changes'))!)
+      // Selecting Git diff from + Context immediately creates the @changes chip.
+      await user.click(within(menu).getAllByRole('menuitem').find(el => (el.textContent ?? '').startsWith('Git diff'))!)
       expect(screen.getByTestId('composer-context-chip')).toHaveAttribute('data-context-kind', 'changes')
 
       // Selecting Folder from + Context opens the inline folder picker cleanly.
-      await user.click(within(toolbar).getByRole('button', { name: 'Context' }))
+      await user.click(within(composer).getByRole('button', { name: 'Context' }))
       const menu2 = await screen.findByRole('menu')
       await user.click(within(menu2).getAllByRole('menuitem').find(el => (el.textContent ?? '').startsWith('Folder'))!)
       expect(textarea.value).toBe('@folder:')

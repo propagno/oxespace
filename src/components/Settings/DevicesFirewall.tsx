@@ -48,13 +48,14 @@ export function firewallProblem(status: Checked): FirewallProblem {
  * shows). Hidden off Windows, in development builds, while the connection is off, and on a Domain network (IT's rules).
  * Allow and Remove show the exact rule and command first; Windows then asks for permission (UAC).
  */
-export function DevicesFirewall({ listening, pairingKey, publicFallback }: { listening: boolean; pairingKey?: string | null
+export function DevicesFirewall({ listening, pairingKey, publicFallback, onStatusChange }: { listening: boolean; pairingKey?: string | null
   /**
    * T86's Public-network Notice (from the gateway status), shown only when this check can't speak: an app without the
    * firewall methods, a read that failed, or `supported: false`. When the check runs it names the Public network itself,
    * so the person sees one alert for one problem.
    */
-  publicFallback?: ReactNode }): ReactElement | null {
+  publicFallback?: ReactNode
+  onStatusChange?: () => void }): ReactElement | null {
   const { t } = useTranslation('settings')
   // undefined: not read yet (nothing shows, so the fallback never flashes before the check answers); null: no check.
   const [status, setStatus] = useState<FirewallStatus | null | undefined>(firewallApi().firewallStatus ? undefined : null)
@@ -95,6 +96,7 @@ export function DevicesFirewall({ listening, pairingKey, publicFallback }: { lis
       const result = await run()
       if (result.ok) {
         setStatus(result.status)
+        onStatusChange?.()
         toast({ title: t(`devices.firewallCheck.${kind}.done`), intent: 'success' })
       } else {
         if (result.status) setStatus(result.status)

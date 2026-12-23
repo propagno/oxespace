@@ -15,7 +15,18 @@ export function placeApi(): ThreadPlaceApi | undefined {
   return (window as unknown as { oxe?: { thread?: ThreadPlaceApi } }).oxe?.thread
 }
 
-const slashes = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
+const slashes = (path: string): string => {
+  let value = path
+  if (/^file:\/\//i.test(value)) {
+    value = value.replace(/^file:\/\/(?:localhost)?/i, '')
+    try { value = decodeURIComponent(value) } catch { /* keep raw URI text */ }
+  }
+  return value
+    .replace(/\\/g, '/')
+    .replace(/^\/\/\?\/(?=[A-Za-z]:(?:\/|$))/, '')
+    .replace(/^\/+(?=[A-Za-z]:(?:\/|$))/, '')
+    .replace(/\/+$/, '')
+}
 
 /** `path` relative to the place's folder, forward slashes; null when it is not under it. Windows roots ignore case. */
 export function relativeToPlace(root: string, path: string): string | null {
@@ -52,7 +63,7 @@ export function OutsideFileTab({ threadId, placeId, relativePath }: { threadId: 
   const absolute = state.place ? joinPlace(state.place.path, state.file?.relativePath ?? relativePath) : relativePath
   const band = state.place?.kind === 'checkout' ? t('outsideFile.bandCheckout', { path: absolute }) : t('outsideFile.band', { path: absolute })
   return <section className="thread-outside-file" aria-label={t('outsideFile.label', { path: absolute })}>
-    <Notice intent="info" actions={<Button size="sm" variant="ghost" icon={<Copy size={12} aria-hidden="true" />}
+    <Notice intent="info" actions={<Button size="sm" variant="secondary" icon={<Copy size={12} aria-hidden="true" />}
       onClick={() => void copyText(absolute, t('outsideFile.path'), t('outsideFile.pathCopied'))}>{t('outsideFile.copyPath')}</Button>}>{band}</Notice>
     {state.failed
       ? <ErrorState compact title={t('outsideFile.failed', { path: relativePath })} />

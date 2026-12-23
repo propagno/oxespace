@@ -1,0 +1,31 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.card {
+  position: fixed;
+  z-index: calc(var(--layer-modal, 1000) + 30);
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-lg);
+  background: var(--surface-overlay);
+  color: var(--tx-primary);
+  box-shadow: var(--elevation-4);
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(0.97);
+  transition:
+    opacity var(--duration-fast, 140ms) var(--ease-out, ease-out),
+    transform var(--duration-fast, 140ms) var(--ease-out, ease-out);
+}
+
+.card[data-positioned='true'] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+:global(:root[data-motion='reduce']) .card {
+  transition: none;
+  transform: none;
+}

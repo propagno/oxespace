@@ -1,5 +1,5 @@
 import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto'
-import { isDerSignature, REMOTE_LIMITS, refreshSigningInput, type RemoteAuthResult } from '../../../../shared/remote/protocol'
+import { isDerSignature, popSigningInput, REMOTE_LIMITS, refreshSigningInput, type RemoteAuthResult } from '../../../../shared/remote/protocol'
 
 /**
  * Access tokens for paired phones: `v1.<payload>.<mac>`, where the payload names the device and the expiry in the
@@ -46,11 +46,24 @@ export class AccessTokens {
  * not DER is refused before it reaches the crypto.
  */
 export function verifyRefreshSignature(publicKeySpki: Buffer, fingerprint: string, deviceId: string, nonce: string, signature: string): boolean {
+  return verifyDeviceSignature(publicKeySpki, refreshSigningInput(fingerprint, deviceId, nonce), signature)
+}
+
+/**
+ * Front D3 (`auth.pop.v1`): whether an access token sign-in may go on. A proof is checked whenever it is sent, and it is
+ * required for a device that listed `auth.pop.v1` while this gateway runs (tokens die with it), so a phone that proves
+ * its key cannot be impersonated by leaving the proof out.
+ */
+export function tokenProofAccepted(input: { publicKeySpki: Buffer; fingerprint: string; deviceId: string; nonce: string; accessToken: string; proof?: string; required: boolean }): boolean {
+  if (input.proof === undefined) return !input.required
+  return verifyDeviceSignature(input.publicKeySpki, popSigningInput(input.fingerprint, input.deviceId, input.nonce, input.accessToken), input.proof)
+}
+
+function verifyDeviceSignature(publicKeySpki: Buffer, text: string, signature: string): boolean {
   if (!isDerSignature(signature)) return false
-  const input = Buffer.from(refreshSigningInput(fingerprint, deviceId, nonce), 'utf8')
   try {
     const key = createPublicKey({ key: publicKeySpki, format: 'der', type: 'spki' })
-    return verify('sha256', input, { key, dsaEncoding: 'der' }, Buffer.from(signature, 'base64url'))
+    return verify('sha256', Buffer.from(text, 'utf8'), { key, dsaEncoding: 'der' }, Buffer.from(signature, 'base64url'))
   } catch { return false }
 }
 

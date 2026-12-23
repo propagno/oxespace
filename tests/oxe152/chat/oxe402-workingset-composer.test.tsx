@@ -186,11 +186,12 @@ describe('OXE-402 · working-set bar, composer overflow, popover descriptions an
 
     render(<ThreadView workspace={workspace} />)
     fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Also update tests' } })
+    const composer = document.querySelector<HTMLElement>('[data-ui="composer"]')!
     const toolbar = document.querySelector<HTMLElement>('[data-ui="composer-toolbar"]')!
     expect(toolbar).toHaveAttribute('data-width', 'narrow')
-    expect(within(toolbar).getByRole('button', { name: 'Steer active turn' })).toBeInTheDocument()
-    expect(within(toolbar).getByRole('button', { name: 'Stop turn' })).toBeInTheDocument()
-    expect(within(toolbar).getByRole('button', { name: 'Queue follow-up' })).toBeInTheDocument()
+    expect(within(composer).getByRole('button', { name: 'Steer active turn' })).toBeInTheDocument()
+    expect(within(composer).getByRole('button', { name: 'Stop turn' })).toBeInTheDocument()
+    expect(within(composer).getByRole('button', { name: 'Queue follow-up' })).toBeInTheDocument()
   })
 
   test('ThreadTurnReview switches to All changes when This turn has 0 files and All changes has > 0 files', async () => {

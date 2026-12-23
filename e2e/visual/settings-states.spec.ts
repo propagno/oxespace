@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { launchApp, resizeWindow, type Appearance } from '../helpers/launch'
 import { expectSurface } from '../helpers/visual'
-import { openSettings } from '../helpers/settings'
+import { openSettings, openSettingsPage } from '../helpers/settings'
 
 const THEMES: Appearance[] = ['light', 'dark']
 /**
@@ -21,7 +21,7 @@ for (const theme of THEMES) {
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
       await expect(settings).toBeVisible()
       for (const [id, label] of PAGES) {
-        await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^(?:Application: )?${label}`) }).click()
+        await openSettingsPage(settings, label)
         await expect(settings.locator('.settings-center-content')).toBeVisible()
         await expectSurface(page, `settings-${id}-${theme}`, { target: settings })
       }

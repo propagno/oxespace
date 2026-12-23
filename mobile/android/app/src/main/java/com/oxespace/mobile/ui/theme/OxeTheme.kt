@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
@@ -23,13 +24,16 @@ import androidx.compose.ui.unit.TextUnit
 
 val LocalOxeColors = staticCompositionLocalOf { LightOxeColors }
 val LocalOxeMotion = staticCompositionLocalOf { StandardOxeMotion }
+val LocalOxeScheme = staticCompositionLocalOf { OxeColorSchemeId.DEFAULT }
 
-/** The desktop's tokens, for what Material 3 has no slot for (intents, identity, terminal colors, motion). */
+/** The desktop's tokens, for what Material 3 has no slot for (intents, identity, terminal colors, motion, scheme). */
 object Oxe {
     val colors: OxeColors
         @Composable @ReadOnlyComposable get() = LocalOxeColors.current
     val motion: OxeMotion
         @Composable @ReadOnlyComposable get() = LocalOxeMotion.current
+    val scheme: OxeColorSchemeId
+        @Composable @ReadOnlyComposable get() = LocalOxeScheme.current
 }
 
 /** Material 3 slots filled from the Obsidian Minimal roles, so stock components already look like the desktop. */
@@ -69,7 +73,7 @@ fun oxeColorScheme(colors: OxeColors, dark: Boolean): ColorScheme {
         surfaceDim = colors.surfaceSunken,
         surfaceContainerLowest = colors.surfaceSunken,
         surfaceContainerLow = colors.surfaceCanvas,
-        surfaceContainer = colors.surfaceBase,
+        surfaceContainer = colors.surfaceOverlay,
         surfaceContainerHigh = colors.surfaceRaised,
         surfaceContainerHighest = colors.surfaceOverlay
     )
@@ -135,12 +139,21 @@ private fun reducedMotion(): Boolean {
     return Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 }
 
-/** Follows the system light or dark mode, with the desktop's colors, type and motion. */
+/** Follows the chosen light/dark mode and Sergipe or Minimal scheme, with the desktop's exact OKLCH tokens. */
 @Composable
-fun OxeTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colors = if (darkTheme) DarkOxeColors else LightOxeColors
+fun OxeTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    colorScheme: OxeColorSchemeId = OxeColorSchemeId.DEFAULT,
+    content: @Composable () -> Unit,
+) {
+    val colors = oxeColorsFor(colorScheme, darkTheme)
     val motion = if (reducedMotion()) ReducedOxeMotion else StandardOxeMotion
-    CompositionLocalProvider(LocalOxeColors provides colors, LocalOxeMotion provides motion) {
-        MaterialTheme(colorScheme = oxeColorScheme(colors, darkTheme), typography = OxeTypography, content = content)
+    val materialScheme = remember(colors, darkTheme) { oxeColorScheme(colors, darkTheme) }
+    CompositionLocalProvider(
+        LocalOxeColors provides colors,
+        LocalOxeMotion provides motion,
+        LocalOxeScheme provides colorScheme,
+    ) {
+        MaterialTheme(colorScheme = materialScheme, typography = OxeTypography, content = content)
     }
 }

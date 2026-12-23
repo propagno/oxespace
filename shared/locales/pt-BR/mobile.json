@@ -36,8 +36,7 @@
     "cardProblem": "Sem conexão",
     "benefitFollow": "Veja o que cada agente está fazendo, na hora",
     "benefitAnswer": "Responda aprovações e perguntas",
-    "benefitTerminal": "Leia seus terminais e digite nos que você permitir",
-    "sameWifi": "Só na mesma Wi-Fi: este celular fala direto com o seu computador."
+    "benefitTerminal": "Leia seus terminais e digite nos que você permitir"
   },
   "pairing": {
     "title": "Parear com o computador",
@@ -51,6 +50,7 @@
       "notPairing": "Esse não é um código de pareamento do OXESpace. Aponte a câmera para o código em Configurações › Dispositivos.",
       "unsupportedVersion": "Esse código vem de outra versão do OXESpace. Atualize o app ou o OXESpace no computador.",
       "publicHost": "Esse código aponta para fora da sua rede local. O OXESpace só pareia na mesma Wi-Fi.",
+      "vpnHost": "Esse código aponta para o seu computador por uma VPN. Ligue a VPN neste celular e Configurações › Conectar por VPN, e leia de novo.",
       "malformed": "Não foi possível ler esse código. Mostre um novo no computador e tente de novo."
     },
     "contactingTitle": "Conectando a {{desktop}}…",
@@ -100,7 +100,8 @@
     "requestsBadge_other": "{{count}} pedidos esperando",
     "requestsBadge_many": "{{count}} pedidos esperando",
     "emptyThreads": "Ainda não há conversas em {{desktop}}.",
-    "emptyRequests": "Nada esperando por você.",
+    "caughtUp": "Tudo em dia",
+    "emptyRequests": "Os pedidos dos seus agentes aparecem aqui.",
     "emptyTerminals": "Nenhum terminal aberto.",
     "emptyTasks": "Nenhuma tarefa em segundo plano nem delegação.",
     "loading": "Carregando…",
@@ -115,6 +116,30 @@
     "menu": "Mais opções",
     "jobs": "Tarefas em segundo plano",
     "delegations": "Delegações",
+    "channels": "Canais (beta)",
+    "channel": {
+      "readOnly": "Só leitura. Escreva neste canal no desktop.",
+      "lead": "líder",
+      "busy": "trabalhando",
+      "openTasks_one": "{{count}} tarefa aberta",
+      "openTasks_other": "{{count}} tarefas abertas",
+      "openTasks_many": "{{count}} tarefas abertas",
+      "person": "Você",
+      "system": "OXESpace",
+      "gone": "Este canal não está mais disponível em {{desktop}}.",
+      "empty": "Nenhuma mensagem ainda.",
+      "older": "As mensagens mais antigas estão no desktop.",
+      "truncated": "(cortado)",
+      "kind": {
+        "assigned": "atribuído",
+        "result": "resultado",
+        "failed": "falhou",
+        "interrupted": "interrompido",
+        "cancelled": "cancelado",
+        "transferred": "repassado",
+        "note": "aviso"
+      }
+    },
     "job": {
       "pending": "Iniciando",
       "running": "Rodando",
@@ -199,9 +224,9 @@
     "unknownItems_one": "{{count}} item de um OXESpace mais novo não aparece.",
     "unknownItems_other": "{{count}} itens de um OXESpace mais novo não aparecem.",
     "unknownItems_many": "{{count}} itens de um OXESpace mais novo não aparecem.",
+    "offlineCopy": "Cópia salva de {{time}}. Reconectando ao computador…",
     "loadOlder": "Carregar anteriores",
     "latest": "Mais recentes ↓",
-    "answerLabel": "Resposta do agente",
     "copy": "Copiar",
     "copied": "Copiado",
     "marker": {
@@ -372,6 +397,7 @@
     "truncatedQuestion": "Parte desta pergunta não coube no celular. Responda no computador, onde dá para ler tudo.",
     "notConfirmed": "Não enviado: a confirmação neste celular foi cancelada.",
     "answered": "Respondido.",
+    "closedTitle": "Pedido encerrado",
     "gone": "Este pedido não está mais esperando.",
     "refused": {
       "notPending": "Ele já foi respondido ou não espera mais.",
@@ -461,7 +487,16 @@
       "title": "Aparência",
       "system": "Sistema",
       "light": "Claro",
-      "dark": "Escuro"
+      "dark": "Escuro",
+      "paletteLabel": "Paleta Sergipana",
+      "scheme": {
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Atalaia",
+        "xilogravura": "Xilogravura",
+        "default": "Minimal"
+      }
     },
     "alerts": {
       "title": "Notificações",
@@ -481,7 +516,9 @@
       "title": "Sobre",
       "app": "OXESpace para Android",
       "version": "Versão {{version}}",
-      "sameWifi": "Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi."
+      "sameWifi": "Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi.",
+      "colophonOrigin": "Feito em Sergipe, Brasil",
+      "colophonTap": "Toque para um verso sergipano"
     },
     "answers": {
       "title": "Respostas",

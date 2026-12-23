@@ -34,6 +34,8 @@ const ALLOWED_FS_IMPORTS = new Set([
   'electron/main/services/approvals/always-allow.ts',
   // Reads one small JSON flag file (<userData>/experimental.json); no workspace path involved.
   'electron/main/services/experimental-features.ts',
+  // Probes fixed app-owned binary paths (resources/bin/oxe-pty-daemon[.exe] or out/native/) via existsSync only.
+  'electron/main/services/terminal/daemon-pty-transport.ts',
   // Reads the app's own translation catalogs (locales/<language>/main.json next to the bundle); fixed names only.
   'electron/main/i18n.ts',
   // OXE-179: reads only /etc/os-release or /usr/lib/os-release (fixed system paths) for the OS family and version shown on
@@ -73,6 +75,8 @@ const ALLOWED_FS_IMPORTS = new Set([
   // they canonicalize the Thread root, reject traversal/symlinks, hash every
   // postimage and restore through temp+rename without destructive Git calls.
   'electron/main/services/conversation/thread-checkpoints.ts',
+  // Checks existsSync(join(root, '.git')) before running git working-tree baselines; never reads or writes files.
+  'electron/main/services/conversation/thread-turns.ts',
   // F4 places (A13): checks that an evidence path's folder exists and walks it
   // for links (lstat/stat/exists only). It never reads or writes file content.
   'electron/main/services/conversation/thread-places.ts',
@@ -293,9 +297,8 @@ const ALLOWED_FS_IMPORTS = new Set([
   // F3 RPC bus: writes only <userData>/rpc-endpoint.json so out-of-process
   // callers can find the local socket — never a workspace path.
   'electron/main/runtime/rpc/server.ts',
-  // Reads and writes only <userData>/update-preferences.json (how the app
-  // updates itself) — never a workspace path.
-  'electron/main/updater.ts',
+  // Only updater preferences and channel history in userData, plus read-only cached installer verification.
+  'electron/main/update-files.ts',
   // Reads and writes only <userData>/ui-scale.json (the interface zoom the next
   // window starts at, so boot has no 100% first frame) — never a workspace path.
   'electron/main/ipc/appearance.ipc.ts',
@@ -333,7 +336,27 @@ const ALLOWED_FS_IMPORTS = new Set([
   // OXE-447: read-only bounded read of ~/.ssh/config (<= 256 KiB) for assisted SSH host import; never writes.
   'electron/main/services/ssh/ssh-config-parser.ts',
   // OXE-447: read-only bounded read of a user-configured SSH private key file (<= 64 KiB) during SSH auth; never writes.
-  'electron/main/services/ssh/remote-ssh-hosts.service.ts'
+  'electron/main/services/ssh/remote-ssh-hosts.service.ts',
+  // OXE-590 (1.6.4): personal OxeAgents storage under ~/.oxespace/agents/<slug>/ (BRIEF.md, memory/notes.md, skills)
+  // with canonical realpath + lstat symlink containment; never touches arbitrary workspace paths.
+  'electron/main/services/conversation/oxe-agents.service.ts',
+  // OXE-590 (1.6.4): isolated multi-account provider config directories under <userData>/provider-accounts/ (mode 0700)
+  // with realpath containment checks; never touches workspace paths.
+  'electron/main/services/conversation/provider-accounts.service.ts',
+  // OXE-590 (1.6.4): existsSync check only to verify whether a delegated task's worktree directory is still present on disk.
+  'electron/main/services/delegation/delegation-application.service.ts',
+  // OXE-590 (1.6.5): ApprovalCenter-gated Web Preview uploadFile validates canonical realpath containment and regular-file
+  // stat strictly inside the active workspace root, blocking symlinks/traversal/sensitive dotfiles; never reads or writes contents.
+  'electron/main/services/browser-preview/preview-automation.ts',
+  // OXE-590 (1.6.6): Web Preview will-download handler ensures app.getPath('downloads') exists and probes existsSync
+  // for collision-free sanitized basenames inside Downloads only (blocking executable extensions); never touches workspace files.
+  'electron/main/services/browser-preview-security.ts',
+  // OXE-590 (1.6.12): media preview IPC resolves local media metadata and handles user-triggered save-as copy via native dialog;
+  // strict media-extension allowlist and realpath checks enforced.
+  'electron/main/ipc/media.ipc.ts',
+  // OXE-590 (1.6.12): oxe-media:// custom protocol handler streams read-only validated local media and thread attachments (HTTP 200/206)
+  // with bounded thumbnail LRU cache; never writes files.
+  'electron/main/services/media/media-protocol.ts'
 ])
 
 describe('workspace fs allowlist', () => {

@@ -21,11 +21,12 @@ import { AgentIdleReaper } from './agent-idle-reaper'
 import { AgentProcessController, type ProcessGovernanceBackend } from './agent-process-control'
 import { AgentProcessPolicyStore } from './agent-process-policy'
 import { managedAgentProcessRegistry, type ManagedAgentProcessRecord, type ManagedAgentProcessRegistry } from './agent-process-registry'
-import { collectAgentProcesses, sampleOsProcesses, type OsProcessSampler } from './agent-processes'
+import type { ManagedShellRoot, OsProcessSampler } from './agent-processes'
 import { buildBundle, type Bundle } from './bundle'
 import { knownAccounts, knownCliVersion } from './facts'
 import type { IncidentJournal } from './incident-journal'
-import { cliFinder, collectMetrics, measureStorage, type McpCounts, type MetricsSources } from './metrics'
+import { createMetricsSampler } from './metrics-sampler'
+import { cliFinder, measureStorage, type McpCounts, type MetricsSources } from './metrics'
 import { buildAnalysisSummary } from './summary'
 import { MetricsWatcher } from './watcher'
 
@@ -43,6 +44,8 @@ export interface DiagnosticsDependencies {
   agentProcessSampler?: OsProcessSampler
   agentProcessGovernance?: ProcessGovernanceBackend
   hibernateManagedAgent?: (entry: ManagedAgentProcessRecord) => Promise<boolean>
+  appRootPids?: () => readonly number[]
+  shellRoots?: () => readonly ManagedShellRoot[]
   enableAgentProcesses?: boolean
   enableIdleReaperTimer?: boolean
   databaseFile: string
@@ -59,14 +62,15 @@ export class DiagnosticsRuntime {
   private readonly registry: ManagedAgentProcessRegistry
   private readonly sampler: OsProcessSampler
   private readonly detachAutoEco: () => void
-  private readonly sources: MetricsSources
+  private readonly sampleMetrics: ReturnType<typeof createMetricsSampler>
   private policyLoaded = false
   private cachedAgentSnapshot: { at: number; snapshot: AgentProcessesSnapshot } | null = null
 
   constructor(private readonly deps: DiagnosticsDependencies) {
     const clis = cliFinder(knownCliVersion)
     this.registry = deps.agentProcessRegistry ?? managedAgentProcessRegistry
-    this.sampler = deps.agentProcessSampler ?? (() => sampleOsProcesses())
+    // OXE-505: the OS process sampler loads on first use, not with the main entry.
+    this.sampler = deps.agentProcessSampler ?? (async () => (await import('./agent-processes')).sampleOsProcesses())
     this.policyStore = new AgentProcessPolicyStore(join(deps.userData, 'agent-process-policy.json'))
     this.processController = new AgentProcessController({
       registry: this.registry,
@@ -85,7 +89,7 @@ export class DiagnosticsRuntime {
     })
     this.detachAutoEco = this.processController.attachAutoEco()
     if (deps.enableIdleReaperTimer) this.idleReaper.start()
-    this.sources = {
+    this.sampleMetrics = createMetricsSampler({
       appMetrics: () => app.getAppMetrics(),
       knownPids: deps.knownPids,
       terminals: deps.terminals,
@@ -95,8 +99,8 @@ export class DiagnosticsRuntime {
       clis: () => clis(),
       accounts: knownAccounts,
       agentProcesses: () => this.sampleAgentProcessesOnDemand()
-    }
-    this.watcher = new MetricsWatcher(() => this.metrics(), IPC_CHANNELS.diagnostics.onMetrics)
+    })
+    this.watcher = new MetricsWatcher(() => this.sampleMetrics('watch'), IPC_CHANNELS.diagnostics.onMetrics)
   }
 
   private async ensurePolicyLoaded(): Promise<void> {
@@ -115,11 +119,14 @@ export class DiagnosticsRuntime {
       return this.cachedAgentSnapshot.snapshot
     }
     await this.ensurePolicyLoaded()
+    const { collectAgentProcesses } = await import('./agent-processes')
     const snapshot = await collectAgentProcesses({
       registry: this.registry,
       sampler: this.sampler,
       policy: this.policyStore.get(),
-      now
+      now,
+      ...(this.deps.appRootPids ? { appRootPids: this.deps.appRootPids() } : {}),
+      ...(this.deps.shellRoots ? { shellRoots: this.deps.shellRoots() } : {})
     })
     this.cachedAgentSnapshot = { at: now, snapshot }
     return snapshot
@@ -166,7 +173,7 @@ export class DiagnosticsRuntime {
     this.detachAutoEco()
   }
 
-  metrics(): Promise<DiagnosticsMetrics> { return collectMetrics(this.sources) }
+  metrics(): Promise<DiagnosticsMetrics> { return this.sampleMetrics('explicit') }
 
   async incidents(input: { since?: number; limit?: number } = {}) {
     return (await this.deps.journal())?.list(input) ?? []

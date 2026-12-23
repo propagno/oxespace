@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -18,6 +18,14 @@ const PACKAGE = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf
 
 /** True under `electron-vite dev`; `build` and `preview` set it to 'production'. */
 const DEV_SERVER = process.env.NODE_ENV_ELECTRON_VITE === 'development'
+
+/** Allow serving font/asset files when `node_modules` is symlinked/junctioned from a parent worktree. */
+const REAL_NODE_MODULES = existsSync(resolve(__dirname, 'node_modules'))
+  ? realpathSync(resolve(__dirname, 'node_modules'))
+  : resolve(__dirname, 'node_modules')
+
+/** decode-named-character-reference's pure-JS entry: its `browser` one runs `document.createElement` on import. */
+const DOM_FREE_CHARACTER_REFERENCE = resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
 
 /** node_modules path fragments belonging to the react-markdown pipeline (#10). */
 const TRANS_CHUNK_PARTS = [
@@ -128,8 +136,8 @@ export default defineConfig({
         // bash grammar from out/main/wasm. Only those two files: no other grammar is used.
         name: 'copy-shell-parse-assets',
         closeBundle() {
-          const bashGrammar = resolve(__dirname, 'node_modules/tree-sitter-wasms/out/tree-sitter-bash.wasm')
-          if (existsSync(bashGrammar)) cpSync(bashGrammar, resolve(__dirname, 'out/main/wasm/tree-sitter-bash.wasm'))
+          const bashGrammar = resolve(__dirname, 'node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter-bash.wasm')
+          cpSync(bashGrammar, resolve(__dirname, 'out/main/wasm/tree-sitter-bash.wasm'))
           // The runtime's filename differs by major: 0.25.x ships `tree-sitter.wasm`, 0.26.x `web-tree-sitter.wasm`.
           for (const name of ['tree-sitter.wasm', 'web-tree-sitter.wasm']) {
             const coreWasm = resolve(__dirname, 'node_modules/web-tree-sitter', name)
@@ -175,13 +183,16 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'electron/main/index.ts'),
           'native-history-worker': resolve(__dirname, 'electron/main/workers/native-history-worker.ts'),
+          // OXE-548 · an agent pane's session look (brain/, projects/, sessions/) off the main loop.
+          'session-search-worker': resolve(__dirname, 'electron/main/workers/session-search-worker.ts'),
+          'session-discovery-worker': resolve(__dirname, 'electron/main/workers/session-discovery-worker.ts'),
           'oxequery-worker': resolve(__dirname, 'electron/main/workers/oxequery-worker.ts'),
           // OXE-502 · the SQLite integrity check (quick_check) off the main thread.
           'integrity-worker': resolve(__dirname, 'electron/main/workers/integrity-worker.ts'),
+          'journal-worker': resolve(__dirname, 'electron/main/workers/journal-worker.ts'),
+          'browser-role-worker': resolve(__dirname, 'electron/main/workers/browser-role-worker.ts'),
           // OXE-400 · node-pty in a utility process, started only when OXESPACE_PTY_HOST=utility.
-          'pty-host': resolve(__dirname, 'electron/main/workers/pty-host.ts'),
-          // OXE-447 · Detached local-only PTY daemon for restart survival (OXESPACE_PTY_HOST=daemon).
-          'pty-daemon': resolve(__dirname, 'electron/main/workers/pty-daemon.ts')
+          'pty-host': resolve(__dirname, 'electron/main/workers/pty-host.ts')
         }
       }
     }
@@ -209,6 +220,11 @@ export default defineConfig({
     // The installed version, for Settings › About (OXE-213); never a literal.
     define: { __APP_VERSION__: JSON.stringify(PACKAGE.version) },
     root: '.',
+    server: {
+      fs: {
+        allow: [__dirname, REAL_NODE_MODULES]
+      }
+    },
     worker: {
       format: 'es',
       plugins: () => [
@@ -220,7 +236,7 @@ export default defineConfig({
           enforce: 'pre',
           resolveId(source) {
             if (source === 'decode-named-character-reference') {
-              return resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
+              return DOM_FREE_CHARACTER_REFERENCE
             }
             return null
           }
@@ -237,7 +253,8 @@ export default defineConfig({
             "default-src 'self'",
             "script-src 'self'",
             "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob:",
+            "img-src 'self' data: blob: oxe-media:",
+            "media-src 'self' oxe-media: blob:",
             "font-src 'self' data:",
             "worker-src 'self' blob:",
             "connect-src 'self'",
@@ -265,7 +282,12 @@ export default defineConfig({
       alias: {
         '@': resolve(__dirname, 'src'),
         '@renderer': resolve(__dirname, 'src'),
-        '@shared': resolve(__dirname, 'shared')
+        '@shared': resolve(__dirname, 'shared'),
+        // OXE-542: under `electron-vite dev` the thread render worker is not bundled: it imports the dev server's
+        // pre-bundled markdown deps, built for the browser, so `worker.plugins` above never sees it and the worker died
+        // on `document.createElement('i')` (index.dom.js), leaving every answer parsed on the main thread. In dev only,
+        // the pre-bundle takes the DOM-free entry too; the packaged renderer keeps the small browser one.
+        ...(DEV_SERVER ? { 'decode-named-character-reference': DOM_FREE_CHARACTER_REFERENCE } : {})
       }
     },
     build: {

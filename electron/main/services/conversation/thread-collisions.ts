@@ -1,8 +1,10 @@
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import type { AppDatabase } from '../../db'
 import type { ThreadCollision, ThreadDirtyWrites } from '../../../../shared/types/thread-places'
 import { canonicalPath } from '../git-common-dir'
-import { execGit } from '../../utils/safe-git'
+import { execGit, runGit, safeGitEnv } from '../../utils/safe-git'
+import { gitDirsOf } from '../../utils/git-dir'
+import { measureGit, recordGitDuration } from '../perf/perf-journal'
 import { placeId } from './thread-places'
 
 export type { ThreadCollision, ThreadDirtyWrites } from '../../../../shared/types/thread-places'
@@ -41,36 +43,53 @@ export interface CollisionThread { id: string; title: string }
 
 interface WriteRow { thread_id: string; place_path: string; file: string }
 
-/**
- * Reads every git place's written files for these conversations, resolves each place to its checkout root, runs one
- * `git status` per checkout the asking conversation wrote in, and intersects. Never reads file content.
- */
 export async function threadCollisions(db: AppDatabase, threadId: string, threads: CollisionThread[]): Promise<ThreadCollision[]> {
   const titles = new Map(threads.map(thread => [thread.id, thread.title]))
-  const rows = (db.prepare(`SELECT w.thread_id AS thread_id, p.path AS place_path, w.path AS file
+  const started = performance.now()
+  const optimized = process.env.OXE_DISABLE_COLLISION_PREFILTER !== '1'
+  const sql = `SELECT w.thread_id AS thread_id, p.path AS place_path, w.path AS file
     FROM thread_place_writes w JOIN thread_places p ON p.thread_id = w.thread_id AND p.id = w.place_id
-    WHERE p.kind <> 'outside'`).all() as WriteRow[]).filter(row => titles.has(row.thread_id))
-  if (!rows.some(row => row.thread_id === threadId)) return []
+    WHERE p.kind <> 'outside'`
+  const rows = optimized
+    ? db.prepare(sql + ' AND w.thread_id IN (SELECT value FROM json_each(?))').all(JSON.stringify([...titles.keys()])) as WriteRow[]
+    : (db.prepare(sql).all() as WriteRow[]).filter(row => titles.has(row.thread_id))
+  recordGitDuration('collisions:sql', started)
 
-  const tops = new Map<string, Promise<string | null>>()
-  const topOf = (path: string): Promise<string | null> => {
-    let found = tops.get(path)
-    if (!found) { found = checkoutTop(path); tops.set(path, found) }
-    return found
+  const bases = new Map<string, string>()
+  const absoluteFile = (row: WriteRow): string => {
+    let base = bases.get(row.place_path)
+    if (!base) {
+      base = canonicalPath(row.place_path)
+      bases.set(row.place_path, base)
+    }
+    return join(base, row.file)
   }
-  const located = await Promise.all(rows.map(async row => {
-    const top = await topOf(row.place_path)
-    if (!top) return null
-    const file = insideCheckout(top, row.place_path, row.file)
-    return file ? { threadId: row.thread_id, top, checkoutId: placeId(top), file } : null
-  }))
-  const writes = located.filter((value): value is NonNullable<typeof value> => value !== null)
+  const candidates = optimized ? sharedWrites(rows, threadId, absoluteFile) : rows
+  if (!candidates.length) return []
+  const places = new Set(candidates.map(row => row.place_path))
+  const tops = new Map<string, string>()
+  await measureGit('collisions:roots', () => Promise.all([...places].map(async path => {
+    const top = await checkoutTop(path, optimized)
+    if (top) tops.set(path, top)
+  })))
+  const ids = new Map<string, string>()
+  const writes = candidates.flatMap(row => {
+    const top = tops.get(row.place_path)
+    if (!top) return []
+    const file = insideCheckout(top, absoluteFile(row))
+    if (!file) return []
+    const checkoutId = ids.get(top) ?? placeId(top)
+    ids.set(top, checkoutId)
+    return [{ threadId: row.thread_id, top, checkoutId, file }]
+  })
 
   // One status per checkout the asking conversation wrote in, per call.
   const checkouts = new Map<string, string>()
   for (const write of writes) if (write.threadId === threadId) checkouts.set(write.checkoutId, write.top)
   const dirty = new Map<string, Set<string> | null>()
-  await Promise.all([...checkouts].map(async ([checkoutId, top]) => { dirty.set(checkoutId, await dirtyFiles(top)) }))
+  await measureGit('collisions:status', () => Promise.all([...checkouts].map(async ([checkoutId, top]) => {
+    dirty.set(checkoutId, await dirtyFiles(top))
+  })))
 
   const entries = new Map<string, ThreadDirtyWrites>()
   for (const write of writes) {
@@ -84,19 +103,34 @@ export async function threadCollisions(db: AppDatabase, threadId: string, thread
   return findCollisions(threadId, [...entries.values()])
 }
 
+function sharedWrites(rows: WriteRow[], threadId: string, absoluteFile: (row: WriteRow) => string): WriteRow[] {
+  const own = rows.filter(row => row.thread_id === threadId)
+  if (!own.length || own.length === rows.length) return []
+  const names = new Set(own.map(row => basename(row.file)))
+  const ownFiles = new Set(own.map(absoluteFile))
+  const shared = new Set<string>()
+  for (const row of rows) {
+    if (row.thread_id === threadId || !names.has(basename(row.file))) continue
+    const path = absoluteFile(row)
+    if (ownFiles.has(path)) shared.add(path)
+  }
+  if (!shared.size) return []
+  return rows.filter(row => names.has(basename(row.file)) && shared.has(absoluteFile(row)))
+}
+
 /** The canonical root of the checkout holding `path`, or null when it is no git checkout (or gone). */
-async function checkoutTop(path: string): Promise<string | null> {
+async function checkoutTop(path: string, optimized: boolean): Promise<string | null> {
   try {
-    const top = (await execGit(path, ['rev-parse', '--show-toplevel'], { timeout: 10_000 })).stdout.trim()
+    const top = optimized
+      ? (await gitDirsOf(path, safeGitEnv(), args => runGit(path, args, { timeout: 10_000 })))?.topLevel
+      : (await execGit(path, ['rev-parse', '--show-toplevel'], { timeout: 10_000 })).stdout.trim()
     return top ? canonicalPath(top) : null
   } catch { return null }
 }
 
 /** A place's written file relative to its checkout root with forward slashes, or null when it falls outside. */
-function insideCheckout(top: string, placePath: string, file: string): string | null {
-  let base: string
-  try { base = canonicalPath(placePath) } catch { return null }
-  const rel = relative(top, join(base, file))
+function insideCheckout(top: string, absoluteFile: string): string | null {
+  const rel = relative(top, absoluteFile)
   if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
   return rel.split(sep).join('/')
 }

@@ -1,21 +1,25 @@
 import { i18n } from '../../i18n'
 import type { CommandPaletteAction } from '../../utils/commandRegistry'
-import { shortcutLabel, type AppView } from '../../keyboard/keybindings'
+import { VIEW_NAMES, shortcutLabel, type AppView } from '../../keyboard/keybindings'
 import { formatChord } from '../../keyboard/chords'
 import { tCommand } from '../../commands/commandText'
 import { toast } from '../../ui/Toast'
 import type { EditCommand } from '../../../shared/types/ipc'
 import { editUnavailable, requestEdit } from './editTarget'
 import { confirmClose } from '../../lib/closeGuard'
+import { APP_VERSION } from '../../lib/appVersion'
+import { UI_SCALE_DEFAULT, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEPS } from '../../../shared/uiScale'
+import { useSettingsStore } from '../../store/settings.store'
 
 export type AppMenuNode =
   /**
    * `unavailable`: the item can't run here and says why. Unlike `disabled` it stays reachable by keyboard and screen
-   * readers (aria-disabled), shows the reason as a second line, and selecting it says the reason again as a toast.
+   * readers (aria-disabled). Adjacent items share the same visible reason, each retains its accessible
+   * description, and selecting one repeats the reason as a toast.
    */
   | { kind: 'item'; id: string; label: string; shortcut?: string; disabled?: boolean; unavailable?: string; onSelect(): void }
   | { kind: 'radio'; id: string; label: string; shortcut?: string; checked: boolean; onSelect(): void }
-  | { kind: 'separator'; id: string }
+  | { kind: 'separator'; id: string; label?: string }
   | { kind: 'submenu'; id: string; label: string; disabled?: boolean; children: AppMenuNode[] }
 
 export interface AppMenu { id: string; label: string; items: AppMenuNode[] }
@@ -27,6 +31,7 @@ export interface AppMenuContext {
   setApplicationView(view: AppView): void
   openSettings(): void
   addThreadProject(): void
+  newThread?: () => void
   openCommandMenu(): void
   openContainers?: () => void
   version?: string
@@ -34,15 +39,23 @@ export interface AppMenuContext {
 
 const sep = (id: string): AppMenuNode => ({ kind: 'separator', id })
 /** The views in the order of the switch; product names, never translated. */
-const VIEWS: Array<[AppView, string]> = [['code', 'OxeCode'], ['thread', 'OxeChat'], ['data', 'OxeQuery']]
+const VIEWS = Object.entries(VIEW_NAMES) as Array<[AppView, string]>
 
 /** Every palette action a menu points to; tests/app-menus.test.ts checks each one exists, so none disappears silently. */
 export const MENU_ACTION_IDS = ['new-workspace', 'workspace-settings', 'toggle-sidebar', 'tool-editor', 'tool-github', 'tool-background',
   'toggle-split-layout', 'balance-pane-layout', 'split-vertical', 'split-horizontal', 'maximize-pane',
-  'tool-http-calls', 'tool-android', 'tool-mcp', 'open-usage', 'help.whats-new', 'help.shortcuts', 'help.report-problem', 'help.about', 'settings.diagnostics', 'settings.about'] as const
+  'tool-http-calls', 'tool-android', 'tool-mcp', 'open-usage', 'help.shortcuts', 'help.report-problem', 'help.about', 'settings.diagnostics', 'settings.about'] as const
 /** Families of actions shown as submenus, by id prefix. */
 export const MENU_ACTION_PREFIXES = ['appearance-', 'density-', 'layout-'] as const
 type MenuActionId = typeof MENU_ACTION_IDS[number]
+
+function nextZoomIn(current: number): number {
+  return UI_SCALE_STEPS.find(step => step > current + 0.001) ?? UI_SCALE_MAX
+}
+
+function nextZoomOut(current: number): number {
+  return [...UI_SCALE_STEPS].reverse().find(step => step < current - 0.001) ?? UI_SCALE_MIN
+}
 
 /**
  * An editing command for the place the person was in before the menu opened (editTarget.ts). Where it cannot act (Undo
@@ -76,19 +89,43 @@ export function buildAppMenus(ctx: AppMenuContext): AppMenu[] {
   const appearances = group('appearance-')
   const densities = group('density-')
   const layouts = group('layout-')
+  const version = ctx.version && ctx.version !== 'dev' ? ctx.version : APP_VERSION
+  const uiScale = useSettingsStore.getState().uiScale
+  const setUiScale = useSettingsStore.getState().setUiScale
+  const threadNewAction = byId.get('thread.new')
+  const primaryCreateItem: AppMenuNode | null = ctx.applicationView === 'thread'
+    ? threadNewAction
+      ? item(threadNewAction, shortcutLabel('thread.new'))
+      : ctx.newThread
+        ? { kind: 'item', id: 'thread.new', label: tCommand('action.thread.new'), shortcut: shortcutLabel('thread.new'), onSelect: ctx.newThread }
+        : null
+    : fromAction('new-workspace')
 
   return [
     {
-      id: 'file', label: t('menu.file'), items: compact([
-        ctx.applicationView === 'thread'
-          ? { kind: 'item', id: 'add-project', label: tCommand('action.thread.add-project'), onSelect: ctx.addThreadProject }
-          : fromAction('new-workspace'),
-        sep('file-1'),
+      id: 'oxespace', label: t('menu.oxespace'), items: compact([
+        { kind: 'item', id: 'version', label: t('menu.version', { version }), disabled: true, onSelect: () => undefined },
+        fromAction('settings.about'),
+        sep('app-1'),
         { kind: 'item', id: 'settings', label: t('menu.settings'), shortcut: shortcutLabel('settings.open'), onSelect: ctx.openSettings },
-        fromAction('workspace-settings'),
-        sep('file-2'),
+        fromAction('settings.diagnostics'),
+        fromAction('help.shortcuts', shortcutLabel('help.shortcuts')),
+        fromAction('help.report-problem'),
+        fromAction('help.about'),
+        sep('app-2'),
         // Asked here first: a window.close() from the page closes at once, and main's own question never runs.
         { kind: 'item', id: 'quit', label: t('menu.exit'), onSelect: () => { void confirmClose('quit').then(go => { if (go) window.close() }) } }
+      ])
+    },
+    {
+      id: 'workspace', label: t('menu.workspace'), items: compact([
+        primaryCreateItem,
+        { kind: 'item', id: 'add-project', label: tCommand('action.thread.add-project'), onSelect: ctx.addThreadProject },
+        { kind: 'item', id: 'command-palette', label: t('menu.commandPalette'), shortcut: shortcutLabel('palette.open'), onSelect: ctx.openCommandMenu },
+        sep('workspace-1'),
+        ctx.applicationView === 'code' ? fromAction('workspace-settings') : null,
+        fromAction('tool-mcp'),
+        fromAction('open-usage')
       ])
     },
     {
@@ -104,47 +141,34 @@ export function buildAppMenus(ctx: AppMenuContext): AppMenu[] {
     },
     {
       id: 'view', label: t('menu.view'), items: compact([
-        { kind: 'item', id: 'command-palette', label: t('menu.commandPalette'), shortcut: shortcutLabel('palette.open'), onSelect: ctx.openCommandMenu },
-        sep('view-0'),
-        ...VIEWS.map(([view, label]): AppMenuNode => ({ kind: 'radio', id: `view-${view}`, label, shortcut: shortcutLabel(`view.${view}`), checked: ctx.applicationView === view, onSelect: () => ctx.setApplicationView(view) })),
+        { kind: 'item', id: 'zoom-in', label: t('menu.zoomIn'), shortcut: formatChord('Mod+='), disabled: uiScale >= UI_SCALE_MAX, onSelect: () => setUiScale(nextZoomIn(uiScale)) },
+        { kind: 'item', id: 'zoom-out', label: t('menu.zoomOut'), shortcut: formatChord('Mod+-'), disabled: uiScale <= UI_SCALE_MIN, onSelect: () => setUiScale(nextZoomOut(uiScale)) },
+        { kind: 'item', id: 'zoom-reset', label: t('menu.zoomReset'), shortcut: formatChord('Mod+0'), disabled: uiScale === UI_SCALE_DEFAULT, onSelect: () => setUiScale(UI_SCALE_DEFAULT) },
         sep('view-1'),
         fromAction('toggle-sidebar', shortcutLabel('sidebar.toggle')),
-        fromAction('tool-editor', shortcutLabel('code.files')),
-        fromAction('tool-github'),
-        fromAction('tool-background'),
-        fromAction('toggle-split-layout', shortcutLabel('code.splitLayout')),
-        fromAction('balance-pane-layout'),
+        ...VIEWS.map(([view, label]): AppMenuNode => ({ kind: 'radio', id: `view-${view}`, label, shortcut: shortcutLabel(`view.${view}`), checked: ctx.applicationView === view, onSelect: () => ctx.setApplicationView(view) })),
         sep('view-2'),
         // Appearance applies to the whole app, so it works without a workspace.
         appearances.length ? { kind: 'submenu', id: 'appearance', label: t('menu.appearance'), children: appearances } : null,
         // Density too: with no workspace it sets the app-wide density.
-        densities.length ? { kind: 'submenu', id: 'densities', label: t('menu.density'), children: densities } : null,
+        densities.length ? { kind: 'submenu', id: 'densities', label: t('menu.density'), children: densities } : null
+      ])
+    },
+    {
+      id: 'window', label: t('menu.window'), items: compact([
+        fromAction('toggle-split-layout', shortcutLabel('code.splitLayout')),
+        fromAction('balance-pane-layout'),
         layouts.length ? { kind: 'submenu', id: 'layouts', label: t('menu.layout'), disabled: noWorkspace, children: layouts } : null,
-        sep('view-3'),
         fromAction('split-vertical', shortcutLabel('pane.splitRight')),
         fromAction('split-horizontal', shortcutLabel('pane.splitDown')),
-        fromAction('maximize-pane', shortcutLabel('pane.maximize'))
-      ])
-    },
-    {
-      id: 'tools', label: t('menu.tools'), items: compact([
-        fromAction('tool-android'),
+        fromAction('maximize-pane', shortcutLabel('pane.maximize')),
+        { kind: 'separator', id: 'window-1', label: t('menu.tools') },
+        fromAction('tool-editor', shortcutLabel('code.files')),
+        fromAction('tool-github'),
+        fromAction('tool-background'),
         fromAction('tool-http-calls'),
-        ctx.openContainers ? { kind: 'item', id: 'containers', label: i18n.t('panels.containers', { ns: 'code' }), onSelect: ctx.openContainers } : null,
-        sep('tools-1'),
-        fromAction('tool-mcp'),
-        fromAction('open-usage')
-      ])
-    },
-    {
-      id: 'help', label: t('menu.help'), items: compact([
-        fromAction('help.whats-new'),
-        fromAction('help.shortcuts', shortcutLabel('help.shortcuts')),
-        fromAction('settings.diagnostics'),
-        fromAction('help.report-problem'),
-        sep('help-1'),
-        fromAction('settings.about'),
-        fromAction('help.about')
+        fromAction('tool-android'),
+        ctx.openContainers ? { kind: 'item', id: 'containers', label: i18n.t('panels.containers', { ns: 'code' }), onSelect: ctx.openContainers } : null
       ])
     }
   ]

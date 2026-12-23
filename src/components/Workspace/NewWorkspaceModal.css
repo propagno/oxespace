@@ -1,0 +1,36 @@
+/* NewWorkspaceModal contrast refinements (Light & Dark WCAG AA, semantic tokens only). */
+
+.new-workspace-launch-btn:disabled {
+  opacity: 1;
+  background: var(--surface-sunken);
+  border-color: var(--bd-default);
+  color: var(--tx-secondary);
+}
+
+.new-workspace-layout-card:not(.selected) {
+  border-color: var(--bd-default);
+  background: var(--surface-raised);
+}
+
+.new-workspace-layout-card:not(.selected) .new-workspace-layout-cell {
+  background: var(--tx-secondary);
+  opacity: 0.56;
+}
+
+.new-workspace-layout-card:not(.selected) .new-workspace-layout-label {
+  color: var(--tx-primary);
+}
+
+.new-workspace-agent-chip-count {
+  border: 1px solid var(--bd-default);
+  color: var(--tx-primary);
+}
+
+.new-workspace-agent-chip-step {
+  color: var(--tx-primary);
+}
+
+.new-workspace-agent-chip-step:disabled {
+  opacity: 0.52;
+  color: var(--tx-muted);
+}

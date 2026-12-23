@@ -68,6 +68,8 @@ describe('journal', () => {
     const good = stat(60, 80)
     expect(journal.addBatch({ stats: {
       'frame:code': good,
+      'stream:commit': good,
+      'stream:private': good,
       'block:thread:dialog': stat(20),
       'input:click:settings': stat(40),
       'frame:/home/user/secret': good,
@@ -75,11 +77,11 @@ describe('journal', () => {
       'frame:data': { ...good, n: 3 },
       'frame:thread': { ...good, b: [1, 1] },
       'input:keydown:code': { ...good, max: Number.NaN }
-    } })).toBe(3)
+    } })).toBe(4)
     expect(journal.addBatch(null)).toBe(0)
     expect(journal.addBatch({ stats: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`frame:code${i}`, good])) })).toBe(0)
     const lines = journal.export()
-    expect(Object.keys(JSON.parse(lines.trim()).stats).sort()).toEqual(['renderer:block:thread:dialog', 'renderer:frame:code', 'renderer:input:click:settings'])
+    expect(Object.keys(JSON.parse(lines.trim()).stats).sort()).toEqual(['renderer:block:thread:dialog', 'renderer:frame:code', 'renderer:input:click:settings', 'renderer:stream:commit'])
   })
 
   it('rotates past the file cap and drops lines older than seven days', () => {
@@ -133,6 +135,49 @@ describe('event-loop delay', () => {
     } finally {
       stopPerfJournal()
       vi.useRealTimers()
+    }
+  })
+})
+
+describe('Git phase timing', () => {
+  it('keeps cache, refresh, CLI and fallback samples out of IPC totals and excludes request data', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    const { startPerfJournal, stopPerfJournal } = await import('../../electron/main/services/perf/perf-journal')
+    const { changedCountFor } = await import('../../electron/main/ipc/git.ipc')
+    const { GitService } = await import('../../electron/main/services/git.service')
+    const { DaemonPtyClient, setActivePtyDaemonClient } = await import('../../electron/main/services/terminal/daemon-pty')
+    const journal = startPerfJournal(directory)
+    try {
+      const root = '/private/project'
+      const service = new GitService({ spawnGit: async () => ({ status: 0, stdout: '', stderr: '' }) })
+      const count = changedCountFor(service)
+      expect(await count(root)).toBe(0)
+      expect(await count(root)).toBe(0)
+      await vi.advanceTimersByTimeAsync(600)
+      await service.getDiffSummary(root, 'HEAD', true)
+      const client = new DaemonPtyClient({ endpoint: '/unused.sock', platform: 'linux', token: 'unused' })
+      vi.spyOn(client, 'connected', 'get').mockReturnValue(true)
+      vi.spyOn(client, 'supportsCheckedWorktreeDiff', 'get').mockReturnValue(true)
+      vi.spyOn(client, 'requestRpc').mockRejectedValue(new Error('worktree_diff_busy'))
+      vi.stubEnv('OXESPACE_NATIVE_GIT_SUMMARY', '1')
+      setActivePtyDaemonClient(client)
+      const fallback = new GitService()
+      vi.spyOn(fallback, 'getMergeBaseSummary' as never).mockRejectedValue(new Error('private failure'))
+      await expect(fallback.getDiffSummary(root, 'HEAD', true)).rejects.toThrow('private failure')
+      const lines = journal.export()
+      const stats = JSON.parse(lines.trim().split('\n').pop()!).stats
+      for (const phase of ['changed-count:cli', 'changed-count:cache', 'changed-count:refresh', 'diff-summary:cli', 'diff-summary:native-attempt', 'diff-summary:fallback']) {
+        expect(stats[`git:${phase}`], phase).toMatchObject({ n: 1 })
+      }
+      expect(stats['ipc:all']).toBeUndefined()
+      expect(lines).not.toContain('private')
+    } finally {
+      setActivePtyDaemonClient(null)
+      vi.unstubAllEnvs()
+      stopPerfJournal()
+      vi.useRealTimers()
+      vi.resetModules()
     }
   })
 })

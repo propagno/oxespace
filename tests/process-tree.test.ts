@@ -1,6 +1,8 @@
 import { win32 } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { MAX_PLAN_PIDS, descendantsFromPs, killProcessTree, planPosixKill, terminatePty, type ProcessTreeDeps } from '../electron/main/utils/process-tree'
+import { NODE_EXECUTABLE } from './helpers/node-child'
+import { DaemonPtyClient, getActivePtyDaemonClient, setActivePtyDaemonClient } from '../electron/main/services/terminal/daemon-pty'
+import { MAX_PLAN_PIDS, descendantsFromPs, endRunningHelpers, killProcessTree, planPosixKill, runHelper, terminatePty, type ProcessTreeDeps } from '../electron/main/utils/process-tree'
 
 /** A fake process table: `alive` holds pids and `-pgid` groups; signals remove them per the rules given. */
 function fakeOs(platform: NodeJS.Platform, alive: Set<number>, ps = '', ignoresTerm = new Set<number>()) {
@@ -19,7 +21,39 @@ function fakeOs(platform: NodeJS.Platform, alive: Set<number>, ps = '', ignoresT
   return { deps, calls, runs }
 }
 
+/*
+ * The fake trees here have pids no real process can have: odd (a Windows pid is always a multiple of 4) and above
+ * Linux's pid_max (4,194,304) and macOS's 99,999. killProcessTree refuses this process's real pid and parent, so a fake
+ * pid equal to the vitest worker's ended nothing: the POSIX PTY test's 900 read no ps on a Windows worker that had
+ * pid 900 (job 141547987828), as a fake 1100 once did below (FL-16).
+ */
 describe('process tree cleanup (BE-M-08)', () => {
+  test.each(['linux', 'darwin'] as const)('quit shares ps on %s and checks fresh groups before escalation', async platform => {
+    const roots = Array.from({ length: 16 }, (_, i) => 4200001 + 2 * i)
+    const os = fakeOs(platform, new Set(roots), '', new Set(roots))
+    const table = (changed: boolean) => roots.map(pid =>
+      [pid, 1, changed && pid === roots[0] ? 999 : 888].join(' ')).join('\n') + '\n'
+    const run = vi.fn().mockResolvedValueOnce(table(false)).mockResolvedValueOnce(table(true))
+    await Promise.all(roots.map(pid => killProcessTree(pid, { ...os.deps, run, graceMs: 0, batchPosixQuit: true })))
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(os.calls.filter(([, sig]) => sig === 'SIGKILL').map(([pid]) => pid)).toEqual(roots.slice(1))
+  })
+
+  test('Windows quit batches only eligible roots and releases each console after the walk', async () => {
+    const os = fakeOs('win32', new Set())
+    const deps = { ...os.deps, batchWindowsQuit: true }
+    const kill = vi.fn()
+    const stopped = [4200001, 4200003].map(pid => terminatePty({ pid, kill }, deps))
+    stopped.push(...[4, process.pid, process.ppid, 4200001].map(pid => killProcessTree(pid, deps)))
+    expect(kill).not.toHaveBeenCalled()
+    await Promise.all(stopped)
+    expect(os.runs).toHaveLength(1)
+    expect(os.runs[0][1]).toEqual(['/pid', '4200001', '/pid', '4200003', '/T', '/F'])
+    expect(kill).toHaveBeenCalledTimes(2)
+    await killProcessTree(4200005, deps)
+    expect(os.runs[1][1]).toEqual(['/pid', '4200005', '/T', '/F'])
+  })
+
   test('reads descendants from ps output, across job groups, closest first', () => {
     const ps = ' 1 0 1\n 100 1 100\n 101 100 100\n 102 101 102\n 103 101 102\n 200 1 200\n 104 102 102\n garbage\n'
     expect(descendantsFromPs(ps, 100)).toEqual([101, 102, 103, 104])
@@ -27,70 +61,102 @@ describe('process tree cleanup (BE-M-08)', () => {
   })
 
   test('POSIX: SIGTERM to the group and every descendant, then SIGKILL to what ignored it', async () => {
-    // 100 leads the group; 102 runs in a job group of its own and ignores SIGTERM.
-    const alive = new Set([100, -100, 101, 102])
-    const os = fakeOs('linux', alive, '100 1 100\n101 100 100\n102 101 102\n', new Set([102]))
-    await killProcessTree(100, os.deps)
+    // 4200001 leads the group; 4200005 runs in a job group of its own and ignores SIGTERM.
+    const alive = new Set([4200001, -4200001, 4200003, 4200005])
+    const os = fakeOs('linux', alive, '4200001 1 4200001\n4200003 4200001 4200001\n4200005 4200003 4200005\n', new Set([4200005]))
+    await killProcessTree(4200001, os.deps)
     expect(alive.size).toBe(0)
-    expect(os.calls).toContainEqual([-100, 'SIGTERM'])
-    expect(os.calls).toContainEqual([102, 'SIGTERM'])
-    expect(os.calls).toContainEqual([102, 'SIGKILL'])
+    expect(os.calls).toContainEqual([-4200001, 'SIGTERM'])
+    expect(os.calls).toContainEqual([4200005, 'SIGTERM'])
+    expect(os.calls).toContainEqual([4200005, 'SIGKILL'])
     // A second snapshot before SIGKILL, since something survived SIGTERM.
     expect(os.runs).toEqual([['/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=']], ['/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=']]])
   })
 
   test('POSIX: SIGKILL goes only to what a fresh ps still lists with its first group', async () => {
-    // 101 and 102 ignore SIGTERM. By the SIGKILL, the root is gone, 102 was reparented to init (same group), and
-    // 101's pid shows up in another group: a reused pid, never signalled again.
-    const alive = new Set([100, -100, 101, 102])
-    const snapshots = ['100 1 100\n101 100 100\n102 101 102\n', '101 1 5555\n102 1 102\n']
-    const os = fakeOs('linux', alive, '', new Set([101, 102]))
+    // 4200003 and 4200005 ignore SIGTERM. By the SIGKILL, the root is gone, 4200005 was reparented to init (same group), and
+    // 4200003's pid shows up in another group: a reused pid, never signalled again.
+    const alive = new Set([4200001, -4200001, 4200003, 4200005])
+    const snapshots = ['4200001 1 4200001\n4200003 4200001 4200001\n4200005 4200003 4200005\n', '4200003 1 5555\n4200005 1 4200005\n']
+    const os = fakeOs('linux', alive, '', new Set([4200003, 4200005]))
     os.deps.run = async (file, args) => { os.runs.push([file, args]); return snapshots.shift() ?? '' }
-    await killProcessTree(100, os.deps)
+    await killProcessTree(4200001, os.deps)
     const killed = os.calls.filter(([, signal]) => signal === 'SIGKILL').map(([pid]) => pid)
-    expect(killed).toEqual([102])
+    expect(killed).toEqual([4200005])
     expect(os.runs).toHaveLength(2)
   })
 
   test('POSIX: settles early when everything left on SIGTERM, without SIGKILL', async () => {
-    const alive = new Set([300, -300, 301])
-    const os = fakeOs('darwin', alive, '300 1 300\n301 300 300\n')
+    const alive = new Set([4200007, -4200007, 4200009])
+    const os = fakeOs('darwin', alive, '4200007 1 4200007\n4200009 4200007 4200007\n')
     const started = Date.now()
-    await killProcessTree(300, os.deps)
+    await killProcessTree(4200007, os.deps)
     expect(Date.now() - started).toBeLessThan(110)
     expect(os.calls.some(([, signal]) => signal === 'SIGKILL')).toBe(false)
   })
 
   test('POSIX: a failing ps still ends the root, but never signals a group it could not verify', async () => {
-    const alive = new Set([400, -400])
+    const alive = new Set([4200011, -4200011])
     const os = fakeOs('linux', alive, '')
-    await killProcessTree(400, os.deps)
-    expect(alive.has(400)).toBe(false)
+    await killProcessTree(4200011, os.deps)
+    expect(alive.has(4200011)).toBe(false)
     expect(os.calls.some(([pid]) => pid < 0)).toBe(false)
+  })
+
+  test.runIf(process.platform === 'win32').each([{ graceMs: 120 }, { graceMs: 150, batchWindowsQuit: true }])('Windows quit uses the daemon before the OS fallback with %j', async options => {
+    const previous = getActivePtyDaemonClient()
+    const client = new DaemonPtyClient({ endpoint: String.raw`\\.\pipe\oxe-quit-test`, platform: 'win32', token: '' })
+    vi.spyOn(client, 'connected', 'get').mockReturnValue(true)
+    const terminate = vi.spyOn(client, 'killProcessTree').mockResolvedValue({ terminated: true })
+    try {
+      setActivePtyDaemonClient(client)
+      await killProcessTree(4200013, options)
+      expect(terminate).toHaveBeenCalledExactlyOnceWith(4200013)
+      const os = fakeOs('win32', new Set())
+      await killProcessTree(4200013, os.deps)
+      expect(terminate).toHaveBeenCalledOnce()
+      expect(os.runs).toHaveLength(1)
+    } finally {
+      setActivePtyDaemonClient(previous)
+    }
   })
 
   test('Windows: the parent of this process and pid 4 (System) are refused before taskkill', async () => {
     const os = fakeOs('win32', new Set())
-    os.deps.self = { pid: 900, ppid: 800 }
-    await killProcessTree(800, os.deps)
+    os.deps.self = { pid: 4200023, ppid: 4200021 }
+    await killProcessTree(4200021, os.deps)
     await killProcessTree(4, os.deps)
     await killProcessTree(process.ppid, os.deps)
     expect(os.runs).toEqual([])
-    await killProcessTree(1234, os.deps)
+    await killProcessTree(4200027, os.deps)
     expect(os.runs).toHaveLength(1)
   })
 
   test('Windows: one taskkill /T /F on the root, by its absolute System32 path', async () => {
     const os = fakeOs('win32', new Set())
-    await killProcessTree(500, os.deps)
+    await killProcessTree(4200013, os.deps)
     const taskkill = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
-    expect(os.runs).toEqual([[taskkill, ['/pid', '500', '/T', '/F']]])
+    expect(os.runs).toEqual([[taskkill, ['/pid', '4200013', '/T', '/F']]])
     expect(os.calls).toEqual([])
   })
 
+  test('a helper still running when the app exits is ended, so it cannot hold the stdio of the app after the exit', async () => {
+    // A real child, as taskkill is on quit: it would run 20 s; ending the helpers releases it at once.
+    const running = runHelper(NODE_EXECUTABLE, ['-e', 'setTimeout(() => undefined, 20000)'], 30_000)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    const started = Date.now()
+    expect(endRunningHelpers()).toBe(1)
+    await expect(running).resolves.toBe('')
+    expect(Date.now() - started).toBeLessThan(5_000)
+    // Nothing is left to end, and a helper that finished by itself is no longer tracked.
+    expect(endRunningHelpers()).toBe(0)
+    await expect(runHelper(NODE_EXECUTABLE, ['-e', 'process.stdout.write("done")'], 30_000)).resolves.toBe('done')
+    expect(endRunningHelpers()).toBe(0)
+  }, 15_000)
+
   test('idempotent: concurrent calls share one kill; invalid pids and our own pid are ignored', async () => {
     const os = fakeOs('win32', new Set())
-    await Promise.all([killProcessTree(600, os.deps), killProcessTree(600, os.deps)])
+    await Promise.all([killProcessTree(4200015, os.deps), killProcessTree(4200015, os.deps)])
     expect(os.runs).toHaveLength(1)
     await killProcessTree(undefined, os.deps)
     await killProcessTree(0, os.deps)
@@ -105,8 +171,8 @@ describe('process tree cleanup (BE-M-08)', () => {
       run: async () => { throw new Error('no ps') },
       kill: () => { throw new Error('boom') }
     }
-    await expect(killProcessTree(700, deps)).resolves.toBeUndefined()
-    await expect(terminatePty({ pid: 701, kill: () => { throw new Error('gone') } }, deps)).resolves.toBeUndefined()
+    await expect(killProcessTree(4200017, deps)).resolves.toBeUndefined()
+    await expect(terminatePty({ pid: 4200019, kill: () => { throw new Error('gone') } }, deps)).resolves.toBeUndefined()
     await expect(terminatePty(null, deps)).resolves.toBeUndefined()
   })
 
@@ -117,7 +183,7 @@ describe('process tree cleanup (BE-M-08)', () => {
       run: async (file) => { order.push(file); return '' },
       kill: () => {}
     }
-    const pty = { pid: 800, kill: vi.fn(() => { order.push('pty.kill') }) }
+    const pty = { pid: 4200021, kill: vi.fn(() => { order.push('pty.kill') }) }
     const done = terminatePty(pty, deps)
     expect(pty.kill).not.toHaveBeenCalled()
     await done
@@ -125,12 +191,12 @@ describe('process tree cleanup (BE-M-08)', () => {
   })
 
   test('POSIX PTY: the tree (its ps snapshot included) goes before the PTY is released', async () => {
-    const alive = new Set([900, -900, 901])
+    const alive = new Set([4200023, -4200023, 4200025])
     const order: string[] = []
-    const os = fakeOs('linux', alive, '900 1 900\n901 900 900\n')
+    const os = fakeOs('linux', alive, '4200023 1 4200023\n4200025 4200023 4200023\n')
     const run = os.deps.run!
     os.deps.run = async (file, args, timeout) => { order.push('ps'); return run(file, args, timeout) }
-    const pty = { pid: 900, kill: vi.fn(() => { order.push('pty.kill') }) }
+    const pty = { pid: 4200023, kill: vi.fn(() => { order.push('pty.kill') }) }
     const done = terminatePty(pty, os.deps)
     expect(pty.kill).not.toHaveBeenCalled()
     await done

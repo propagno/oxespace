@@ -35,6 +35,74 @@ beforeEach(() => { localStorage.clear(); resetSectionsForTests() })
 afterEach(() => { cleanup() })
 
 describe('sections in the conversation list', () => {
+  it('keeps a manual order after reopening and moves children with their parent', async () => {
+    fixture()
+    localStorage.clear()
+    const user = userEvent.setup()
+    const titles = () => titlesIn(document.querySelector('.thread-project-rows')!)
+    const view = render(<ThreadSidebar onCreate={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Actions for Bravo' }))
+    expect(screen.getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true')
+    await user.click(screen.getByRole('menuitem', { name: 'Move up' }))
+    expect(titles()).toEqual(['Bravo', 'Alpha', 'Nested'])
+    await waitFor(() => expect(document.activeElement?.closest('[data-thread-row]')).toHaveAttribute('data-thread-row', 'b'))
+    expect(screen.getByTestId('thread-sections-announcer')).toHaveTextContent('Bravo, position 1 of 2 in this list')
+    view.unmount()
+    render(<ThreadSidebar onCreate={vi.fn()} />)
+    expect(titles()).toEqual(['Bravo', 'Alpha', 'Nested'])
+    await user.click(screen.getByRole('button', { name: 'Actions for Bravo' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Move down' }))
+    expect(titles()).toEqual(['Alpha', 'Nested', 'Bravo'])
+  })
+
+  it('reorders only parent rows by keyboard, preserving focus and respecting both ends', async () => {
+    fixture()
+    localStorage.clear()
+    const user = userEvent.setup()
+    render(<ThreadSidebar onCreate={vi.fn()} />)
+    const row = (id: string) => document.querySelector<HTMLElement>(`[data-thread-row="${id}"] [data-list-item]`)!
+    expect(row('child')).not.toHaveAttribute('aria-keyshortcuts')
+    const bravo = row('b')
+    expect(bravo).toHaveAttribute('aria-keyshortcuts', 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown')
+    bravo.focus()
+    await user.keyboard('{Alt>}{Shift>}{ArrowUp}{ArrowUp}{/Shift}{/Alt}')
+    expect(titlesIn(document.querySelector('.thread-project-rows')!)).toEqual(['Bravo', 'Alpha', 'Nested'])
+    expect(bravo).toHaveFocus()
+    await user.keyboard('{Alt>}{Shift>}{ArrowDown}{ArrowDown}{/Shift}{/Alt}')
+    expect(titlesIn(document.querySelector('.thread-project-rows')!)).toEqual(['Alpha', 'Nested', 'Bravo'])
+    expect(bravo).toHaveFocus()
+    expect(screen.getByTestId('thread-sections-announcer')).toHaveTextContent('Bravo, position 2 of 2 in this list')
+    expect(window.oxe.thread.saveSections).not.toHaveBeenCalled()
+  })
+
+  it('warns if a local order cannot be saved, without losing the in-memory order', () => {
+    fixture()
+    localStorage.clear()
+    render(<ThreadSidebar onCreate={vi.fn()} />)
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
+    try {
+      fireEvent.keyDown(document.querySelector('[data-thread-row="b"] [data-list-item]')!, { altKey: true, shiftKey: true, key: 'ArrowUp' })
+      expect(screen.getByText(/save the conversation order/)).toBeInTheDocument()
+      expect(titlesIn(document.querySelector('.thread-project-rows')!)).toEqual(['Bravo', 'Alpha', 'Nested'])
+    } finally { write.mockRestore() }
+  })
+
+  it('drops a row above a sibling without changing its section', async () => {
+    fixture()
+    localStorage.clear()
+    render(<ThreadSidebar onCreate={vi.fn()} />)
+    const dataTransfer = { types: [THREAD_DRAG_TYPE], setData: vi.fn(), getData: () => 'b', effectAllowed: '', dropEffect: '' }
+    const alpha = screen.getByText('Alpha').closest('.thread-navigation-row')!
+    fireEvent.dragStart(screen.getByText('Bravo').closest('.thread-navigation-row')!, { dataTransfer })
+    const over = createEvent.dragOver(alpha, { dataTransfer })
+    Object.defineProperty(over, 'clientY', { value: -1 })
+    fireEvent(alpha, over)
+    expect(alpha).toHaveAttribute('data-insert', 'before')
+    fireEvent.drop(alpha, { dataTransfer })
+    expect(titlesIn(document.querySelector('.thread-project-rows')!)).toEqual(['Bravo', 'Alpha', 'Nested'])
+    expect(window.oxe.thread.saveSections).not.toHaveBeenCalled()
+  })
+
   it('shows a section with its conversations and count; a nested conversation follows its parent', async () => {
     fixture()
     render(<ThreadSidebar onCreate={vi.fn()} />)

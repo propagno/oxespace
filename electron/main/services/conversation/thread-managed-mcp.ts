@@ -25,6 +25,14 @@ export interface ManagedMcpServer {
 }
 
 export interface ManagedMcp {
+  /** Opted-in static tools-only servers at this exact writable project. */
+  lazyServers?: string[]
+  /** Subset explicitly declared stateless and safe to reconnect after idle. */
+  statelessServers?: string[]
+  /** Explicit profile for writable OxeChat Claude launches only. */
+  claudeManagedOnly?: true
+  /** Codex requires a valid transport even when the server is disabled. */
+  disabledCodex?: Pick<ManagedMcpServer, 'key' | 'transport'>[]
   servers: ManagedMcpServer[]
   /** Values for the process variables referenced by `servers`. */
   env: Record<string, string>
@@ -124,6 +132,15 @@ export function claudeMcpEntries(managed: ManagedMcp): Record<string, unknown> {
 /** Codex `-c` overrides. Values are TOML; JSON strings and arrays are valid TOML. */
 export function codexMcpArguments(managed: ManagedMcp): string[] {
   const out: string[] = []
+  for (const server of managed.disabledCodex ?? []) {
+    // Omit arguments, header mappings and secrets. Preserve a transport declaration
+    // for Codex versions that reject an enabled=false override on an unknown key.
+    const field = server.transport === 'stdio' ? 'command' : 'url'
+    const base = 'mcp_servers.' + server.key
+    // A disabled URL or executable can itself contain private configuration.
+    const inert = field === 'url' ? 'https://disabled.invalid' : 'oxespace-disabled-mcp'
+    out.push('-c', base + '.' + field + '=' + JSON.stringify(inert), '-c', base + '.enabled=false')
+  }
   for (const server of managed.servers) {
     const base = `mcp_servers.${server.key}`
     if (server.transport === 'stdio') {

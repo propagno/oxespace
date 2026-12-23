@@ -1,6 +1,5 @@
 import type { ConversationThread, ThreadEvent } from '../../../../shared/types/thread'
 import { threadAgentName } from '../../../../shared/threadProviders'
-import { PaneScreen } from '../agent-state/screen'
 import { maskLogLine } from '../oxequery/agent-output'
 import { stripAnsi } from '../../utils/strip-ansi'
 
@@ -176,6 +175,8 @@ export async function readTerminalScreenSnapshot(
     raw = live
   } else if (peeked?.data) {
     if (altScreen) {
+      // OXE-505: @xterm/headless loads on first use, not with the main entry at boot.
+      const { PaneScreen } = await import('../agent-state/screen')
       const screen = new PaneScreen(120, 40)
       try {
         await screen.write(peeked.data)

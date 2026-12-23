@@ -49,7 +49,7 @@ test('OXE-331: a workspace made from Step 1 keeps the first run open at Step 2; 
     await expect(page.locator('[data-testid="workspace-grid"], [data-testid="workspace-split-grid"]')).toHaveCount(0)
 
     // Leaving by the footer's OxeCode ends the first run and shows the workspace that was made.
-    await guide.getByRole('button', { name: /^OxeCode\b/ }).click()
+    await guide.getByRole('button', { name: /^Code\b/ }).click()
     await expect(guide).toBeHidden()
     await expect(page.locator('[data-testid="workspace-grid"], [data-testid="workspace-split-grid"]').first()).toBeVisible({ timeout: 15_000 })
   } finally {

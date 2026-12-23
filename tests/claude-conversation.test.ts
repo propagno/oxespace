@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ClaudeConversationAdapter } from '../electron/main/services/conversation/claude-conversation'
-import type { ThreadEvent } from '../shared/types/thread'
+import type { ThreadConfiguration, ThreadEvent } from '../shared/types/thread'
 
 function fixture() {
   const turns: { args: string[]; data: (chunk: Uint8Array) => void; close: () => void; input: string; writes: unknown[]; ended: boolean }[] = []
@@ -16,6 +16,66 @@ function fixture() {
 }
 
 describe('Claude print conversation', () => {
+  it('keeps one handshake per conversation when the same settings are reapplied', async () => {
+    const settings = { model: 'sonnet', access: 'workspace-write', mode: 'default', hooksEnabled: false } as const
+    const a = fixture(), b = fixture()
+    for (const [index, f] of [a, b].entries()) {
+      const nativeSessionId = `session-${index}`
+      await f.adapter.start({ ...settings, rootPath: '/project', nativeSessionId }, event => f.events.push(event))
+      await f.adapter.send('First')
+      await expect(f.adapter.configure(settings)).rejects.toThrow('active turn')
+      const result = { type: 'result', subtype: 'success', session_id: nativeSessionId, uuid: 'done' }
+      f.emit(0, result)
+      f.emit(0, result)
+      await f.adapter.configure({ ...settings, customAgentId: undefined })
+      expect(f.events.at(-1)).toMatchObject({ type: 'configuration', confirmed: true })
+      await f.adapter.send(`Follow-up ${index}`)
+      expect(f.turns).toHaveLength(1)
+      expect(f.turns[0].writes).toMatchObject([
+        { request_id: 'initialize' },
+        { type: 'user', session_id: nativeSessionId },
+        { type: 'user', session_id: nativeSessionId }
+      ])
+    }
+    await a.adapter.dispose()
+    expect(b.turns[0].input).toBe('Follow-up 1')
+    b.emit(0, { type: 'result', subtype: 'success', uuid: 'second' })
+    expect(b.events.filter(event => event.type === 'completed')).toHaveLength(2)
+    await b.adapter.dispose()
+  })
+
+  it.each(['failed', 'interrupted'])('restarts on reconfiguration after a %s turn', async status => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'saved', model: 'sonnet' }, event => f.events.push(event))
+    await f.adapter.send('First')
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'first' })
+    await f.adapter.send('Second')
+    const pending = status === 'interrupted' ? f.adapter.interrupt() : undefined
+    f.emit(0, { type: 'result', subtype: 'error_during_execution', is_error: true, uuid: 'second' })
+    await pending
+    expect(f.events.filter(event => event.type === 'completed').at(-1)).toMatchObject({ status })
+    await f.adapter.configure({ model: 'sonnet' })
+    await f.adapter.send('Retry')
+    expect(f.turns).toHaveLength(2)
+    await f.adapter.dispose()
+  })
+
+  it.each([
+    { accountId: 'other' }, { access: 'read-only' }, { mode: 'plan' }, { hooksEnabled: true },
+    { approvalPolicy: 'untrusted' }, { networkAccess: true }, { disabledMcpTools: ['server/*'] },
+    { model: 'opus' }, { reasoningEffort: 'high' }, { customAgentId: 'review' }
+  ] satisfies ThreadConfiguration[])('restarts Claude when changing %o', async change => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'saved', access: 'workspace-write', accountId: 'first' }, event => f.events.push(event))
+    await f.adapter.send('First')
+    f.emit(0, { type: 'result', subtype: 'success' })
+    await f.adapter.configure(change)
+    await f.adapter.send('Next')
+    expect(f.turns).toHaveLength(2)
+    expect(f.turns[1].input).toBe('Next')
+    await f.adapter.dispose()
+  })
+
   it('settles a task from patch.status even without a completion notification', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
@@ -61,7 +121,7 @@ describe('Claude print conversation', () => {
     f.emit(0, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'big', content: 'x'.repeat(2 * 1024 * 1024) }] } })
     f.emit(0, { type: 'result', subtype: 'success' })
     expect(f.events.some(event => event.type === 'tool' && event.id === 'big' && event.state === 'completed')).toBe(true)
-    expect(f.events.some(event => event.type === 'turn' && (event as { state?: string }).state === 'failed')).toBe(false)
+    expect(f.events.filter(event => event.type === 'completed')).toMatchObject([{ status: 'completed' }])
     await f.adapter.dispose()
   })
 
@@ -72,7 +132,9 @@ describe('Claude print conversation', () => {
     for (const task_id of ['A', 'B']) f.emit(0, { type: 'system', subtype: 'task_started', task_id, description: `Inspect ${task_id}` })
     f.emit(0, { type: 'result', subtype: 'success' })
     f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'A', status: 'completed', summary: 'A findings' })
+    expect(f.adapter.hasPendingBackground()).toBe(true)
     f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'B', status: 'failed', summary: 'B unavailable' })
+    expect(f.adapter.hasPendingBackground()).toBe(false)
     const before = f.events.length
     f.emit(0, { type: 'system', subtype: 'task_progress', task_id: 'A' })
     expect(f.events).toHaveLength(before)
@@ -86,7 +148,116 @@ describe('Claude print conversation', () => {
     expect(f.turns[0].writes.filter((value) => (value as { type?: string }).type === 'user')).toHaveLength(1)
     await f.adapter.dispose()
   })
-  it('keeps a partial protocol line across user turns and marks running tasks unknown when disconnected', async () => {
+  // OXE-585: the stream of the 1.6.3 candidate run. Two parallel Agent-tool subagents; one reports its end, the other
+  // never does (its Bash prompt was open when the parent turn ended), and then the CLI process goes away.
+  const latestTasks = (events: ThreadEvent[]) => [...new Map(events.flatMap(event => event.type === 'subagent' ? [[event.id, event] as const] : [])).values()]
+  it('ends every background task without a terminal state when the agent process exits', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('List the files and count the lines of notes.txt, in parallel')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'list', tool_use_id: 'toolu_list', description: 'List repository files', task_type: 'local_agent', uuid: 'u1' })
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', task_type: 'local_agent', uuid: 'u2' })
+    f.emit(0, { type: 'system', subtype: 'task_progress', task_id: 'count', tool_use_id: 'toolu_count', description: 'Running Count lines and check trailing newline', last_tool_name: 'Bash', uuid: 'u3' })
+    f.emit(0, { type: 'result', subtype: 'success', result: 'Both agents are running; I will follow up when they finish.', uuid: 'u4' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'list', tool_use_id: 'toolu_list', status: 'completed', summary: 'List repository files', output_file: '', uuid: 'u5' })
+    expect(latestTasks(f.events).filter(task => task.state === 'running').map(task => task.receiverThreadIds[0])).toEqual(['count'])
+    f.turns[0].close()
+    const tasks = latestTasks(f.events)
+    expect(tasks.find(task => task.receiverThreadIds[0] === 'list')).toMatchObject({ state: 'completed' })
+    expect(tasks.find(task => task.receiverThreadIds[0] === 'count')).toMatchObject({ state: 'interrupted', completedAt: expect.any(Number), agents: [{ threadId: 'count', status: 'interrupted' }] })
+    expect(tasks.some(task => task.state === 'running' || task.state === 'unknown')).toBe(false)
+    expect(f.events.at(-1)).toMatchObject({ type: 'connection-closed' })
+    await f.adapter.dispose()
+  })
+
+  it('drops child subagent user tool_result frames and preserves original task title across task_progress updates', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Explore in parallel')
+    f.emit(0, { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { description: 'OXESpace phone-desktop connectivity', prompt: 'Check mobile' } }] } })
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'task-1', tool_use_id: 'toolu_agent', description: 'OXESpace phone-desktop connectivity', task_type: 'local_agent', uuid: 'u1' })
+    f.emit(0, { type: 'assistant', parent_tool_use_id: 'toolu_agent', message: { id: 'child-a1', content: [{ type: 'tool_use', id: 'child_tool_1', name: 'Grep', input: { pattern: 'foo' } }] } })
+    f.emit(0, { type: 'user', parent_tool_use_id: 'toolu_agent', message: { content: [{ type: 'tool_result', tool_use_id: 'child_tool_1', content: 'matches' }] } })
+    f.emit(0, { type: 'system', subtype: 'task_progress', task_id: 'task-1', tool_use_id: 'toolu_agent', description: 'Running Check Android backoff use', uuid: 'u2' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'task-1', tool_use_id: 'toolu_agent', status: 'completed', summary: 'Done mapping mobile', uuid: 'u3' })
+    expect(f.events.filter(event => event.type === 'tool' && event.id === 'child_tool_1')).toHaveLength(0)
+    expect(f.events.filter(event => event.type === 'tool' && event.name === 'Tool result')).toHaveLength(0)
+    const finalTask = latestTasks(f.events).find(task => task.receiverThreadIds[0] === 'task-1')
+    expect(finalTask).toMatchObject({ state: 'completed', prompt: 'OXESpace phone-desktop connectivity' })
+    await f.adapter.dispose()
+  })
+
+  it('ends a running background task when the turn is stopped by ending the process', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', description: 'Count lines of notes.txt', uuid: 'k1' })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'k2' })
+    // With the turn over, stopping ends the process, and its background task with it.
+    await f.adapter.interrupt()
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'interrupted', completedAt: expect.any(Number) })])
+    await f.adapter.dispose()
+  })
+
+  it("keeps a background agent's prompt open after the turn, answers it later and lets the task complete", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', uuid: 'p1' })
+    f.emit(0, { type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'wc -l notes.txt', description: 'Count lines and check trailing newline' }, tool_use_id: 'toolu_bash', agent_id: 'count' } })
+    f.emit(0, { type: 'control_request', request_id: 'main-edit', request: { subtype: 'can_use_tool', tool_name: 'Edit', input: { file_path: '/project/a.ts' }, tool_use_id: 'toolu_edit' } })
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request', id: 'child-bash', request: expect.objectContaining({ taskId: 'count', state: 'pending' }) }))
+    expect(f.events.find(event => event.type === 'request' && event.id === 'main-edit')).not.toHaveProperty('request.taskId')
+    const writes = f.turns[0].writes.length
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'p2' })
+    // Nothing is answered for the person: the turn's own prompt ends with the turn, the agent's prompt stays open.
+    expect(f.turns[0].writes).toHaveLength(writes)
+    await expect(f.adapter.respondRequest('main-edit', { decision: 'accept' })).rejects.toThrow('no longer pending')
+    await f.adapter.respondRequest('child-bash', { decision: 'accept' })
+    expect(f.turns[0].writes.at(-1)).toMatchObject({ type: 'control_response', response: { subtype: 'success', request_id: 'child-bash', response: { behavior: 'allow', updatedInput: { command: 'wc -l notes.txt' } } } })
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request-resolved', id: 'child-bash', resolution: 'approved' }))
+    // Allowed, the agent goes on and reports its own end with its result.
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'count', status: 'completed', summary: 'Count lines of notes.txt', result: { content: [{ type: 'text', text: 'notes.txt has 12 lines and ends with a newline.' }] }, uuid: 'p3' })
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'completed', agents: [{ threadId: 'count', status: 'completed', message: 'notes.txt has 12 lines and ends with a newline.' }] })])
+    await f.adapter.dispose()
+  })
+
+  it("closes a background agent's open prompt as lost when the agent process ends", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', description: 'Count lines of notes.txt', uuid: 'l1' })
+    f.emit(0, { type: 'control_request', request_id: 'child-bash', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'wc -l notes.txt' }, agent_id: 'count' } })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'l2' })
+    expect(f.events.some(event => event.type === 'request-resolved' && event.id === 'child-bash')).toBe(false)
+    f.turns[0].close()
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'request-resolved', id: 'child-bash', state: 'cancelled', resolution: 'connection-lost' }))
+    expect(latestTasks(f.events)).toEqual([expect.objectContaining({ state: 'interrupted', completedAt: expect.any(Number) })])
+    await expect(f.adapter.respondRequest('child-bash', { decision: 'accept' })).rejects.toThrow('no longer pending')
+    await f.adapter.dispose()
+  })
+
+  it("maps a task_notification completion to completed with the task's result", async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
+    await f.adapter.send('Delegate')
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'count', tool_use_id: 'toolu_count', description: 'Count lines of notes.txt', task_type: 'local_agent', uuid: 'c1' })
+    f.emit(0, { type: 'result', subtype: 'success', uuid: 'c2' })
+    // Claude Code 2.1.332 reports the end twice, the status patch first and then the notification with the result.
+    f.emit(0, { type: 'system', subtype: 'task_updated', task_id: 'count', patch: { status: 'completed', end_time: 1 }, uuid: 'c3' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'count', run_id: 'r1', tool_use_id: 'toolu_count', status: 'completed', output_file: '', summary: 'Count lines of notes.txt',
+      usage: { total_tokens: 10, tool_uses: 1, duration_ms: 900 }, result: { content: [{ type: 'text', text: 'notes.txt has 12 lines and ends with a newline.' }] }, uuid: 'c4' })
+    const [task] = latestTasks(f.events)
+    expect(task).toMatchObject({ state: 'completed', completedAt: expect.any(Number), agents: [{ threadId: 'count', status: 'completed', message: 'notes.txt has 12 lines and ends with a newline.' }] })
+    // Without a result the summary is shown.
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'list', description: 'List repository files', uuid: 'c5' })
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'list', status: 'completed', summary: 'Found 4 files.', uuid: 'c6' })
+    expect(latestTasks(f.events).find(event => event.receiverThreadIds[0] === 'list')).toMatchObject({ state: 'completed', agents: [{ status: 'completed', message: 'Found 4 files.' }] })
+    expect(latestTasks(f.events).some(event => event.state === 'unknown' || event.state === 'running')).toBe(false)
+    await f.adapter.dispose()
+  })
+
+  it('keeps a partial protocol line across user turns and ends running tasks when disconnected', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native' }, event => f.events.push(event))
     await f.adapter.send('Start')
@@ -96,7 +267,7 @@ describe('Claude print conversation', () => {
     f.turns[0].data(Buffer.from('started","task_id":"A"}\n'))
     expect(f.events).toContainEqual(expect.objectContaining({ type: 'subagent', state: 'running' }))
     f.turns[0].close()
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'subagent', state: 'unknown' }))
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'subagent', state: 'interrupted', completedAt: expect.any(Number) }))
     await f.adapter.dispose()
   })
   it('streams thinking from partial messages into one reasoning block, closed when the block stops', async () => {
@@ -183,7 +354,7 @@ describe('Claude print conversation', () => {
     expect(f.turns[0].input).toBe('')
     expect(f.turns[0].args).toContain('--no-session-persistence')
     expect(f.turns[0].args).not.toContain('--resume')
-    expect(f.events).toContainEqual(expect.objectContaining({ type: 'model-picker', models: [{ id: 'sonnet', label: 'Sonnet', description: 'Native model', efforts: [], isDefault: false }] }))
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'model-picker', models: [{ id: 'sonnet', label: 'Sonnet', description: 'Native model', efforts: ['low', 'medium', 'high', 'max'], isDefault: false }] }))
     expect(JSON.stringify(f.events)).not.toContain('secret')
     await f.adapter.send('Continue')
     expect(f.turns[1].args).toEqual(expect.arrayContaining(['--resume', 'saved-session']))
@@ -249,7 +420,7 @@ describe('Claude print conversation', () => {
     expect(outcome).toMatchObject({ type: 'completed', status: 'failed' })
     expect(JSON.stringify(f.events)).not.toContain('private-secret')
     expect(outcome).toMatchObject({ failure: { detail: 'Request failed: api_key=[redacted]' } })
-    await expect(f.adapter.approve()).rejects.toThrow('no longer pending')
+    await expect(f.adapter.approve('no-longer-pending', 'decline')).rejects.toThrow('no longer pending')
     await f.adapter.dispose()
   })
   it('returns a full-access conversation to bypass when its plan is approved, and only then', async () => {
@@ -430,6 +601,138 @@ describe('Claude steering', () => {
     f.emit(0, { type: 'result', subtype: 'success', result: 'Checks and lint pass', session_id: 'native-steer' })
     await expect(f.adapter.steer('after the end')).rejects.toThrow(/no active turn/)
     expect(f.adapter.capabilities.steering).toBe(true)
+    await f.adapter.dispose()
+  })
+
+  it('emits subagent events immediately for Agent/Task and background Bash tool_use, updating on tool_result or handing off to system/task_*', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native-bg', access: 'workspace-write' }, event => f.events.push(event))
+    await f.adapter.send('Run subagents')
+
+    // Case 1: Agent tool_use completed via tool_result without system/task_* events
+    f.emit(0, {
+      type: 'assistant',
+      message: {
+        id: 'm1',
+        content: [
+          { type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { description: 'Audit routes', prompt: 'Check routes' } },
+          { type: 'tool_use', id: 'toolu_bg_bash', name: 'Bash', input: { command: 'npm run watch', run_in_background: true } }
+        ]
+      }
+    })
+
+    expect(f.adapter.hasPendingBackground()).toBe(true)
+    const started = f.events.filter((e): e is Extract<ThreadEvent, { type: 'subagent' }> => e.type === 'subagent')
+    expect(started).toHaveLength(2)
+    expect(started[0]).toMatchObject({ action: 'Background agent', state: 'running', prompt: 'Audit routes' })
+    expect(started[1]).toMatchObject({ action: 'Background command', state: 'running', prompt: 'npm run watch' })
+
+    // Case 2: system/task_started adopts toolu_bg_bash using the SAME event id (no duplicate row)
+    f.emit(0, { type: 'system', subtype: 'task_started', task_id: 'bg-bash-1', tool_use_id: 'toolu_bg_bash', task_type: 'local_bash', description: 'npm run watch' })
+
+    // tool_result arrives for both: toolu_agent finishes, while toolu_bg_bash stays owned by system/task_*
+    f.emit(0, {
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 'toolu_agent', content: 'All 4 routes OK' },
+          { type: 'tool_result', tool_use_id: 'toolu_bg_bash', content: 'Started in background' }
+        ]
+      }
+    })
+
+    const latestById = new Map(f.events.flatMap(e => e.type === 'subagent' ? [[e.id, e] as const] : []))
+    expect(latestById.size).toBe(2)
+    expect(latestById.get(started[0].id)).toMatchObject({
+      state: 'completed',
+      agents: [{ threadId: 'toolu_agent', status: 'completed', message: 'All 4 routes OK' }]
+    })
+    expect(latestById.get(started[1].id)).toMatchObject({
+      state: 'running',
+      receiverThreadIds: ['bg-bash-1']
+    })
+
+    expect(f.adapter.hasPendingBackground()).toBe(true)
+    // Later system/task_notification finishes bg-bash-1 on the same id
+    f.emit(0, { type: 'system', subtype: 'task_notification', task_id: 'bg-bash-1', status: 'completed', summary: 'Watcher done' })
+    expect(f.adapter.hasPendingBackground()).toBe(false)
+    const finalById = new Map(f.events.flatMap(e => e.type === 'subagent' ? [[e.id, e] as const] : []))
+    expect(finalById.size).toBe(2)
+    expect(finalById.get(started[1].id)).toMatchObject({
+      state: 'completed',
+      agents: [{ threadId: 'bg-bash-1', status: 'completed', message: 'Watcher done' }]
+    })
+
+    await f.adapter.dispose()
+  })
+
+  it('recycles a reused Claude CLI process once when stale in-memory OAuth fails, resuming cleanly on fresh credentials', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native-oauth-1', access: 'workspace-write' }, event => f.events.push(event))
+
+    // Turn 1 succeeds on process 0
+    await f.adapter.send('First prompt')
+    f.emit(0, { type: 'assistant', message: { id: 'm-ok-1', content: [{ type: 'text', text: 'First answer' }] } })
+    f.emit(0, { type: 'result', subtype: 'success', is_error: false, session_id: 'native-oauth-1' })
+    expect(f.turns).toHaveLength(1)
+
+    // Turn 2 reuses process 0, which fails because another process rotated the OAuth refresh token on disk
+    await f.adapter.send('Second prompt after token rotation')
+    f.emit(0, {
+      type: 'assistant',
+      error: 'authentication_failed',
+      message: { id: 'm-auth-err', content: [{ type: 'text', text: 'Failed to authenticate: OAuth session expired and could not be refreshed' }] }
+    })
+    f.emit(0, {
+      type: 'result',
+      subtype: 'error',
+      is_error: true,
+      result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+      session_id: 'native-oauth-1'
+    })
+
+    // Adapter should transparently close process 0, spawn process 1 with --resume, and resend the prompt without failing
+    await new Promise(resolve => setTimeout(resolve, 25))
+    expect(f.turns).toHaveLength(2)
+    expect(f.turns[1].args).toContain('--resume')
+    expect(f.turns[1].args).toContain('native-oauth-1')
+    expect(f.events.filter(e => e.type === 'completed' && e.status === 'failed')).toHaveLength(0)
+
+    // Fresh process 1 reads updated credentials and answers cleanly
+    f.emit(1, { type: 'assistant', message: { id: 'm-ok-2', content: [{ type: 'text', text: 'Recovered seamlessly' }] } })
+    f.emit(1, { type: 'result', subtype: 'success', is_error: false, session_id: 'native-oauth-1' })
+
+    const completed = f.events.filter((e): e is Extract<ThreadEvent, { type: 'completed' }> => e.type === 'completed')
+    expect(completed).toHaveLength(2)
+    expect(completed.every(e => e.status === 'completed')).toBe(true)
+    expect(f.events.some(e => e.type === 'message' && e.text === 'Recovered seamlessly')).toBe(true)
+    await f.adapter.dispose()
+  })
+
+  it('closes the stale Claude CLI process after a definitive authentication failure so Try again spawns a fresh process', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'native-oauth-2', access: 'workspace-write' }, event => f.events.push(event))
+
+    // Fresh process 0 fails authentication (account truly signed out)
+    await f.adapter.send('Prompt while signed out')
+    f.emit(0, {
+      type: 'result',
+      subtype: 'error',
+      is_error: true,
+      result: 'Failed to authenticate: OAuth session expired and could not be refreshed',
+      session_id: 'native-oauth-2'
+    })
+
+    const failed = f.events.find((e): e is Extract<ThreadEvent, { type: 'completed' }> => e.type === 'completed' && e.status === 'failed')
+    expect(failed?.errorCode).toBe('authentication')
+    expect(f.turns).toHaveLength(1)
+
+    // After user reconnects and clicks Try again, adapter MUST launch a fresh process (process 1), not reuse dead process 0
+    await f.adapter.send('Prompt after reconnect')
+    expect(f.turns).toHaveLength(2)
+    f.emit(1, { type: 'assistant', message: { id: 'm-reconnected', content: [{ type: 'text', text: 'Back online' }] } })
+    f.emit(1, { type: 'result', subtype: 'success', is_error: false, session_id: 'native-oauth-2' })
+    expect(f.events.some(e => e.type === 'message' && e.text === 'Back online')).toBe(true)
     await f.adapter.dispose()
   })
 })

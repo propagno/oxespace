@@ -1,16 +1,16 @@
-import { useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
+import { useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ErrorState, Notice } from '../../ui/Display'
 import { formatMs } from './catalog'
 import { EXAMPLE } from './examples'
-import { CheckCircle2, ChevronDown, ChevronRight, Database, FileKey, Leaf, Link2, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Database, FileKey, HardDrive, Leaf, Link2, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { CONNECTION_COLORS, type AgentAccess, type ConnectionColor, type ConnectionEnvironment, DatabaseEngine, OxeQueryConnection, OxeQueryConnectionInput, PickKind, SshAuth, SslMode } from '../../../shared/types/oxequery'
 import { errorMessage, oq } from './client'
 import { buildConnectionUrl, parseConnectionUrl } from './connection-url'
 import { useShallow } from 'zustand/react/shallow'
 import { useOxeQueryStore, type ConnectionDraft } from './oxequery.store'
 import { Button } from '../../ui/Button'
-import { Dialog } from '../../ui'
+import { Dialog, InfoHint } from '../../ui'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { toast } from '../../ui/Toast'
 import { i18n } from '../../i18n'
@@ -19,6 +19,8 @@ const ACCESS_ORDER: AgentAccess[] = ['off', 'read', 'write']
 import { FieldError, Select, SegmentedControl, SwatchPicker, Switch } from '../../ui/Field'
 import { splitHostInput } from '../../../shared/oxequeryHost'
 import { ContainerPicker, type ContainerOption } from './ContainerPicker'
+import { useWorkspaceSqliteFiles } from './useWorkspaceSqliteFiles'
+import { Badge } from '../../ui/Display'
 
 /** Markup the translated sentences may use. */
 const STRONG_AND_CODE = {
@@ -26,9 +28,13 @@ const STRONG_AND_CODE = {
   code: <code />
 }
 
-const DEFAULT_PORT: Record<DatabaseEngine, number> = { postgres: 5432, mongodb: 27017 }
+const DEFAULT_PORT: Record<DatabaseEngine, number> = { postgres: 5432, mongodb: 27017, sqlite: 0 }
 /** Product names stay as they are; what each engine is for comes from the catalog. */
-const ENGINES: { id: DatabaseEngine; name: string; Icon: typeof Database }[] = [{ id: 'postgres', name: 'PostgreSQL', Icon: Database }, { id: 'mongodb', name: 'MongoDB', Icon: Leaf }]
+const ENGINES: { id: DatabaseEngine; name: string; Icon: typeof Database }[] = [
+  { id: 'postgres', name: 'PostgreSQL', Icon: Database },
+  { id: 'mongodb', name: 'MongoDB', Icon: Leaf },
+  { id: 'sqlite', name: 'SQLite', Icon: HardDrive }
+]
 const ENVIRONMENTS: ConnectionEnvironment[] = ['local', 'dev', 'prod']
 const TLS_MODES: SslMode[] = ['prefer', 'disable', 'require', 'verify-ca', 'verify-full']
 
@@ -73,6 +79,8 @@ function FilePick({ label, kind, picked, existing, onPicked, onClear }: { label:
 
 function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null; draft?: ConnectionDraft }): ReactElement {
   const { t } = useTranslation('oxequery')
+  const urlInputId = useId()
+  const maskInputId = useId()
   const close = useOxeQueryStore(state => state.closeDialog)
   // A draft comes from a database container in OxePod: everything but the password is filled in.
   const seed = editing ?? draft
@@ -101,6 +109,7 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
     }
   }
   const [engine, setEngine] = useState<DatabaseEngine>(seed?.engine ?? 'postgres')
+  const detectedSqliteFiles = useWorkspaceSqliteFiles(true)
   const [name, setName] = useState(seed?.name ?? '')
   const [host, setHost] = useState(seed?.host ?? '127.0.0.1')
   const [port, setPort] = useState(String(seed?.port ?? DEFAULT_PORT[seed?.engine ?? 'postgres']))
@@ -182,6 +191,14 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
   const chooseEngine = (next: DatabaseEngine): void => {
     if (recordId) return
     setEngine(next)
+    if (next === 'sqlite') {
+      setMode('host')
+      setHost('local')
+      setPort('0')
+      setReadOnly(true)
+      setAgentAccess(current => (current === 'write' ? 'read' : current))
+      return
+    }
     if (!url.trim()) setMode(next === 'mongodb' ? 'url' : 'host')
     setPort(current => (Number(current) === DEFAULT_PORT[engine] ? String(DEFAULT_PORT[next]) : current))
   }
@@ -283,7 +300,7 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
   }
 
   const title = editing ? t('form.editTitle') : t('connections.new')
-  const description = editing?.containerRef ? t('form.fromContainer', { name: editing.containerRef }) : draft?.containerRef ? t('form.fromContainerDraft', { name: draft.containerRef }) : t('form.description')
+  const description = editing?.containerRef ? t('form.fromContainer', { name: editing.containerRef }) : draft?.containerRef ? t('form.fromContainerDraft', { name: draft.containerRef }) : undefined
   return <Dialog title={title} description={description} size="lg" closeLabel={t('common.close')} onClose={dismiss}
     actions={{
       // Test and Connect without saving stay at the start of the footer as secondary buttons (U1 extra slot), never in a menu.
@@ -297,36 +314,60 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
     }}>
     <form ref={formRef} id="oq-connection-form" className="oq-scope oq-dialog-form" onSubmit={event => void submit(event)}>
       {!editing && (
-        <ContainerPicker
-          source={source}
-          onSourceChange={setSource}
-          selectedId={selectedContainerId}
-          onSelect={handleSelectContainer}
-        />
+        <div className="oq-dialog-top-row">
+          <ContainerPicker
+            source={source}
+            onSourceChange={setSource}
+            selectedId={selectedContainerId}
+            onSelect={handleSelectContainer}
+          />
+          <SegmentedControl<DatabaseEngine>
+            label={t('newDatabase.engine')}
+            className="oq-engine-choice"
+            value={engine}
+            onChange={chooseEngine}
+            options={ENGINES.map(({ id, name: label, Icon }) => ({
+              value: id,
+              label,
+              icon: <Icon size={14} aria-hidden="true" />
+            }))}
+          />
+          {!description && <InfoHint content={t('form.description')} />}
+        </div>
       )}
 
-      {!editing && (
-        <SegmentedControl<DatabaseEngine>
-          label={t('newDatabase.engine')}
-          className="oq-engine-choice"
-          value={engine}
-          onChange={chooseEngine}
-          options={ENGINES.map(({ id, name: label, Icon }) => ({
-            value: id,
-            label,
-            icon: <Icon size={14} aria-hidden="true" />
-          }))}
-        />
+      {engine === 'sqlite' && detectedSqliteFiles.length > 0 && (
+        <section className="oq-sqlite-detected" data-testid="oq-sqlite-detected">
+          <div className="oq-sqlite-detected-head">
+            <span>{t('form.sqliteDetectedHeading')}</span>
+            <Badge intent="success">
+              <ShieldCheck size={12} aria-hidden="true" />
+              {t('form.sqliteReadOnlyAgentBadge')}
+            </Badge>
+          </div>
+          <div className="oq-sqlite-list">
+            {detectedSqliteFiles.map(file => (
+              <Button
+                key={file.relativePath}
+                variant="ghost"
+                size="sm"
+                className={`oq-sqlite-item${database === file.fullPath ? ' is-selected' : ''}`}
+                icon={<HardDrive size={13} aria-hidden="true" />}
+                onClick={() => {
+                  setDatabase(file.fullPath)
+                  setHost('local')
+                  setPort('0')
+                  setReadOnly(true)
+                  setName(current => current || file.name)
+                }}
+              >
+                <strong>{file.name}</strong>
+                <code>{file.relativePath}</code>
+              </Button>
+            ))}
+          </div>
+        </section>
       )}
-
-      <div className="oq-connect-by"><span>{t('form.mode')}</span>
-        <SegmentedControl label={t('form.connectBy')} value={mode} onChange={switchMode} options={[{ value: 'host', label: t('form.host') }, { value: 'url', label: t('form.url') }]} />
-      </div>
-
-      {mode === 'url' && <label className="oq-url"><span><Link2 size={13} aria-hidden="true" /> {t('form.connectionString')}</span>
-        <textarea rows={2} value={url} required onChange={event => applyUrl(event.target.value)} spellCheck={false} autoComplete="off" aria-label={t('form.connectionString')} aria-invalid={urlError ? true : undefined} aria-describedby={urlError ? 'oq-url-error' : undefined}
-          placeholder={engine === 'mongodb' ? 'mongodb://user:password@localhost:27017/app' : 'postgres://user:password@localhost:5432/app'} />
-        {urlError ? <FieldError id="oq-url-error">{urlError}</FieldError> : <small>{t('form.urlHint')}</small>}</label>}
 
       <div className="oq-form">
         <label className="oq-form-wide">{t('server.column.name')}<input value={name} onChange={event => setName(event.target.value)} placeholder={derivedName.trim() && derivedName !== '127.0.0.1' ? derivedName : t(`form.namePlaceholder.${engine}`)} autoFocus={!draft} /></label>
@@ -336,7 +377,41 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
           // The same colours as .oq-color-dot: CONNECTION_COLORS in order are --avatar-1 to --avatar-6.
           options={[{ value: '', label: t('form.noColor') }, ...CONNECTION_COLORS.map((item, index) => ({ value: item, label: t(`form.colors.${item}`), color: `var(--avatar-${index + 1})` }))]} />
           <label className="oq-check"><input type="checkbox" checked={favorite} onChange={event => setFavorite(event.target.checked)} />{t('form.favorite')}</label></div>
-        {mode === 'host' && <>
+        {engine !== 'sqlite' && (
+          <div className="oq-connect-by oq-form-wide">
+            <span className="oq-connect-by-label">{t('form.mode')}</span>
+            <SegmentedControl
+              label={t('form.connectBy')}
+              value={mode}
+              onChange={switchMode}
+              options={[{ value: 'host', label: t('form.host') }, { value: 'url', label: t('form.url') }]}
+            />
+          </div>
+        )}
+        {engine !== 'sqlite' && mode === 'url' && (
+          <div className="oq-url oq-form-wide">
+            <div className="oq-label-with-hint">
+              <label htmlFor={urlInputId}><Link2 size={13} aria-hidden="true" /> {t('form.connectionString')}</label>
+              <InfoHint content={t('form.urlHint')} />
+            </div>
+            <textarea
+              id={urlInputId}
+              rows={2}
+              value={url}
+              required
+              onChange={event => applyUrl(event.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={urlError ? true : undefined}
+              aria-describedby={urlError ? 'oq-url-error' : undefined}
+              placeholder={engine === 'mongodb' ? 'mongodb://user:password@localhost:27017/app' : 'postgres://user:password@localhost:5432/app'}
+            />
+            {urlError ? <FieldError id="oq-url-error">{urlError}</FieldError> : null}
+          </div>
+        )}
+        {engine === 'sqlite' ? (
+          <label className="oq-form-wide">{t('form.sqliteFile')}<input value={database} onChange={event => { setDatabase(event.target.value); setHost('local'); setPort('0') }} required spellCheck={false} placeholder={t('form.sqliteFilePlaceholder')} /></label>
+        ) : mode === 'host' && <>
         <label>{srv ? t('form.seedHost') : t('form.host')}<input value={host} onChange={event => setHost(event.target.value)} onBlur={() => {
           // A host pasted as a URL keeps only its name; a port written after it fills the Port field.
           const pasted = splitHostInput(host)
@@ -358,24 +433,33 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
         <SegmentedControl label={t('form.environment')} className="oq-environment" value={environment}
           options={ENVIRONMENTS.map(item => ({ value: item, label: t(`environment.${item}`), tone: item === 'prod' ? 'danger' as const : undefined }))}
           onChange={item => { setEnvironment(item); if (item === 'prod' && agentAccess === 'write') setAgentAccess('read') }} />
-        <Switch checked={readOnly} onChange={setReadOnly} label={t('form.readOnly')} description={t('form.readOnlyHint')} />
+        <Switch
+          checked={readOnly}
+          onChange={setReadOnly}
+          label={<span className="oq-label-with-hint"><span>{t('form.readOnly')}</span><InfoHint content={t('form.readOnlyHint')} /></span>}
+        />
         {environment === 'prod' && !readOnly && <p className="oq-warning" role="note"><ShieldAlert size={14} aria-hidden="true" /> {t('form.prodWrites')}</p>}
       </section>
 
-      <Section title={t('form.tls')} hint={t(`form.tlsHint.${sslMode === 'verify-ca' || sslMode === 'verify-full' ? 'verified' : sslMode}`)} open={open.tls} onToggle={() => toggle('tls')}>
+      {engine !== 'sqlite' && <Section title={t('form.tls')} hint={t(`form.tlsHint.${sslMode === 'verify-ca' || sslMode === 'verify-full' ? 'verified' : sslMode}`)} open={open.tls} onToggle={() => toggle('tls')}>
         <label className="oq-form-wide">{t('form.encryption')}<Select className="oq-select" value={sslMode} onChange={event => setSslMode(event.target.value as SslMode)}>
           {TLS_MODES.map(mode => <option key={mode} value={mode}>{t(`form.tlsMode.${mode}`)}</option>)}</Select></label>
         {sslMode === 'require' && <p className="oq-warning" role="note"><ShieldAlert size={14} aria-hidden="true" /> {t('form.requireWarning')}</p>}
         {(sslMode === 'verify-ca' || sslMode === 'verify-full') && <>
-          <FilePick label={t('form.ca')} kind="ca" picked={ca} existing={Boolean(editing?.hasCa) && !clearCa} onPicked={file => { setCa(file); setClearCa(false) }} onClear={() => { setCa(null); setClearCa(true) }} />
+          <div className="oq-label-with-hint">
+            <FilePick label={t('form.ca')} kind="ca" picked={ca} existing={Boolean(editing?.hasCa) && !clearCa} onPicked={file => { setCa(file); setClearCa(false) }} onClear={() => { setCa(null); setClearCa(true) }} />
+            <InfoHint content={t('form.caHint')} />
+          </div>
           <FilePick label={t('form.clientCert')} kind="cert" picked={cert} existing={Boolean(editing?.hasClientCert) && !clearClient} onPicked={file => { setCert(file); setClearClient(false) }} onClear={() => { setCert(null); setCertKey(null); setClearClient(true) }} />
           <FilePick label={t('form.clientKey')} kind="key" picked={certKey} existing={Boolean(editing?.hasClientCert) && !clearClient} onPicked={file => { setCertKey(file); setClearClient(false) }} onClear={() => { setCert(null); setCertKey(null); setClearClient(true) }} />
-          <p className="oq-muted">{t('form.caHint')}</p>
         </>}
-      </Section>
+      </Section>}
 
-      <Section title={t('form.ssh')} hint={sshEnabled ? t('form.via', { host: sshHost || '…' }) : t('form.tlsHint.disable')} open={open.ssh} onToggle={() => toggle('ssh')}>
-        <label className="oq-check oq-form-wide"><input type="checkbox" checked={sshEnabled} onChange={event => setSshEnabled(event.target.checked)} />{t('form.sshEnable')}</label>
+      {engine !== 'sqlite' && <Section title={t('form.ssh')} hint={sshEnabled ? t('form.via', { host: sshHost || '…' }) : t('form.tlsHint.disable')} open={open.ssh} onToggle={() => toggle('ssh')}>
+        <div className="oq-label-with-hint oq-form-wide">
+          <label className="oq-check"><input type="checkbox" checked={sshEnabled} onChange={event => setSshEnabled(event.target.checked)} />{t('form.sshEnable')}</label>
+          <InfoHint content={t('form.hostKeyHint')} />
+        </div>
         {sshEnabled && <div className="oq-form">
           <label>{t('form.sshHost')}<input value={sshHost} onChange={event => setSshHost(event.target.value)} spellCheck={false} required /></label>
           <label>{t('form.sshPort')}<input type="number" min={1} max={65535} value={sshPort} onChange={event => setSshPort(event.target.value)} /></label>
@@ -390,9 +474,8 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
             </div>
             : <label className="oq-form-wide">{t('form.sshPassword')}<input type="password" value={sshSecret} onChange={event => setSshSecret(event.target.value)} autoComplete="new-password"
               placeholder={editing?.ssh?.hasSecret && editing.ssh.auth === 'password' ? t('form.keepSaved') : ''} /></label>}
-          <p className="oq-muted oq-form-wide">{t('form.hostKeyHint')}</p>
         </div>}
-      </Section>
+      </Section>}
 
       {engine === 'mongodb' && <Section title={t('form.mongoOptions')} hint={srv ? 'SRV' : replicaSet || authSource ? t('form.custom') : t('form.defaults')} open={open.mongo} onToggle={() => toggle('mongo')}>
         <div className="oq-form">
@@ -417,8 +500,13 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
           </label>
           {environment === 'prod' && <p className="oq-muted oq-form-wide">{t('form.agentProd')}</p>}
           <label>{t('form.keepalive')}<input type="number" min={0} max={3600} value={keepalive} onChange={event => setKeepalive(event.target.value)} /><small>{t('form.keepaliveHint')}</small></label>
-          <label className="oq-form-wide">{t('form.mask')} <small>{t('form.maskHint')}</small>
-            <textarea rows={3} value={maskNames} onChange={event => setMaskNames(event.target.value)} spellCheck={false} placeholder={EXAMPLE.maskedNames} /></label>
+          <div className="oq-form-wide">
+            <div className="oq-label-with-hint">
+              <label htmlFor={maskInputId}>{t('form.mask')}</label>
+              <InfoHint content={t('form.maskHint')} />
+            </div>
+            <textarea id={maskInputId} rows={3} value={maskNames} onChange={event => setMaskNames(event.target.value)} spellCheck={false} placeholder={EXAMPLE.maskedNames} />
+          </div>
         </div>
       </Section>
 

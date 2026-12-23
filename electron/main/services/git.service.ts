@@ -2,6 +2,10 @@ import { existsSync, promises as fsp, watch as fsWatch, type FSWatcher } from 'n
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
 import { prepareGit, runGit } from '../utils/safe-git'
+import { measureGit } from './perf/perf-journal'
+import { getActivePtyDaemonClient } from './terminal/daemon-pty'
+import { gitMergeBaseNative, showGitCommitNative, worktreeDiffSummaryNative } from './terminal/oxed-domain-clients'
+import { listGitWorktreesNative } from './terminal/oxed-wave3-clients'
 import type { GitBranchStatus, GitCompareMode, GitControlFile, GitControlStatus, GitDiff, GitDiffFile, GitDiffInput, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal, GitSummaryStatus } from '../../../shared/types/git'
 
 export interface SpawnGitResult {
@@ -11,6 +15,14 @@ export interface SpawnGitResult {
 }
 
 export type SpawnGitFn = (args: string[], cwd: string) => Promise<SpawnGitResult>
+
+export interface GitWorktreeEntry {
+  path: string
+  name?: string
+  branch: string | null
+  head?: string | null
+  isPrunable?: boolean
+}
 
 interface WatchEntry {
   watcher: FSWatcher
@@ -25,7 +37,7 @@ const MAX_LINES_PER_FILE = 2000
 const SPAWN_TIMEOUT_MS = 30_000
 // New files an agent creates are untracked, so `git diff` never lists them. They are
 // added to the summary, bounded: how many are read for a line count and how large.
-const MAX_UNTRACKED_FILES = 500
+const UNTRACKED_HASH_BATCH = 500
 const MAX_UNTRACKED_COUNT_BYTES = 1024 * 1024
 const UNTRACKED_READS_AT_ONCE = 16
 /** The summary's one diff process: names, statuses and line counts together (`buildDiffSummaryFilesFromRaw`). */
@@ -388,29 +400,51 @@ async function mapBounded<T, R>(items: readonly T[], limit: number, work: (item:
 
 export class GitService {
   private readonly spawnGit: SpawnGitFn
+  private readonly customSpawn: boolean
   private readonly watchers = new Map<string, WatchEntry>()
   private readonly lastStatus = new Map<string, { status: GitControlStatus; startedAt: number }>()
+  private readonly pendingStatus = new Map<string, Promise<GitControlStatus>>()
   /** Line counts of untracked files by root, valid while the file keeps its size and mtime. */
   private readonly untrackedCounts = new Map<string, Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>>()
   /** The absolute git dir of a root whose HEAD named a branch (getBranch's fast path). */
   private readonly gitDirs = new Map<string, string>()
+  /** OXE-516: a detached HEAD's answer, kept while the HEAD file still holds the same commit (no process to repeat it). */
+  private readonly detachedHeads = new Map<string, { gitDir: string; head: string; status: GitBranchStatus }>()
 
   constructor(options?: { spawnGit?: SpawnGitFn }) {
+    this.customSpawn = options?.spawnGit !== undefined
     this.spawnGit = options?.spawnGit ?? spawnGitAsync
   }
 
-  /** A fresh status of `rootPath`, every call (one git process); the last good one is kept for `cachedStatus`. */
-  async getStatus(rootPath: string): Promise<GitControlStatus> {
+  invalidateStatus(rootPath: string): void {
+    this.pendingStatus.delete(rootPath)
+    this.lastStatus.delete(rootPath)
+  }
+
+  async getStatus(rootPath: string, sharePending = false): Promise<GitControlStatus> {
+    const pending = this.pendingStatus.get(rootPath)
+    if (sharePending && pending && process.env.OXE_DISABLE_CHANGED_COUNT_DEDUP !== '1') return pending
     const startedAt = Date.now()
-    const result = await this.spawnGit(['-c', 'core.quotePath=false', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal'], rootPath)
-    if (result.status !== 0) {
-      this.lastStatus.delete(rootPath)
-      return { branch: null, ahead: 0, behind: 0, files: [], checkedAt: Date.now(), error: result.stderr || 'Git status is unavailable.' }
+    this.lastStatus.delete(rootPath)
+    const latest = () => this.pendingStatus.get(rootPath) ?? this.lastStatus.get(rootPath)?.status ?? this.getStatus(rootPath, true)
+    const request: Promise<GitControlStatus> = this.spawnGit(['-c', 'core.quotePath=false', 'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=normal'], rootPath).then(result => {
+      if (this.pendingStatus.get(rootPath) !== request) return latest()
+      if (result.status !== 0) {
+        return { branch: null, ahead: 0, behind: 0, files: [], checkedAt: Date.now(), error: result.stderr || 'Git status is unavailable.' }
+      }
+      const status = parseGitControlStatus(result.stdout)
+      this.lastStatus.set(rootPath, { status, startedAt })
+      return status
+    }, error => {
+      if (this.pendingStatus.get(rootPath) !== request) return latest()
+      throw error
+    })
+    this.pendingStatus.set(rootPath, request)
+    try {
+      return await request
+    } finally {
+      if (this.pendingStatus.get(rootPath) === request) this.pendingStatus.delete(rootPath)
     }
-    const status = parseGitControlStatus(result.stdout)
-    // Two reads that overlap: the one that started later describes the newer tree.
-    if ((this.lastStatus.get(rootPath)?.startedAt ?? -1) <= startedAt) this.lastStatus.set(rootPath, { status, startedAt })
-    return status
   }
 
   /**
@@ -436,12 +470,41 @@ export class GitService {
   }
 
   async getBranch(rootPath: string): Promise<GitBranchStatus> {
+    // The daemon request has no discovery ceiling. Keep Git's boundary and avoid
+    // reusing a directory discovered under a different environment.
+    const cacheKey = process.env.GIT_CEILING_DIRECTORIES
+      ? rootPath + '\0' + process.env.GIT_CEILING_DIRECTORIES
+      : rootPath
+    // A detached HEAD read before: while its HEAD file holds the same commit, the same answer, with no process.
+    const detached = this.detachedHeads.get(cacheKey)
+    if (detached) {
+      const head = await Promise.all([fsp.readFile(join(detached.gitDir, 'HEAD'), 'utf8'), fsp.access(rootPath)]).then(([text]) => text.trim(), () => null)
+      if (head === detached.head) return detached.status
+      this.detachedHeads.delete(cacheKey)
+    }
     // A git dir found before: the branch comes from its HEAD file, with no process (the bar polls every root).
-    const knownDir = this.gitDirs.get(rootPath)
+    const knownDir = this.gitDirs.get(cacheKey)
     if (knownDir) {
       const fast = await this.branchFromHead(rootPath, knownDir)
       if (fast) return fast
-      this.gitDirs.delete(rootPath)
+      this.gitDirs.delete(cacheKey)
+    }
+    // Wave 3B fast path: resolve branch or detached HEAD in Rust without spawning git.exe.
+    if (!this.customSpawn && !process.env.GIT_CEILING_DIRECTORIES) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const fast = await daemon.gitBranch(rootPath)
+          if (fast.branch && fast.branch !== '.invalid') {
+            return { branch: fast.branch, detached: false, shortSha: null, error: null }
+          }
+          if (fast.detachedHead) {
+            return { branch: null, detached: true, shortSha: fast.detachedHead, error: null }
+          }
+        } catch {
+          // Fall back to git CLI when the daemon is unavailable.
+        }
+      }
     }
     const inside = await this.spawnGit(['rev-parse', '--is-inside-work-tree', '--absolute-git-dir'], rootPath)
     const [insideFlag = '', gitDir = ''] = inside.stdout.split(/\r?\n/).map(line => line.trim())
@@ -455,7 +518,7 @@ export class GitService {
     }
     if (gitDir) {
       const fast = await this.branchFromHead(rootPath, gitDir)
-      if (fast) { this.gitDirs.set(rootPath, gitDir); return fast }
+      if (fast) { this.gitDirs.set(cacheKey, gitDir); return fast }
     }
 
     const branchCommands = [
@@ -474,12 +537,18 @@ export class GitService {
 
     const sha = await this.spawnGit(['rev-parse', '--short', 'HEAD'], rootPath)
     const shortSha = sha.status === 0 ? sha.stdout.trim() : ''
-    return {
+    const status: GitBranchStatus = {
       branch: null,
       detached: Boolean(shortSha),
       shortSha: shortSha || null,
       error: shortSha ? null : sha.stderr || 'Unable to read Git branch'
     }
+    // OXE-516: a worktree on a commit was read with five processes at every poll; its HEAD file names the commit.
+    if (shortSha && gitDir) {
+      const head = await fsp.readFile(join(gitDir, 'HEAD'), 'utf8').then(text => text.trim(), () => '')
+      if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(head)) this.detachedHeads.set(cacheKey, { gitDir, head, status })
+    }
+    return status
   }
 
   async buildDiff(rootPath: string, base: string, includeUncommitted: boolean, head?: string, mode: GitCompareMode = 'merge-base'): Promise<GitDiff> {
@@ -541,26 +610,58 @@ export class GitService {
    * file contents are fetched one file at a time by `getFileOriginal`.
    */
   async getDiffSummary(rootPath: string, base: string, includeUncommitted: boolean, head?: string, mode: GitCompareMode = 'merge-base'): Promise<GitDiffSummary> {
-    if (mode === 'staged') return this.getStagedSummary(rootPath, base)
-    if (head || mode === 'direct') return this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode)
-    const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt: Date.now() }
+    if (mode === 'staged') return measureGit('diff-summary:staged', () => this.getStagedSummary(rootPath, base))
+    if (head || mode === 'direct') return measureGit('diff-summary:comparison', () => this.getComparisonSummary(rootPath, base, includeUncommitted, head, mode))
+    const compiledAt = Date.now()
+    // Zero-spawn native fast path when comparing the worktree against HEAD.
+    if (base === 'HEAD' && includeUncommitted && !this.customSpawn &&
+      process.env.OXESPACE_NATIVE_GIT_SUMMARY !== '0' && getActivePtyDaemonClient()?.supportsCheckedWorktreeDiff) {
+      const [nativeSummary, headCommit] = await measureGit('diff-summary:native-attempt', () => Promise.all([
+        worktreeDiffSummaryNative(rootPath),
+        showGitCommitNative(rootPath, 'HEAD')
+      ]))
+      if (nativeSummary && headCommit?.found && headCommit.hash) {
+        const files: GitDiffSummaryFile[] = nativeSummary.files.map(file => ({
+          path: file.path,
+          status: (file.status === 'A' || file.status === 'D' || file.status === 'R' ? file.status : 'M') as GitSummaryStatus,
+          additions: file.additions,
+          deletions: file.deletions,
+          binary: Boolean(file.binary)
+        }))
+        return {
+          files,
+          additions: nativeSummary.additions,
+          deletions: nativeSummary.deletions,
+          base,
+          mergeBase: headCommit.hash,
+          includeUncommitted,
+          compiledAt: Date.now()
+        }
+      }
+      return measureGit('diff-summary:fallback', () => this.getMergeBaseSummary(rootPath, base, includeUncommitted, compiledAt))
+    }
+    return measureGit('diff-summary:cli', () => this.getMergeBaseSummary(rootPath, base, includeUncommitted, compiledAt))
+  }
+
+  private async getMergeBaseSummary(rootPath: string, base: string, includeUncommitted: boolean, compiledAt: number): Promise<GitDiffSummary> {
+    const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt }
     // One round (OXE-501): the merge base (for the answer), the untracked list and the diff itself, which finds the same
     // merge base on its own (`--merge-base`, git 2.30+). An unknown base, or a git without `--merge-base`, takes the
     // two-step path below.
-    const [mergeBase, untracked, together] = await Promise.all([
-      this.spawnGit(['merge-base', base, 'HEAD'], rootPath),
+    const [from, untracked, together] = await Promise.all([
+      this.compareFrom(rootPath, base, 'HEAD', 'merge-base'),
       includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([]),
       this.spawnGit([...SUMMARY_DIFF, '--merge-base', base, ...(includeUncommitted ? [] : ['HEAD']), '--'], rootPath)
     ])
-    const from = mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : null
     if (!from) {
       // Unknown base: fall back to the work tree against HEAD.
-      const head = await this.spawnGit(['rev-parse', '--verify', 'HEAD'], rootPath)
-      if (head.status !== 0) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
+      const headHash = await this.resolveCommit(rootPath, 'HEAD')
+      if (!headHash) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
     }
     const range = [from ?? 'HEAD', ...(includeUncommitted ? [] : ['HEAD'])]
     const changes = from && together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
     if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (includeUncommitted) {
       const known = new Set(files.map(file => file.path))
@@ -592,6 +693,7 @@ export class GitService {
       withUntracked ? this.untrackedPaths(rootPath) : Promise.resolve([])
     ])
     if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (withUntracked) {
       const known = new Set(files.map(file => file.path))
@@ -632,19 +734,27 @@ export class GitService {
   /** Commit side A starts from: the common ancestor of A and B, or A itself in `direct` mode. */
   private async compareFrom(rootPath: string, base: string, head: string, mode: GitCompareMode): Promise<string | null> {
     if (mode === 'direct') return this.resolveCommit(rootPath, base)
+    if (!this.customSpawn) {
+      const native = await gitMergeBaseNative(rootPath, base, head)
+      if (native?.found && native.hash) return native.hash
+    }
     const mergeBase = await this.spawnGit(['merge-base', base, head], rootPath)
     return mergeBase.status === 0 && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : null
   }
 
   private async resolveCommit(rootPath: string, ref: string): Promise<string | null> {
+    if (!this.customSpawn) {
+      const native = await showGitCommitNative(rootPath, ref)
+      if (native?.found && native.hash) return native.hash
+    }
     const resolved = await this.spawnGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], rootPath)
     return resolved.status === 0 && resolved.stdout.trim() ? resolved.stdout.trim() : null
   }
 
   /** Untracked, non-ignored files (`ls-files --others`), as git lists them. */
-  private async untrackedPaths(rootPath: string): Promise<string[]> {
+  private async untrackedPaths(rootPath: string): Promise<string[] | string> {
     const listed = await this.spawnGit(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'], rootPath)
-    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : []
+    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : listed.stderr || 'Git could not list untracked files.'
   }
 
   /**
@@ -652,10 +762,35 @@ export class GitService {
    * the other, a hundred new files cost a file-system round trip each on the main process's critical path.
    */
   private async untrackedSummary(rootPath: string, paths: string[]): Promise<GitDiffSummaryFile[]> {
+    if (!this.customSpawn && paths.length > 0) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          const entries = []
+          for (let offset = 0; offset < paths.length; offset += UNTRACKED_HASH_BATCH) {
+            const batch = paths.slice(offset, offset + UNTRACKED_HASH_BATCH)
+            const hashes = await daemon.hashFiles(rootPath, batch)
+            const expected = new Set(batch)
+            if (hashes.length !== batch.length || hashes.some(entry => !expected.delete(entry.path))) {
+              throw new Error('Incomplete untracked file batch')
+            }
+            entries.push(...hashes)
+          }
+          return entries
+            .filter(entry => entry.exists)
+            .map(entry => {
+              const binary = Boolean(entry.binary) || entry.bytes > MAX_UNTRACKED_COUNT_BYTES
+              return { path: entry.path, status: 'A' as const, additions: binary ? 0 : entry.lineCount, deletions: 0, binary }
+            })
+        } catch {
+          // Fall back to Node.js bounded reads when daemon is unavailable.
+        }
+      }
+    }
     // A file whose size and mtime did not move keeps its count: the panel's poll stats it and reads nothing.
     const before = this.untrackedCounts.get(rootPath)
     const after = new Map<string, { size: number; mtimeMs: number; additions: number; binary: boolean }>()
-    const counted = await mapBounded(paths.slice(0, MAX_UNTRACKED_FILES), UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
+    const counted = await mapBounded(paths, UNTRACKED_READS_AT_ONCE, async (path): Promise<GitDiffSummaryFile | null> => {
       try {
         const absolute = resolvePath(rootPath, path)
         const stat = await fsp.stat(absolute)
@@ -697,6 +832,16 @@ export class GitService {
   }
 
   private async showFile(rootPath: string, ref: string, path: string): Promise<GitFileOriginal> {
+    if (!this.customSpawn) {
+      const daemon = getActivePtyDaemonClient()
+      if (daemon) {
+        try {
+          return await daemon.gitShowBlob(rootPath, ref, path)
+        } catch {
+          // Fall back to `git show` CLI when daemon is unavailable.
+        }
+      }
+    }
     const shown = await this.spawnGit(['show', `${ref}:${path}`], rootPath)
     if (shown.status !== 0) return { content: '', missing: true, binary: false, size: 0, truncated: false }
     const size = Buffer.byteLength(shown.stdout)
@@ -724,6 +869,7 @@ export class GitService {
 
     try {
       watcher = fsWatch(gitIndexPath, () => {
+        this.invalidateStatus(rootPath)
         timeout = debounce(timeout)
         const entry = this.watchers.get(rootPath)
         if (entry) entry.timeout = timeout
@@ -745,5 +891,47 @@ export class GitService {
 
   getDiff(input: GitDiffInput): Promise<GitDiff> {
     return this.buildDiff(input.rootPath, input.base, input.includeUncommitted)
+  }
+
+  /** Lists git worktrees with a zero-spawn native fast path via oxed-git, falling back to `git worktree list --porcelain`. */
+  async listWorktrees(rootPath: string): Promise<GitWorktreeEntry[]> {
+    if (!this.customSpawn) {
+      const native = await listGitWorktreesNative(rootPath)
+      if (native?.ok && Array.isArray(native.worktrees)) {
+        return native.worktrees
+          .filter(wt => typeof wt.path === 'string' && wt.path.length > 0)
+          .map(wt => ({
+            path: wt.path!,
+            ...(typeof wt.name === 'string' ? { name: wt.name } : {}),
+            branch: typeof wt.branch === 'string' ? wt.branch : null,
+            ...(typeof wt.head === 'string' ? { head: wt.head } : {}),
+            ...(typeof wt.isPrunable === 'boolean' ? { isPrunable: wt.isPrunable } : {})
+          }))
+      }
+    }
+    const res = await this.spawnGit(['worktree', 'list', '--porcelain'], rootPath)
+    if (res.status !== 0) return []
+    const entries: GitWorktreeEntry[] = []
+    let current: GitWorktreeEntry | null = null
+    for (const rawLine of res.stdout.split(/\r?\n/)) {
+      const line = rawLine.trim()
+      if (!line) {
+        if (current) { entries.push(current); current = null }
+        continue
+      }
+      if (line.startsWith('worktree ')) {
+        if (current) entries.push(current)
+        current = { path: line.slice('worktree '.length).trim(), branch: null }
+      } else if (current && line.startsWith('HEAD ')) {
+        current.head = line.slice('HEAD '.length).trim() || null
+      } else if (current && line.startsWith('branch ')) {
+        const ref = line.slice('branch '.length).trim()
+        current.branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref || null
+      } else if (current && (line === 'prunable' || line.startsWith('prunable '))) {
+        current.isPrunable = true
+      }
+    }
+    if (current) entries.push(current)
+    return entries
   }
 }

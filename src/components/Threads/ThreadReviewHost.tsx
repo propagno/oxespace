@@ -29,7 +29,7 @@ export default function ThreadReviewHost({ snapshot, workspace, panel, drawer, a
   const { t } = useTranslation('thread')
   const reviewWidth = useThreadWorkbenchStore(state => state.width)
   const maximized = useThreadWorkbenchStore(state => state.maximizedId === snapshot.thread.id) && !drawer
-  const content = <ThreadChangesPanel key={snapshot.thread.id} snapshot={snapshot} workspace={workspace} panel={panel} onClose={onClose} onSendToConversation={onSendToConversation} onCompact={onCompact}
+  const content = <ThreadChangesPanel comparison="branches" key={snapshot.thread.id} snapshot={snapshot} workspace={workspace} panel={panel} onClose={onClose} onSendToConversation={onSendToConversation} onCompact={onCompact}
     maximized={maximized} onToggleMaximized={drawer ? undefined : () => useThreadWorkbenchStore.getState().setMaximized(maximized ? null : snapshot.thread.id)} />
   // A drawer inside the workbench, not a U1 dialog: it keeps the column's width.
   if (drawer) return <RadixDialog.Root open onOpenChange={open => { if (!open) onClose() }}><RadixDialog.Portal container={workbench.current}>

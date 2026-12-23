@@ -29,10 +29,16 @@ function codeLive(): Record<string, LiveAttention> {
   return entries
 }
 
-function threadLive(): Record<string, LiveAttention> {
+function isOxeAgentThread(thread: { projectId?: string }): boolean {
+  return Boolean(thread.projectId?.startsWith('oxeagent:'))
+}
+
+function threadLive(agentOnly: boolean): Record<string, LiveAttention> {
   const entries: Record<string, LiveAttention> = {}
   const { threads, unreadIds } = useThreadStore.getState()
   for (const thread of threads) {
+    if (thread.archived) continue
+    if (isOxeAgentThread(thread) !== agentOnly) continue
     if (thread.status === 'approval') entries[thread.id] = 'needs-you'
     // A failure counts until the person opens that conversation; one already seen stays in the list, not on the rail.
     else if (thread.status === 'failed' && unreadIds.includes(thread.id)) entries[thread.id] = 'failed'
@@ -51,7 +57,10 @@ export function connectAttentionFeed(): void {
   if (connected) return
   connected = true
   const syncCode = (): void => useActivityStore.getState().setLive('code', codeLive())
-  const syncThread = (): void => useActivityStore.getState().setLive('thread', threadLive())
+  const syncThread = (): void => {
+    useActivityStore.getState().setLive('thread', threadLive(false))
+    useActivityStore.getState().setLive('agents', threadLive(true))
+  }
   syncAll = () => { syncCode(); syncThread() }
   useTerminalStore.subscribe((state, previous) => { if (state.panes !== previous.panes) syncCode() })
   useWorkspaceStore.subscribe((state, previous) => { if (state.workspaces !== previous.workspaces) syncCode() })

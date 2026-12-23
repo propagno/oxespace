@@ -35,8 +35,7 @@
     "cardProblem": "Not connected",
     "benefitFollow": "See what every agent is doing, as it happens",
     "benefitAnswer": "Answer approvals and questions",
-    "benefitTerminal": "Read your terminals and type in the ones you allow",
-    "sameWifi": "Same Wi-Fi only: this phone talks straight to your computer."
+    "benefitTerminal": "Read your terminals and type in the ones you allow"
   },
   "pairing": {
     "title": "Pair with your computer",
@@ -50,6 +49,7 @@
       "notPairing": "That isn't an OXESpace pairing code. Point the camera at the code in Settings › Devices.",
       "unsupportedVersion": "This code comes from a different version of OXESpace. Update the app or OXESpace on your computer.",
       "publicHost": "This code points outside your local network. OXESpace only pairs on the same Wi-Fi.",
+      "vpnHost": "This code points to your computer over a VPN. Turn on the VPN on this phone and Settings › Connect over a VPN, then scan again.",
       "malformed": "This code can't be read. Show a new one on your computer and try again."
     },
     "contactingTitle": "Contacting {{desktop}}…",
@@ -98,7 +98,8 @@
     "requestsBadge_one": "{{count}} request waiting",
     "requestsBadge_other": "{{count}} requests waiting",
     "emptyThreads": "No conversations on {{desktop}} yet.",
-    "emptyRequests": "Nothing waiting for you.",
+    "caughtUp": "All caught up",
+    "emptyRequests": "Requests from your agents appear here.",
     "emptyTerminals": "No open terminals.",
     "emptyTasks": "No background jobs or delegations.",
     "loading": "Loading…",
@@ -113,6 +114,29 @@
     "menu": "More options",
     "jobs": "Background jobs",
     "delegations": "Delegations",
+    "channels": "Channels (beta)",
+    "channel": {
+      "readOnly": "Read only. Write in this channel on the desktop.",
+      "lead": "lead",
+      "busy": "working",
+      "openTasks_one": "{{count}} open task",
+      "openTasks_other": "{{count}} open tasks",
+      "person": "You",
+      "system": "OXESpace",
+      "gone": "This channel is no longer available on {{desktop}}.",
+      "empty": "No messages yet.",
+      "older": "Older messages are on the desktop.",
+      "truncated": "(cut)",
+      "kind": {
+        "assigned": "assigned",
+        "result": "result",
+        "failed": "failed",
+        "interrupted": "interrupted",
+        "cancelled": "cancelled",
+        "transferred": "handed over",
+        "note": "note"
+      }
+    },
     "job": {
       "pending": "Starting",
       "running": "Running",
@@ -195,9 +219,9 @@
     "truncated": "Shortened on the phone; the full text is on the computer.",
     "unknownItems_one": "{{count}} item from a newer OXESpace isn't shown.",
     "unknownItems_other": "{{count}} items from a newer OXESpace aren't shown.",
+    "offlineCopy": "Saved copy from {{time}}. Reconnecting to the computer…",
     "loadOlder": "Load earlier",
     "latest": "Latest ↓",
-    "answerLabel": "Agent's answer",
     "copy": "Copy",
     "copied": "Copied",
     "marker": {
@@ -359,6 +383,7 @@
     "truncatedQuestion": "Part of this question didn't fit on the phone. Answer it on your computer, where you can read all of it.",
     "notConfirmed": "Not sent: the confirmation on this phone was cancelled.",
     "answered": "Answered.",
+    "closedTitle": "Request closed",
     "gone": "This request is no longer waiting.",
     "refused": {
       "notPending": "It was already answered or no longer waits.",
@@ -448,7 +473,16 @@
       "title": "Appearance",
       "system": "System",
       "light": "Light",
-      "dark": "Dark"
+      "dark": "Dark",
+      "paletteLabel": "Sergipe palette",
+      "scheme": {
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Atalaia",
+        "xilogravura": "Xilogravura",
+        "default": "Minimal"
+      }
     },
     "alerts": {
       "title": "Notifications",
@@ -468,7 +502,9 @@
       "title": "About",
       "app": "OXESpace for Android",
       "version": "Version {{version}}",
-      "sameWifi": "Works while this phone and your computer are on the same Wi-Fi."
+      "sameWifi": "Works while this phone and your computer are on the same Wi-Fi.",
+      "colophonOrigin": "Crafted in Sergipe, Brazil",
+      "colophonTap": "Tap for a Sergipe verse"
     },
     "answers": {
       "title": "Answers",

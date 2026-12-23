@@ -1,6 +1,32 @@
-import type { Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+
+export async function checkRunningCommand(liveActivity: Locator): Promise<void> {
+  await expect(liveActivity).toContainText('Running command')
+  await expect(liveActivity.getByLabel(/^Step elapsed /)).toBeVisible()
+  await expect(liveActivity.getByLabel(/^Turn elapsed /)).toContainText('Turn ·')
+  expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+}
+
+export async function checkUsageFailureCard(page: Page): Promise<void> {
+  const failureCard = page.locator('.thread-failure-card')
+  await expect(failureCard.getByText('Usage allowance exhausted', { exact: true })).toBeVisible()
+  await failureCard.locator('summary').filter({ hasText: /^Technical details$/ }).click()
+  await expect(failureCard.getByLabel('Technical details', { exact: true })).toContainText('hit the session usage limit')
+  await expect(failureCard.getByText(/^Session · 5 hours · 100% used · Resets in (59m|60m|1h)$/)).toBeVisible()
+  await expect(failureCard.locator('.thread-usage-window time')).toHaveCount(2)
+  await failureCard.getByRole('button', { name: 'Refresh usage', exact: true }).click()
+  await expect(failureCard.getByText(/^Weekly · 72% used · Resets in (23h|24h)$/)).toBeVisible()
+  for (const width of [900, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect(failureCard.getByRole('button', { name: 'Refresh usage', exact: true })).toBeVisible()
+    expect(await failureCard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.screenshot({ path: `test-results/thread-failure-usage-${width}.png` })
+  }
+  await failureCard.locator(':scope > summary').click()
+  await expect(failureCard).not.toHaveAttribute('open')
+}
 
 /** Optional measurements at existing visual checkpoints; no provider inference. */
 export async function recordThreadVisualAudit(page: Page, checkpoint: string): Promise<void> {
@@ -39,4 +65,43 @@ export async function recordThreadVisualAudit(page: Page, checkpoint: string): P
   })
   mkdirSync(dirname(output), { recursive: true })
   appendFileSync(output, JSON.stringify({ checkpoint, ...metrics }) + '\n')
+}
+
+export async function checkComposerLayout(page: Page, message: Locator): Promise<void> {
+  const wideGeometry = await page.evaluate(() => {
+    const view = document.querySelector('.thread-view')!.getBoundingClientRect()
+    const column = document.querySelector('.thread-reading-column')!
+    const reading = column.getBoundingClientRect()
+    const padding = getComputedStyle(column)
+    const composer = document.querySelector('.thread-composer-column')!.getBoundingClientRect()
+    return {
+      // The column's content box: what messages, cards and code are laid out in.
+      leftOffset: reading.left + parseFloat(padding.paddingLeft) - composer.left,
+      rightOffset: reading.right - parseFloat(padding.paddingRight) - composer.right,
+      readingWidth: reading.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight),
+      composerWidth: composer.width,
+      viewWidth: view.width,
+      readingCenterDelta: Math.abs((reading.left + reading.width / 2) - (view.left + view.width / 2)),
+      composerCenterDelta: Math.abs((composer.left + composer.width / 2) - (view.left + view.width / 2))
+    }
+  })
+  expect(Math.abs(wideGeometry.leftOffset)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.rightOffset)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.readingWidth - wideGeometry.composerWidth)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wideGeometry.composerWidth - 860)).toBeLessThanOrEqual(1)
+  expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
+  // The timeline reserves an 8px scrollbar gutter, so its visual center may
+  // differ by half that gutter while remaining aligned with the composer.
+  expect(wideGeometry.readingCenterDelta).toBeLessThanOrEqual(5)
+  expect(wideGeometry.composerCenterDelta).toBeLessThanOrEqual(5)
+  await page.screenshot({ path: 'test-results/thread-wide-layout-1440.png' })
+  const inputHeight = (await message.boundingBox())!.height
+  await page.getByRole('button', { name: 'Expand message field' }).press('Enter')
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('Unsent draft')
+  await expect.poll(async () => (await message.boundingBox())!.height).toBeGreaterThan(inputHeight)
+  await page.getByRole('button', { name: 'Collapse message field' }).press('Space')
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('Unsent draft')
+  await expect.poll(async () => (await message.boundingBox())!.height).toBe(inputHeight)
 }

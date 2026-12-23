@@ -78,12 +78,11 @@ describe('success, offline and notices', () => {
 })
 
 describe('brand loader', () => {
-  it('is a labelled status drawn as a quiet Minimal circular arc spinner, or hidden when decorative', () => {
+  it('is a labelled status drawn as the living Mandacaru Ramo loader, or hidden when decorative', () => {
     const { container, rerender } = render(<BrandLoader label="Loading OxePost" />)
     expect(screen.getByRole('status', { name: 'Loading OxePost' })).toBeInTheDocument()
-    // OXE-469: circular track + arc spinner replaces the sprouting cactus loader.
-    expect(container.querySelectorAll('circle')).toHaveLength(1)
-    expect(container.querySelectorAll('path')).toHaveLength(1)
+    // Living Mandacaru Ramo: trunk + left arm + right arm breathing organically.
+    expect(container.querySelectorAll('path')).toHaveLength(3)
     rerender(<BrandLoader decorative />)
     expect(screen.queryByRole('status')).toBeNull()
   })

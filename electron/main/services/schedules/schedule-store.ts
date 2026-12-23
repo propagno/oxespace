@@ -24,6 +24,7 @@ interface ScheduleRow {
   root_path: string
   provider: Schedule['provider']
   model: string | null
+  custom_agent_id?: string | null
   access: Schedule['access']
   prompt: string
   rule_json: string
@@ -89,6 +90,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     rootPath: row.root_path,
     provider: row.provider,
     model: row.model,
+    customAgentId: row.custom_agent_id ?? null,
     access: row.access,
     prompt: row.prompt,
     rule,
@@ -158,11 +160,11 @@ export class ScheduleStore {
     const eventConfig = eventConfigOf(input.rule)
     const timeoutMs = input.timeoutMs ?? SCHEDULE_LIMITS.defaultTimeoutMs
     this.db.prepare(`INSERT INTO schedules (
-        id, name, project_id, root_path, provider, model, access, prompt, rule_json,
+        id, name, project_id, root_path, provider, model, custom_agent_id, access, prompt, rule_json,
         trigger_kind, event_config_json, timeout_ms, enabled, catch_up, created_at, updated_at, next_run_at, failures, paused_reason
       )
       VALUES (
-        @id, @name, @projectId, @rootPath, @provider, @model, @access, @prompt, @rule,
+        @id, @name, @projectId, @rootPath, @provider, @model, @customAgentId, @access, @prompt, @rule,
         @triggerKind, @eventConfigJson, @timeoutMs, @enabled, @catchUp, @now, @now, @nextRunAt, 0, NULL
       )
       ON CONFLICT(id) DO UPDATE SET
@@ -171,6 +173,7 @@ export class ScheduleStore {
         root_path=excluded.root_path,
         provider=excluded.provider,
         model=excluded.model,
+        custom_agent_id=excluded.custom_agent_id,
         access=excluded.access,
         prompt=excluded.prompt,
         rule_json=excluded.rule_json,
@@ -190,6 +193,7 @@ export class ScheduleStore {
         rootPath: input.rootPath,
         provider: input.provider,
         model: input.model?.trim() || null,
+        customAgentId: input.customAgentId?.trim() || null,
         access: input.access,
         prompt: input.prompt,
         rule: JSON.stringify(input.rule),

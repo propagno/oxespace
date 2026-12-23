@@ -1,0 +1,16 @@
+# Dependências e dívida verificável
+
+## Medição reproduzível
+
+Em 585f88d, ler o objeto packages de package-lock.json excluindo a raiz e contar por caminho, incluindo opcionais de outras plataformas. São 968 entradas, todas com integrity e resolved no registry npm. Há 44 nomes com mais de uma versão distinta, agrupando pelo último segmento após node_modules/. São candidatos a `npm explain` e deduplicação testada. O lock não prova bytes dos downloads de pós-instalação. package.json:42–66, 118–140 inclui rebuild, auditorias, 38 devDependencies e Electron exato 44.10.0, já 44.12.2 em main. Sem engines na raiz.
+
+- Cinco registros deprecated, boolean, glob, inflight, lodash.isequal e rimraf. Isso caracteriza as versões resolvidas. Abandono de cada upstream NV. Subir primeiro os pais que os trazem e comparar lock, binários e testes de ABI.
+- Sete hasInstallScript, better-sqlite3, cpu-features, electron-winstaller, esbuild, fsevents, node-pty e ssh2. Isolar instalação em runners descartáveis sem credenciais de publicação. Registrar origem e hash de prebuilds por SO.
+- [.github/dependabot.yml](../../../.github/dependabot.yml) 1–30 agenda segunda-feira, agrupa npm minor/patch e Actions, limita npm a cinco PRs. Exceções justificadas por Electron major, web-tree-sitter a partir de 0.26 e addons xterm minor/major. O label ci pedido no arquivo não consta entre os 21 retornados. [#1404](https://github.com/propagno/oxespace/pull/1404) reúne 21 updates e [#1340](https://github.com/propagno/oxespace/pull/1340) duas Actions. Dividir por ABI, UI, build e tooling se um grupo impedir diagnóstico. Acrescentar Cargo em native e Gradle em mobile/android após simular o diff. Não introduzir Renovate em paralelo.
+- [Alertas restritos](https://api.github.com/repos/propagno/oxespace/dependabot/alerts?state=open) na default atual, 22 abertos em package-lock.json, 17 altos e 5 médios, todos development. Classificação pode incluir ferramentas de produção de binários. Não inferir explorabilidade, nem transportar o total para 585f88d. Atualizações de segurança ligadas. ci.yml:160–170,310–315 combina revisão de mudanças, notices e auditorias runtime, tools e bundled. scripts/security-audit-tools.mjs:1–45 permite exceções para advisory específico e tar de desenvolvimento. Não atribuir todos os alertas a essas exceções. Registrar grafo, presença no produto final, alcance durante build, responsável, mitigação e validade por advisory.
+
+## Política proposta
+
+Triagem de altos em 48 h, críticos em 24 h e médios em sete dias. Avisar 7 dias antes do vencimento e bloquear exceção expirada. Revisão manual para runtime, dependência nova, scripts de instalação, majors, ferramentas privilegiadas e ações. Para patch de desenvolvimento sem script ou alteração de licença, automatizar abertura e testes, manter merge humano até medir estabilidade por quatro semanas. Medir idade p95 dos alertas e tempo desde última revisão de cada exclusão. Cobrir Cargo.lock, catálogo Gradle, wrapper e pacotes de fato incorporados com inventário por artefato. Falhas do serviço de advisories pedem repetição limitada, resultado inconclusivo não equivale a aprovação.
+
+[Índice e método](CICD_EXECUTIVE_SUMMARY.md) · [Rastreabilidade](CICD_TRACEABILITY_MATRIX.md)

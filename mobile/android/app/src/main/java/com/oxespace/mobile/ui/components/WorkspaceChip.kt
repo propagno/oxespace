@@ -1,11 +1,17 @@
 package com.oxespace.mobile.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -13,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeColors
 import com.oxespace.mobile.ui.theme.OxeRadius
+import com.oxespace.mobile.ui.theme.OxeSpace
 
 /** The fill and the text of a workspace chip. */
 data class WorkspaceChipColors(val background: Color, val content: Color)
@@ -38,17 +45,28 @@ fun workspaceChipColors(slot: Int?, colors: OxeColors): WorkspaceChipColors? = w
 fun WorkspaceChip(name: String, slot: Int?, modifier: Modifier = Modifier) {
     val colors = Oxe.colors
     val slotColors = workspaceChipColors(slot, colors)
-    // A slot fill is strong; the chip shows a tint of it with the slot's readable foreground.
-    val background = slotColors?.background?.copy(alpha = 0.16f) ?: MaterialTheme.colorScheme.surfaceVariant
+    // A slot fill is strong; the pill shows a soft tonal tint with a crisp color dot and readable foreground.
+    val background = slotColors?.background?.copy(alpha = 0.14f) ?: colors.surfaceSunken
+    val dotColor = slotColors?.background ?: colors.textMuted
     val content = slotColors?.content ?: colors.textSecondary
-    Text(
-        text = name,
-        color = content,
-        style = MaterialTheme.typography.labelMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    Row(
         modifier = modifier
-            .background(background, RoundedCornerShape(OxeRadius.sm))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+            .background(background, RoundedCornerShape(OxeRadius.full))
+            .padding(horizontal = OxeSpace.space2, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(dotColor, CircleShape),
+        )
+        Text(
+            text = name,
+            color = content,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

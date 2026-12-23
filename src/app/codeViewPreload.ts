@@ -5,14 +5,18 @@
  * the same chunk the view renders from (src/lib/chunk.ts), so OxeCode opens without suspending. A failure is ignored:
  * the view loads them itself when it opens.
  */
-export function preloadCodeView(): Promise<void> {
-  return Promise.all([
-    import('../components/Workspace/WorkspaceSurface'),
-    import('../lib/panelChunks').then(m => m.INTEGRATIONS_STATUS_CHIPS_CHUNK.load()),
-    import('../components/Workspace/usageChunk').then(m => m.USAGE_CHUNK.load()),
-    import('../components/Grid/PaneContainer').then(m => m.TERMINAL_FOCUS_MENU_ITEMS_CHUNK.load()),
-    import('../components/Terminal/webglAddonLoader').then(m => (m.supportsWebgl2() ? m.loadWebglAddon() : undefined))
-  ]).then(() => undefined, () => undefined)
+export async function preloadCodeView(): Promise<void> {
+  const { windowWork } = await import('../lib/windowWork')
+  const stages: Array<() => Promise<unknown>> = [
+    () => import('../components/Workspace/WorkspaceSurface'),
+    () => import('../lib/panelChunks').then(m => m.INTEGRATIONS_STATUS_CHIPS_CHUNK.load()),
+    () => import('../components/Workspace/usageChunk').then(m => m.USAGE_CHUNK.load()),
+    () => import('../components/Grid/PaneContainer').then(m => m.TERMINAL_FOCUS_MENU_ITEMS_CHUNK.load()),
+    () => import('../components/Terminal/webglAddonLoader').then(m => (m.supportsWebgl2() ? m.loadWebglAddon() : undefined))
+  ]
+  for (const stage of stages) {
+    await windowWork.schedule('idle', stage).catch(() => undefined)
+  }
 }
 
 /** Runs `task` when the window is idle (or after the next frame where requestIdleCallback is missing); returns a cancel. */

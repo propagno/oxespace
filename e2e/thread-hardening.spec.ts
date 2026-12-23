@@ -1,4 +1,6 @@
 import { modeButton } from './helpers/modes'
+import { launchApp, openDemoWorkspace, type LaunchedApp } from './helpers/launch'
+import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -141,18 +143,17 @@ test('Thread shows delivery, queue pause and context usage, offers no rewind, an
     await expect(page.locator('.thread-queue-pause')).toHaveCount(0)
     await app.evaluate(() => { const g = globalThis as Record<string, any>; g.hardeningCalls.send.length = 0 })
 
-    // Context ring: percentage, categories and the plan section in one popover.
+    // Context usage: percentage, breakdown categories and auto-compact live in Conversation details (1.6.4).
     await app.evaluate(() => { const g = globalThis as Record<string, any>; g.seedHardening() })
-    const ring = page.locator('.thread-usage-ring')
-    // OXE-172 (A12, the composer bar): the ring names its tokens and percentage, "Usage: 42k / 100k tokens · 42%".
-    await expect(ring).toHaveAttribute('aria-label', 'Usage: 42k / 100k tokens · 42%')
-    await ring.click()
-    const popover = page.getByRole('dialog', { name: 'Usage details' })
-    await expect(popover.getByRole('region', { name: 'Context window' })).toContainText('42%')
-    await expect(popover).toContainText('System prompt')
-    await expect(popover).toContainText('Auto-compact')
-    await expect(popover.getByRole('region', { name: 'Plan usage' })).toContainText('40%')
-    await ring.click()
+    await expect(page.locator('.thread-usage-ring')).toHaveCount(0)
+    const detailsTrigger = page.getByRole('button', { name: 'Conversation details', exact: true })
+    await detailsTrigger.click()
+    const contextSection = page.getByTestId('thread-session-panel').locator('[data-section="context"]')
+    await expect(contextSection).toContainText('42%')
+    await expect(contextSection.getByTestId('session-context-breakdown')).toContainText('System')
+    await expect(contextSection.getByTestId('session-context-breakdown')).toContainText('Messages')
+    await expect(contextSection).toContainText('Compacts by itself at 90k.')
+    await detailsTrigger.click()
 
     // Incremental read: an ok delta is merged without a second full read.
     const readsBefore = (await calls()).read.length
@@ -169,16 +170,113 @@ test('Thread shows delivery, queue pause and context usage, offers no rewind, an
     expect((await calls()).readSince.at(-1)?.[0]).toMatchObject({ epoch: 'epoch-1', revision: 5 })
     expect((await calls()).read.length).toBe(readsBefore)
 
-    // Rewind left 1.5.0 (product decision, 2026-11-12): a message offers neither "Rewind to here" nor "Edit", and no
+    // Rewind left 1.5.0 (product decision, 2026-11-12): a message offers no "Rewind to here", and no
     // strip offers a Redo.
     await app.evaluate(() => { const g = globalThis as Record<string, any>; g.setHardeningDelta({ ok: false, reset: 'epoch' }); g.seedHardening() })
     await expect(page.getByText('Second request that may be lost')).toBeVisible()
     const sent = page.locator('.thread-message-user').filter({ hasText: 'Second request that may be lost' })
     await sent.hover()
-    await expect(sent.getByRole('button', { name: /Rewind|Edit/ })).toHaveCount(0)
+    // "Edit prompt" on the latest ended prompt is OXE-167's edit as a new turn, not a rewind. Asking for no /Edit/ here held
+    // only while the window read the reseeded conversation 100 ms late; it reads it after 50 ms since OXE-520.
+    await expect(sent.getByRole('button', { name: /Rewind/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Rewind to here/ })).toHaveCount(0)
     await expect(page.getByTestId('thread-dock-rewind')).toHaveCount(0)
   } finally {
     await app.close()
+  }
+})
+
+// ---- OXE-535: an attach answer the composer cannot use never takes the conversation area down ----------------------
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+const CRASH = 'Something went wrong while showing the conversations'
+
+/** Opens a fixture conversation with an answer on screen, as the UX benchmark did (UXB3). */
+async function openConversation(launched: LaunchedApp): Promise<void> {
+  const { app, page, workspaceRoot } = launched
+  await installThreadFixtures(app, workspaceRoot)
+  await openDemoWorkspace(page, workspaceRoot)
+  await registerThreadProject(app, page, workspaceRoot)
+  await openThreadWithState(app, page, workspaceRoot, 'conversation')
+  await page.locator('.thread-message-assistant').first().waitFor()
+}
+
+/** Pastes a 1×1 PNG into the composer, the way the clipboard hands a screenshot to it. */
+async function pasteImage(launched: LaunchedApp): Promise<void> {
+  await launched.page.locator('textarea[data-thread-composer="true"]').evaluate((element, png) => {
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0))
+    const data = new DataTransfer(); data.items.add(new File([bytes], 'screenshot.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, PNG)
+}
+
+/** thread:attach answers what the spec says, in place of the e2e main's attachment. */
+async function attachAnswers(launched: LaunchedApp, answer: unknown): Promise<void> {
+  await launched.app.evaluate(({ ipcMain }, value) => {
+    ipcMain.removeHandler('thread:attach')
+    ipcMain.handle('thread:attach', () => value)
+  }, answer)
+}
+
+test('an attach answer without an attachment shows an error and keeps the conversation', async () => {
+  test.setTimeout(120_000)
+  const launched = await launchApp({ appearance: 'light' })
+  const { page } = launched
+  try {
+    await openConversation(launched)
+    const composer = page.locator('textarea[data-thread-composer="true"]')
+    for (const answer of [null, { name: 'screenshot.png', mimeType: 'image/png', bytes: 48 }]) {
+      await composer.fill('What is in this screenshot?')
+      await attachAnswers(launched, answer)
+      await pasteImage(launched)
+      await expect(page.getByText("Couldn't attach the image.")).toBeVisible()
+      await expect(page.locator('.thread-attachments > div')).toHaveCount(0)
+      await expect(page.getByText(CRASH)).toHaveCount(0)
+      await expect(page.locator('.thread-message-assistant').first()).toBeVisible()
+      // RN-1: a failed attachment never takes the person's text.
+      await expect(composer).toHaveValue('What is in this screenshot?')
+    }
+    expect(launched.consoleErrors.filter(line => /reading 'name'/.test(line))).toEqual([])
+  } finally {
+    await launched.app.close()
+  }
+})
+
+test('try again after a render error clears the composer state and recovers', async () => {
+  test.setTimeout(120_000)
+  const launched = await launchApp({ appearance: 'light' })
+  const { page } = launched
+  try {
+    await openConversation(launched)
+    // An attachment whose name is not text: kept by the store (it has an id), it throws when the composer draws it.
+    await attachAnswers(launched, { id: 'att-broken', name: { text: 'screenshot.png' }, mimeType: 'application/octet-stream', bytes: 48 })
+    await pasteImage(launched)
+    await expect(page.getByText(CRASH)).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText(CRASH)).toHaveCount(0)
+    await expect(page.locator('.thread-message-assistant').first()).toBeVisible()
+    await expect(page.locator('.thread-attachments > div')).toHaveCount(0)
+    await expect(page.locator('textarea[data-thread-composer="true"]')).toBeEditable()
+  } finally {
+    await launched.app.close()
+  }
+})
+
+// The card names e2e/oxc-f5/composer-bar-real.spec.ts for this criterion; that file is frozen, so the proof lives here.
+test('a pasted image becomes an attachment chip', async () => {
+  test.setTimeout(120_000)
+  const launched = await launchApp({ appearance: 'light' })
+  const { page } = launched
+  try {
+    await openConversation(launched)
+    // The e2e main's own thread:attach (electron/main/e2e/mock-ipc.ts), as production answers: one chip, no error.
+    await pasteImage(launched)
+    const tiles = page.getByTestId('composer-attachment-tile')
+    await expect(tiles).toHaveCount(1)
+    await expect(tiles.first().getByRole('button', { name: 'screenshot.png', exact: true })).toBeVisible()
+    await expect(page.getByText(CRASH)).toHaveCount(0)
+    await expect(page.getByText("Couldn't attach the image.")).toHaveCount(0)
+  } finally {
+    await launched.app.close()
   }
 })

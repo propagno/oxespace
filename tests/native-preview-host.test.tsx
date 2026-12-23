@@ -24,6 +24,29 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstub
 const lastVisible = (): boolean | undefined => (bounds.mock.calls.at(-1) as unknown as [{ visible: boolean }] | undefined)?.[0].visible
 
 describe('the native preview reports its visibility without animation frames', () => {
+  it.each(['thread-host-hidden', 'workspace-host-hidden', 'dialog', 'alertdialog', 'panel'])(
+    'hides immediately on %s without a frame or the fallback timer', async reason => {
+      const view = (switched: boolean) => <>
+        <div className={switched ? reason : ''} data-preview-background="" hidden={switched && reason === 'panel'}>
+          <NativePreviewHost mount={{ ownerKey: 'ws', tabId: 'a', url: 'http://localhost:1/', workspaceId: 'ws', agentAccess: false, allowExternal: false }} active zoom={100} />
+        </div>
+        {switched && reason.endsWith('dialog') && <div role={reason} />}
+      </>
+      const ui = render(view(false))
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { vi.advanceTimersByTime(150) })
+      expect(lastVisible()).toBe(true)
+      ui.rerender(view(true))
+      await act(async () => { await Promise.resolve() })
+      expect(lastVisible()).toBe(false)
+      await act(async () => { vi.advanceTimersByTime(150) })
+      expect(lastVisible()).toBe(false)
+      ui.rerender(view(false))
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { vi.advanceTimersByTime(150) })
+      expect(lastVisible()).toBe(true)
+    })
+
   it('covered while a dialog is up, and visible again once it closes', async () => {
     render(<NativePreviewHost mount={{ ownerKey: 'ws', tabId: 't1', url: 'http://localhost:1/', workspaceId: 'ws', allowExternal: false, agentAccess: true } as never} active zoom={1} />)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })

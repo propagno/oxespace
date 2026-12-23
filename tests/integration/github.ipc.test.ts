@@ -84,6 +84,15 @@ function register(): { calls: string[] } {
 }
 
 describe('GitHub IPC adapter', () => {
+  test('invalidates the status before and after a failed mutation', async () => {
+    for (const channel of ipcMain.channels()) ipcMain.removeHandler(channel)
+    const events: string[] = []
+    const service = { stageFile: async () => { events.push('stage'); throw Error('partial write') } } as unknown as GitHubService
+    registerGitHubIpc({} as AppDatabase, service, rootPath => events.push(rootPath))
+    await expect(ipcMain.invoke(IPC_CHANNELS.github.stageFile, { workspaceId: 'ws-1', rootPath: 'C:/repo', path: 'a.ts' })).rejects.toThrow('partial write')
+    expect(events).toEqual(['C:/repo', 'stage', 'C:/repo'])
+  })
+
   test('every declared github channel is registered exactly once', () => {
     register()
     const registered = new Set(ipcMain.channels())

@@ -1,0 +1,25 @@
+.trigger, .primary, .state { display: inline-flex; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.trigger { flex: none; white-space: nowrap; }
+.trigger svg, .state > span { display: inline-flex; flex: none; }
+.primary { display: flex; flex-wrap: wrap; justify-content: space-between; padding-block: var(--space-2); font-size: var(--fs-sm); }
+.primary span, .state, .row time, .preview, .details code { color: var(--tx-secondary); font-size: var(--fs-xs); }
+.section, .history > summary { font-weight: var(--weight-medium); font-size: var(--fs-xs); color: var(--tx-muted); margin: 0; padding-block: var(--space-2); }
+.history, .row { border-top: 1px solid var(--bd-subtle); }
+.row > summary, .history > summary { cursor: pointer; border-radius: var(--radius-sm); }
+.row > summary:hover, .history > summary:hover { background: var(--fill-hover); }
+.row > summary:focus-visible, .history > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.row > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-2) var(--space-1); font-size: var(--fs-sm); list-style: none; }
+.row > summary::-webkit-details-marker { display: none; }
+.row[open] > summary > svg { transform: rotate(90deg); }
+.name { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.preview { grid-column: 2 / -1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.row[open] .preview { display: none; }
+.details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: 0 var(--space-2) var(--space-3) var(--space-6); overflow-wrap: anywhere; }
+.details p { font-size: var(--fs-sm); white-space: pre-wrap; margin: 0 0 var(--space-2); }
+.details code { white-space: normal; user-select: text; }
+@media (max-width: 480px) {
+  .row > summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .state { grid-column: 2; grid-row: 2; }
+  .row time { grid-column: 3; grid-row: 2; }
+  .name { grid-column: 2 / -1; }
+}

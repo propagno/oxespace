@@ -14,7 +14,7 @@
  * `disabled_tools` (the override Thread uses for denied tools), then checks
  * `initialize`, `thread/start` in a read-only sandbox and `mcpServerStatus/list`.
  *
- *   node scripts/probe-providers.cjs [--provider claude|codex] [--json <file>]
+ *   node scripts/probe-providers.cjs [--provider claude|codex|antigravity] [--json <file>]
  *
  * Exit code 0 = every required check passed for every probed provider.
  */
@@ -163,8 +163,40 @@ async function probeCodex() {
   return { provider: 'codex', version, results }
 }
 
+// Optional because the desktop distribution may not include the ACP CLI.
+// No session/prompt or filesystem grant. Never print provider payloads.
+async function probeAntigravity() {
+  const results = []
+  const cwd = mkdtempSync(join(tmpdir(), 'oxe-probe-agy-'))
+  const rpc = lineProcess('agy', ['acp'], cwd)
+  const request = async (id, method, params) => {
+    rpc.send({ jsonrpc: '2.0', id, method, params })
+    const reply = await rpc.wait(m => m.jsonrpc === '2.0' && m.id === id && !m.method, method)
+    if (reply.error || !reply.result) throw Error('Invalid ACP response')
+    return reply.result
+  }
+  try {
+    await check(results, 'initialize (ACP v1)', true, async () => {
+      const init = await request(1, 'initialize', { protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
+      if (init.protocolVersion !== 1) throw Error('Unexpected protocol')
+    })
+    if (results[0].ok) await check(results, 'session/new (no MCP, no prompt)', true, async () => {
+      const result = await request(2, 'session/new', { cwd, mcpServers: [] })
+      if (typeof result.sessionId !== 'string' || !result.sessionId.trim()) throw Error('Missing session')
+    })
+  } finally {
+    await rpc.stop()
+    removeFolder(cwd)
+  }
+  for (const entry of results) if (!entry.ok) entry.detail = 'ACP contract unavailable'
+  return { provider: 'antigravity', results }
+}
+
 ;(async () => {
+  if (only && !['claude', 'codex', 'antigravity'].includes(only)) throw Error('Unsupported provider')
   const reports = []
+  if (only === 'antigravity') reports.push(await probeAntigravity())
   if (!only || only === 'claude') reports.push(await probeClaude())
   if (!only || only === 'codex') reports.push(await probeCodex())
   let failed = false

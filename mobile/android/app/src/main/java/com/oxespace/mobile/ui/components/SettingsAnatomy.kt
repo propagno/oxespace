@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -45,21 +47,22 @@ import com.oxespace.mobile.ui.theme.OxeType
  * terminal's "View" (Screen · Conversation) is the same Segmented. 1.5.2 A13 (MOB-3): SettingsCard, the seven cards.
  */
 
-/** One choice among a few, all visible: each option is a 48 dp tab in one rounded track. */
+/** One choice among a few, all visible: each option is a 48 dp tab in one borderless tonal pill track. */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = Oxe.colors
-    val track = RoundedCornerShape(OxeRadius.lg)
+    val pill = RoundedCornerShape(OxeRadius.full)
     Row(
-        modifier.fillMaxWidth().clip(track).background(colors.surfaceSunken).border(1.dp, colors.borderSubtle, track).padding(3.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier.fillMaxWidth().clip(pill).background(colors.surfaceSunken).padding(OxeSpace.space1).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.md))
-                    .background(if (on) colors.surfaceRaised else colors.surfaceSunken)
-                    .selectable(selected = on, role = Role.Tab) { onSelect(i) },
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(pill)
+                    .background(if (on) colors.surfaceRaised else Color.Transparent)
+                    .selectable(selected = on, role = Role.Tab) { onSelect(i) }
+                    .padding(horizontal = OxeSpace.space2),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -133,7 +136,7 @@ fun SettingsRow(
 fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
     val colors = Oxe.colors
     val shape = RoundedCornerShape(OxeRadius.xl)
-    Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderSubtle, shape)) {
+    Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderSubtle.copy(alpha = 0.4f), shape)) {
         if (title != null) {
             Row(
                 Modifier.fillMaxWidth().padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space2, bottom = OxeSpace.space1),
@@ -146,4 +149,16 @@ fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: Ima
         }
         content()
     }
+}
+
+/** Whisper-quiet hairline divider between rows inside a [SettingsCard]. */
+@Composable
+fun SettingsDivider(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = OxeSpace.space4)
+            .height(1.dp)
+            .background(Oxe.colors.borderSubtle.copy(alpha = 0.35f)),
+    )
 }

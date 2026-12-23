@@ -13,7 +13,7 @@ import { derivePaneDisplayState } from '../utils/paneDisplay'
  * "Needs you" is what the attention feed counts (src/store/activity.feed.ts); when each one started waiting is kept by
  * the activity store (`waiting`). Only open workspaces count: a pane whose workspace is closed is never in the queue.
  */
-export const NEXT_ATTENTION_EVENT = 'oxe:attention-next'
+export { NEXT_ATTENTION_EVENT } from './nextAttentionRequest'
 
 export interface AttentionStop {
   target: Extract<ActivityTarget, { type: 'pane' | 'thread' }>

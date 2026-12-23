@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { join } from 'node:path'
 import type { SessionSearchInput } from '../../../shared/types/session-search'
-import type { SessionSearchService } from '../services/session-search'
+import type { SessionSearchClient } from '../services/session-search/client'
 import type { AppDatabase } from '../db/index'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { AgentProvider } from '../../../shared/types/agent'
@@ -68,13 +68,26 @@ export function registerSessionIpc(db: AppDatabase, service = new SessionService
   // Opened on first use: most sessions never search, and the index is a cache
   // that costs a file handle and a first scan. Its code loads then too, so the
   // transcript parser and the match ladder stay out of the main entry.
-  let search: Promise<SessionSearchService> | null = null
+  let search: Promise<SessionSearchClient> | null = null
   ipcMain.handle(IPC_CHANNELS.session.search, async (_event, input: unknown) => {
     const query = readSearchInput(input)
-    search ??= import('../services/session-search')
-      .then(({ SessionSearchIndex, SessionSearchService }) => new SessionSearchService(new SessionSearchIndex(join(app.getPath('userData'), 'session-search.sqlite3'))))
+    search ??= import('../services/session-search/client')
+      .then(({ SessionSearchClient }) => {
+        const client = new SessionSearchClient(join(app.getAppPath(), 'out', 'main', 'session-search-worker.js'),
+          join(app.getPath('userData'), 'session-search.sqlite3'))
+        app.once('will-quit', () => { void client.close() })
+        return client
+      })
       .catch(error => { search = null; throw error })
-    return (await search).search(query)
+    const result = await (await search).search(query)
+    // Progressive clients consume FTS as it fills. Do not scan the same sources
+    // again with a different ranking for every keystroke on a cold index.
+    if (!query.progressive && result.hits.length === 0 && result.indexedSessions === 0 && query.query.trim()) {
+      const { searchTranscriptsRustFallback } = await import('../services/session-search/native')
+      const liveHits = await searchTranscriptsRustFallback(query)
+      if (liveHits.length > 0) return { ...result, hits: liveHits, mode: 'any' }
+    }
+    return result
   })
 
   ipcMain.handle(IPC_CHANNELS.session.cleanup, (_event, input: unknown) => {
@@ -150,6 +163,7 @@ function readSearchInput(value: unknown): SessionSearchInput {
   if (agent !== undefined && agent !== 'claude' && agent !== 'codex') throw new Error('agent must be "claude" or "codex"')
   return {
     query: query.slice(0, 500),
+    progressive: 'progressive' in value && value.progressive === true,
     cwd: typeof cwd === 'string' && cwd ? cwd : undefined,
     agent: agent as SessionSearchInput['agent'],
     limit: typeof limit === 'number' && Number.isFinite(limit) ? Math.floor(limit) : undefined

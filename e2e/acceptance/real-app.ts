@@ -1,7 +1,7 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync } from 'node:fs'
+import { claimProfile, disposableRoot } from './owned-pty'
 import { join } from 'node:path'
 
 /**
@@ -11,7 +11,7 @@ import { join } from 'node:path'
 export interface RealProfile { root: string; repo: string; db: string; env: Record<string, string> }
 
 export function realProfile(prefix: string, extraEnv: Record<string, string> = {}): RealProfile {
-  const root = mkdtempSync(join(tmpdir(), `oxe-acc-${prefix}-`))
+  const root = disposableRoot(prefix)
   const repo = join(root, 'repo'); mkdirSync(repo)
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
   execFileSync('git', ['-c', 'user.email=acc@example.invalid', '-c', 'user.name=acc', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: repo })
@@ -28,11 +28,33 @@ export function realProfile(prefix: string, extraEnv: Record<string, string> = {
   return { root, repo, db, env }
 }
 
+const cleanup = new WeakMap<ElectronApplication, () => Promise<void>>()
+
 export async function launchReal(profile: RealProfile): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: profile.env })
-  const page = await app.firstWindow()
-  await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 30_000 })
-  return { app, page }
+  const release = claimProfile(profile.root, profile.env.OXESPACE_DB_PATH)
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env: profile.env })
+    cleanup.set(app, release)
+    // Covers a main-process crash before the spec reaches its finally block.
+    app.process().once('exit', () => { void release().catch(() => undefined) })
+    const page = await app.firstWindow()
+    await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 30_000 })
+    return { app, page }
+  } catch (error) {
+    if (app) await quitReal(app)
+    else await release()
+    throw error
+  }
+}
+
+async function bounded(task: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await Promise.race([task.catch(() => undefined), new Promise(resolve => { timer = setTimeout(resolve, ms) })])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
@@ -40,12 +62,20 @@ export async function launchReal(profile: RealProfile): Promise<{ app: ElectronA
  * Exiting alone left the handle open: on CI the worker then waited out its teardown limit after a passing test.
  */
 export async function quitReal(app: ElectronApplication): Promise<void> {
+  try {
+    await closeElectron(app)
+  } finally {
+    await cleanup.get(app)?.()
+  }
+}
+
+async function closeElectron(app: ElectronApplication): Promise<void> {
   // A window the spec closed on purpose can take the app with it: then there is nothing left to quit.
   let proc: ReturnType<ElectronApplication['process']> | undefined
   try { proc = app.process() } catch { return }
-  await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined)
-  await Promise.race([app.close().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 10_000))])
-  if (proc.exitCode === null && proc.pid) {
+  await bounded(app.evaluate(({ app }) => app.exit(0)), 2000)
+  await bounded(app.close(), 10_000)
+  if (proc.exitCode === null && proc.signalCode === null && proc.pid) {
     try {
       if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' })
       else process.kill(proc.pid, 'SIGKILL')
@@ -64,7 +94,7 @@ export async function openRepo(page: Page, repo: string): Promise<void> {
   // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
   await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
   const firstRun = page.getByTestId('first-run')
-  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
+  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^Code\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
   await page.waitForTimeout(2_500)
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Info, Sun, WifiOff } from 'lucide-react'
 import { Tabs as RadixTabs } from 'radix-ui'
 import { i18n } from '../i18n'
@@ -234,6 +234,10 @@ export interface TabItem<T extends string> {
   title?: string
   /** The id of the panel this tab shows, for a list-only use. */
   controls?: string
+  /** Optional keyboard shortcut metadata (e.g. "Delete" for closable tabs). */
+  keyShortcuts?: string
+  /** Optional keydown handler on the tab trigger (e.g. Delete to close). */
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void
 }
 
 export interface TabsProps<T extends string> {
@@ -249,16 +253,22 @@ export function Tabs<T extends string>({ value, onChange, tabs, label, className
   return <RadixTabs.Root value={value} onValueChange={next => onChange(next as T)} className={className}>
     <RadixTabs.List data-ui="tabs" className={styles.tabList} aria-label={label}>
       {tabs.map(tab => <RadixTabs.Trigger key={tab.value} value={tab.value} className={styles.tab} aria-label={tab.ariaLabel} title={tab.title}
+        aria-keyshortcuts={tab.keyShortcuts} onKeyDown={tab.onKeyDown}
         {...(tab.controls ? { 'aria-controls': tab.controls } : {})}>{tab.label}</RadixTabs.Trigger>)}
     </RadixTabs.List>
     {tabs.filter(tab => tab.content !== undefined).map(tab => <RadixTabs.Content key={tab.value} value={tab.value} className={styles.tabPanel}>{tab.content}</RadixTabs.Content>)}
   </RadixTabs.Root>
 }
 
-/** A measured amount against a limit, such as context or quota. Turns warning at 75% and danger at 90%. */
-export function Meter({ label, value, max = 100, detail }: { label: ReactNode; value: number; max?: number; detail?: ReactNode }): ReactElement {
+/**
+ * A measured amount against a limit (default `auto`: turns warning at 75% and danger at 90%),
+ * or an explicit semantic `intent` (e.g. health meters where 100% is `success`, never red danger).
+ */
+export function Meter({ label, value, max = 100, detail, intent = 'auto' }: { label: ReactNode; value: number; max?: number; detail?: ReactNode; intent?: 'auto' | 'success' | 'warning' | 'danger' }): ReactElement {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0
-  const tone = ratio >= 0.9 ? styles.danger : ratio >= 0.75 ? styles.warning : undefined
+  const tone = intent === 'auto'
+    ? (ratio >= 0.9 ? styles.danger : ratio >= 0.75 ? styles.warning : undefined)
+    : intent === 'success' ? styles.success : intent === 'warning' ? styles.warning : styles.danger
   return <div className={styles.meter}>
     <div className={styles.meterHead}><span>{label}</span><span>{detail ?? `${Math.round(ratio * 100)}%`}</span></div>
     {/* A meter's value stays within its range (ARIA): past the limit it is full, and `detail` says by how much. */}

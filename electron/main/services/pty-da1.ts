@@ -13,13 +13,11 @@
  */
 export const DA1_REPLY = '\x1b[?1;2c'
 const DA1 = /\x1b\[0?c/g
-/** A chunk ending in one of these may be the start of a DA1 query. */
-const PARTIAL = /\x1b(?:\[0?)?$/
 /** How long a held prefix waits for the rest before it goes out as is. */
 export const DA1_CARRY_MS = 50
 
 export function stripDa1(data: string): string {
-  return data.includes('\x1b[') ? data.replace(DA1, '') : data
+  return data.includes('c') && data.includes('\x1b[') ? data.replace(DA1, '') : data
 }
 
 export class Da1Filter {
@@ -37,12 +35,13 @@ export class Da1Filter {
   filter(chunk: string, answer: boolean): { data: string; answered: number } {
     let data = this.carry + chunk
     this.carry = ''
-    const partial = PARTIAL.exec(data)
-    if (partial) {
-      this.carry = partial[0]
-      data = data.slice(0, partial.index)
+    // Only three suffixes can start a split DA1. Avoid searching the full ANSI stream.
+    const suffix = data.endsWith('\x1b') ? 1 : data.endsWith('\x1b[') ? 2 : data.endsWith('\x1b[0') ? 3 : 0
+    if (suffix) {
+      this.carry = data.slice(-suffix)
+      data = data.slice(0, -suffix)
     }
-    if (!answer || !data.includes('\x1b[')) return { data, answered: 0 }
+    if (!answer || !data.includes('c') || !data.includes('\x1b[')) return { data, answered: 0 }
     let answered = 0
     data = data.replace(DA1, () => { answered++; return '' })
     return { data, answered }

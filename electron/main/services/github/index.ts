@@ -154,8 +154,9 @@ export class GitHubService {
   }
 
   // --- repository ---------------------------------------------------------
-  getCliStatus(input: GitHubWorkspaceInput): Promise<GitHubCliStatus> {
-    return this.repository.getCliStatus(input)
+  /** `poll`: the renderer's chips; `force`: a person's "check again". */
+  getCliStatus(input: GitHubWorkspaceInput, mode?: import('../../utils/background-read').BackgroundReadMode): Promise<GitHubCliStatus> {
+    return this.repository.getCliStatus(input, mode)
   }
   getWorkspaceStatus(input: GitHubWorkspaceInput): Promise<GitHubWorkspaceStatus> {
     return this.repository.getWorkspaceStatus(input)
@@ -182,10 +183,10 @@ export class GitHubService {
     return this.repository.generateCommitMessage(input)
   }
   push(input: GitHubWorkspaceInput, person?: PersonGit): Promise<GitHubMessageResult> {
-    return this.repository.push(input, person)
+    return this.repository.push(input, person).finally(() => this.review.invalidatePullRequestStatus(input.rootPath))
   }
   commitAndPush(input: GitHubCommitInput, person?: PersonGit): Promise<GitHubMessageResult> {
-    return this.repository.commitAndPush(input, person)
+    return this.repository.commitAndPush(input, person).finally(() => this.review.invalidatePullRequestStatus(input.rootPath))
   }
   listBranches(input: GitHubWorkspaceInput): Promise<GitHubBranch[]> {
     return this.repository.listBranches(input)
@@ -219,8 +220,9 @@ export class GitHubService {
   createPullRequest(input: GitHubCreatePullRequestInput): Promise<GitHubMessageResult> {
     return this.review.createPullRequest(input)
   }
-  getPullRequestStatus(input: GitHubWorkspaceInput) {
-    return this.review.getPullRequestStatus(input)
+  /** `poll` (the status bar, OXE-516) may answer from a reading kept up to 10 min while gh reads again; the default never. */
+  getPullRequestStatus(input: GitHubWorkspaceInput, mode?: import('../../utils/background-read').BackgroundReadMode) {
+    return this.review.getPullRequestStatus(input, mode)
   }
   setPullRequestAutoMerge(input: import('../../../../shared/types/github').GitHubPrAutoMergeInput) {
     return this.review.setPullRequestAutoMerge(input)

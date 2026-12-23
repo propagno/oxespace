@@ -7,7 +7,38 @@ export interface DiagnosticCheck {
   detail: string
 }
 
+export interface McpAdmissionMetrics {
+  attempts: number
+  malformed: number
+  unknownTool: number
+  busy: number
+  beforeStart: number
+  listRequests: number
+  announced: number
+  persistenceFailures: number
+}
+
+export interface McpOperationMetrics {
+  admission?: McpAdmissionMetrics
+  calls: number
+  running: number
+  errors: number
+  unknown: number
+  rejected: number
+  cancelled: number
+  timedOut: number
+  bytes: number
+  cached: number
+  p50: number | null
+  p95: number | null
+  p99: number | null
+  providerTokens: number | null
+  tools: Array<{ tool: string; calls: number; failed: number; bytes: number }>
+  recent: Array<{ operationId: string; tool: string; state: string; startedAt: number; updatedAt: number; origin: string }>
+}
+
 export interface DiagnosticsSnapshot {
+  mcpOperations?: McpOperationMetrics
   generatedAt: number
   appVersion: string
   platform: string
@@ -49,6 +80,8 @@ export interface DiagnosticsApi {
    */
   reportRendererError?(input: RendererErrorInput): Promise<void>
   /** Renderer-only agent/subagent process monitoring and resource governance dispatch (OXE-450). */
+  onWindowVisible?(listener: (visible: boolean) => void): () => void
+  resourceUsage?(): Promise<import('./resources').ResourceSnapshot>
   agentProcesses?(request: AgentProcessControlRequest): Promise<AgentProcessControlResponse>
 }
 

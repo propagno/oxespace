@@ -40,13 +40,14 @@ describe('OXE-265 · PP-05·10 MCP IconButton 24px, legible sync note and Status
     expect(mcpCss).not.toMatch(/width:\s*18px/)
   })
 
-  test('[css] .mcp-panel-sync-note uses --intent-info-fg on --intent-info-bg with at least 4.5:1 contrast in both themes', () => {
+  test('[css] .mcp-panel-sync-note uses Calm UI surface with 3px info accent bar and legible text', () => {
     const mcpCss = read('src/styles/mcp.css')
     const match = /\.mcp-panel-sync-note\s*\{([^}]+)\}/.exec(mcpCss)
     expect(match).not.toBeNull()
     const body = match![1]
-    expect(body).toContain('background: var(--intent-info-bg)')
-    expect(body).toContain('color: var(--intent-info-fg)')
+    expect(body).toContain('background: var(--surface-raised)')
+    expect(body).toContain('border-left: 3px solid var(--intent-info-solid)')
+    expect(body).toContain('color: var(--tx-secondary)')
 
     const tokens = read('src/styles/tokens.generated.css')
     const fgMatches = [...tokens.matchAll(/--intent-info-fg:\s*(#[0-9a-fA-F]{6})/g)].map((m) => m[1])

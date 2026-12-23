@@ -63,7 +63,7 @@ const SOURCES: CatalogSource[] = [
   { id: 'vercel', name: 'Vercel', category: 'Development', brand: { hex: '000000', icon: siVercel }, ...remote('https://mcp.vercel.com') },
   { id: 'cloudflare', name: 'Cloudflare', category: 'Development', brand: { hex: 'F38020', icon: siCloudflare }, ...remote('https://docs.mcp.cloudflare.com/mcp'), signIn: false },
   { id: 'netlify', name: 'Netlify', category: 'Development', brand: { hex: '00C7B7', icon: siNetlify }, ...npx('@netlify/mcp') },
-  { id: 'firebase', name: 'Firebase', category: 'Development', brand: { hex: 'DD2C00', icon: siFirebase }, ...npx('firebase-tools@latest', 'experimental:mcp') },
+  { id: 'firebase', name: 'Firebase', category: 'Development', brand: { hex: 'DD2C00', icon: siFirebase }, ...npx('firebase-tools@latest', 'mcp') },
   { id: 'docker', name: 'Docker', category: 'Development', brand: { hex: '2496ED', icon: siDocker }, ...uvx('mcp-server-docker') },
   { id: 'figma', name: 'Figma', category: 'Productivity', popular: true, brand: { hex: 'F24E1E', icon: siFigma }, ...remote('https://mcp.figma.com/mcp') },
   { id: 'notion', name: 'Notion', category: 'Productivity', popular: true, brand: { hex: '000000', icon: siNotion }, ...remote('https://mcp.notion.com/mcp') },
@@ -78,11 +78,11 @@ const SOURCES: CatalogSource[] = [
   { id: 'stripe', name: 'Stripe', category: 'Productivity', brand: { hex: '635BFF', icon: siStripe }, ...remote('https://mcp.stripe.com') },
   { id: 'supabase', name: 'Supabase', category: 'Data', popular: true, brand: { hex: '3FCF8E', icon: siSupabase }, ...npx('@supabase/mcp-server-supabase@latest'), requiredEnv: ['SUPABASE_ACCESS_TOKEN'] },
   { id: 'postgres', name: 'PostgreSQL', category: 'Data', brand: { hex: '4169E1', icon: siPostgresql }, ...npx('@microsoft/postgres-mcp@latest', 'run'), requiredEnv: ['POSTGRES_MCP_CONNECTION_STRING'] },
-  { id: 'sqlite', name: 'SQLite', category: 'Data', brand: { hex: '003B57', icon: siSqlite }, ...uvx('mcp-server-sqlite', '--db-path', './database.db') },
-  { id: 'mysql', name: 'MySQL', category: 'Data', brand: { hex: '4479A1', icon: siMysql }, ...npx('@benborla29/mcp-server-mysql'), requiredEnv: ['MYSQL_HOST', 'MYSQL_USER', 'MYSQL_PASS', 'MYSQL_DB'] },
+  { id: 'sqlite', name: 'SQLite', category: 'Data', brand: { hex: '003B57', icon: siSqlite }, ...npx('@mitii/mcp-sqlite'), requiredEnv: ['SQLITE_PATH'], env: { MCP_DB_ACCESS: 'readonly' } },
+  { id: 'mysql', name: 'MySQL', category: 'Data', brand: { hex: '4479A1', icon: siMysql }, ...npx('@benborla29/mcp-server-mysql'), requiredEnv: ['MYSQL_HOST', 'MYSQL_USER', 'MYSQL_PASS', 'MYSQL_DB'], env: { MYSQL_PORT: '3306', ENABLE_LOGGING: 'true' } },
   { id: 'mongodb', name: 'MongoDB', category: 'Data', brand: { hex: '47A248', icon: siMongodb }, ...npx('mongodb-mcp-server@latest'), requiredEnv: ['MDB_MCP_CONNECTION_STRING'], env: { MDB_MCP_READ_ONLY: 'true' } },
   { id: 'redis', name: 'Redis', category: 'Data', brand: { hex: 'FF4438', icon: siRedis }, ...uvx('--from', 'redis-mcp-server@latest', 'redis-mcp-server') },
-  { id: 'grafana', name: 'Grafana', category: 'Data', brand: { hex: 'F46800', icon: siGrafana }, ...uvx('mcp-grafana'), requiredEnv: ['GRAFANA_URL', 'GRAFANA_API_KEY'] },
+  { id: 'grafana', name: 'Grafana', category: 'Data', brand: { hex: 'F46800', icon: siGrafana }, ...uvx('mcp-grafana'), requiredEnv: ['GRAFANA_URL', 'GRAFANA_SERVICE_ACCOUNT_TOKEN'] },
   { id: 'playwright', name: 'Playwright', category: 'Browser & Docs', popular: true, brand: { hex: '2EAD33' }, ...npx('@playwright/mcp@latest') },
   { id: 'context7', name: 'Context7', category: 'Browser & Docs', brand: { hex: '059669' }, ...npx('@upstash/context7-mcp@latest') },
   { id: 'fetch', name: 'Fetch', category: 'Browser & Docs', brand: { hex: '0EA5E9' }, ...uvx('mcp-server-fetch') },
@@ -99,7 +99,7 @@ const SOURCES: CatalogSource[] = [
 // (mcp.connectors.<id>) in the interface language.
 type ConnectorKey = keyof typeof codeCatalog.mcp.connectors
 /** Connectors with a setup note: the form opens with it before the server can be added. */
-const NEEDS_SETUP = new Set(['github', 'notion-token', 'azure-devops', 'mongodb'])
+const NEEDS_SETUP = new Set(['github', 'notion-token', 'azure-devops', 'mongodb', 'sqlite'])
 
 export const MCP_CATALOG: McpCatalogEntry[] = SOURCES.map(source => {
   const id = source.id as ConnectorKey

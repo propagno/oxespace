@@ -8,7 +8,7 @@ import { launchReal, openRepo, quitReal, realProfile } from './real-app'
 /**
  * T43 · #418 (G1/G6) · Main decides agent access to the preview. REAL app, black box: a local page in the workspace's
  * Browser panel, and an agent in the pane calling oxespace_preview_interact with the pane's own credentials.
- * - No access at first; the person grants it (toggle + consent) and the agent reads the page.
+ * - A fresh profile allows agent access by default and masks form values.
  * - The person turns it off: the agent is refused, and stays refused after the tab list changes (a new tab, back to the
  *   first): the window's re-sends no longer turn it back on.
  * - The window alone (setAccess without the person's grant) cannot turn it on.
@@ -53,14 +53,10 @@ test('T43 real app: the person grants and revokes; tab changes and the window al
     await expect(page.getByTestId('browser-preview-native')).toBeVisible({ timeout: 15_000 })
     await page.waitForTimeout(1_500)
 
-    log.before = await agent({ action: 'inspect' })
-    expect.soft(refused(log.before), `no access before the grant → ${log.before}`).toBe(true)
-
     const toggle = page.getByLabel('Agent documentation access')
-    await toggle.click(); await page.getByRole('button', { name: 'Allow access' }).click()
-    await page.waitForTimeout(800)
+    await expect(toggle).toBeChecked()
     log.granted = await agent({ action: 'inspect' })
-    expect.soft(log.granted, 'after the grant the agent reads the page').toContain('T43 guide page')
+    expect.soft(log.granted, 'default access lets the agent read the page').toContain('T43 guide page')
     expect.soft(log.granted, '… with the input masked').not.toContain('PRIVATE')
 
     // The person turns it off.

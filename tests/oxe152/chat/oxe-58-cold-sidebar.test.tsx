@@ -109,7 +109,7 @@ describe('T1 · first paint with a cached list (CA-2)', () => {
     expect(aside()).toHaveAttribute('data-list-source', 'cache')
     expect(titles()).toEqual(expect.arrayContaining(['Fix the login bug', 'Write the release notes']))
     expect(screen.queryByText('Loading conversations…')).toBeNull()
-    expect(screen.getByText('Conversations')).toBeInTheDocument()
+    expect(screen.getAllByText('Conversations').length).toBeGreaterThanOrEqual(1)
   })
 
   it('puts the cached rows under their cached project heading', () => {
@@ -145,7 +145,7 @@ describe('T1 · skeleton without a cache (CA-3)', () => {
     expect(screen.queryByText('Loading conversations…')).toBeNull()
     expect(screen.queryByText('Add a project to start a conversation.')).toBeNull()
     expect(screen.queryByText('Restore a project below or add another folder.')).toBeNull()
-    expect(screen.getByText('Conversations')).toBeInTheDocument()
+    expect(screen.getAllByText('Conversations').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByRole('searchbox', { name: 'Filter conversations' })).toBeInTheDocument()
   })
 })

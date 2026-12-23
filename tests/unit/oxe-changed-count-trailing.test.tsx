@@ -8,6 +8,21 @@ import { useChangedFilesCount } from '../../src/hooks/useChangedFilesCount'
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('OXE-501 the changed-files count follows main’s refresh', () => {
+  it('discards an answer overtaken by focus and forces one fresh read across both listeners', async () => {
+    vi.useFakeTimers()
+    const reads: Array<(count: number) => void> = []
+    const changedCount = vi.fn(() => new Promise<number>(resolve => reads.push(resolve)))
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { git: { changedCount } } })
+    const Show = () => createElement('span', { 'data-testid': 'shared' }, String(useChangedFilesCount('/repo-shared')))
+    render(createElement('div', null, createElement(Show), createElement(Show)))
+    await act(async () => { window.dispatchEvent(new Event('focus')); reads[0](2) })
+    expect(screen.getAllByTestId('shared').map(node => node.textContent)).toEqual(['null', 'null'])
+    expect(changedCount).toHaveBeenLastCalledWith({ rootPath: '/repo-shared', refresh: true })
+    await act(async () => { reads[1](3) })
+    expect(screen.getAllByTestId('shared').map(node => node.textContent)).toEqual(['3', '3'])
+    expect(changedCount).toHaveBeenCalledTimes(2)
+  })
+
   it('reads once more after an answer, and only once', async () => {
     vi.useFakeTimers()
     const answers = [0, 1]

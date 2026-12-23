@@ -43,7 +43,7 @@ export function parseConnectionsFile(text: string): { inputs: OxeQueryConnection
   let value: unknown
   try { value = JSON.parse(text) } catch { throw new Error('That file is not a connections export (it is not valid JSON).') }
   const file = value as { format?: unknown; connections?: unknown }
-  if (!file || file.format !== 'oxequery-connections' || !Array.isArray(file.connections)) throw new Error('That file is not a connections export from OxeQuery.')
+  if (!file || file.format !== 'oxequery-connections' || !Array.isArray(file.connections)) throw new Error('That file is not a connections export from Query.')
   const entries = file.connections.slice(0, MAX_IMPORT) as Record<string, unknown>[]
   const usable = entries.filter(entry => !entry.ssh || (entry.ssh as { auth?: string }).auth === 'agent')
   const inputs = usable.map((entry): OxeQueryConnectionInput => {

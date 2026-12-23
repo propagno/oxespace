@@ -1,7 +1,7 @@
 import { modeButton } from './helpers/modes'
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { launchApp, resizeWindow, type Appearance } from './helpers/launch'
@@ -42,8 +42,8 @@ async function shoot(page: Page, name: string, theme: Appearance): Promise<void>
 
 /** Real output of real commands in the demo repo, as a shell session would print it. */
 function terminalTranscripts(repo: string): string[] {
-  const prompt = `PS ${repo}> `
-  const run = (file: string, args: string[]): string => execFileSync(file, args, { cwd: repo, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '1' }, shell: process.platform === 'win32' })
+  const prompt = 'PS acme-web> '
+  const run = (file: string, args: string[]): string => execFileSync(file, args, { cwd: repo, encoding: 'utf8', env: { ...process.env, NO_COLOR: undefined, FORCE_COLOR: '1' }, shell: process.platform === 'win32' })
   const session = (command: string, output: string): string => `${prompt}${command}\n${output.trimEnd()}\n\n${prompt}`.replace(/\r?\n/g, '\r\n')
   return [
     session('git log --oneline --decorate --graph', run('git', ['log', '--oneline', '--decorate', '--graph', '--color=always', '--all'])),
@@ -78,11 +78,32 @@ async function installThreadDemo(app: ElectronApplication, rootPath: string): Pr
       { id: 'demo-3', title: 'Migrate orders to the new schema', provider: 'codex', updatedAt: minutes(180) },
       { id: 'demo-4', title: 'Write release notes for 2.4', provider: 'claude', updatedAt: minutes(60 * 26) }
     ].map(t => ({ ...t, workspaceId: g.e2eWorkspaceId, projectId: 'e2e-project', rootPath, nativeSessionId: null, pinned: false, status: 'idle', createdAt: t.updatedAt }))
-    ipcMain.removeHandler('thread:list')
-    ipcMain.handle('thread:list', async () => {
-      const read = (await (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers?.get('thread:read')?.({}, 'e2e-thread')) as { thread?: unknown } | null
-      return read?.thread ? [read.thread, ...others] : others
-    })
+    g.e2eExtraThreads = others
+    const agents = [
+      ['frontend', 'Frontend Prototyper', 'Build accessible React prototypes from product ideas.', 'mandacaru', '#14B88A', 'claude'],
+      ['release', 'Release Guardian', 'Review release checks and prepare release notes.', 'caranguejo', '#348CE0', 'codex'],
+      ['database', 'Database Advisor', 'Review PostgreSQL queries and indexes.', 'caju', '#E89432', 'codex']
+    ].map(([slug, name, role, shape, color, provider]) => ({
+      id: slug, slug, name, role, instructions: role, provider, mode: 'agent', workspaceScope: 'active',
+      brief: slug === 'frontend' ? [
+        'Build responsive React prototypes for the Acme storefront.',
+        '',
+        'Before you start',
+        '• Read the existing components and design tokens.',
+        '• Confirm the user flow and the smallest supported screen.',
+        '',
+        'For each prototype',
+        '• Include loading, empty, and error states.',
+        '• Check keyboard navigation and contrast in both themes.',
+        '• Share a preview and list any open design decisions.'
+      ].join('\n') : role,
+      face: { shape, color, eyeStyle: 'curious' }, createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+      skills: [], skillsCount: 0, memoryCount: 0, memory: { summary: '', facts: [], notes: [], updatedAt: null }
+    }))
+    ipcMain.removeHandler('oxe-agents:list')
+    ipcMain.handle('oxe-agents:list', () => agents)
+    ipcMain.removeHandler('oxe-agents:get')
+    ipcMain.handle('oxe-agents:get', (_, slug) => agents.find(agent => agent.slug === slug))
     ipcMain.removeHandler('thread:models')
     ipcMain.handle('thread:models', () => ({ defaultModel: 'gpt-5.5', models: [{ id: 'gpt-5.5', label: 'GPT-5.5', description: 'Frontier model', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' }] }))
     ipcMain.removeHandler('github:get-pull-request-status')
@@ -98,7 +119,7 @@ async function installThreadDemo(app: ElectronApplication, rootPath: string): Pr
 }
 
 const threadEvents = (): unknown[] => [
-  { type: 'message', id: 'u1', role: 'user', text: 'Limit sign-in attempts: 5 per account and 20 per IP address every 15 minutes. Answer 429 with Retry-After, and add tests.' },
+  { type: 'message', id: 'u1', role: 'user', text: 'Limit sign-in attempts by account and IP. Return 429 with Retry-After and add tests.' },
   { type: 'tool', id: 'r1', name: 'commandExecution', state: 'completed', detail: 'rg -n "signIn" src test', output: 'src/auth/login.js:4:export async function signIn(store, { email, password, ip }) {\ntest/login.test.js:5:  const result = await signIn(store, credentials)', exitCode: 0 },
   { type: 'tool', id: 'r2', name: 'commandExecution', state: 'completed', detail: 'cat src/auth/login.js', output: LOGIN_BEFORE, exitCode: 0 },
   { type: 'plan', id: 'plan', steps: [
@@ -111,7 +132,7 @@ const threadEvents = (): unknown[] => [
     files: [{ path, kind, state: 'completed', source: 'native-patch', artifactId: `artifact-${index}`, additions, deletions }]
   })),
   { type: 'tool', id: 't1', name: 'commandExecution', state: 'completed', detail: 'npm test', output: '✔ signs in with the right password\n✔ blocks the sixth attempt for an account\n✔ blocks an address after 20 attempts\n✔ sends Retry-After in seconds\nℹ tests 4\nℹ pass 4\nℹ fail 0', exitCode: 0 },
-  { type: 'message', id: 'a1', role: 'assistant', text: 'Sign-in is now rate limited.\n\n- **`rate-limit.js`** keeps a sliding 15-minute window per key in memory.\n- **`signIn`** checks the account and the address *before* the password, so a blocked caller learns nothing about it.\n- A blocked call answers **429** with `Retry-After` in seconds.\n\nAll 4 tests pass. The limiter is per process: with more than one instance, move the counters to Redis.' },
+  { type: 'message', id: 'a1', role: 'assistant', text: 'Sign-in is now rate limited.\n\n- **`rate-limit.js`** keeps a sliding 15-minute window per key in memory.\n- **`signIn`** checks the account and the address *before* the password, so a blocked caller learns nothing about it.\n- A blocked call answers **429** with `Retry-After` in seconds.\n\nAll 4 tests pass. Use Redis for shared counters across multiple instances.' },
   { type: 'completed', status: 'completed' }
 ]
 
@@ -119,7 +140,7 @@ for (const theme of THEMES) {
   test(`README captures — ${theme}`, async () => {
     test.setTimeout(240_000)
     mkdirSync(OUT, { recursive: true })
-    const repo = join(demoParent(), 'acme-web')
+    const repo = join(mkdtempSync(join(demoParent(), 'shots-')), 'acme-web')
     seedDemoRepo(repo)
     const { app, page } = await launchApp({ appearance: theme })
     try {
@@ -168,15 +189,21 @@ for (const theme of THEMES) {
         ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
       }, { status: 'idle', title: 'Limit sign-in attempts', provider: 'codex', events: threadEvents() })
       await expect(page.locator('.thread-view')).toContainText('Sign-in is now rate limited')
-      // The sidebar may have tried a demo row before the main thread existed; selecting it clears that.
       await page.locator('.thread-navigation-row', { hasText: 'Limit sign-in attempts' }).first().click()
       const close = page.getByRole('button', { name: 'Close workbench panel' })
       if (await close.isVisible()) await close.click()
       await page.locator('.thread-timeline').evaluate(node => { node.scrollTop = node.scrollHeight })
+      await expect(page.getByText('Could not load conversations.', { exact: true })).toHaveCount(0)
       await shoot(page, 'thread', theme)
 
-      // OxeQuery: the demo PostgreSQL connection and a table.
-      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'OxeQuery' }).click()
+      // Studio: personal agents with demo identities and a reusable brief.
+      await page.getByText('Agents', { exact: true }).first().click()
+      await page.getByTestId('rail-personal-agent-frontend').click()
+      await expect(page.getByTestId('agent-studio-header')).toContainText('Frontend Prototyper')
+      await shoot(page, 'oxe-agents', theme)
+
+      // Query: the demo PostgreSQL connection and a table.
+      await page.getByRole('tablist', { name: 'Application view' }).getByRole('tab', { name: 'Query' }).click()
       await connectFromContainer(page, 'pg-dev')
       await page.getByRole('treeitem', { name: 'users', exact: true }).click({ position: { x: 12, y: 8 } })
       await expect(page.getByRole('gridcell', { name: 'alice', exact: true })).toBeVisible()

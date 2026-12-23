@@ -1,14 +1,12 @@
-import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notification, session } from 'electron'
+import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notification, protocol, session } from 'electron'
 import log from 'electron-log/main.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { access, writeFile } from 'node:fs/promises'
 import { homedir, release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bootstrapCoreServices, type DelegationHandleRef } from './bootstrap/core-services'
-import { bootstrapInternalMcpAndAudit } from './bootstrap/internal-mcp-and-audit'
-import { bootstrapWorkspaceServices } from './bootstrap/workspace-services'
 import { openDatabaseWithMetadata, resolveAppDatabasePath, type AppDatabase } from './db/index'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
 import { mainLanguage, systemLocale, tMain } from './i18n'
@@ -31,16 +29,28 @@ import { markAppReady, measureStartup, trackWindowStartup } from './startup-timi
 import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
-import { installCloseGuard } from './window-close-guard'
+import { endRunningHelpers } from './utils/process-tree'
+import { closeApprovedWindow, installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
+import { readConsoleMessage } from './utils/console-message'
 
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
+protocol.registerSchemesAsPrivileged([{ scheme: 'oxe-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 log.initialize()
 log.transports.file.maxSize = 512 * 1024
+// OXE-548: lines go to main.log through electron-log's own queue (fs.writeFile, one at a time, in order), never a
+// writeFileSync per line on the main loop. Set before the first line: the file reads it when it is opened.
+log.transports.file.sync = false
 log.hooks.push(redactLogMessage)
 log.transports.console.level = false // the file already keeps the diagnostic; not duplicated into Linux syslog
+
+// Keep agent UI, streaming, and background IPC responsive when another fullscreen/game window has focus
+// (prevents Windows/Chromium from demoting the renderer process to Priority 4 / Idle / EcoQoS).
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 // Local crash capture: minidumps in <userData>/Crashpad on a renderer/GPU/main crash; uploadToServer:false keeps
 // them on-device (privacy). Must be called before `app` is ready.
@@ -74,6 +84,7 @@ if (isDev && !process.env.OXESPACE_DB_PATH) {
   app.setPath('userData', join(app.getPath('appData'), 'oxespace-dev'))
 }
 let ipcRegistered = false
+let memoryShutdownStarted = false
 let onMainWindowCreated: ((window: BrowserWindow) => void) | null = null
 const clipboardImageTempFiles = new Set<string>()
 const CLIPBOARD_IMAGE_TTL_MS = 30 * 60 * 1000
@@ -121,7 +132,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   let db: AppDatabase
   let previousDbVersion: number
   try {
-    ;({ db, previousVersion: previousDbVersion } = openDatabaseWithMetadata())
+    ;({ db, previousVersion: previousDbVersion } = measureStartup('database', openDatabaseWithMetadata))
   } catch (error) {
     log.error('Native startup failed', error)
     // T87: one blocking screen with the reason, and no other handler behind it (startup-failure.ts).
@@ -135,7 +146,7 @@ async function registerIpcHandlers(): Promise<() => void> {
 
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
-  const core = await bootstrapCoreServices({ db, rootExists: existsSync, delegationRef })
+  const core = await measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
   if (core.utilityPty) {
     const utilityPty = core.utilityPty
     onMainWindowCreated = (window: BrowserWindow) => {
@@ -144,7 +155,89 @@ async function registerIpcHandlers(): Promise<() => void> {
         .catch(() => undefined)
     }
   }
-  const workspace = await bootstrapWorkspaceServices(core)
+  const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
+  const workspace = await measureStartup('workspace-services', () => bootstrapWorkspaceServices(core))
+  const { registerMediaProtocol } = await import('./services/media/media-protocol')
+  const { buildThreadMediaGalleryAsync, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
+  const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
+  const readMediaWindow = createThreadMediaWindow(db)
+  const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
+  const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
+  const mediaRootCandidates = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
+    const search: string[] = []
+    const add = (p: string | undefined | null) => { if (p && !search.includes(p)) search.push(p) }
+    add(opts?.extraRoot)
+    if (opts?.agentSlug) {
+      const agent = workspace.oxeAgentsService.list().find(a => a.slug === opts.agentSlug || a.id === opts.agentSlug)
+      add(agent?.homePath)
+    }
+    const workspaces = db.prepare('SELECT id, root_path FROM workspaces').all() as Array<{ id: string; root_path: string }>
+    if (opts?.workspaceId) {
+      add(workspaces.find(w => w.id === opts.workspaceId)?.root_path)
+    }
+    for (const w of workspaces) add(w.root_path)
+    for (const a of workspace.oxeAgentsService.list()) add(a.homePath)
+    const projectRows = db.prepare('SELECT root_path FROM thread_project_contexts').all() as Array<{ root_path: string }>
+    for (const row of projectRows) add(row.root_path)
+    add(attachmentsRoot)
+    add(join(app.getPath('userData'), 'web-preview-captures'))
+    add(join(homedir(), '.oxespace', 'agents'))
+    const allowed = [...search]
+    const addAllowed = (p: string | undefined | null) => { if (p && !allowed.includes(p)) allowed.push(p) }
+    addAllowed(join(homedir(), '.gemini', 'antigravity-cli', 'brain'))
+    addAllowed(join(homedir(), '.gemini', 'antigravity', 'brain'))
+    return { searchRoots: search, allowedRoots: allowed }
+  }
+  const { existingMediaRoots } = await import('./services/media/media-roots')
+  const collectMediaRoots = (opts?: Parameters<typeof mediaRootCandidates>[0]) => {
+    const { searchRoots, allowedRoots } = mediaRootCandidates(opts)
+    const existing = allowedRoots.filter(path => existsSync(path))
+    return { searchRoots: searchRoots.filter(path => existing.includes(path)), allowedRoots: existing }
+  }
+  const readThreadSnapshotSafe = async (threadId: string) => {
+    try {
+      const tm = await workspace.threadManager.manager
+      // Bounded tail read without hydrating or caching the full history in ThreadManager's snapshot cache.
+      const thread = tm.readThread(threadId)
+      const rows = db.prepare(
+        'SELECT data_json FROM conversation_events WHERE thread_id = ? ORDER BY seq DESC LIMIT 200'
+      ).all(threadId) as Array<{ data_json: string }>
+      const events: import('../../shared/types/thread').ThreadEvent[] = []
+      for (let i = rows.length - 1; i >= 0; i--) {
+        try { events.push(JSON.parse(rows[i].data_json) as import('../../shared/types/thread').ThreadEvent) } catch { /* skip malformed */ }
+      }
+      return { thread, events }
+    } catch {
+      return null
+    }
+  }
+  registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
+  const { TemporaryImages } = await import('./services/conversation/thread-attachments')
+  registerMediaIpc({
+    images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
+    hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),
+    resolveContext: async input => {
+      const snap = input.threadId ? await readThreadSnapshotSafe(input.threadId) : null
+      const base = collectMediaRoots({
+        workspaceId: input.workspaceId ?? snap?.thread.workspaceId,
+        agentSlug: input.agentSlug,
+        extraRoot: snap?.thread.rootPath
+      })
+      const turnPaths = snap ? extractThreadMediaFromEvents(snap.events).turnPaths : undefined
+      return { ...base, ...(turnPaths?.length ? { turnPaths } : {}) }
+    },
+    threadGallery: async threadId => {
+      try {
+        const thread = (await workspace.threadManager.manager).readThread(threadId)
+        const window = readMediaWindow(threadId)
+        if (!window || !window.events.length) return []
+        return buildThreadMediaGalleryAsync(threadId, { thread, events: window.events },
+          () => existingMediaRoots(mediaRootCandidates({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }), access),
+          { cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
+      } catch { return [] }
+    },
+    allowedRoots: () => collectMediaRoots().allowedRoots
+  })
   ipcMain.handle(IPC_CHANNELS.clipboard.saveImageToTemp, async () => {
     const item = (await clipboard.read()).find(value => value.types.includes('image/png'))
     if (!item) return null
@@ -230,15 +323,22 @@ async function registerIpcHandlers(): Promise<() => void> {
   }
   core.registerDelegationIpc(delegationService)
 
-  const { internalMcp, runDataExport } = await bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion })
+  const { bootstrapInternalMcpAndAudit } = await import('./bootstrap/internal-mcp-and-audit')
+  const { internalMcp, runDataExport } = await measureStartup('mcp-audit', () => bootstrapInternalMcpAndAudit({ core, workspace, delegationService, previousDbVersion }))
   let memoryShutdownComplete = false
-  let memoryShutdownStarted = false
   // OXE-500: one budget for the whole quit, and a trace that names a slow step. The sequence lives in quit-shutdown.ts,
   // loaded on demand, so the main entry keeps its size budget; if that chunk cannot load, a bare bounded quit runs.
+  const disposePtyOnQuit = (detachOnQuit: boolean): void => {
+    if (!detachOnQuit) {
+      try { core.utilityPty?.dispose() } catch { /* already gone */ }
+      try { core.ptyDaemon?.dispose() } catch { /* already gone */ }
+    }
+    endRunningHelpers()
+  }
   const runQuit = (q: typeof import('./quit-shutdown') | null, detachOnQuit: boolean, terminalsDrained: Promise<unknown>): void => {
     const storage = flushStorage(session.defaultSession)
     if (!q) {
-      const go = (): void => { if (memoryShutdownComplete) return; memoryShutdownComplete = true; app.quit(); setTimeout(() => app.exit(0), 500).unref() }
+      const go = (): void => { if (memoryShutdownComplete) return; memoryShutdownComplete = true; disposePtyOnQuit(detachOnQuit); app.quit(); setTimeout(() => { disposePtyOnQuit(detachOnQuit); app.exit(0) }, 500).unref() }
       setTimeout(go, 1500).unref()
       void Promise.allSettled([terminalsDrained, storage]).finally(go)
       return
@@ -248,19 +348,30 @@ async function registerIpcHandlers(): Promise<() => void> {
       steps: [['storage', storage], ['threads', workspace.threadManager.stop()], ['delegation', delegationService?.stop()], ['android', core.androidDevices.stopOwned()]],
       last: ['mcp', () => internalMcp.stop()],
       // The drain ends the PTY host when a terminal did not exit; here when the budget ran out before the drain did.
-      disposePtyHost: detachOnQuit ? undefined : () => core.utilityPty?.dispose(),
+      disposePtyHost: detachOnQuit ? undefined : () => disposePtyOnQuit(false),
       quitApp: () => app.quit(),
-      exitApp: code => app.exit(code),
-      log: line => log.info(line),
+      exitApp: code => { disposePtyOnQuit(detachOnQuit); app.exit(code) },
+      log: line => {
+        log.info(line)
+        if (process.env.OXESPACE_QUIT_TRACE === '1') console.info(line)
+      },
       warn: line => console.warn(line),
       onComplete: () => { memoryShutdownComplete = true }
     })
   }
+  app.once('will-quit', () => {
+    // The renderer can write its final draft after the initial storage flush.
+    try { session.defaultSession.flushStorageData() } catch { /* session already closed */ }
+    const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
+    disposePtyOnQuit(detachOnQuit)
+  })
   app.on('before-quit', (event) => {
     if (memoryShutdownComplete) return
     event.preventDefault()
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
+    // Overlap normal renderer unload with the drain only after F26 accepted quit.
+    if (process.platform === 'win32') setImmediate(closeApprovedWindow)
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
     // At once, before the other before-quit listeners: OXE-392/OXE-447 detach daemon PTYs, or stop every terminal and
     // drain its exit before teardown; OXE-500: the drain then ends the PTY host, so no terminal outlives the app.
@@ -272,10 +383,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   app.once('before-quit', () => {
     for (const filePath of clipboardImageTempFiles) void cleanupTempFile(filePath)
     workspace.fileSystemService.closeAll()
-    if (!(Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach')) {
-      core.terminalManager.stopAll()
-    }
-    workspace.backgroundManager.stopAll()
+    workspace.backgroundManager.shutdown()
     workspace.skillService.dispose()
     workspace.mcpManager.stopAll()
     workspace.oxeService.disposeAll()
@@ -290,6 +398,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   // writes each workspace's .mcp.json from the table; internalMcp.start() then
   // rewrites its own row with the live port last.
   return () => {
+    if (memoryShutdownStarted) return
     workspace.mcpManager.primeConfigs()
     workspace.skillService.init()
     workspace.backgroundManager.init()
@@ -305,7 +414,7 @@ async function registerIpcHandlers(): Promise<() => void> {
     // (CLI now, orchestration coordinator later) reach the same services the
     // renderer reaches over IPC. Failure here must not affect the app.
     void import('./runtime/rpc/server')
-      .then(({ startRpcServer }) => startRpcServer({
+      .then(({ startRpcServer }) => memoryShutdownStarted ? undefined : startRpcServer({
         db,
         gitHubService: workspace.gitHubService,
         appVersion: APP_VERSION,
@@ -313,6 +422,8 @@ async function registerIpcHandlers(): Promise<() => void> {
         onError: (error) => log.warn('[rpc] transport error:', error.message)
       }))
       .then((handle) => {
+        if (!handle) return
+        if (memoryShutdownStarted) return handle.stop()
         rpcServer = handle
         log.info(`[rpc] listening on ${handle.endpoint}`)
       })
@@ -385,6 +496,7 @@ function createMainWindow(): BrowserWindow {
       sandbox: true,
       // No <webview> (B12): the Browser preview and Design Mode run in a main-process WebContentsView.
       webviewTag: false, // the will-attach-webview handler below stays as a backstop
+      backgroundThrottling: false,
       zoomFactor: savedUiScale(),
       // A sandboxed preload cannot ask app.getLocale() or os.release(), so the default interface language and Windows build travel as arguments.
       additionalArguments: [
@@ -444,6 +556,18 @@ function createMainWindow(): BrowserWindow {
     return isMainWindow && ALLOWED_PERMISSIONS.has(permission)
   })
 
+  // With backgroundThrottling disabled, document.hidden can remain false after a native hide.
+  const reportVisibility = (): void => {
+    if (mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
+    mainWindow.webContents.send(IPC_CHANNELS.diagnostics.onWindowVisible,
+      mainWindow.isVisible() && !mainWindow.isMinimized())
+  }
+  mainWindow.on('hide', reportVisibility)
+  mainWindow.on('show', reportVisibility)
+  mainWindow.on('minimize', reportVisibility)
+  mainWindow.on('restore', reportVisibility)
+  mainWindow.webContents.on('did-finish-load', reportVisibility)
+
   mainWindow.once('ready-to-show', () => {
     mainWindow.show()
   })
@@ -492,15 +616,19 @@ function createMainWindow(): BrowserWindow {
     log.error('Renderer process gone', details)
     if (isDev) console.error('[OXESpace] Renderer process gone', details)
     // Terminals live in the main process, so a reloaded window reattaches to them.
+    if (memoryShutdownStarted) return
     const next = rendererRecovery.decide(details.reason)
     if (next === 'reload' && !mainWindow.isDestroyed()) {
-      setTimeout(() => { if (!mainWindow.isDestroyed()) mainWindow.webContents.reload() }, 250)
+      setTimeout(() => { if (!memoryShutdownStarted && !mainWindow.isDestroyed()) mainWindow.webContents.reload() }, 250)
     } else if (next === 'give-up' && !mainWindow.isDestroyed()) {
       void showRendererGiveUp(mainWindow, { app, t: tMain, show: options => dialog.showMessageBox(mainWindow, options) })
     }
   })
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    if (isDev && level >= 2) console.error(`[OXESpace renderer:${level}] ${message} (${sourceId}:${line})`)
+  // One parameter: the positional arguments are deprecated and Electron warns about any listener that declares them (OXE-545).
+  mainWindow.webContents.on('console-message', (event) => {
+    if (!isDev) return
+    const { level, message, lineNumber, sourceId } = readConsoleMessage(event)
+    if (level >= 2) console.error(`[OXESpace renderer:${level}] ${message} (${sourceId}:${lineNumber})`)
   })
 
   onMainWindowCreated?.(mainWindow)
@@ -552,7 +680,7 @@ if (!gotLock) {
     // internal MCP server / config sync always start. setImmediate yields so the first frame lands before the heavy work.
     let kicked = false
     const kick = (): void => {
-      if (kicked) return
+      if (kicked || memoryShutdownStarted) return
       kicked = true
       setImmediate(() => measureStartup('deferred-init', deferredInit))
     }
@@ -561,13 +689,14 @@ if (!gotLock) {
     fallbackTimer.unref?.()
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!memoryShutdownStarted && BrowserWindow.getAllWindows().length === 0) {
         createMainWindow()
       }
     })
   })
 
   app.on('second-instance', () => {
+    if (memoryShutdownStarted) return
     const [window] = BrowserWindow.getAllWindows()
     if (!window) return
     if (window.isMinimized()) window.restore()
@@ -575,7 +704,7 @@ if (!gotLock) {
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
+    if (!memoryShutdownStarted && process.platform !== 'darwin') {
       app.quit()
     }
   })

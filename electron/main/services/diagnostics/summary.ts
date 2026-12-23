@@ -47,7 +47,7 @@ export function buildAnalysisSummary(input: SummaryInput): string {
     '## Processes',
     ...[...groups].map(([kind, group]) => `- ${kind}: ${group.count} process${group.count === 1 ? '' : 'es'}, CPU ${group.cpu.toFixed(1)}%, ${size(group.memory)}`),
     `- total memory: ${size(totalMemory)}`,
-    '- the OxeQuery worker runs inside the main process and is counted in it',
+    '- the Query worker runs inside the main process and is counted in it',
     `- terminals running: ${metrics.terminals.running}; with an agent: ${metrics.terminals.agents}`,
     ...(metrics.agentProcesses ? [
       `- managed agents: ${metrics.agentProcesses.totals.managedCount} (${metrics.agentProcesses.totals.activeCount} active, ${metrics.agentProcesses.totals.idleCount} idle), CPU ${metrics.agentProcesses.totals.managedCpuPercent.toFixed(1)}%, ${size(metrics.agentProcesses.totals.managedMemoryBytes)}`,

@@ -18,6 +18,7 @@ import {
 } from './thread-mcp'
 import { ThreadPermissionStore } from './thread-permissions'
 import { threadAgentProfile } from './thread-runtime'
+import type { ProviderAccountsService } from './provider-accounts.service'
 import { SIDE_CHAT_DISALLOWED_TOOLS, ThreadSideChats } from './thread-side-chat'
 import { readTerminalScreenSnapshot, type ThreadSideTerminalHost } from './side-chat-context'
 import { effectiveToolModes } from '../policy/tool-config'
@@ -72,7 +73,8 @@ export function createThreadSideChats(
   bridge: string,
   manager: ThreadManager,
   platform: NodeJS.Platform = process.platform,
-  terminal?: ThreadSideTerminalHost
+  terminal?: ThreadSideTerminalHost,
+  providerAccounts?: ProviderAccountsService
 ): ThreadSideChats {
   return new ThreadSideChats({
     readThread: id => manager.readThread(id),
@@ -126,10 +128,12 @@ export function createThreadSideChats(
       const deniedTools = policyDeniedToolNames(thread.rootPath)
       const tools = await sideChatMcpTools(db, thread)
       const diagnostic = { thread: thread.id, generation: thread.generation }
+      const accountId = provider === thread.provider ? thread.accountId : undefined
+      const accountEnv = providerAccounts?.resolveAccountEnv(provider, accountId)
 
       if (provider === 'antigravity') {
         return new AntigravityConversationAdapter(
-          (args, cwd) => new AgentProcessTransport(profile.command, args, cwd, env, diagnostic),
+          (args, cwd) => new AgentProcessTransport(profile.command, args, cwd, env, diagnostic, accountEnv),
           {
             sideChat: true,
             mcpServers: meta ? access => antigravityMcpServers(bridge, env, access, undefined, denied, tools, deniedTools) : () => []
@@ -141,19 +145,24 @@ export function createThreadSideChats(
       const launch = (args: string[]) => meta ? threadMcpArguments(provider, args, bridge, undefined, denied, tools, deniedTools) : args
       if (provider === 'claude') {
         return new ClaudeConversationAdapter(
-          (args, cwd) => new AgentProcessTransport(profile.command, launch(args), cwd, env, diagnostic),
+          (args, cwd) => new AgentProcessTransport(profile.command, launch(args), cwd, env, diagnostic, accountEnv),
           { sessionId: forkId, args: ['--disallowedTools', ...SIDE_CHAT_DISALLOWED_TOOLS] }
         )
       }
       return new CodexConversationAdapter(
-        new AgentProcessTransport(profile.command, launch(['app-server', '--listen', 'stdio://']), thread.rootPath, env, diagnostic),
+        new AgentProcessTransport(profile.command, launch(['app-server', '--listen', 'stdio://']), thread.rootPath, env, diagnostic, accountEnv),
         { ephemeral: true, mode: mode === 'native-fork' ? 'fork' : 'ephemeral', lookups: tools, platform }
       )
     },
     // Codex's copy is ephemeral and never reaches disk; Antigravity is a fresh ephemeral ACP session;
     // Claude's is the one `<forkId>.jsonl` beside the session.
     discard: async (thread, forkId, keep, provider) => {
-      if ((provider ?? thread.provider) === 'claude') await removeClaudeSessionCopy({ rootPath: thread.rootPath, forkId, keep })
+      if ((provider ?? thread.provider) === 'claude') {
+        const accountId = (provider ?? thread.provider) === thread.provider ? thread.accountId : undefined
+        const accountEnv = providerAccounts?.resolveAccountEnv('claude', accountId)
+        const env = accountEnv?.CLAUDE_CONFIG_DIR ? { ...process.env, ...accountEnv } : undefined
+        await removeClaudeSessionCopy({ rootPath: thread.rootPath, forkId, keep, ...(env ? { env } : {}) })
+      }
     }
   })
 }

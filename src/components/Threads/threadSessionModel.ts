@@ -1,3 +1,4 @@
+import { activeBackgroundTask, liveBackgroundCount } from '../../../shared/threadBackground'
 import type { ThreadContextReport, ThreadEvent } from '../../../shared/types/thread'
 
 /** Where the provider's context categories go in the session panel. */
@@ -87,7 +88,8 @@ export function latestContextReport(events: ThreadEvent[], previous?: ThreadCont
 export function sessionToolUse(events: ThreadEvent[]): Array<{ name: string; calls: number; failed: number; mcpServer?: string }> {
   const byName = new Map<string, { name: string; calls: number; failed: number; mcpServer?: string }>()
   for (const event of events) {
-    if (event.type !== 'tool' || !event.name.trim()) continue
+    // OXE-559: "Tool result" is the app's own row for a result whose call it did not see, not a tool.
+    if (event.type !== 'tool' || !event.name.trim() || event.name === 'Tool result') continue
     const name = event.name.trim()
     const mcp = /^mcp__(.+?)__(.+)$/.exec(name)
     const entry = byName.get(name) ?? { name: mcp ? mcp[2] : name, calls: 0, failed: 0, ...(mcp ? { mcpServer: mcp[1] } : {}) }
@@ -99,9 +101,10 @@ export function sessionToolUse(events: ThreadEvent[]): Array<{ name: string; cal
 }
 
 /** Background work the provider reported and has not finished. */
-export function sessionBackground(events: ThreadEvent[], reported?: { running: number }): { agents: number; tasks: number } {
-  const agents = events.filter(event => event.type === 'subagent' && event.state === 'running').length
-  return { agents, tasks: Math.max(0, reported?.running ?? 0) }
+export function sessionBackground(events: ThreadEvent[], reported?: { running: number; since: number; signals?: number[] }): { agents: number; tasks: number } {
+  const now = Date.now()
+  const agents = events.filter(event => activeBackgroundTask(event, now)).length
+  return { agents, tasks: Math.max(agents, liveBackgroundCount({ background: reported }, now)) }
 }
 
 export type SessionSectionId = 'environment' | 'context' | 'tools' | 'outputs' | 'background'

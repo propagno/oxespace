@@ -1,20 +1,21 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchReal, quitReal, realProfile } from './real-app'
 
 /**
  * B19 (S3, X18) · worktree.include: a conversation's new worktree starts with the ignored files the project lists.
- * Roadmap acceptance: a glob with .. or an absolute path is refused; a secret is copied only if the person listed it;
- * the size and count limits hold; the copy is reported.
+ * Roadmap acceptance: a glob with .. or an absolute path is refused; a secret is copied only if the person listed it
+ * and the repository's sensitive-copy opt-in was approved (OXE-444); the size and count limits hold; the copy is reported.
+ * CR-R1 (approved by the TL, 01/12): B19 follows OXE-444's fail-closed sensitive opt-in, so a listed .env is held back.
  *
  * REAL app: a repo with ignored .env, .env.local, config/local.json and secrets/key.pem, and an oxe.yaml that lists
  * some of them plus two hostile globs. A conversation is created with its own worktree (creating one starts no agent).
  */
 type Api = { thread: {
   addProject: (root: string) => Promise<{ projectId: string }>
-  create: (i: { projectId: string; rootPath?: string; provider: 'claude'; worktree?: { branch?: string } }) => Promise<{ thread: { ownedWorktree?: { path: string; notices?: Array<{ code: string; params?: Record<string, unknown> }> } } }>
+  create: (i: { projectId: string; rootPath?: string; provider: 'claude'; worktree?: { branch?: string } }) => Promise<{ thread: { ownedWorktree?: { path: string; notices?: Array<{ code: string; params?: Record<string, unknown> }>; report?: { sensitivePending: string[] } } } }>
 } }
 
 test('B19: the new worktree gets the listed ignored files, and only those', async () => {
@@ -44,7 +45,8 @@ test('B19: the new worktree gets the listed ignored files, and only those', asyn
     }, repo)
     const wt = created.thread.ownedWorktree?.path
     expect(wt, 'the conversation got its own worktree').toBeTruthy()
-    expect(readFileSync(join(wt!, '.env'), 'utf8'), '.env was listed: copied').toContain('API_URL')
+    // CR-R1: .env is listed but sensitive; without the repository's opt-in (OXE-444) it is held back, and said so.
+    expect(existsSync(join(wt!, '.env')), '.env was listed but is sensitive: not copied without the opt-in').toBe(false)
     expect(existsSync(join(wt!, 'config', 'local.json')), 'config/*.json was listed: copied').toBe(true)
     expect(existsSync(join(wt!, '.env.local')), 'an ignored file nobody listed is not copied').toBe(false)
     expect(existsSync(join(wt!, 'secrets', 'key.pem')), 'a secret nobody listed is not copied').toBe(false)
@@ -54,7 +56,9 @@ test('B19: the new worktree gets the listed ignored files, and only those', asyn
     const notices = created.thread.ownedWorktree?.notices ?? []
     const codes = notices.map(notice => notice.code)
     expect(codes, 'a report of the copy').toContain('worktree.copyFiles.copied')
-    expect(notices.find(notice => notice.code === 'worktree.copyFiles.copied')?.params?.count, 'two files copied').toBe(2)
+    expect(notices.find(notice => notice.code === 'worktree.copyFiles.copied')?.params?.count, 'one file copied (config/local.json)').toBe(1)
+    expect(notices.find(notice => notice.code === 'worktree.copyFiles.sensitiveOptInRequired')?.params?.paths, 'the held-back .env is reported as waiting for the opt-in').toEqual(['.env'])
+    expect(created.thread.ownedWorktree?.report?.sensitivePending, '… and is pending in the provisioning report').toEqual(['.env'])
     expect(codes, 'the .. glob and the absolute path are reported as refused').toContain('worktree.copyFiles.outsideRepo')
   } finally { await quitReal(app) }
 })

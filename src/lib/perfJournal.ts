@@ -1,4 +1,5 @@
 import { getKeyboardView } from '../keyboard/keybindings'
+import { observeThreadTiming } from './threadTiming'
 
 /**
  * The window's half of the performance journal (1.5.1; the main process keeps the file, see perf-journal.ts).
@@ -53,6 +54,7 @@ export function startPerfJournal(view: () => string = perfView): () => void {
   if (started || !report || !supported.length) return () => undefined
   started = true
   const batch = new PerfBatch()
+  const stopTiming = observeThreadTiming((key, ms) => batch.add(key, ms))
   const observers: PerformanceObserver[] = []
   const observe = (type: string, options: PerformanceObserverInit & { durationThreshold?: number }, read: (entry: PerformanceEntry, where: string) => void): void => {
     if (!supported.includes(type)) return
@@ -80,6 +82,7 @@ export function startPerfJournal(view: () => string = perfView): () => void {
   const hidden = (): void => { if (document.visibilityState === 'hidden') send() }
   document.addEventListener('visibilitychange', hidden)
   return () => {
+    stopTiming()
     send()
     window.clearInterval(timer)
     document.removeEventListener('visibilitychange', hidden)

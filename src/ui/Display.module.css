@@ -11,6 +11,7 @@
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
   font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
 }
@@ -90,22 +91,43 @@
 .offlineCompact .offlineTitle { font-size: var(--fs-sm); font-weight: var(--weight-regular); color: var(--tx-secondary); }
 .offlineText { margin: 0; max-width: 56ch; font-size: var(--fs-sm); line-height: var(--leading-normal); color: var(--tx-muted); }
 
-/* Notice */
-.notice { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-base); color: var(--tx-primary); font-size: var(--fs-sm); line-height: var(--leading-snug); }
-.noticeIcon { flex: none; margin-top: 2px; }
+/* Notice — Calm UI: neutral surface with a refined 3px semantic accent bar (zero muddy/harsh fills). */
+.notice {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2-5, 10px);
+  padding: var(--space-2-5, 10px) var(--space-3) var(--space-2-5, 10px) calc(var(--space-3) + var(--space-1));
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  line-height: var(--leading-snug);
+  overflow: hidden;
+}
+.notice::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-1-5);
+  inset-inline-start: var(--space-1);
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bd-strong);
+}
+.noticeIcon { flex: none; margin-top: 2px; color: var(--tx-muted); }
 .noticeBody { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-.noticeBody strong { font-weight: var(--weight-semibold); }
-.noticeActions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
-.noticeInfo { border-color: var(--intent-info-border); background: var(--intent-info-bg); }
+.noticeBody strong { font-weight: var(--weight-semibold); color: var(--tx-primary); }
+.noticeActions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-1); }
+.noticeInfo::before { background: var(--intent-info-solid); }
 .noticeInfo .noticeIcon { color: var(--intent-info-fg); }
-.noticeSuccess { border-color: var(--intent-success-border); background: var(--intent-success-bg); }
+.noticeSuccess::before { background: var(--intent-success-solid); }
 .noticeSuccess .noticeIcon { color: var(--intent-success-fg); }
-.noticeWarning { border-color: var(--intent-warning-border); background: var(--intent-warning-bg); }
+.noticeWarning::before { background: var(--intent-warning-solid); }
 .noticeWarning .noticeIcon { color: var(--intent-warning-fg); }
-.noticeDanger { border-color: var(--intent-danger-border); background: var(--intent-danger-bg); }
+.noticeDanger::before { background: var(--intent-danger-solid); }
 .noticeDanger .noticeIcon { color: var(--intent-danger-fg); }
-/* Needs you: a neutral card, the sun ochre only in its header (icon and title); orange stays for warnings. */
-.noticeAttention { border-color: var(--attn-border); background: var(--surface-raised); }
+.noticeAttention::before { background: var(--attn); }
 .noticeAttention .noticeIcon, .noticeAttention .noticeTitle { color: var(--attn-fg); }
 
 /* Skeleton */
@@ -153,38 +175,76 @@
 .meterHead > span:last-child { white-space: nowrap; flex-shrink: 0; color: var(--tx-muted); }
 .meterTrack { height: 6px; border-radius: var(--radius-full); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--bd-subtle); overflow: hidden; }
 .meterFill { width: 100%; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left center; transform: scaleX(var(--meter-scale)); transition: transform var(--duration-base) var(--ease-standard); }
+.meterFill.success { background: var(--intent-success-solid); }
 .meterFill.warning { background: var(--intent-warning-solid); }
 .meterFill.danger { background: var(--intent-danger-solid); }
 
 /* Avatar */
 .avatar { flex: none; display: inline-grid; place-items: center; border-radius: var(--radius-sm); color: var(--tx-on-identity); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); }
 
-/* Toasts */
-.toasts { position: fixed; right: var(--space-4); bottom: calc(var(--statusbar-height) + var(--space-3)); z-index: var(--layer-toast); display: grid; gap: var(--space-2); width: min(380px, calc(100vw - 32px)); }
+/* Toast stack: clean column layout so every active Undo/action toast stays immediately visible and clickable. */
+.toasts {
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(var(--statusbar-height) + var(--space-3));
+  z-index: var(--layer-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(392px, calc(100vw - 32px));
+}
 /* The notice sets --approval-dock-h (0 when it is gone). The --space-2 gap applies only while a notice is showing. */
 :global(:root:has([data-ui='approval-toast'])) .toasts { bottom: calc(var(--statusbar-height) + var(--space-3) + var(--approval-dock-h, 0px) + var(--space-2)); }
+/* Keep toasts out of modal footer CTAs (e.g. "Salvar e abrir") when any dialog is open. */
+:global(:root:has([role='dialog'])) .toasts { top: calc(var(--bar-lg) + var(--space-3)); bottom: auto; }
 .toast {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--space-2);
   align-items: start;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(var(--space-3) + var(--space-1));
+  border-radius: var(--radius-lg);
   background: var(--surface-overlay);
   border: 1px solid var(--bd-default);
-  box-shadow: var(--elevation-3);
+  box-shadow: var(--elevation-3), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 9%, transparent);
   color: var(--tx-primary);
   font-size: var(--fs-sm);
-  transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
+  overflow: hidden;
+  touch-action: pan-y;
+  transform: translate3d(var(--swipe-x, 0px), 0, 0);
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    opacity var(--duration-base) var(--ease-out);
 }
-@starting-style { .toast { opacity: 0; translate: 0 var(--motion-shift); } }
+.toast::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-1-5);
+  inset-inline-start: var(--space-1);
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+.toast.success::before { background: var(--intent-success-solid); }
+.toast.warning::before { background: var(--intent-warning-solid); }
+.toast.danger::before { background: var(--intent-danger-solid); }
+.toast[data-swiping='true'] { transition: none; cursor: grabbing; }
+@starting-style {
+  .toast {
+    opacity: 0;
+  }
+}
+:global([data-motion='reduce']) .toast {
+  transition: none;
+}
 .toast strong { display: block; font-weight: var(--weight-semibold); }
 .toastTitle { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .toastCount { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--surface-sunken); border: 1px solid var(--bd-subtle); color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
-.toast p { margin: 2px 0 0; color: var(--tx-muted); }
+.toast p { margin: 2px 0 0; color: var(--tx-muted); white-space: pre-line; font-family: var(--font-editorial, var(--font-ui)); }
 .toastIcon { margin-top: 1px; }
 .toast.success .toastIcon { color: var(--intent-success-fg); }
 .toast.warning .toastIcon { color: var(--intent-warning-fg); }
 .toast.danger .toastIcon { color: var(--intent-danger-fg); }
-.toast.info .toastIcon { color: var(--intent-info-fg); }
+.toast.info .toastIcon { color: var(--tx-accent); }
 .toastActions { display: flex; gap: var(--space-1); margin-top: var(--space-2); }

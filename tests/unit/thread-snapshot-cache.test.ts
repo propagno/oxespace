@@ -10,6 +10,20 @@ describe('ThreadSnapshotCache', () => {
   beforeEach(() => { vi.useFakeTimers(); held.clear(); cache = new ThreadSnapshotCache(id => held.has(id)) })
   afterEach(() => { cache.close(); vi.useRealTimers() })
 
+  it('drops a recently touched idle history on a pressured sweep but preserves active work', async () => {
+    const pressure = await import('../../electron/main/services/resource-pressure')
+    const low = vi.spyOn(pressure, 'lowHeadroom').mockReturnValue(true)
+    try {
+      held.add('active')
+      for (const id of ['active', 'idle']) { cache.set(id, snapshot(id)); cache.touch(id); cache.trim() }
+      vi.advanceTimersByTime(29_000)
+      cache.touch('idle')
+      expect(low).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1000)
+      expect([...cache.keys()]).toEqual(['active'])
+    } finally { low.mockRestore() }
+  })
+
   it('keeps only the most recent idle conversation', () => {
     for (const id of ['a', 'b', 'c']) { cache.set(id, snapshot(id)); cache.touch(id); cache.trim() }
     expect([...cache.keys()]).toEqual(['c'])
@@ -25,7 +39,7 @@ describe('ThreadSnapshotCache', () => {
     cache.set('a', snapshot('a')); cache.touch('a'); cache.trim()
     vi.advanceTimersByTime(29_000)
     expect(cache.has('a')).toBe(true)
-    vi.advanceTimersByTime(31_000)
+    vi.advanceTimersByTime(1_000)
     expect(cache.has('a')).toBe(false)
   })
 

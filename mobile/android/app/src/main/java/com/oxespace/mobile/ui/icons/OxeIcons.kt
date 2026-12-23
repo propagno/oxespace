@@ -179,4 +179,10 @@ object OxeIcons {
 
     /** CR-A42b-2: the Tasks tab (background jobs and delegations): the clock. */
     val Clock: ImageVector by lazy { strokeIcon("Clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 7v5l3 2") }
+
+    /** Navigation drawer toggle: sleek two-line menu icon. */
+    val Menu: ImageVector by lazy { strokeIcon("Menu", "M4 8h16", "M4 16h11") }
+
+    /** Dismiss / close action for sheets and drawers. */
+    val Close: ImageVector by lazy { strokeIcon("Close", "M18 6L6 18", "M6 6l12 12") }
 }

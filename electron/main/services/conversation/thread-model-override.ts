@@ -9,6 +9,8 @@ const MAX_BYTES = 256 * 1024
 export interface ModelOverrideEvidence {
   /** True when something other than the provider's catalog can pick the model. */
   mayOverride: boolean
+  /** The concrete model id resolved from project/user settings or environment, when known. */
+  overrideModel?: string
 }
 
 async function read(path: string): Promise<string | null> {
@@ -18,55 +20,66 @@ async function read(path: string): Promise<string | null> {
   } catch { return null }
 }
 
-/** A Claude settings file picks a model through `model` or through `env.ANTHROPIC_MODEL`. */
-export function claudeSettingsPickModel(text: string): boolean {
+/** Reads the model id configured by a Claude settings file (`model` or `env.ANTHROPIC_MODEL`). */
+export function claudeSettingsModel(text: string): string | undefined {
   try {
     const value = JSON.parse(text) as { model?: unknown; env?: { ANTHROPIC_MODEL?: unknown } }
-    return typeof value.model === 'string' && value.model.trim() !== ''
-      || typeof value.env?.ANTHROPIC_MODEL === 'string' && value.env.ANTHROPIC_MODEL.trim() !== ''
-  } catch { return false }
+    if (typeof value.model === 'string' && value.model.trim() !== '') return value.model.trim()
+    if (typeof value.env?.ANTHROPIC_MODEL === 'string' && value.env.ANTHROPIC_MODEL.trim() !== '') return value.env.ANTHROPIC_MODEL.trim()
+    return undefined
+  } catch { return undefined }
+}
+
+/** A Claude settings file picks a model through `model` or through `env.ANTHROPIC_MODEL`. */
+export function claudeSettingsPickModel(text: string): boolean {
+  return claudeSettingsModel(text) !== undefined
+}
+
+/** Reads a top-level Codex `model = "..."` key: a `model` inside `[profiles.x]` is not the default. */
+export function codexConfigModel(text: string): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed.startsWith('[')) return undefined
+    const match = /^model\s*=\s*["']([^"']+)["']/.exec(trimmed)
+    if (match?.[1]?.trim()) return match[1].trim()
+  }
+  return undefined
 }
 
 /** Only top-level keys count: a `model` inside `[profiles.x]` is not the default. */
 export function codexConfigPicksModel(text: string): boolean {
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (trimmed.startsWith('[')) return false
-    if (/^model\s*=\s*["'][^"']+["']/.test(trimmed)) return true
-  }
-  return false
+  return codexConfigModel(text) !== undefined
 }
 
 /**
- * The provider's catalog names a default, but the project or the user's own
- * configuration can choose a different one. When that is possible the default
- * is unknown, and saying otherwise would label the wrong model as the default.
+ * Checks project/user settings and environment for an explicit model override.
+ * Returns the resolved `overrideModel` alongside `mayOverride` so the picker can show the real active default.
  */
 export async function detectModelOverride(provider: ThreadProvider, rootPath: string, env: NodeJS.ProcessEnv = process.env): Promise<ModelOverrideEvidence> {
-  let mayOverride = false
-  const consider = async (path: string, picks: (text: string) => boolean): Promise<void> => {
-    const text = await read(path)
-    if (text === null) return
-    const picked = picks(text)
-    if (picked) mayOverride = true
-  }
   if (provider === 'claude') {
-    if (env.ANTHROPIC_MODEL?.trim()) { mayOverride = true }
+    const envModel = env.ANTHROPIC_MODEL?.trim() || undefined
     const home = env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude')
-    await Promise.all([
-      consider(join(rootPath, '.claude', 'settings.json'), claudeSettingsPickModel),
-      consider(join(rootPath, '.claude', 'settings.local.json'), claudeSettingsPickModel),
-      consider(join(home, 'settings.json'), claudeSettingsPickModel)
+    const [localText, projectText, userText] = await Promise.all([
+      read(join(rootPath, '.claude', 'settings.local.json')),
+      read(join(rootPath, '.claude', 'settings.json')),
+      read(join(home, 'settings.json'))
     ])
-  } else if (provider === 'antigravity') {
-    // `agy models` names no default: it lives in Antigravity's own settings, so none is labelled.
-    mayOverride = true
-  } else {
-    const home = env.CODEX_HOME?.trim() || join(homedir(), '.codex')
-    await Promise.all([
-      consider(join(rootPath, '.codex', 'config.toml'), codexConfigPicksModel),
-      consider(join(home, 'config.toml'), codexConfigPicksModel)
-    ])
+    const overrideModel = envModel
+      ?? (localText !== null ? claudeSettingsModel(localText) : undefined)
+      ?? (projectText !== null ? claudeSettingsModel(projectText) : undefined)
+      ?? (userText !== null ? claudeSettingsModel(userText) : undefined)
+    return overrideModel ? { mayOverride: true, overrideModel } : { mayOverride: false }
   }
-  return { mayOverride }
+  if (provider === 'antigravity') {
+    // Antigravity resolves its catalog default directly in ThreadModelService.
+    return { mayOverride: false }
+  }
+  const home = env.CODEX_HOME?.trim() || join(homedir(), '.codex')
+  const [projectText, userText] = await Promise.all([
+    read(join(rootPath, '.codex', 'config.toml')),
+    read(join(home, 'config.toml'))
+  ])
+  const overrideModel = (projectText !== null ? codexConfigModel(projectText) : undefined)
+    ?? (userText !== null ? codexConfigModel(userText) : undefined)
+  return overrideModel ? { mayOverride: true, overrideModel } : { mayOverride: false }
 }

@@ -1,6 +1,6 @@
 import http from 'node:http'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -13,6 +13,8 @@ import { createLocalRpcServer, type LocalRpcServer } from '../../electron/main/m
 import { WebPreviewBus } from '../../electron/main/mcp-internal/web-preview-bus'
 import { WorktreeEventBus } from '../../electron/main/mcp-internal/worktree-event-bus'
 import { ExecutionRegistry } from '../../electron/main/services/execution-registry'
+import { findTool } from '../../electron/main/mcp-internal/tool-registry'
+import { summarizeOperations } from '../../electron/main/mcp-internal/operation-observer'
 import { removeTempDir } from '../helpers/removeTempDir'
 
 
@@ -57,7 +59,7 @@ async function start(delegation?: { create: (...args: unknown[]) => Promise<unkn
   const workspaceServ = new WorkspaceService(db)
   const executions = new ExecutionRegistry()
   const server = createLocalRpcServer({
-    toolOutputRoot,
+    toolOutputRoot, db,
     documentation: async () => ({ preview: { run: async () => ({ title: 'RPC preview fixture' }) } }) as never,
     executions, delegation: (delegation ?? {}) as never, delegationAgents: () => [{ agentProfileId: 'codex' }],
     workspaceServ,
@@ -100,6 +102,58 @@ describe('Internal MCP local RPC server', () => {
     expect(create).toHaveBeenCalledOnce()
   })
 
+  test('a read-only execution can resume its own large result but cannot cancel or replay a revoked read', async () => {
+    await ctx.server.stop(); ctx.db.close()
+    const root = mkdtempSync(join(tmpdir(), 'oxe-strict-read-'))
+    ctx = await start(undefined, root)
+    const env = ctx.executions.register({ owner: { kind: 'thread', id: 'reader' }, workspaceId: 'workspace', cwd: process.cwd(), access: 'read-only' })
+    const headers = { Authorization: `Bearer ${TOKEN}`, 'x-oxe-workspace-id': 'workspace',
+      'x-oxe-execution-id': env.OXESPACE_EXECUTION_ID, 'x-oxe-execution-token': env.OXESPACE_EXECUTION_TOKEN }
+    const recovery = 'oxespace_operation_read'
+    const call = async (name: string, args: object, deadlineAt?: number) => (await postRpc(ctx.port, headers, {
+      jsonrpc: '2.0', id: 81, method: 'tools/call', deadlineAt, params: { name, arguments: args, recovery }
+    })).json as { result: { isError?: boolean; structuredContent: { operationId: string; data: {
+      recovery: string; result: { text: string; nextOffset: number | null }; code?: string
+    } } } }
+    const source = 'oxespace_list_workspaces'
+    const text = 'verde🌵'.repeat(17000)
+    const spy = vi.spyOn(findTool(source)!, 'handler').mockResolvedValue({ content: [{ type: 'text', text }] })
+    try {
+      const expired = await call(source, {}, Date.now() - 100)
+      expect(expired.result.structuredContent.data.code).toBe('timeout')
+      expect(spy).not.toHaveBeenCalled()
+      const response = (await call(source, {})).result.structuredContent
+      expect(response.data.recovery).toContain(recovery)
+      const operationId = response.operationId
+      for (const name of [recovery, 'oxespace_operations']) {
+        expect((await call(name, { action: 'cancel', operationId })).result.isError).toBe(true)
+      }
+      expect((await call(recovery, { action: 'result', operationId, pageBytes: 30001 })).result.isError).toBe(true)
+      let offset: number | null = 0
+      let full = ''
+      for (let page = 0; offset !== null && page < 10; page++) {
+        const part: { text: string; nextOffset: number | null } = (await call(recovery,
+          { action: 'result', operationId, offset, pageBytes: 30000 })).result.structuredContent.data.result
+        full += part.text
+        offset = part.nextOffset
+      }
+      expect(offset).toBeNull()
+      expect(full === text).toBe(true)
+      ctx.executions.endOwner({ kind: 'thread', id: 'reader' })
+      expect((await call(recovery, { action: 'result', operationId })).result.isError).toBe(true)
+    } finally { spy.mockRestore(); removeTempDir(root) }
+  })
+
+  test('admission telemetry counts errors outside the execution window without logging input', async () => {
+    const headers = { Authorization: `Bearer ${TOKEN}` }
+    for (const params of [{}, { name: 'not_registered', arguments: { payload: 'marker' } }]) {
+      await postRpc(ctx.port, headers, { jsonrpc: '2.0', id: 89, method: 'tools/call', params })
+    }
+    const stats = summarizeOperations(ctx.db)
+    expect(stats).toMatchObject({ calls: 0, admission: { attempts: 2, malformed: 1, unknownTool: 1 } })
+    expect(JSON.stringify(stats)).not.toContain('marker')
+  })
+
   test('a long tool result keeps its beginning and end, and the full text in a file', async () => {
     await ctx.server.stop(); ctx.db.close()
     const root = mkdtempSync(join(tmpdir(), 'oxe-tool-output-'))
@@ -116,9 +170,22 @@ describe('Internal MCP local RPC server', () => {
     expect(text.length).toBeLessThan(33_000)
     expect(text).toContain('START')
     expect(text).toMatch(/END/)
-    const file = text.match(/is in (.+?\.txt);/)?.[1]
-    expect(file && existsSync(file)).toBe(true)
-    expect(readFileSync(file!, 'utf8')).toContain(blob)
+    const { operationId } = JSON.parse(text)
+    expect(text).not.toContain('.txt')
+    const page = async (offset: number) => {
+      const res = await postRpc(ctx.port, headers, { jsonrpc: '2.0', id: 8, method: 'tools/call',
+        params: { name: 'oxespace_operations', arguments: { action: 'result', operationId, offset } } })
+      return (res.json as { result: { structuredContent: { data: { result: { text: string; nextOffset: number } } } } }).result.structuredContent.data.result
+    }
+    const other = ctx.executions.register({ owner: { kind: 'thread', id: 'other-thread' }, workspaceId: 'workspace', cwd: process.cwd() })
+    const foreign = await postRpc(ctx.port, { ...headers, 'x-oxe-execution-id': other.OXESPACE_EXECUTION_ID,
+      'x-oxe-execution-token': other.OXESPACE_EXECUTION_TOKEN }, { jsonrpc: '2.0', id: 9, method: 'tools/call',
+      params: { name: 'oxespace_operations', arguments: { action: 'result', operationId } } })
+    expect(foreign.json).toMatchObject({ result: { isError: true, structuredContent: { data: { code: 'not-found' } } } })
+    const first = await page(0)
+    expect(first.text).toContain('START')
+    expect(first.nextOffset).toBe(Buffer.byteLength(first.text))
+    expect((await page(first.nextOffset)).text).toMatch(/^x+$/)
     removeTempDir(root)
   })
 
@@ -183,6 +250,17 @@ describe('Internal MCP local RPC server', () => {
     expect(status).toBe(401)
   })
 
+  test('a workspace-bound external bridge discovers only consent-eligible reads', async () => {
+    const { json } = await postRpc(ctx.port, {
+      Authorization: `Bearer ${TOKEN}`, 'x-oxe-workspace-id': 'example',
+      'x-oxe-client-nonce': '12345678-1234-1234-1234-123456789abc'
+    }, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    const names = (json as { result: { tools: { name: string }[] } }).result.tools.map(t => t.name)
+    expect(names).toContain('oxespace_list_workspaces')
+    expect(names).not.toContain('oxespace_run_script')
+    expect(names).not.toContain('oxespace_delegate_task')
+  })
+
   test('returns the tool catalogue on tools/list', async () => {
     const { status, json } = await postRpc(ctx.port, { Authorization: `Bearer ${TOKEN}` }, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
     expect(status).toBe(200)
@@ -212,7 +290,7 @@ describe('Internal MCP local RPC server', () => {
     expect(env.result.content[0].text).toMatch(/oxespace_list_workspaces|active workspace/i)
   })
 
-  test('workspace-scoped tool without header falls back to the active workspace', async () => {
+  test('workspace-scoped tool without header refuses to infer the active workspace', async () => {
     const workspace = ctx.workspaceServ.create({ rootPath: process.cwd(), name: 'rpc-fallback' })
     ctx.workspaceServ.setActive(workspace.id)
 
@@ -223,13 +301,11 @@ describe('Internal MCP local RPC server', () => {
     )
     expect(status).toBe(200)
     const env = json as { result: { isError?: boolean; content: Array<{ text: string }> } }
-    expect(env.result.isError).toBeUndefined()
-    expect(env.result.content[0].text).toBeDefined()
-    // Should be a JSON array of panes (possibly empty for a fresh workspace)
-    expect(env.result.content[0].text.trim().startsWith('[')).toBe(true)
+    expect(env.result.isError).toBe(true)
+    expect(env.result.content[0].text).not.toContain(workspace.id)
   })
 
-  test('stale workspace header falls back to the active workspace', async () => {
+  test('stale workspace header never falls back to the active workspace', async () => {
     const workspace = ctx.workspaceServ.create({ rootPath: process.cwd(), name: 'rpc-stale' })
     ctx.workspaceServ.setActive(workspace.id)
 
@@ -243,8 +319,8 @@ describe('Internal MCP local RPC server', () => {
     )
     expect(status).toBe(200)
     const env = json as { result: { isError?: boolean; content: Array<{ text: string }> } }
-    expect(env.result.isError).toBeUndefined()
-    expect(env.result.content[0].text.trim().startsWith('[')).toBe(true)
+    expect(env.result.isError).toBe(true)
+    expect(env.result.content[0].text).not.toContain(workspace.id)
   })
 
   test('returns -32001 for an unknown tool', async () => {
@@ -257,13 +333,13 @@ describe('Internal MCP local RPC server', () => {
     expect(env.error.code).toBe(-32001)
   })
 
-  test('list_workspaces does not require the workspace header', async () => {
+  test('list_workspaces requires an authorized caller', async () => {
     const { json } = await postRpc(
       ctx.port,
       { Authorization: `Bearer ${TOKEN}` },
       { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'oxespace_list_workspaces', arguments: {} } }
     )
     const env = json as { result: { content: Array<{ text: string }> } }
-    expect(env.result.content[0].text).toBeDefined()
+    expect(env.result).toMatchObject({ isError: true })
   })
 })

@@ -25,6 +25,7 @@ describe('mcpFailureHints', () => {
     expect(mcpFailureHints({ message: 'MongoServerSelectionError: Server selection timed out after 30000 ms' })[0]).toMatch(/access list/)
     expect(mcpFailureHints({ message: 'bad auth : authentication failed' })[0]).toMatch(/credentials were refused/)
     expect(mcpFailureHints({ message: 'spawn npx ENOENT', command: 'npx', node: null })[0]).toMatch(/Node\.js was not found/)
+    expect(mcpFailureHints({ message: 'Executable "uvx" not found (ENOENT)', command: 'uvx' })[0]).toMatch(/Astral uv\/uvx was not found/)
   })
 })
 

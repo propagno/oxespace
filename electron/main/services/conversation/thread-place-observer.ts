@@ -14,6 +14,7 @@ import { readPlaceFile as readPlaceFileFrom } from './thread-place-read'
 import { placeDiff as placeDiffOf } from './thread-place-diff'
 import { parseThreadPathInput, resolveThreadPath, type ThreadPathPlace } from './thread-path-resolver'
 import { threadCollisions } from './thread-collisions'
+import { measureGit } from '../perf/perf-journal'
 import { activeWritersInFolder } from './thread-active-writers'
 import { parseThreadRow, readThreadTitle } from './thread-title'
 
@@ -73,6 +74,8 @@ export class ThreadPlaceObserver {
 
   private audit(): PersonActionAudit { return (this.personAuditLog ??= new PersonActionAudit(this.deps.db)) }
 
+  private placeFileCountStmt?: ReturnType<AppDatabase['prepare']>
+
   /**
    * OXE-413 · How many files the conversation wrote, from the bookkeeping alone: no git, no drift read. For the readers
    * that run on every change (the tool tabs, the agent summary): places() reads each place's HEAD and branch, and the
@@ -80,14 +83,13 @@ export class ThreadPlaceObserver {
    * read point, never a watcher.
    */
   placeFileCount(id: string): number {
-    return (this.deps.db.prepare('SELECT COUNT(*) AS n FROM thread_place_writes WHERE thread_id = ?').get(id) as { n: number } | undefined)?.n ?? 0
+    this.placeFileCountStmt ??= this.deps.db.prepare('SELECT COUNT(*) AS n FROM thread_place_writes WHERE thread_id = ?')
+    return (this.placeFileCountStmt.get(id) as { n: number } | undefined)?.n ?? 0
   }
 
   /** Where this conversation worked: its root, then each worktree, checkout and outside folder the evidence named. */
   async places(id: string): Promise<ThreadPlaces> {
-    const result = await this.deps.placeStore.list(this.deps.readThread(id))
-    const places = (await this.inDriftQueue(id, () => this.observePlaces(id))).places
-    return { ...result, places }
+    return this.inDriftQueue(id, () => this.observePlaces(id))
   }
 
   /**
@@ -222,8 +224,8 @@ export class ThreadPlaceObserver {
   }
 
   /** The places with their drift read now; a new drift is stored and saved as one place-drift event. */
-  private async observePlaces(id: string): Promise<ThreadPlaces> {
-    const result = await this.deps.placeStore.list(this.deps.readThread(id))
+  private async observePlaces(id: string, onlyPlaceId?: string): Promise<ThreadPlaces> {
+    const result = await this.deps.placeStore.list(this.deps.readThread(id), onlyPlaceId)
     const shellRunning = (this.shellTools.get(id)?.size ?? 0) > 0
     const seen = this.headsSeen(id)
     const places: ThreadPlace[] = []
@@ -286,7 +288,7 @@ export class ThreadPlaceObserver {
 
   /** A14: one place's changes against its own base; an outside folder lists what was written. */
   async placeDiff(id: string, placeId: string): Promise<ThreadPlaceDiff> {
-    const { places } = await this.places(id)
+    const { places } = await this.inDriftQueue(id, () => this.observePlaces(id, placeId))
     const place = places.find(entry => entry.id === placeId)
     if (!place) throw new MainMessageError(mainMessage('thread.place.gone', {}), 'This place is no longer part of the conversation.')
     const rows = this.deps.db.prepare('SELECT path, kind FROM thread_place_writes WHERE thread_id = ? AND place_id = ? ORDER BY at DESC, rowid DESC')
@@ -422,7 +424,7 @@ export class ThreadPlaceObserver {
     const threads = (this.deps.db.prepare(`SELECT id, json_extract(data_json, '$.title') AS title, json_extract(data_json, '$.archived') AS archived
       FROM conversation_threads`).all() as { id: string; title: string | null; archived: unknown }[])
       .filter(row => row.id === id || !row.archived)
-    await Promise.all(threads.map(row => this.deps.placeStore.idle(row.id)))
+    await measureGit('collisions:idle', () => Promise.all(threads.map(row => this.deps.placeStore.idle(row.id))))
     return threadCollisions(this.deps.db, id, threads.map(row => ({ id: row.id, title: readThreadTitle(row.title) })))
   }
 

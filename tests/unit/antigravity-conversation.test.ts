@@ -63,7 +63,7 @@ describe('Antigravity conversation adapter', () => {
     // What ACP does not give is reported as unavailable, never as a Claude or Codex feature.
     const manifest = threadCapabilityManifest('antigravity', fixture().adapter.capabilities, true)
     expect(manifest.features.hooks.reason).toContain('Antigravity')
-    expect(manifest.features.fork.enabled).toBe(false)
+    expect(manifest.features.fork.enabled).toBe(true)
     expect(manifest.features.effort.enabled).toBe(true)
   })
 
@@ -276,6 +276,43 @@ describe('Antigravity conversation adapter', () => {
     expect(f.events.at(-1)).toEqual({ type: 'completed', status: 'interrupted' })
   })
 
+  it('emits turn-accepted on send and recycles a wedged process when session/cancel gets no response within the grace window', async () => {
+    const launches: Launch[] = []
+    const defaults: Record<string, Answer> = {
+      initialize: () => ({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: '1.5.6' }, agentCapabilities: { loadSession: true } }),
+      'session/new': () => SESSION
+    }
+    const adapter = new AntigravityConversationAdapter((args, cwd) => {
+      const launch: Launch = { args, cwd, sent: [], receive: () => {}, closed: () => {}, transport: {
+        write: line => {
+          const message = JSON.parse(line) as Message
+          launch.sent.push(message)
+          if (!message.method || message.id === undefined || message.method === 'session/prompt') return
+          const reply: Message = { id: message.id, result: (defaults[message.method] ?? (() => ({})))(message.params ?? {}) }
+          queueMicrotask(() => launch.receive(Buffer.from(JSON.stringify(reply) + '\n')))
+        },
+        onData: listener => { launch.receive = listener },
+        onClose: listener => { launch.closed = listener },
+        close: vi.fn(async () => {})
+      } }
+      launches.push(launch)
+      return launch.transport
+    }, { cancelGraceMs: 25 })
+    const events: ThreadEvent[] = []
+    await adapter.start(context(), event => events.push(event))
+    await adapter.send('Stuck turn')
+    const accepted = events.find(event => event.type === 'turn-accepted')
+    expect(accepted).toMatchObject({ type: 'turn-accepted', nativeTurnId: expect.any(String) })
+
+    await adapter.interrupt()
+    // Returns immediately while waiting for `agy acp`, then force-settles & recycles after cancelGraceMs.
+    await vi.waitFor(() => {
+      expect(events.some(event => event.type === 'completed' && event.status === 'interrupted')).toBe(true)
+      expect(adapter.closed).toBe(true)
+    })
+    expect(launches[0].transport.close).toHaveBeenCalledTimes(1)
+  })
+
   it('reports a signed-out account as an authentication failure', async () => {
     const f = fixture({ 'session/new': () => { throw Error('Authentication required') } })
     const failure = await f.adapter.start(context(), f.emit).then(() => null, error => error)
@@ -378,5 +415,43 @@ describe('Antigravity MCP servers', () => {
 
   it('adds no MCP flag to the command line, which `agy acp` does not take', () => {
     expect(threadMcpArguments('antigravity', ['acp', '--sandbox'], '/bridge.cjs', managed)).toEqual(['acp', '--sandbox'])
+  })
+
+  it('retries session/prompt when steering while the previous prompt is still being cancelled', async () => {
+    const f = fixture()
+    await f.adapter.start(context(), f.emit)
+    await f.adapter.send('initial long turn')
+    const firstPromptId = f.current().promptId!
+
+    // Steer while the first prompt has not settled yet (grace expires before cancellation completes)
+    const steerPromise = f.adapter.steer('follow-up api key check')
+    // Simulate grace window expiring and second prompt arriving while first is still cancelling
+    await new Promise(resolve => setTimeout(resolve, 1_650))
+    await steerPromise
+    const secondPromptId = f.current().promptId!
+    expect(secondPromptId).not.toBe(firstPromptId)
+
+    // Server rejects 2nd prompt because 1st is still cancelling
+    f.server({
+      id: secondPromptId,
+      error: {
+        code: -32000,
+        message: "Can't add this prompt to session sess-A: the running prompt is being cancelled; wait for it to finish, then send this prompt again"
+      }
+    })
+    // Now 1st prompt finishes cancelling
+    f.server({ id: firstPromptId, result: { stopReason: 'cancelled' } })
+    await new Promise(resolve => setTimeout(resolve, 250))
+
+    // Adapter should NOT have failed; it should have retried session/prompt cleanly
+    expect(f.of('completed').filter(e => e.status === 'failed')).toEqual([])
+    expect(f.sent('session/prompt').length).toBeGreaterThanOrEqual(3)
+
+    // Complete the retried steered prompt cleanly
+    f.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'API key funciona!' } })
+    f.endTurn({ stopReason: 'end_turn' })
+    await settle()
+    expect(f.of('message').some(m => m.text.includes('API key funciona!'))).toBe(true)
+    expect(f.of('completed').at(-1)?.status).toBe('completed')
   })
 })

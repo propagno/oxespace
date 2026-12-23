@@ -1,15 +1,18 @@
-import { Suspense, lazy, useEffect, useRef, useState, type ReactElement } from 'react'
+import { Suspense, lazy, useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Database, Plus, X } from 'lucide-react'
-import { AnchoredMenu } from '../../ui'
-import { EmptyState } from '../../ui/Display'
+import { Database, HardDrive, Leaf, Plus, ShieldCheck, X } from 'lucide-react'
+import { AnchoredMenu, InfoHint } from '../../ui'
+import { Badge, EmptyState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
+import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { ConnectionDialog } from './ConnectionDialog'
 import { ActivityPanel } from './ActivityPanel'
 import { MongoWorkbench } from './MongoWorkbench'
 import { SqlWorkbench } from './SqlWorkbench'
 import { useOxeQueryCatalog } from './catalog'
 import { useOxeQueryStore, type OxeQueryTab } from './oxequery.store'
+import { useWorkspaceSqliteFiles } from './useWorkspaceSqliteFiles'
+import { useQueryTabs } from './useQueryTabs'
 import './OxeQuery.css'
 
 const NewDatabaseDialog = lazy(() => import('./NewDatabaseDialog').then(module => ({ default: module.NewDatabaseDialog })))
@@ -26,8 +29,13 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
   const closeOtherTabs = useOxeQueryStore(state => state.closeOtherTabs)
   const closeTabsToRight = useOxeQueryStore(state => state.closeTabsToRight)
   const newDatabase = useOxeQueryStore(state => state.newDatabaseOpen)
+  const detectedSqliteFiles = useWorkspaceSqliteFiles(active && tabs.length === 0)
   const [tabMenuId, setTabMenuId] = useState<string | null>(null)
-  const tabsRef = useRef<HTMLDivElement | null>(null)
+  const navigation = useQueryTabs(tabs.findIndex(tab => tab.id === activeTab))
+  const close = (id: string): void => {
+    navigation.focusAfterClose()
+    closeTab(id)
+  }
   // Where the right click happened; undefined when the keyboard opened the menu.
   const [tabMenuPoint, setTabMenuPoint] = useState<{ x: number; y: number } | undefined>(undefined)
 
@@ -39,22 +47,22 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
     : undefined
 
   const titleOf = (tab: OxeQueryTab): string => tab.kind === 'connection' ? tab.title : t('view.tab.activity')
-  return <div className="oq-view" aria-label="OxeQuery">
+  return <div className="oq-view" aria-label="Query">
     {tabs.length > 0 && <div className="oq-tabs-bar">
-      <div ref={tabsRef} className="oq-tabs" role="tablist" aria-label={t('view.openViews')}>
+      <div ref={navigation.list} onKeyDown={navigation.onKeyDown} className="oq-tabs" role="tablist" aria-label={t('view.openViews')}>
         {tabs.map((tab, index) => <span key={tab.id} className="oq-tab" data-tab-id={tab.id} data-active={tab.id === activeTab} data-color={tab.kind === 'connection' ? connections.find(item => item.id === tab.connectionId)?.color || undefined : undefined}
           data-environment={tab.kind === 'connection' ? connections.find(item => item.id === tab.connectionId)?.environment : undefined}
           onContextMenu={event => { event.preventDefault(); setTabMenuPoint({ x: event.clientX, y: event.clientY }); setTabMenuId(tab.id) }}>
-          <button type="button" role="tab" aria-selected={tab.id === activeTab} data-oq-tab={tab.kind} onClick={() => setActiveTab(tab.id)}
-            onKeyDown={event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); setTabMenuPoint(undefined); setTabMenuId(tab.id) } }}>{titleOf(tab)}</button>
-          <IconButton size="sm" variant="ghost" label={t('view.closeTab', { name: titleOf(tab) })} title={t('view.closeTab', { name: titleOf(tab) })} className="oq-tab-close" icon={<X size={12} aria-hidden="true" />} onClick={() => closeTab(tab.id)} />
+          <button type="button" {...navigation.tab(index)} title={titleOf(tab)} data-oq-tab={tab.kind} onClick={() => setActiveTab(tab.id)}
+            onKeyDown={event => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); setTabMenuPoint(undefined); setTabMenuId(tab.id) } }}><span>{titleOf(tab)}</span></button>
+          <IconButton size="sm" variant="ghost" label={t('view.closeTab', { name: titleOf(tab) })} title={t('view.closeTab', { name: titleOf(tab) })} className="oq-tab-close" tabIndex={tab.id === activeTab ? 0 : -1} icon={<X size={12} aria-hidden="true" />} onClick={() => close(tab.id)} />
           {tabMenuId === tab.id && <AnchoredMenu open point={tabMenuPoint} onOpenChange={open => { if (!open) setTabMenuId(null) }} label={t('contextMenu.tabLabel', { name: titleOf(tab) })}
             items={[
-              { label: t('common.close'), icon: <X size={14} aria-hidden="true" />, onSelect: () => closeTab(tab.id) },
+              { label: t('common.close'), icon: <X size={14} aria-hidden="true" />, onSelect: () => close(tab.id) },
               { label: t('contextMenu.closeOthers'), disabled: tabs.length <= 1, onSelect: () => closeOtherTabs(tab.id) },
               { label: t('contextMenu.closeToRight'), disabled: index >= tabs.length - 1, onSelect: () => closeTabsToRight(tab.id) }
             ]}
-            returnFocus={() => [...(tabsRef.current?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? [])].find(el => el.dataset.tabId === tab.id)?.querySelector<HTMLElement>('[role="tab"]') ?? null} />}
+            returnFocus={() => [...(navigation.list.current?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? [])].find(el => el.dataset.tabId === tab.id)?.querySelector<HTMLElement>('[role="tab"]') ?? null} />}
         </span>)}
       </div>
       {activeConnection && <div className="oq-view-meta">
@@ -63,18 +71,48 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
       </div>}
     </div>}
     <div className="oq-panels">
-      {tabs.length === 0 && <div className="oq-panel oq-welcome"><EmptyState icon={<Database size={22} aria-hidden="true" />} title={t('welcome.title')}
+      {tabs.length === 0 && <div className="oq-panel oq-welcome"><SergipeModeStage mascot="velho-chico" modeLabel="Query" /><EmptyState icon={<Database size={22} aria-hidden="true" />}
+        title={<span className="oq-title-with-hint"><span>{t('welcome.title')}</span><InfoHint content={connections.length ? t('welcome.textSaved') : t('welcome.text')} /></span>}
         actions={<>
-          <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>
+          <Button variant="primary" icon={<Plus size={13} aria-hidden="true" />} ref={navigation.fallback} data-oq-action="newConnection" onClick={() => useOxeQueryStore.getState().openDialog(null)}>{t('connections.new')}</Button>
           <Button icon={<Database size={13} aria-hidden="true" />} title={t('welcome.newDatabaseTitle')} onClick={() => useOxeQueryStore.getState().setNewDatabaseOpen(true)}>{t('welcome.newDatabase')}</Button>
-        </>}>{connections.length ? t('welcome.textSaved') : t('welcome.text')}</EmptyState></div>}
-      {tabs.map(tab => {
+        </>} />
+        <div className="oq-welcome-engines" role="group" aria-label={t('welcome.enginesLabel')} data-testid="oq-welcome-engines">
+          <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Database size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'postgres', name: 'PostgreSQL', host: '127.0.0.1', port: 5432, database: '', username: '' })}>{t('engines.postgres', { defaultValue: 'PostgreSQL' })}</Button>
+          <Button variant="ghost" size="sm" className="oq-engine-chip" icon={<Leaf size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'mongodb', name: 'MongoDB', host: '127.0.0.1', port: 27017, database: '', username: '' })}>{t('engines.mongodb', { defaultValue: 'MongoDB' })}</Button>
+          <Button variant="ghost" size="sm" className="oq-engine-chip" data-testid="oq-welcome-sqlite-btn" icon={<HardDrive size={13} aria-hidden="true" />} onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: 'SQLite', host: 'local', port: 0, database: '', username: '' })}>{t('engines.sqlite', { defaultValue: 'SQLite' })}</Button>
+        </div>
+        {detectedSqliteFiles.length > 0 && (
+          <section className="oq-welcome-sqlite" data-testid="oq-welcome-local-dbs">
+            <div className="oq-sqlite-detected-head">
+              <span>{t('welcome.localDetected')}</span>
+              <Badge intent="success"><ShieldCheck size={12} aria-hidden="true" />{t('welcome.readOnlyAgents')}</Badge>
+            </div>
+            <div className="oq-sqlite-list">
+              {detectedSqliteFiles.map(file => (
+                <Button
+                  key={file.relativePath}
+                  variant="ghost"
+                  size="sm"
+                  className="oq-sqlite-item"
+                  icon={<HardDrive size={13} aria-hidden="true" />}
+                  onClick={() => useOxeQueryStore.getState().openDialog(null, { engine: 'sqlite', name: file.name, host: 'local', port: 0, database: file.fullPath, username: '' })}
+                >
+                  <strong>{file.name}</strong>
+                  <code>{file.relativePath}</code>
+                </Button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>}
+      {tabs.map((tab, index) => {
         const visible = tab.id === activeTab
-        if (tab.kind === 'activity') return <div key={tab.id} className="oq-panel" hidden={!visible} role="tabpanel"><ActivityPanel active={active && visible} hideHeading /></div>
+        if (tab.kind === 'activity') return <div key={tab.id} className="oq-panel" hidden={!visible} {...navigation.panel(index)}><ActivityPanel active={active && visible} hideHeading /></div>
         const connection = connections.find(item => item.id === tab.connectionId)
-        return <div key={tab.id} className="oq-panel" hidden={!visible} role="tabpanel">
-          {!connection ? <div className="oq-placeholder"><EmptyState title={t('view.connectionGone')} actions={<Button size="sm" onClick={() => closeTab(tab.id)}>{t('view.closeThisTab')}</Button>} /></div>
-            : connection.engine === 'postgres' ? <SqlWorkbench connection={connection} /> : <MongoWorkbench connection={connection} />}
+        return <div key={tab.id} className="oq-panel" hidden={!visible} {...navigation.panel(index)}>
+          {!connection ? <div className="oq-placeholder"><EmptyState title={t('view.connectionGone')} actions={<Button size="sm" onClick={() => close(tab.id)}>{t('view.closeThisTab')}</Button>} /></div>
+            : connection.engine === 'postgres' || connection.engine === 'sqlite' ? <SqlWorkbench connection={connection} /> : <MongoWorkbench connection={connection} />}
         </div>
       })}
     </div>

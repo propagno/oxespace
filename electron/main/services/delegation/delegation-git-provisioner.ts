@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs'
 import type { DelegationTask } from '../../../../shared/types/delegation'
 import type { GitHubMessageResult, GitHubWorktreeApi } from '../../../../shared/types/github'
 import type { WorktreeProvisionReport } from '../../../../shared/types/repo-config'
+import { mainMessage } from '../../../../shared/messages'
+import { MainMessageError } from '../../ipc/main-message-error'
 import { projectIdentity } from '../project-identity'
 import type { DelegationRepository } from './delegation.repository'
 
@@ -32,7 +34,10 @@ export class DelegationGitProvisioner {
         const currentWorktrees = await this.gitApi.listWorktrees({ workspaceId: task.workspaceId, rootPath: task.cwd })
         const occupied = currentWorktrees.find(worktree => worktree.branch === checkout.branch)
         if (occupied && !checkout.reuseExistingWorktree && occupied.path !== checkout.path) {
-          throw new Error(`BRANCH_ALREADY_CHECKED_OUT: ${checkout.branch} at ${occupied.path}`)
+          throw new MainMessageError(
+            mainMessage('delegation.branchAlreadyCheckedOut', { branch: checkout.branch, path: occupied.path }),
+            `BRANCH_ALREADY_CHECKED_OUT: ${checkout.branch} at ${occupied.path}`
+          )
         }
       }
 
@@ -72,7 +77,9 @@ export class DelegationGitProvisioner {
       }
       await this.verify(task)
       if (await this.git(task.path, ['rev-parse', 'HEAD']) !== checkout.baseSha) throw new Error('CHECKOUT_BASE_CHANGED: inspect the worktree before retrying')
-      if (checkout.reuseExistingWorktree && await this.git(task.path, ['status', '--porcelain'])) throw new Error('WORKTREE_HAS_LOCAL_CHANGES')
+      if (checkout.reuseExistingWorktree && await this.git(task.path, ['status', '--porcelain'])) {
+        throw new MainMessageError(mainMessage('delegation.worktreeHasLocalChanges', {}), 'WORKTREE_HAS_LOCAL_CHANGES')
+      }
       assertActive()
       this.repository.journal(task.id, 'git-checkout', generation, 'succeeded', {
         branch: checkout.branch,

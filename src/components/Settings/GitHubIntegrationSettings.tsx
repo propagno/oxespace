@@ -1,12 +1,10 @@
-// PU-03·8 (OXE-211) & OXE-431: Git integration page in Settings (GitHub gh CLI + Azure DevOps az CLI).
-// Follows the BRD-06 settings mould (SettingsPageTitle, SettingsSection, SettingRow, src/ui Button)
-// and copies CLI commands through copyText so success and failure always confirm with a toast.
-import { Copy } from 'lucide-react'
-import { useEffect, useState, type ReactElement } from 'react'
+// Git integration cockpit in Settings (GitHub gh CLI + Azure DevOps az CLI) with live re-check.
+import { Copy, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GitHubCliStatus } from '../../../shared/types/github'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { Badge, Button, copyText, SettingRow, SettingsSection as SettingsGroup } from '../../ui'
+import { Badge, Button, copyText, InfoHint, SettingRow, SettingsSection as SettingsGroup } from '../../ui'
 import { SettingsPageTitle } from '../../ui/Settings'
 import { GitHubAuthCommandRow } from '../GitHub/GitHubAuthCommandRow'
 
@@ -37,30 +35,26 @@ function CliCommandRow({ command }: { command: string }): ReactElement {
 }
 
 export function GitHubIntegrationSettings(): ReactElement {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
+  const isPt = i18n.language.toLowerCase().startsWith('pt')
   const [cli, setCli] = useState<GitHubCliStatus | null>(null)
   const [checking, setChecking] = useState(() => Boolean(window.oxe?.github?.getCliStatus))
 
-  useEffect(() => {
-    let active = true
+  const refreshStatus = useCallback((): void => {
     const check = window.oxe?.github?.getCliStatus
     if (!check) return
+    setChecking(true)
     const { workspaces, activeWorkspaceId } = useWorkspaceStore.getState()
     const current = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0]
     void check({ workspaceId: current?.id ?? '', rootPath: current?.rootPath ?? '' })
-      .then((status) => {
-        if (active) setCli(status)
-      })
-      .catch(() => {
-        if (active) setCli(null)
-      })
-      .finally(() => {
-        if (active) setChecking(false)
-      })
-    return () => {
-      active = false
-    }
+      .then((status) => setCli(status))
+      .catch(() => setCli(null))
+      .finally(() => setChecking(false))
   }, [])
+
+  useEffect(() => {
+    refreshStatus()
+  }, [refreshStatus])
 
   const isConnected = Boolean(cli?.available && cli.authenticated && cli.user)
   const statusText = checking
@@ -73,8 +67,16 @@ export function GitHubIntegrationSettings(): ReactElement {
 
   return (
     <section className="settings-general" data-ui="settings-page" data-testid="settings-github-page">
-      <SettingsPageTitle>{t('github.title')}</SettingsPageTitle>
-      <p>{t('github.intro')}</p>
+      <div className="settings-git-header">
+        <div className="settings-title-row">
+          <SettingsPageTitle>{t('github.title')}</SettingsPageTitle>
+          <InfoHint field={t('github.title')} content={t('github.intro')} />
+        </div>
+        <Button size="sm" variant="secondary" disabled={checking} onClick={refreshStatus}>
+          <RefreshCw size={13} aria-hidden="true" />
+          <span>{isPt ? 'Reverificar CLI' : 'Recheck CLI'}</span>
+        </Button>
+      </div>
       <SettingsGroup title={t('github.section')}>
         <SettingRow
           label={t('github.statusLabel')}

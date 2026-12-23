@@ -30,7 +30,7 @@ test('the first-run screen presents the three setup steps, opens a workspace wiz
     await expect(guide).toContainText('Ready')
     await expect(guide.getByRole('button', { name: 'How to install' })).toBeVisible()
     await expect(guide.getByRole('button', { name: 'New conversation' })).toBeEnabled()
-    await expect(guide).toContainText('Or open OxeCode or OxeQuery on their own')
+    await expect(guide).toContainText('Or open Code or Query on their own')
     await expect(guide).not.toContainText(/Clone/)
     await page.screenshot({ path: test.info().outputPath('first-run-guide.png') })
 
@@ -41,7 +41,7 @@ test('the first-run screen presents the three setup steps, opens a workspace wiz
     await expect(wizard).toBeHidden()
 
     // Opening a mode on its own exits first-run and remembers the view across reloads.
-    await guide.getByRole('button', { name: /^OxeCode\b/ }).click()
+    await guide.getByRole('button', { name: /^Code\b/ }).click()
     await expect(guide).toBeHidden()
     await page.reload()
     await expect(page.getByText('Select a folder to start your first agentic terminal workspace.')).toBeVisible()

@@ -25,13 +25,18 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     // BRD-09 (OXE-72): the bar has the workspace, the branch and the usage, no working-agents count; its name is Portuguese.
     await expect(page.locator('.app-statusbar')).toHaveAttribute('aria-label', 'Barra de status do workspace')
 
-    // Panels menu: every panel is named in Portuguese.
+    // Bar panels and overflow menu: every panel is named in Portuguese.
+    await expect(page.getByRole('button', { name: 'Alterações', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Editor', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Navegador', exact: true })).toBeVisible()
     await page.locator('[data-testid="btn-open-tools"]:visible').click()
     const menu = page.getByRole('menu')
-    for (const name of ['Alterações', 'Navegador', 'Commit e pull request', 'Arquivos', 'Buscar nos arquivos', 'Worktrees']) {
+    for (const name of ['Git', 'Buscar nos arquivos', 'Worktrees', 'Tarefas em segundo plano']) {
       await expect(menu.getByRole('menuitemcheckbox', { name, exact: true })).toBeVisible()
     }
-    await menu.getByRole('menuitemcheckbox', { name: 'Alterações', exact: true }).click()
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: 'Alterações', exact: true }).click()
     const changes = page.getByTestId('changes-panel')
     await expect(changes.getByRole('button', { name: /^Escopo das alterações/ })).toBeVisible()
     await expect(changes.getByRole('group', { name: 'Lados comparados' })).toBeVisible()
@@ -39,7 +44,7 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await expect(changes.getByRole('complementary', { name: 'Arquivos alterados' })).toHaveCount(0)
 
     await page.locator('[data-testid="btn-open-tools"]:visible').click()
-    await page.getByRole('menuitemcheckbox', { name: 'Commit e pull request', exact: true }).click()
+    await page.getByRole('menuitemcheckbox', { name: 'Git', exact: true }).click()
     await expect(page.locator('.git-control').getByText('Árvore de trabalho limpa')).toBeVisible()
     await expect(page.locator('.git-control').getByText('Upstream não definido')).toBeVisible()
 
@@ -54,7 +59,8 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await expect(mcp.getByRole('button', { name: 'Adicionar servidor MCP' })).toBeVisible()
     await mcp.getByRole('button', { name: 'Fechar', exact: true }).click()
 
-    await page.getByRole('button', { name: 'Mostrar ou ocultar a atividade em segundo plano' }).click()
+    await page.locator('[data-testid="btn-open-tools"]:visible').click()
+    await page.getByRole('menuitemcheckbox', { name: 'Tarefas em segundo plano', exact: true }).click()
     const background = page.getByTestId('workspace-background-panel')
     await expect(background.getByRole('button', { name: 'Tarefas locais' })).toBeVisible()
     await expect(background.getByText('Nenhuma tarefa', { exact: true })).toBeVisible()

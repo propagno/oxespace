@@ -4,6 +4,7 @@
 // Enter from the keyboard pins it ("Follow the active pane", pressed); Space unpins it again.
 import { expect, test } from '@playwright/test'
 import { launchApp, layoutAtWidth, openDemoWorkspace } from '../helpers/launch'
+import { togglePanel } from '../helpers/panels'
 
 test('AG-04c in the app: the pin is a toggle with its state, from the keyboard', async () => {
   test.setTimeout(180_000)
@@ -11,8 +12,7 @@ test('AG-04c in the app: the pin is a toggle with its state, from the keyboard',
   try {
     await layoutAtWidth(app, page, 1440, 900)
     await openDemoWorkspace(page, workspaceRoot)
-    await page.getByTestId('btn-open-tools').click()
-    await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: /^Changes$/ }).click()
+    await togglePanel(page, 'Changes')
     const pin = page.getByRole('button', { name: 'Pin the scope', pressed: false })
     await expect(pin).toHaveCount(1)
     await pin.focus()

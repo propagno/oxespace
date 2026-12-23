@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Workspace } from '../../shared/types/workspace'
 import { App } from '../../src/App'
 import { useEditorStore } from '../../src/store/editor.store'
@@ -17,6 +17,10 @@ vi.mock('../../src/components/Sidebar/Sidebar', () => ({
     </aside>
   )
 }))
+
+// The empty-state mascot (OxeChat, OxeQuery, OxeAgents, no workspace) loads with lazy views; its CSS module could
+// still be importing after the environment was torn down (EnvironmentTeardownError on Windows CI). It is decoration here.
+vi.mock('../../src/components/Branding/SergipeModeStage', () => ({ SergipeModeStage: () => null }))
 
 vi.mock('../../src/components/Workspace/WorkspaceSurface', () => ({
   WorkspaceSurface: ({ onClosePane }: { onClosePane: (paneId: string) => void }) => (
@@ -39,6 +43,16 @@ vi.mock('../../src/components/Agents/AgentConfigModal', () => ({
 }))
 
 describe('App editor close guard', () => {
+  // App loads the usage chip and OxeCode's sidebar right after the first paint (OXE-546): they arrive before the
+  // environment goes, so no import outlives the file (an EnvironmentTeardownError otherwise).
+  afterEach(async () => {
+    await Promise.all([
+      import('../../src/components/Workspace/usageChunk').then(module => module.USAGE_CHUNK.load()),
+      import('../../src/app/codeSidebar').then(module => module.CODE_SIDEBAR_CHUNK.load()),
+      import('../../src/components/Attention/NextAttentionHost'),
+      import('../../src/app/UpdateChips')
+    ]).catch(() => undefined)
+  })
   beforeEach(() => {
     vi.restoreAllMocks()
     window.oxe = {

@@ -103,7 +103,7 @@
     {
       "id": "BRD-02.row2.height",
       "scene": "chat-conversation",
-      "select": "[data-ui=sidebar-row][data-lines=\"2\"]",
+      "select": "[data-ui=sidebar-row][data-variant=work], [data-ui=sidebar-row][data-variant=signal]",
       "prop": "height",
       "expect": {
         "token": "--row-2"
@@ -122,7 +122,7 @@
     {
       "id": "BRD-02.row1.height",
       "scene": "chat-conversation",
-      "select": "[data-ui=sidebar-row][data-lines=\"1\"]",
+      "select": "[data-ui=sidebar-row][data-variant=calm], [data-ui=sidebar-row][data-variant=child]",
       "prop": "height",
       "expect": {
         "token": "--row-1"

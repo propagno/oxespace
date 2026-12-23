@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { evidenceCopy, evidenceText } from './thread-evidence'
 import type { ThreadArtifact, ThreadEvent, ThreadProvider, ThreadSnapshot, ThreadTurn } from '../../../../shared/types/thread'
 
 const FORMAT = 'oxespace-thread'
@@ -60,7 +61,26 @@ export class ThreadPortableService {
       events: snapshot.events.filter(event => event.type !== 'session'),
       turns: (snapshot.turns ?? []).map(({ operationId: _operationId, ...turn }) => turn)
     }
-    const payload: PortablePayload = { format: FORMAT, version: VERSION, exportedAt, conversation, artifacts }
+    const safe = evidenceCopy(conversation)
+    safe.title = safe.title.slice(0, 120)
+    const replacements = new Map<string, string>()
+    const exported = new Map<string, ThreadArtifact>()
+    for (const artifact of artifacts) {
+      const content = evidenceText(artifact.content)
+      if (content === artifact.content) { exported.set(artifact.id, artifact); continue }
+      const hash = createHash('sha256').update(content).digest('hex')
+      const id = `${artifact.source}:${hash}:partial`
+      replacements.set(artifact.id, id)
+      exported.set(id, { id, hash, bytes: Buffer.byteLength(content), content, source: artifact.source, truncated: true })
+    }
+    for (const event of safe.events) {
+      if (event.type !== 'turn-diff' && event.type !== 'tool') continue
+      for (const file of event.files ?? []) {
+        const replacement = file.artifactId && replacements.get(file.artifactId)
+        if (replacement) { file.artifactId = replacement; file.truncated = true }
+      }
+    }
+    const payload: PortablePayload = { format: FORMAT, version: VERSION, exportedAt, conversation: safe, artifacts: [...exported.values()] }
     const output = JSON.stringify({ ...payload, checksum: digest(payload) }, null, 2)
     if (Buffer.byteLength(output) > MAX_PACKAGE_BYTES) throw Error('Conversation package exceeds 64 MiB')
     return output

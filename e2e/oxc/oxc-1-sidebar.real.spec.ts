@@ -17,7 +17,7 @@ test('OXE-166 (A10, e2e): a real conversation is a two-line row, and its pending
     await send(chat, id, 'Run the migration')
     await pendingRequest(chat, id)
     await openInOxeChat(chat, 'Run the migration')
-    const sidebar = chat.page.locator('[aria-label="OxeChat sidebar"]')
+    const sidebar = chat.page.locator('[aria-label="Chat sidebar"]')
     const row = sidebar.locator('[data-ui="sidebar-row"]').filter({ hasText: 'Run the migration' }).first()
     await expect(row).toHaveAttribute('data-lines', '2')
     await expect(row.locator('[data-ui="row-title"]')).toContainText('Run the migration')

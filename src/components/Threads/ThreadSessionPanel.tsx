@@ -77,7 +77,7 @@ export function ThreadSessionPanel(props: SessionSectionProps): ReactElement {
         const name = title(id)
         return <li key={id} ref={node => { if (node) sections.current.set(id, node); else sections.current.delete(id) }} className={styles.section} data-section={id}
           data-dragging={dragging === id ? 'true' : undefined} data-drop={drop?.id === id && dragging !== id ? (drop.after ? 'after' : 'before') : undefined}>
-          <Panel title={name} label={name} actions={<>
+          <Panel flat title={name} label={name} actions={<>
             {/* Pointer only; the menu beside it moves the section from the keyboard (WCAG 2.5.7). */}
             <span className={styles.grip} title={t('sessionPanel.reorder.handle', { section: name })} aria-hidden="true" {...grip(id)}><GripVertical size={14} /></span>
             <Menu label={t('sessionPanel.reorder.menu', { section: name })} align="end" items={[

@@ -19,7 +19,15 @@ function Field({ id, label, hint, error, children }: FieldChrome & { id: string;
   </div>
 }
 
-const described = (id: string, chrome: FieldChrome) => chrome.error ? `${id}-error` : chrome.hint ? `${id}-hint` : undefined
+/** A caller's persistent instructions must survive local validation and vice versa. */
+function fieldAria(id: string, { hint, error }: FieldChrome, props: Pick<InputHTMLAttributes<HTMLInputElement>, 'aria-describedby' | 'aria-invalid'>) {
+  const local = error ? `${id}-error` : hint ? `${id}-hint` : undefined
+  const ids = new Set([local, ...(props['aria-describedby']?.split(/\s+/) ?? [])].filter(Boolean))
+  return {
+    'aria-invalid': error ? true : props['aria-invalid'],
+    'aria-describedby': [...ids].join(' ') || undefined
+  }
+}
 
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'>, FieldChrome {
   /** Monospace input, for paths, commands and identifiers. */
@@ -28,7 +36,7 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField({ label, hint, error, mono, className, id, ...rest }, ref) {
   const auto = useId(), inputId = id ?? auto
-  const input = <input ref={ref} id={inputId} className={cx(styles.input, mono && styles.mono, className)} aria-invalid={error ? true : undefined} aria-describedby={described(inputId, { hint, error })} {...rest} />
+  const input = <input ref={ref} id={inputId} className={cx(styles.input, mono && styles.mono, className)} {...rest} {...fieldAria(inputId, { hint, error }, rest)} />
   return label || hint || error ? <Field id={inputId} label={label} hint={hint} error={error}>{input}</Field> : input
 })
 
@@ -38,7 +46,7 @@ export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ label, hint, error, mono, className, id, ...rest }, ref) {
   const auto = useId(), inputId = id ?? auto
-  const area = <textarea ref={ref} id={inputId} className={cx(styles.textarea, mono && styles.mono, className)} aria-invalid={error ? true : undefined} aria-describedby={described(inputId, { hint, error })} {...rest} />
+  const area = <textarea ref={ref} id={inputId} className={cx(styles.textarea, mono && styles.mono, className)} {...rest} {...fieldAria(inputId, { hint, error }, rest)} />
   return label || hint || error ? <Field id={inputId} label={label} hint={hint} error={error}>{area}</Field> : area
 })
 
@@ -50,7 +58,7 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement>, Fi
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ label, hint, error, options, className, id, children, ...rest }, ref) {
   const auto = useId(), inputId = id ?? auto
   const select = <span className={styles.selectWrap}>
-    <select ref={ref} id={inputId} className={cx(styles.select, className)} aria-invalid={error ? true : undefined} aria-describedby={described(inputId, { hint, error })} {...rest}>
+    <select ref={ref} id={inputId} className={cx(styles.select, className)} {...rest} {...fieldAria(inputId, { hint, error }, rest)}>
       {options?.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       {children}
     </select>
@@ -185,10 +193,11 @@ export interface SegmentedControlProps<T extends string> {
 /** A few mutually exclusive choices shown side by side; arrow keys move between them. Each option is a 24 px target at least. */
 export function SegmentedControl<T extends string>({ value, onChange, options, label, className, disabled = false }: SegmentedControlProps<T>): ReactElement {
   const enabled = options.filter(option => !option.disabled)
+  const stop = enabled.find(option => option.value === value) ?? enabled[0]
   const keys = radioKeys(enabled, onChange)
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => { const at = enabled.indexOf(options[index]); if (at >= 0) keys(event, at) }
   return <div data-ui="segmented-control" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} className={cx(styles.segmented, className)}>
-    {options.map((option, index) => <button key={option.value} type="button" data-ui="segmented-option" role="radio" data-value={option.value} data-tone={option.tone} aria-checked={option.value === value} tabIndex={(value === null ? option === enabled[0] : option.value === value) ? 0 : -1} disabled={disabled || option.disabled}
+    {options.map((option, index) => <button key={option.value} type="button" data-ui="segmented-option" role="radio" data-value={option.value} data-tone={option.tone} aria-checked={option.value === value} tabIndex={option === stop ? 0 : -1} disabled={disabled || option.disabled}
       className={styles.segment} onClick={() => onChange(option.value)} onKeyDown={event => move(event, index)}>{option.icon}{option.label}</button>)}
   </div>
 }

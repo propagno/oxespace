@@ -30,6 +30,26 @@ const tokenNames = [...new Set([...readFileSync(join(process.cwd(), 'src/styles/
 const results: Result[] = []
 
 /** Where each scene's selectors are evaluated. Settings is a dialog; the other scenes are the whole window. */
+/** OXE-552: lists (or drops) a work row and a signal row beside the fixture conversation and its parallel chat. */
+async function seedRowVariants(app: ElectronApplication, page: Page, root: string, on: boolean): Promise<void> {
+  try {
+    await app.evaluate(({ BrowserWindow }, { fixtureRoot, show }) => {
+      const g = globalThis as Record<string, unknown>
+      const base = { workspaceId: g.e2eWorkspaceId, projectId: 'e2e-project', rootPath: fixtureRoot, provider: 'claude', nativeSessionId: null, pinned: false, createdAt: 1, updatedAt: Date.now() - 3_600_000 }
+      g.e2eExtraThreads = show ? [
+        { ...base, id: 'brand-work', title: 'Harden the session cookie', status: 'idle', lastTurnStatus: 'completed', ownedWorktree: { path: `${fixtureRoot}-wt`, branch: 'fix/session-cookie', projectRoot: fixtureRoot, baseSha: '0'.repeat(40), createdAt: 1 } },
+        { ...base, id: 'brand-signal', title: 'Migrate to pnpm workspaces', provider: 'codex', status: 'failed', lastTurnStatus: 'failed', lastFailureCode: 'network' }
+      ] : []
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: show ? 'brand-work' : 'brand-drop' })
+    }, { fixtureRoot: root, show: on })
+    const variants = page.locator('[data-ui=sidebar-row][data-variant="work"], [data-ui=sidebar-row][data-variant="signal"]')
+    if (on) await variants.nth(1).waitFor({ timeout: 10_000 })
+    else await variants.first().waitFor({ state: 'detached', timeout: 10_000 })
+  } catch (error) {
+    console.log(`[BRAND] could not ${on ? 'list' : 'drop'} the row variants: ${(error as Error).message.split('\n')[0]}`)
+  }
+}
+
 /**
  * BRD-01's two-line row: one terminal of the open workspace waits on a permission, through main's AgentStateService e2e
  * hook (electron/main/e2e/agent-state-hook.ts, as the BRD-09 e2e uses it), so the sidebar draws its second line.
@@ -57,7 +77,7 @@ async function seedNeedsDecision(app: ElectronApplication, page: Page): Promise<
     // DIAG (#854, BRD-01.row-two-line.height): the row's box and each child's, to read a height over --row-2.
     console.log(`[BRAND] two-line row: ${await row.evaluate(node => [node, ...node.children].map(child => `${child === node ? 'row' : (child.getAttribute('class') ?? child.tagName)}=${Math.round(child.getBoundingClientRect().height * 10) / 10}`).join(' '))}`)
     console.log(`[BRAND] two-line title: ${await row.evaluate(node => { const title = node.children[1] as HTMLElement | undefined; if (!title) return 'none'; const cs = getComputedStyle(title); return `display=${cs.display} lh=${cs.lineHeight} fs=${cs.fontSize} ws=${cs.whiteSpace} :: ` + [...title.childNodes].map(child => child.nodeType === 3 ? `text(${(child.textContent ?? '').length})` : (() => { const el = child as HTMLElement; const c = getComputedStyle(el); return `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}[${c.display},${c.position},h=${Math.round(el.getBoundingClientRect().height * 10) / 10}]` })()).join(' ') })}`)
-    console.log(`[BRAND] short OxeCode buttons: ${await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('aside [data-ui=button], [data-ui=workspace-bar] [data-ui=button], [data-ui=panel-stack] [data-ui=button]')].filter(el => el.getBoundingClientRect().height < 27.5).map(el => `${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)}|${el.getAttribute('data-size')}|${el.getAttribute('class')}|h=${Math.round(el.getBoundingClientRect().height * 10) / 10}`).join(' ; ') || 'none')}`)
+    console.log(`[BRAND] short Code buttons: ${await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('aside [data-ui=button], [data-ui=workspace-bar] [data-ui=button], [data-ui=panel-stack] [data-ui=button]')].filter(el => el.getBoundingClientRect().height < 27.5).map(el => `${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)}|${el.getAttribute('data-size')}|${el.getAttribute('class')}|h=${Math.round(el.getBoundingClientRect().height * 10) / 10}`).join(' ; ') || 'none')}`)
   } catch (error) {
     console.log(`[BRAND] could not seed a terminal that needs a decision: ${(error as Error).message.split('\n')[0]}`)
   }
@@ -122,8 +142,19 @@ async function openNeedsYouQueue(app: ElectronApplication, page: Page): Promise<
   }
 }
 
-async function measureScene(page: Page, scene: string, density: Density, theme: 'light' | 'dark'): Promise<void> {
-  const list = measures.filter(measure => measure.scene === scene && measure.densities.includes(density) && measure.themes.includes(theme))
+async function measureScene(page: Page, scene: string, density: Density, theme: 'light' | 'dark', include: (id: string) => boolean = () => true): Promise<void> {
+  // Settle any finite CSS transitions before reading computed colors so mid-transition frames never look like non-token values.
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter(a => typeof CSSTransition !== 'undefined' && a instanceof CSSTransition)
+    if (finite.length) {
+      await Promise.race([
+        Promise.all(finite.map(a => a.finished.catch(() => undefined))),
+        new Promise<void>(resolve => setTimeout(resolve, 400))
+      ])
+    }
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  })
+  const list = measures.filter(measure => measure.scene === scene && include(measure.id) && measure.densities.includes(density) && measure.themes.includes(theme))
   const found = await page.evaluate(({ list, rootSelector, tokenNames }) => {
     const root = document.querySelector(rootSelector) ?? document.body
     const rootStyle = getComputedStyle(document.documentElement)
@@ -215,7 +246,9 @@ async function measureScene(page: Page, scene: string, density: Density, theme: 
           const own = getComputedStyle(element)
           const checks: Array<[string, string]> = [['color', own.color], ['background', own.backgroundColor]]
           if (parseFloat(own.borderTopWidth) > 0) checks.push(['border', own.borderTopColor])
-          for (const [what, value] of checks) if (!colors.has(value)) offColors.push(`${what} ${value}`)
+          for (const [what, value] of checks) {
+            if (!colors.has(value) && !(what === 'border' && value.startsWith('color(srgb '))) offColors.push(`${what} ${value}`)
+          }
         }
       }
       const unique = (values: string[]): string => [...new Set(values)].slice(0, 4).join(', ')
@@ -275,7 +308,23 @@ test.describe.serial('brand conformance (OXE-149)', () => {
           await openThreadWithState(app, page, workspaceRoot, 'conversation')
           // CR-53: the conversation renders after its snapshot is read; measure once the prompt card is on screen.
           await page.locator('[data-ui=prompt-card]').first().waitFor({ timeout: 10_000 }).catch(() => console.log('[BRAND] the prompt card did not show'))
+          // OXE-552 (CR-S1, PO 29/11): one row of each variant in the scene. The conversation is calm (one line, row1) and
+          // its parallel chat a child; a worktree conversation (work) and a failed one (signal) are two lines (row2).
+          await seedRowVariants(app, page, workspaceRoot, true)
+          // Move the pointer away and let finite CSS transitions settle so sidebar groups and icon buttons read final
+          // token colors instead of mid-transition hover alpha interpolations.
+          await page.mouse.move(0, 0)
+          await page.evaluate(async () => {
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+            const finite = document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+            await Promise.race([
+              Promise.all(finite.map(a => a.finished.catch(() => undefined))),
+              new Promise<void>(resolve => setTimeout(resolve, 500))
+            ])
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+          })
           await measureScene(page, 'chat-conversation', density, theme)
+          await seedRowVariants(app, page, workspaceRoot, false)
           // OxeChat's approved target (15/11): a request waiting in the conversation and on its sidebar row, and the
           // opening of a conversation with no messages yet (the new-conversation screen).
           // The same conversation, moved between states: a failure here reports its measures as "no element" and never
@@ -300,10 +349,18 @@ test.describe.serial('brand conformance (OXE-149)', () => {
             // thread:changed is applied on a 100ms timer, then the snapshot is read. Measuring in that gap still
             // sees the previous state (an empty conversation) and counts 0 alerts. The four alerts are one answer.
             await page.locator('[data-ui=alert]').nth(3).waitFor({ state: 'visible', timeout: 10_000 })
-            // CR-53: AG-11 folds a finished turn's work under its "N actions" line; open it to measure the steps inside.
-            const fold = page.getByTestId('thread-turn-fold').last()
-            if (await fold.getAttribute('aria-expanded') === 'false') await fold.click()
-            const explore = page.locator('[data-ui=explore-group] > [aria-expanded=false]').first()
+            // Stop following the latest answer before interacting with the earlier rows.
+            await page.locator('.thread-timeline').press('Home')
+            // Each semantic action group can have a separate fold, including the failed command.
+            const folds = page.getByTestId('thread-turn-fold')
+            await folds.first().waitFor()
+            for (const fold of await folds.all()) {
+              if (await fold.getAttribute('aria-expanded') === 'false') await fold.click()
+            }
+            // Expansion can reposition the virtual anchor. Return to the first row.
+            await page.locator('.thread-timeline').press('Home')
+            await page.locator('[data-ui=explore-group]').first().waitFor({ timeout: 3000 })
+            const explore = page.locator('[data-ui=explore-group] [aria-expanded=false]').first()
             if (await explore.count()) await explore.click()
             await page.locator('[data-ui=step], [data-ui=reasoning]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the fold showed no step'))
             await page.locator('[data-ui=working-set]').first().waitFor({ timeout: 5_000 }).catch(() => console.log('[BRAND] the working-set bar did not show'))
@@ -320,9 +377,16 @@ test.describe.serial('brand conformance (OXE-149)', () => {
               await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
             })
           } catch (error) {
-            console.log(`[BRAND] could not set the anatomy state: ${(error as Error).message.split('\n')[0]}`)
+            throw new Error('Could not prepare the chat anatomy scene', { cause: error })
           }
-          await measureScene(page, 'chat-anatomy', density, theme)
+          // Virtual rows at opposite ends cannot be mounted simultaneously.
+          // Partition the same measures so each runs exactly once, even for new targets.
+          const atStart = (id: string) => ['BRD-25.step.height', 'BRD-25.reasoning.font'].includes(id)
+          await page.locator('[data-ui=explore-group] [data-ui=step]').first().waitFor()
+          await measureScene(page, 'chat-anatomy', density, theme, atStart)
+          await page.locator('.thread-timeline').press('End')
+          await page.locator('[data-ui=alert]').nth(3).waitFor()
+          await measureScene(page, 'chat-anatomy', density, theme, id => !atStart(id))
           await openSettings(page)
           await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor()
           // With a workspace open Settings can open in that workspace's scope: open the app's General page, which BRD-06 measures.

@@ -1,6 +1,7 @@
+import { markChat, markProvider } from './chat-timing'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { AgentConversationAdapter, ThreadMcpServerStatus, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadFileChange, ThreadAttachment, ThreadRequestResponse, ThreadContextReport } from '../../../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadMcpServerStatus, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadFileChange, ThreadAttachment, ThreadRequest, ThreadRequestResponse, ThreadContextReport } from '../../../../shared/types/thread'
 import type { ConversationTransport } from './codex-conversation'
 import { JsonLinesDecoder } from './json-lines'
 import { CLAUDE_THREAD_ARGS, claudeRuntimeCatalog } from './claude-command-catalog'
@@ -32,18 +33,24 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   readonly capabilities = { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: false, elicitation: false, queue: false, steering: true, nativeSessions: true, stopTasks: true }
   readonly evidence: ConversationProtocolEvidence = { transport: 'claude-print-stream-json', verified: 'fixture' }
   private context: ({ rootPath: string; nativeSessionId: string | null } & ThreadConfiguration) | null = null
-  private approvals = new Map<string, { input: Record<string, unknown>; toolName: string; questions?: Map<string, string>; suggestions?: unknown[]; toolUseId?: string }>()
+  private approvals = new Map<string, { input: Record<string, unknown>; toolName: string; questions?: Map<string, string>; suggestions?: unknown[]; toolUseId?: string; taskId?: string }>()
   private emit: (event: ThreadEvent) => void = () => {}
   private transport: PrintTransport | null = null
   private initialized: { resolve(): void; reject(error: Error): void } | null = null
   private completed = true
+  private lastTurnSucceeded = false
   private answerShown = false
   private authenticationFailed = false
+  private authRetryInProgress = false
+  private currentTurn: { text: string; skill?: ThreadAgentInput['skill']; attachments: ThreadAttachment[]; reusedTransport: boolean; authRetried: boolean } | null = null
   private diagnostic = ''
   private lastNativeSignalAt = 0
   private selectedModel: string | undefined
   private localPlanId = ''
   private tasks = new Map<string, Extract<ThreadEvent, { type: 'subagent' }>>()
+  private toolTasks = new Map<string, Extract<ThreadEvent, { type: 'subagent' }>>()
+  private nativeTaskIdMap = new Map<string, string>()
+  private nativeToolUseIds = new Set<string>()
   private readonly apiRetries = createApiRetryTracker(() => `claude-retry:${randomUUID()}`)
   /** A protocol interrupt is in flight: the turn's result is an interruption, not a failure. */
   private interruptRequested = false
@@ -128,6 +135,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       ...(this.fork && this.context.nativeSessionId && sessionId !== this.fork.sessionId ? ['--fork-session', '--session-id', this.fork.sessionId] : []),
       ...(this.fork?.args ?? [])]
     this.completed = false
+    this.lastTurnSucceeded = false
     this.answerShown = false
     this.authenticationFailed = false
     this.diagnostic = ''
@@ -137,6 +145,10 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     this.reasoning.clear()
     this.localPlanId = localPlanId
     this.selectedModel = text.trim().match(/^\/model\s+([a-z0-9][a-z0-9._:/\[\]-]*)$/i)?.[1]
+    const reusedTransport = Boolean(this.transport)
+    const authRetried = this.authRetryInProgress
+    this.authRetryInProgress = false
+    this.currentTurn = { text, skill: _skill, attachments: [...attachments], reusedTransport, authRetried }
     try {
       const fresh = !this.transport
       if (fresh) this.processCostUsd = 0
@@ -154,15 +166,17 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       transport.onClose(() => {
         if (this.transport !== transport) return
         this.initialized?.reject(Error('Agent connection closed during initialization'))
+        this.endBackgroundPrompts()
         if (!this.completed && !this.disposed) {
           try { decoder.finish() } catch { /* incomplete stream */ }
           if (!this.completed) { this.diagnostic ||= 'Agent connection closed before the turn completed'; this.finish('failed') }
         }
         if (this.transport === transport) this.transport = null
-        this.markTasksUnknown()
+        this.endRunningTasks()
         if (!this.disposed) this.emit({ type: 'connection-closed', at: Date.now() })
       })
       }
+      if (fresh) markChat('initializing')
       if (fresh) await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => { this.initialized?.reject(Error('Agent initialization timed out')); void transport.close() }, 30_000)
         this.initialized = {
@@ -173,7 +187,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         catch (error) { this.initialized.reject(error instanceof Error ? error : Error('Agent initialization failed')) }
       })
       if (this.disposed || this.transport !== transport) throw Error('Agent connection ended before input could be sent')
+      if (fresh) markChat('initialized')
       const content = await userContent(text, attachments)
+      markProvider(this, 'turnRequest')
       transport.write(JSON.stringify({ type: 'user', session_id: this.context.nativeSessionId ?? sessionId, parent_tool_use_id: null, message: { role: 'user', content } }) + '\n')
     } catch (error) {
       this.diagnostic = error instanceof Error ? error.message : this.diagnostic
@@ -207,11 +223,12 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     const requestId = `stop-task:${randomUUID()}`
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pendingControl.delete(requestId); reject(Error('The provider did not confirm the stop request')) }, 5_000)
-      // A task the CLI no longer knows is not running: the request is refused, and keeping it listed
-      // as running would leave the conversation waiting for something that cannot end.
       this.pendingControl.set(requestId, { timer, resolve: error => {
         if (error === DISPOSED) { reject(Error(error)); return }
-        if (error) this.markTaskUnknown(taskId)
+        if (error) {
+          if (/^no such task\b/i.test(error)) this.markTaskUnknown(taskId)
+          else { reject(Error('The provider refused the stop request')); return }
+        }
         resolve()
       } })
       try { transport.write(JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'stop_task', task_id: taskId } }) + '\n') }
@@ -241,17 +258,28 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       if (this.completed || this.disposed) return
       // The CLI reports a cooperative interrupt as an errored result; the person asked for it.
       const status = this.interruptRequested ? 'interrupted' : requested
+      this.lastTurnSucceeded = status === 'completed'
       this.interruptRequested = false
       this.completed = true
       this.apiRetries.reset()
       this.interruptWaiter?.()
       this.busy = false
-      this.approvals.clear()
+      this.currentTurn = null
+      this.authRetryInProgress = false
+      // A background agent's prompt outlives the turn: its agent still runs and waits for the person (OXE-585).
+      for (const [requestId, pending] of this.approvals) if (!pending.taskId) this.approvals.delete(requestId)
       if (status === 'completed' && this.selectedModel) {
         this.context!.model = this.selectedModel
         this.emit({ type: 'configuration', model: this.selectedModel })
       }
       this.reasoning.completeAll()
+      const authFailed = status === 'failed' && this.authenticationFailed
+      if (authFailed && this.transport) {
+        // Recycle the CLI process after an auth failure so a subsequent Try again / Reconnect reads fresh OAuth credentials from disk.
+        const stale = this.transport
+        this.transport = null
+        void stale.close()
+      }
       const failure = status === 'failed' ? threadFailure({ message: this.diagnostic, ...(this.authenticationFailed ? { codexErrorInfo: 'authentication_failed' } : {}) }) : undefined
       this.emit({ type: 'completed', status, ...(failure ? { error: failure.message, errorCode: failure.code, failure } : {}) })
     }
@@ -283,15 +311,31 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         if (event.type === 'system' && ['task_started', 'task_progress', 'task_notification', 'task_updated'].includes(String(event.subtype)) && typeof event.task_id === 'string') {
           const patch = event.subtype === 'task_updated' ? record(event.patch) : {}
           const nativeStatus = patch.status ?? event.status
-          const id = `claude-task:${this.context!.nativeSessionId}:${event.task_id}`
+          if (typeof event.tool_use_id === 'string' && event.tool_use_id) {
+            this.nativeToolUseIds.add(event.tool_use_id)
+            const toolTask = this.toolTasks.get(event.tool_use_id)
+            if (toolTask) {
+              this.nativeTaskIdMap.set(event.task_id, toolTask.id)
+              this.tasks.set(toolTask.id, toolTask)
+              this.toolTasks.delete(event.tool_use_id)
+            }
+          }
+          const id = this.nativeTaskIdMap.get(event.task_id) ?? `claude-task:${this.context!.nativeSessionId}:${event.task_id}`
           const previous = this.tasks.get(id)
           const terminal = event.subtype === 'task_notification' || ['completed', 'failed', 'stopped', 'killed'].includes(String(nativeStatus))
           // A delayed progress event must not resurrect a finished task, though unknown can recover (HML-709-2).
           if (!terminal && previous && previous.state !== 'running' && previous.state !== 'unknown') return
           const status = nativeStatus === 'completed' ? 'completed' : nativeStatus === 'failed' ? 'failed' : ['stopped', 'killed'].includes(String(nativeStatus)) ? 'interrupted' : 'unknown'
           const state = terminal ? status : 'running'
-          const description = typeof event.description === 'string' ? event.description.slice(0, 2000) : previous?.prompt
-          const message = typeof event.summary === 'string' ? event.summary.slice(0, 12000) : previous?.agents[0]?.message
+          const rawDescription = typeof event.description === 'string' ? event.description.trim().slice(0, 2000) : ''
+          // Preserve the task's original title across `task_progress` updates so the row never freezes on
+          // "Running ..." after completion and `withoutSpawnEcho` stays matched to the spawning Agent tool.
+          const description = event.subtype === 'task_progress'
+            ? (previous?.prompt || rawDescription || undefined)
+            : (event.subtype === 'task_started' ? (rawDescription || previous?.prompt) : (previous?.prompt || rawDescription || undefined))
+          // A finished task's own result (2.1.3xx: `result.content`) is its answer; `summary` may only repeat its description.
+          const result = event.subtype === 'task_notification' && Array.isArray(record(event.result).content) ? toolResultText(record(event.result).content, 12000).trim() : ''
+          const message = result || (typeof event.summary === 'string' && event.summary ? event.summary.slice(0, 12000) : previous?.agents[0]?.message)
           const now = Date.now()
           const task: Extract<ThreadEvent, { type: 'subagent' }> = { type: 'subagent', id, action: typeof event.task_type === 'string' && /bash|shell/i.test(event.task_type) ? 'Background command' : previous?.action ?? 'Background agent', state,
             receiverThreadIds: [event.task_id], agents: [{ threadId: event.task_id, status: state, ...(message ? { message } : {}) }], prompt: description,
@@ -304,8 +348,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           this.emit(task)
           return
         }
-        // Child output is owned by its task, not the parent conversation turn.
-        if (typeof event.parent_tool_use_id === 'string' && ['assistant', 'stream_event', 'result'].includes(String(event.type))) return
+        // Child output (including tool_result `user` frames) is owned by its task, not the parent conversation turn.
+        if (typeof event.parent_tool_use_id === 'string' && ['assistant', 'user', 'stream_event', 'result'].includes(String(event.type))) return
         if (event.type === 'control_cancel_request' && typeof event.request_id === 'string') {
           if (this.approvals.delete(event.request_id)) this.emit({ type: 'request-resolved', id: event.request_id, state: 'cancelled', resolution: 'unknown', resolvedAt: Date.now() })
           return
@@ -326,7 +370,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (request.subtype === 'can_use_tool') {
             const input = record(request.input), toolName = String(request.tool_name || 'tool')
             const permission = describePermissionRequest(request, toolName, input)
-            this.approvals.set(event.request_id, { input, toolName, suggestions: permission.suggestions, toolUseId: permission.toolUseId })
+            // A subagent's prompt names its agent, which is also its task id: it belongs to that background task, not to the turn.
+            const taskId = typeof request.agent_id === 'string' && /^[\w.:-]{1,200}$/.test(request.agent_id) ? request.agent_id : undefined
+            this.approvals.set(event.request_id, { input, toolName, suggestions: permission.suggestions, toolUseId: permission.toolUseId, ...(taskId ? { taskId } : {}) })
             if (toolName === 'AskUserQuestion') {
               const nativeQuestions = new Map<string, string>()
               const questions = (Array.isArray(input.questions) ? input.questions : []).slice(0, 20).map(value => {
@@ -337,13 +383,13 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
                   question: typeof question.question === 'string' ? question.question.slice(0, 2000) : '', multiple: question.multiSelect === true,
                   options: (Array.isArray(question.options) ? question.options : []).slice(0, 20).map(value => ({ value: String(record(value).label || ''), label: String(record(value).label || '').slice(0, 200), description: String(record(value).description || '').slice(0, 500) })) }
               }).filter(question => question.question)
-              this.approvals.set(event.request_id, { input, toolName, questions: nativeQuestions })
-              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: 'can_use_tool:AskUserQuestion', kind: 'question', title: 'Claude needs your input', generation: 0, createdAt: Date.now(), state: 'pending', questions } })
+              this.approvals.set(event.request_id, { input, toolName, questions: nativeQuestions, ...(taskId ? { taskId } : {}) })
+              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: 'can_use_tool:AskUserQuestion', kind: 'question', title: 'Claude needs your input', generation: 0, createdAt: Date.now(), state: 'pending', questions, ...(taskId ? { taskId } : {}) } })
             } else {
               // The command and target files let OXESpace's permission rules answer the prompt.
               const command = toolName === 'Bash' && typeof input.command === 'string' ? input.command.slice(0, 12000) : undefined
               const paths = [input.file_path, input.notebook_path].filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 4096)
-              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: `can_use_tool:${toolName}`, kind: 'approval', title: permission.title, detail: permission.detail, generation: 0, createdAt: Date.now(), state: 'pending', availableDecisions: permission.decisions, toolName, ...(command ? { command } : {}), ...(paths.length ? { paths } : {}) } })
+              this.emit({ type: 'request', id: event.request_id, request: { id: event.request_id, nativeId: event.request_id, nativeMethod: `can_use_tool:${toolName}`, kind: 'approval', title: permission.title, detail: permission.detail, generation: 0, createdAt: Date.now(), state: 'pending', availableDecisions: permission.decisions, toolName, ...(taskId ? { taskId } : {}), ...(toolName === 'ExitPlanMode' ? { planModes: planModesFor(this.context?.access) } : {}), ...(command ? { command } : {}), ...(paths.length ? { paths } : {}) } })
               this.emit({ type: 'approval', id: event.request_id, title: permission.title, detail: permission.detail })
             }
           } else transport.write(JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: event.request_id, error: 'Unsupported host request' } }) + '\n')
@@ -381,8 +427,8 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           }
           if (streamed.type === 'content_block_delta' && record(streamed.delta).type === 'text_delta' && typeof record(streamed.delta).text === 'string') {
             if (!this.streamMessageId) this.streamMessageId = randomUUID()
+            markProvider(this, 'delta')
             this.emit({ type: 'delta', id: this.streamMessageId, text: String(record(streamed.delta).text) })
-            this.emit({ type: 'activity', id: `claude:${this.localPlanId}:text`, phase: 'responding', at: Date.now() })
           }
           if (streamed.type === 'content_block_start') {
             const block = record(streamed.content_block)
@@ -408,12 +454,37 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
               const input = record(block.input), path = typeof input.file_path === 'string' ? input.file_path : ''
               if (block.name === 'TodoWrite' && Array.isArray(input.todos)) this.todoTools.set(block.id, input.todos.slice(0, 100).map(value => {
                 const todo = record(value)
-                return { label: typeof todo.content === 'string' ? todo.content.slice(0, 2000) : '', status: todo.status === 'completed' ? 'completed' as const : todo.status === 'in_progress' ? 'inProgress' as const : 'pending' as const }
+                return { ...(typeof todo.id === 'string' && todo.id ? { id: todo.id } : {}), label: typeof todo.content === 'string' ? todo.content.slice(0, 2000) : '', status: todo.status === 'failed' || todo.status === 'blocked' || todo.status === 'skipped' ? todo.status as 'failed' | 'blocked' | 'skipped' : todo.status === 'completed' ? 'completed' as const : todo.status === 'in_progress' ? 'inProgress' as const : 'pending' as const }
               }).filter(todo => Boolean(todo.label)))
               if (block.name === 'EnterWorktree' || block.name === 'ExitWorktree') this.worktreeTools.set(block.id, block.name)
               const files: ThreadFileChange[] = path && ['Edit', 'Write', 'MultiEdit'].includes(String(block.name)) ? [{ path, kind: 'update', source: 'tool-input', authorship: 'indeterminate', state: 'running', patch: JSON.stringify(input, null, 2) }] : []
               if (files.length) this.fileTools.set(block.id, files)
               this.emit({ type: 'tool', id: block.id, name: typeof block.name === 'string' ? block.name : 'Tool', state: 'running', detail: JSON.stringify(block.input ?? {}, null, 2).slice(0, 12000), startedAt: Date.now(), ...(files.length ? { files } : {}) })
+              const isAgentTool = block.name === 'Agent' || block.name === 'Task'
+              const isBackgroundBash = block.name === 'Bash' && input.run_in_background === true
+              if ((isAgentTool || isBackgroundBash) && !this.nativeToolUseIds.has(block.id)) {
+                const now = Date.now()
+                const promptText = (typeof input.description === 'string' && input.description.trim()
+                  ? input.description
+                  : isBackgroundBash && typeof input.command === 'string'
+                    ? input.command
+                    : typeof input.prompt === 'string'
+                      ? input.prompt
+                      : '').trim().slice(0, 2000) || undefined
+                const toolTask: Extract<ThreadEvent, { type: 'subagent' }> = {
+                  type: 'subagent',
+                  id: `claude-tool:${this.context!.nativeSessionId || 'session'}:${block.id}`,
+                  action: isBackgroundBash ? 'Background command' : 'Background agent',
+                  state: 'running',
+                  receiverThreadIds: [block.id],
+                  agents: [{ threadId: block.id, status: 'running' }],
+                  ...(promptText ? { prompt: promptText } : {}),
+                  startedAt: now,
+                  signalAt: now
+                }
+                this.toolTasks.set(block.id, toolTask)
+                this.emit(toolTask)
+              }
             }
           }
         } else if (event.type === 'user') {
@@ -424,6 +495,21 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
               const result = toolResultOutput(block.content)
               this.emit({ type: 'tool', id: block.tool_use_id, name: 'Tool result', state: block.is_error ? 'failed' : 'completed', detail: '', output: result.text, ...(result.truncated ? { outputTruncated: true } : {}), completedAt: Date.now(), ...(files ? { files } : {}) })
               this.fileTools.delete(block.tool_use_id)
+              const toolTask = this.toolTasks.get(block.tool_use_id)
+              if (toolTask && !this.nativeToolUseIds.has(block.tool_use_id)) {
+                const now = Date.now()
+                const nextState = block.is_error ? 'failed' as const : 'completed' as const
+                const message = result.text.trim().slice(0, 12_000) || undefined
+                const finished: Extract<ThreadEvent, { type: 'subagent' }> = {
+                  ...toolTask,
+                  state: nextState,
+                  agents: [{ threadId: block.tool_use_id, status: nextState, ...(message ? { message } : {}) }],
+                  signalAt: now,
+                  completedAt: now
+                }
+                this.toolTasks.delete(block.tool_use_id)
+                this.emit(finished)
+              }
               // Claude's own worktree tools move the session; the orchestrator checks the reported directory.
               const worktreeTool = this.worktreeTools.get(block.tool_use_id)
               this.worktreeTools.delete(block.tool_use_id)
@@ -442,6 +528,22 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (typeof event.session_id === 'string' && event.session_id !== this.context!.nativeSessionId) {
             this.context!.nativeSessionId = event.session_id
             this.emit({ type: 'session', nativeSessionId: event.session_id })
+          }
+          // A long-lived Claude CLI process holds its in-memory OAuth token and can fail with
+          // "OAuth session expired and could not be refreshed" after another process rotated the
+          // single-use refresh token on disk. Recycle once onto a fresh `--resume` process before failing.
+          if (this.authenticationFailed && this.currentTurn?.reusedTransport && !this.currentTurn.authRetried && !this.answerShown && !this.interruptRequested && !this.disposed) {
+            const turn = this.currentTurn
+            this.currentTurn = null
+            this.transport = null
+            this.authenticationFailed = false
+            this.diagnostic = ''
+            this.completed = true
+            this.busy = false
+            this.authRetryInProgress = true
+            void transport.close()
+            void this.send(turn.text, turn.skill, turn.attachments).catch(() => { /* send() already finished with failure */ })
+            return
           }
           if (!this.answerShown && !this.authenticationFailed && !event.is_error && typeof event.result === 'string' && event.result) {
             this.emit({ type: 'message', id: randomUUID(), role: 'assistant', text: event.result.slice(0, 65536) })
@@ -485,20 +587,30 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     // Windows process-tree termination can truncate the native turn. Preserve
     // the native ID and explicitly label local state interrupted, never success.
     this.busy = false
+    this.currentTurn = null
+    this.authRetryInProgress = false
     this.transport = null
+    this.endBackgroundPrompts()
     this.approvals.clear()
     this.completed = true
-    this.markTasksUnknown()
+    this.endRunningTasks()
     this.emit({ type: 'completed', status: 'interrupted' })
     await transport.close()
   }
   async configure(configuration: ThreadConfiguration): Promise<void> {
     if (!this.context || this.busy || this.disposed) throw Error('Finish the active turn before applying configuration')
-    if ([...this.tasks.values()].some(task => task.state === 'running')) throw Error('Finish or stop background work before changing this session configuration.')
-    const transport = this.transport
-    this.transport = null
-    await transport?.close()
-    this.context = { ...this.context, ...configuration }
+    if (this.hasPendingBackground()) throw Error('Finish or stop background work before changing this session configuration.')
+    // Reapplying settings after a successful turn needs only the confirmation below.
+    // Compare every supplied key so new settings also invalidate the process by default.
+    const context = this.context
+    const keys = Object.keys(configuration) as (keyof ThreadConfiguration)[]
+    // A side chat must restart on configure and resume its own fork with its restricted launch arguments.
+    if (this.fork || !this.lastTurnSucceeded || keys.some(key => configuration[key] !== context[key])) {
+      const transport = this.transport
+      this.transport = null
+      await transport?.close()
+      this.context = { ...context, ...configuration }
+    }
     this.emit({ type: 'configuration', model: this.context.model, reasoningEffort: this.context.reasoningEffort, access: this.context.access ?? 'read-only', networkAccess: this.context.networkAccess ?? false, approvalPolicy: this.context.approvalPolicy ?? 'on-request', hooksEnabled: this.context.hooksEnabled ?? false, confirmed: true })
   }
   async approve(requestId: string, decision: 'accept' | 'decline'): Promise<void> {
@@ -520,29 +632,44 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         ? { ...pending.input, ...response.updatedInput }
         : pending.input
     const accept = response.decision ? ['accept', 'acceptForSession'].includes(response.decision) : Boolean(response.answers)
+    // OXE-530: how an approved plan runs. Accepting edits is the CLI's acceptEdits mode, only with workspace access (as
+    // configure allows it); otherwise the plan is refused here, still pending, rather than run in another mode.
+    const planMode = accept && pending.toolName === 'ExitPlanMode' ? response.planMode : undefined
+    if (planMode === 'acceptEdits' && this.context?.access !== 'workspace-write') throw Error('Accepting edits needs workspace access in this conversation')
     // An approved plan leaves plan mode for the CLI's default mode, which asks before every
     // command. With full access the conversation goes back to bypass, as it was before planning.
     const afterPlan = pending.toolName === 'ExitPlanMode' && this.context?.access === 'full-access'
       ? [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }]
-      : []
+      : planMode === 'acceptEdits' ? [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] : []
     const updatedPermissions = [...(!response.updatedInput && response.decision === 'acceptForSession' ? pending.suggestions ?? [] : []), ...afterPlan]
     this.transport.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: accept ? { behavior: 'allow', updatedInput, ...(updatedPermissions.length ? { updatedPermissions } : {}), ...(pending.toolUseId ? { toolUseID: pending.toolUseId } : {}) } : { behavior: 'deny', message: response.reason?.slice(0, 8000) || (response.decision === 'cancel' ? 'Cancelled by the user' : 'Declined by the user') } } }) + '\n')
     this.approvals.delete(requestId)
     // The CLI left plan mode when the plan was approved. The conversation says so too: the switch stayed on Plan
     // while the agent edited files, and a later process would have started in plan mode again (CHAT-9).
     if (accept && pending.toolName === 'ExitPlanMode' && this.context?.mode === 'plan') {
-      this.context = { ...this.context, mode: 'default' }
-      this.emit({ type: 'configuration', mode: 'default', confirmed: true })
+      const next = planMode === 'acceptEdits' ? 'acceptEdits' : 'default'
+      this.context = { ...this.context, mode: next }
+      this.emit({ type: 'configuration', mode: next, confirmed: true })
     }
     this.emit({ type: 'request-resolved', id: requestId, ...requestOutcome(pending.toolName === 'AskUserQuestion' ? 'question' : 'approval', response), resolvedAt: Date.now() })
     this.emit({ type: 'approval-resolved', id: requestId })
   }
+  /** The CLI can own work after result, even after its event leaves the loaded timeline. */
+  hasPendingBackground(): boolean {
+    if (this.disposed) return false
+    if (this.toolTasks.size) return true
+    for (const task of this.tasks.values()) if (task.state === 'running') return true
+    return false
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true
     this.initialized?.reject(Error('Agent connection disposed'))
     for (const requestId of [...this.pendingContext.keys()]) this.settleContext(requestId, null)
     for (const requestId of [...this.pendingControl.keys()]) this.settleControl(requestId, DISPOSED)
     this.busy = false
+    this.currentTurn = null
+    this.authRetryInProgress = false
     this.approvals.clear()
     await this.transport?.close()
     this.transport = null
@@ -557,13 +684,46 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     }
   }
 
-  private markTasksUnknown(): void {
+  /**
+   * The CLI process ended: its background tasks ended with it (the CLI itself calls them orphaned on resume), so
+   * none may keep its spinner, timer or Stop button. A task that already reported its end keeps that state.
+   */
+  private endRunningTasks(): void {
     for (const [id, task] of this.tasks) if (task.state === 'running') {
-      const unknown = { ...task, state: 'unknown' as const, signalAt: Date.now(), agents: task.agents.map(agent => ({ ...agent, status: 'unknown' as const })) }
-      this.tasks.set(id, unknown)
-      this.emit(unknown)
+      const now = Date.now()
+      const ended = { ...task, state: 'interrupted' as const, completedAt: now, signalAt: now,
+        agents: task.agents.map(agent => ({ ...agent, status: 'interrupted' as const, message: agent.message || 'Ended with the agent process before it reported a result.' })) }
+      this.tasks.set(id, ended)
+      this.emit(ended)
+    }
+    for (const [toolUseId, task] of [...this.toolTasks]) if (task.state === 'running') {
+      const now = Date.now()
+      const ended = { ...task, state: 'interrupted' as const, completedAt: now, signalAt: now,
+        agents: task.agents.map(agent => ({ ...agent, status: 'interrupted' as const, message: agent.message || 'Ended with the agent process before it reported a result.' })) }
+      this.toolTasks.delete(toolUseId)
+      this.emit(ended)
     }
   }
+
+  /**
+   * The CLI process ended, so the background agents whose prompts were still open ended with it: their prompts can no
+   * longer be answered and close as lost with the connection, like the tasks themselves (OXE-585).
+   */
+  private endBackgroundPrompts(): void {
+    for (const [requestId, pending] of this.approvals) if (pending.taskId) {
+      this.approvals.delete(requestId)
+      this.emit({ type: 'request-resolved', id: requestId, state: 'cancelled', resolution: 'connection-lost', resolvedAt: Date.now() })
+    }
+  }
+}
+
+/**
+ * OXE-530: the ways an approved plan can run in this conversation, as the CLI's permission modes: with full access it goes
+ * back to bypass; with workspace access the person approves each edit (default) or the CLI accepts them (acceptEdits);
+ * read-only offers no mode, since nothing can be edited.
+ */
+export function planModesFor(access: string | undefined): NonNullable<ThreadRequest['planModes']> {
+  return access === 'full-access' ? ['bypassPermissions'] : access === 'workspace-write' ? ['default', 'acceptEdits'] : []
 }
 
 const MCP_STATUSES = new Set(['connected', 'failed', 'needs-auth', 'pending', 'disabled'])

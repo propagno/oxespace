@@ -15,10 +15,14 @@ describe('recovered native tool evidence', () => {
     expect(JSON.stringify(tool)).not.toContain('private')
     expect(codexRecoveredTool({ type: 'reasoning', id: 'hidden', content: ['private'] }, 'turn')).toBeUndefined()
   })
-  it('retains exact bounded patches and provenance, and refuses oversized evidence', () => {
+  it('retains exact bounded patches and provenance, and retains the manifest without oversized patch content', () => {
     const item = { type: 'fileChange', id: 'patch', status: 'completed', changes: [{ path: 'old.ts', kind: { type: 'update', move_path: 'new.ts' }, diff: '+code' }] }
     expect(codexRecoveredTool(item, 'turn')).toMatchObject({ files: [{ path: 'new.ts', previousPath: 'old.ts', kind: 'rename', patch: '+code', source: 'native-patch', authorship: 'provider', state: 'completed' }] })
-    expect(() => codexRecoveredTool({ ...item, changes: [{ ...item.changes[0], diff: 'x'.repeat(524289) }] }, 'turn')).toThrow('limits')
+    const changes = Array.from({ length: 101 }, (_, i) => ({ path: String(i), diff: i === 100 ? 'x'.repeat(524289) : '+code' }))
+    const files = codexRecoveredTool({ ...item, changes }, 'turn')!.files!
+    expect(files).toHaveLength(101)
+    expect(files[100]).toMatchObject({ path: '100', truncated: true })
+    expect(files[100]).not.toHaveProperty('patch')
   })
   it('labels truncated command output explicitly', () => {
     const tool = codexRecoveredTool({ type: 'commandExecution', id: 'cmd', status: 'completed', aggregatedOutput: 'x'.repeat(70000) }, 'turn')!

@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type SyntheticEvent } from 'react'
 import { Check, ChevronRight, X } from 'lucide-react'
-import { Dialog as RadixDialog, DropdownMenu as RadixMenu, Popover as RadixPopover, Tooltip as RadixTooltip } from 'radix-ui'
+import { Dialog as RadixDialog, DropdownMenu as RadixMenu, Popover as RadixPopover } from 'radix-ui'
 import { i18n } from '../i18n'
 import { Button, IconButton } from './Button'
 import { cx } from './cx'
@@ -26,6 +26,7 @@ export interface DialogPrimaryAction {
  * action at the end. Cancel is always there, always secondary, and says "Cancel" unless a dialog has a reason to differ.
  */
 export interface DialogActions {
+  layout?: 'grid'
   primary?: DialogPrimaryAction
   /** Cancel's words and what it does; defaults to "Cancel" and closing the dialog. */
   cancel?: {
@@ -103,7 +104,7 @@ function submitsOnEnter(event: KeyboardEvent<HTMLElement>): boolean {
 
 function DialogFooter({ actions, onClose }: { actions: DialogActions; onClose: () => void }): ReactElement {
   const { primary, cancel, extra } = actions
-  return <footer className={styles.dialogFooter} data-dialog-footer="">
+  return <footer className={styles.dialogFooter} data-dialog-footer="" data-layout={actions.layout}>
     {extra ? <div className={styles.dialogExtra} data-align="start">{extra}</div> : null}
     <Button variant="secondary" data-dialog-cancel="" autoFocus={cancel?.focus} disabled={cancel?.disabled} aria-disabled={cancel?.unavailable || undefined}
       onClick={cancel?.unavailable ? undefined : cancel?.onClick ?? onClose}>{cancel?.label ?? i18n.t('ui.cancel')}</Button>
@@ -224,8 +225,8 @@ export interface MenuRadioOption { value: string; label: string; hint?: string; 
 export type MenuEntry =
   /** keepOpen: the menu stays open after the choice (steppers such as text size). */
   /** hint: a second, quieter line under the label that says what the choice does (U7). */
-  | { type?: 'item'; label: string; hint?: string; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean; danger?: boolean; keepOpen?: boolean }
-  | { type: 'check'; label: string; checked: boolean; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean }
+  | { type?: 'item'; label: string; ariaLabel?: string; hint?: string; icon?: ReactNode; shortcut?: ReactNode; onSelect: () => void; disabled?: boolean; danger?: boolean; keepOpen?: boolean }
+  | { type: 'check'; label: string; checked: boolean; icon?: ReactNode; shortcut?: string; onSelect: () => void; disabled?: boolean; testId?: string }
   /** One choice out of several; the chosen option is checked. */
   | { type: 'radio'; value: string; options: MenuRadioOption[]; onValueChange: (value: string) => void }
   | { type: 'label'; label: ReactNode }
@@ -292,9 +293,22 @@ function menuEntries(entries: MenuEntry[]): ReactNode {
         <RadixMenu.ItemIndicator className={styles.menuRadioCheck}><Check size={14} /></RadixMenu.ItemIndicator>
       </RadixMenu.RadioItem>)}
     </RadixMenu.RadioGroup>
-    if (item.type === 'check') return <RadixMenu.CheckboxItem key={index} className={styles.menuItem} checked={item.checked} disabled={item.disabled} aria-keyshortcuts={item.shortcut} onSelect={item.onSelect}>
-      {/* Left column is the check, drawn only while checked; optional icon and Kbd shortcut follow (PC-04·8, OXE-254). */}
-      <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>{item.icon}{item.label}{item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+    if (item.type === 'check') return <RadixMenu.CheckboxItem key={index} data-testid={item.testId} className={styles.menuItem} checked={item.checked} disabled={item.disabled} aria-keyshortcuts={item.shortcut} onSelect={item.onSelect}>
+      {/* Icon-led check items (like Panels) align flush with their icon and keep the check on the right; iconless checks reserve the left check slot. */}
+      {item.icon ? (
+        <>
+          {item.icon}
+          <span>{item.label}</span>
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+          <RadixMenu.ItemIndicator className={item.shortcut ? styles.menuCheck : styles.menuRadioCheck}><Check size={14} /></RadixMenu.ItemIndicator>
+        </>
+      ) : (
+        <>
+          <span className={styles.menuCheckSlot} aria-hidden="true"><RadixMenu.ItemIndicator className={styles.menuCheck}><Check size={14} /></RadixMenu.ItemIndicator></span>
+          {item.label}
+          {item.shortcut && <span className={styles.menuShortcut} aria-hidden="true"><Kbd>{item.shortcut}</Kbd></span>}
+        </>
+      )}
     </RadixMenu.CheckboxItem>
     return <MenuActionItem key={index} item={item} />
   })
@@ -309,9 +323,9 @@ type MenuActionEntry = Extract<MenuEntry, { onSelect: () => void; label: string 
 function MenuActionItem({ item }: { item: MenuActionEntry }): ReactElement {
   const hintId = useId()
   return <RadixMenu.Item className={cx(styles.menuItem, item.danger && styles.danger)} data-danger={item.danger ? 'true' : undefined} disabled={item.disabled}
-    textValue={item.hint ? item.label : undefined} aria-describedby={item.hint ? hintId : undefined}
+    aria-label={item.ariaLabel} textValue={item.hint ? item.label : undefined} aria-describedby={item.hint ? hintId : undefined}
     onSelect={event => { if (item.keepOpen) event.preventDefault(); item.onSelect() }}>
-    {item.icon}{item.hint ? <span className={styles.menuHintText}><span>{item.label}</span><small id={hintId} aria-hidden="true">{item.hint}</small></span> : item.label}{item.shortcut && <span className={styles.menuShortcut}>{item.shortcut}</span>}
+    {item.icon}{item.hint ? <span className={styles.menuHintText}><span>{item.label}</span><small id={hintId} aria-hidden="true">{item.hint}</small></span> : item.label}{item.shortcut && <span className={styles.menuShortcut} aria-hidden="true">{item.shortcut}</span>}
   </RadixMenu.Item>
 }
 
@@ -322,6 +336,8 @@ export interface MenuProps {
   label?: string
   testId?: string
   side?: 'top' | 'right' | 'bottom' | 'left'
+  /** Compact geometry for dense composer popovers (narrower min-width, tighter rows and header). */
+  compact?: boolean
   /** Controlled open state, for opening the same menu from elsewhere (a row's context menu). */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -339,11 +355,11 @@ function focusMovedOn(): boolean {
   return active instanceof HTMLElement && active !== document.body && !active.closest('[role="menu"]')
 }
 
-export function Menu({ trigger, items, align = 'start', label, testId, side, open, onOpenChange }: MenuProps): ReactElement {
+export function Menu({ trigger, items, align = 'start', label, testId, side, compact = false, open, onOpenChange }: MenuProps): ReactElement {
   return <RadixMenu.Root modal={false} open={open} onOpenChange={onOpenChange}>
     <RadixMenu.Trigger asChild>{trigger}</RadixMenu.Trigger>
     <RadixMenu.Portal>
-      <RadixMenu.Content className={cx(styles.floating, styles.menu)} align={align} side={side} sideOffset={6} collisionPadding={CHROME_COLLISION} aria-label={label} data-testid={testId}
+      <RadixMenu.Content className={cx(styles.floating, styles.menu, compact && styles.menuCompact)} align={align} side={side} sideOffset={6} collisionPadding={CHROME_COLLISION} aria-label={label} data-testid={testId}
         onFocusOutside={event => event.preventDefault()}
         // An item that opened a dialog already moved focus there: closing must not pull it back to the trigger.
         onCloseAutoFocus={event => { if (focusMovedOn()) event.preventDefault() }}>
@@ -406,23 +422,4 @@ function withOwnerFocus(item: MenuEntry, owner: () => HTMLElement | null): MenuE
   return { ...plain, onSelect: () => { owner()?.focus({ preventScroll: true }); plain.onSelect() } }
 }
 
-const TooltipProviderContext = createContext(false)
-
-/** Wrap the app once so tooltips share their open and skip delays. */
-export function TooltipProvider({ children, delayDuration = 400, skipDelayDuration = 300 }: { children: ReactNode; delayDuration?: number; skipDelayDuration?: number }): ReactElement {
-  return <TooltipProviderContext.Provider value={true}>
-    <RadixTooltip.Provider delayDuration={delayDuration} skipDelayDuration={skipDelayDuration}>{children}</RadixTooltip.Provider>
-  </TooltipProviderContext.Provider>
-}
-
-/** A short hint on hover and keyboard focus. Never the only place for information a person needs. */
-export function Tooltip({ content, children, side = 'top' }: { content: ReactNode; children: ReactElement; side?: 'top' | 'right' | 'bottom' | 'left' }): ReactElement {
-  const hasTooltipProvider = useContext(TooltipProviderContext)
-  const root = <RadixTooltip.Root>
-    {/* Inside a dialog a focus-opened tooltip would take the first Escape away from the dialog, so only hover opens it there. */}
-    <RadixTooltip.Trigger asChild onFocus={event => { if (event.currentTarget.closest('[role="dialog"], [role="alertdialog"]')) event.preventDefault() }}>{children}</RadixTooltip.Trigger>
-    <RadixTooltip.Portal><RadixTooltip.Content className={styles.tooltip} side={side} sideOffset={6} avoidCollisions={true} collisionPadding={8}>{content}</RadixTooltip.Content></RadixTooltip.Portal>
-  </RadixTooltip.Root>
-  // Fallback provider only when rendered in isolation (unit tests) without an ancestor TooltipProvider.
-  return hasTooltipProvider ? root : <RadixTooltip.Provider delayDuration={400} skipDelayDuration={300}>{root}</RadixTooltip.Provider>
-}
+export { Tooltip, TooltipProvider } from './Tooltip'

@@ -3,7 +3,7 @@ import { QrCode } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { readPairingUri } from '../../../shared/remote/protocol'
 import type { RemotePairingOffer } from '../../../shared/types/remote'
-import { Button, ErrorState, Notice, Panel } from '../../ui'
+import { Button, ErrorState, InfoHint, Notice, Panel } from '../../ui'
 import { formatMainMessage } from '../../i18n/mainMessage'
 import { remoteApi, useRemoteStore } from '../../store/remote.store'
 import { encodeQr, qrPath } from '../../utils/qrCode'
@@ -24,12 +24,15 @@ const remaining = (ms: number): string => {
  * withdraws the code, unless a phone is already asking.
  * F9-1: a failed attempt (`remote:pairing-failed`) says why here, and the code stops waiting.
  */
-export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: boolean; blockedReason: string | null
+export function DevicesPairing({ canPair, blockedReason, onOffer, vpnPairing = false }: { canPair: boolean; blockedReason: string | null
   /** A pairing code is on screen: the firewall check reads again (1.4.3 P1). */
-  onOffer?: () => void }): ReactElement {
+  onOffer?: () => void
+  /** Front D1: the gateway listens on a VPN, so a QR may name its address for a phone away from the LAN. */
+  vpnPairing?: boolean }): ReactElement {
   const { t } = useTranslation('settings')
   const failure = useRemoteStore(state => state.failure)
   const [offer, setOffer] = useState<RemotePairingOffer | null>(null)
+  const [via, setVia] = useState<'lan' | 'vpn'>('lan')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -60,23 +63,23 @@ export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: b
   }, [parsed, offer])
   const expired = !!offer && now >= offer.expiresAt
 
-  const start = async (): Promise<void> => {
+  const start = async (target: 'lan' | 'vpn' = 'lan'): Promise<void> => {
     const api = remoteApi()
     if (!api) return
     setBusy(true); setError(''); useRemoteStore.getState().clearFailure()
-    try { const next = await api.startPairing(); setNow(Date.now()); setOffer(next); onOffer?.() } catch (cause) { setError(t('devices.pairing.failed', { error: errorText(cause) })) } finally { setBusy(false) }
+    try { const next = await (target === 'vpn' ? api.startPairing({ via: 'vpn' }) : api.startPairing()); setNow(Date.now()); setVia(target); setOffer(next); onOffer?.() } catch (cause) { setError(t('devices.pairing.failed', { error: errorText(cause) })) } finally { setBusy(false) }
   }
   const cancel = async (): Promise<void> => {
     setOffer(null)
     try { await remoteApi()?.cancelPairing() } catch { /* The code expires on its own. */ }
   }
-  return <Panel title={t('devices.pairing.title')} label={t('devices.pairing.title')}>
+  return <Panel title={<span className="settings-title-row">{t('devices.pairing.title')}<InfoHint field={t('devices.pairing.title')} content={t('devices.pairing.hint')} /></span>} label={t('devices.pairing.title')}>
     <div className={styles.stack}>
-      <p className={styles.meta}>{t('devices.pairing.hint')}</p>
       {blockedReason ? <p className={styles.meta}>{blockedReason}</p> : null}
       {error ? <ErrorState compact title={error} /> : null}
       {failure ? <Notice intent="warning" title={formatMainMessage(failure)} /> : null}
       {offer && parsed && !parsed.ok ? <ErrorState compact title={t('devices.pairing.unreadable')} /> : null}
+      {offer && parsed?.ok && via === 'vpn' ? <p className={styles.meta} data-testid="devices-pairing-via-vpn">{t('devices.vpn.pairingNote', { address: parsed.qr.host })}</p> : null}
       {offer && parsed?.ok && path ? <div className={styles.offer} data-testid="devices-pairing-offer">
         {expired ? <p className={styles.note} role="status">{t('devices.pairing.expired')}</p>
           : <svg className={styles.qr} viewBox={`0 0 ${path.size} ${path.size}`} role="img" aria-labelledby={captionId} shapeRendering="crispEdges" data-testid="devices-pairing-qr">
@@ -87,12 +90,20 @@ export function DevicesPairing({ canPair, blockedReason, onOffer }: { canPair: b
           {/* QR only (1.4): the certificate pin travels only in the QR, so the address and code are not offered for typing. */}
           <div><dt>{t('devices.pairing.fingerprint')}</dt><dd data-testid="devices-pairing-fingerprint">{groupFingerprint(parsed.qr.fp)}</dd>
             <dd className={styles.meta}>{t('devices.pairing.fingerprintHint')}</dd></div>
-          {!expired ? <div><dt className={styles.meta} aria-live="off">{t('devices.pairing.expiresIn', { time: remaining(offer.expiresAt - now) })}</dt></div> : null}
+          {!expired ? <div>
+            <dt className={styles.meta} aria-live="off">{t('devices.pairing.expiresIn', { time: remaining(offer.expiresAt - now) })}</dt>
+            <dd className={styles.expiryBar} aria-hidden="true">
+              <div className={styles.expiryFill} style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, (offer.expiresAt - now) / 120_000))})` }} />
+            </dd>
+          </div> : null}
         </dl>
       </div> : null}
       <div className={styles.actions}>
         {!offer || expired ? <Button variant="primary" icon={<QrCode size={14} aria-hidden="true" />} loading={busy} disabled={!canPair || busy} onClick={() => void start()}>
           {offer ? t('devices.pairing.newCode') : t('devices.pairing.start')}
+        </Button> : null}
+        {(!offer || expired) && vpnPairing ? <Button loading={busy} disabled={!canPair || busy} onClick={() => void start('vpn')} data-testid="devices-pairing-vpn">
+          {t('devices.vpn.pairAction')}
         </Button> : null}
         {offer ? <Button onClick={() => void cancel()}>{t('devices.pairing.cancel')}</Button> : null}
       </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TOOL_REGISTRY } from '../electron/main/mcp-internal/tool-registry'
-import { CODE_TOOL_GROUP, MCP_TOOL_GROUPS, OPTIONAL_THREAD_TOOL_GROUPS, THREAD_TOOL_GROUPS } from '../electron/main/services/conversation/thread-mcp'
+import { READ_ONLY_SUBSTITUTES, CODE_TOOL_GROUP, MCP_TOOL_GROUPS, OPTIONAL_THREAD_TOOL_GROUPS, THREAD_TOOL_GROUPS } from '../electron/main/services/conversation/thread-mcp'
 import { createOxeApi, type PreloadIpc } from '../electron/preload/api'
 import { FORBIDDEN_CAPABILITIES, MCP_COVERAGE } from '../shared/mcp-coverage'
 import { IPC_CHANNELS } from '../shared/types/ipc'
@@ -15,12 +15,18 @@ describe('Settings › Tools contract (F10)', () => {
   it('names the same groups the Thread runtime offers, and the same configurable ones', () => {
     expect([...MCP_TOOL_GROUP_IDS].sort()).toEqual(Object.keys(MCP_TOOL_GROUPS).sort())
     expect([...CONFIGURABLE_MCP_TOOL_GROUPS].sort()).toEqual([...OPTIONAL_THREAD_TOOL_GROUPS].sort())
-    for (const fixed of ['core', 'team', 'worker', 'code']) expect(CONFIGURABLE_MCP_TOOL_GROUPS as readonly string[]).not.toContain(fixed)
+    for (const fixed of ['core', 'team', 'worker', 'channel', 'code']) expect(CONFIGURABLE_MCP_TOOL_GROUPS as readonly string[]).not.toContain(fixed)
     expect(MCP_TOOL_GROUP_MODES).toEqual(['always', 'on-demand', 'off'])
   })
 
   it('puts every registered tool in a group, and keeps the Code terminal\'s group out of OxeChat', () => {
     const grouped = new Set<string>(Object.values(MCP_TOOL_GROUPS).flat())
+    for (const [read, parent] of READ_ONLY_SUBSTITUTES) {
+      expect(grouped.has(parent)).toBe(true)
+      expect(grouped.has(read)).toBe(false)
+      expect(TOOL_REGISTRY.some(entry => entry.descriptor.name === read)).toBe(true)
+      grouped.add(read)
+    }
     // Meta-discovery tools belong to no group: `oxespace_tools_enable` is offered when groups can be turned on (B7.2)
     // and `oxespace_tools_search` is offered to providers needing deferred tool search (OXE-487).
     expect(TOOL_REGISTRY.map(entry => entry.descriptor.name).filter(name => !grouped.has(name) && name !== 'oxespace_tools_enable' && name !== 'oxespace_tools_search')).toEqual([])

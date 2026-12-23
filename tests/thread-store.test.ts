@@ -4,6 +4,42 @@ import type { ThreadSnapshot } from '../shared/types/thread'
 const snapshot = (id: string, workspaceId = 'ws'): ThreadSnapshot => ({ thread: { id, workspaceId, projectId: 'project', rootPath: '/repo', provider: 'codex', title: id, pinned: false, status: 'idle', nativeSessionId: null, createdAt: 1, updatedAt: 1 }, events: [] })
 beforeEach(() => useThreadStore.setState({ threads: [], selectedId: null, snapshot: null, secondaryId: null, activeCell: 'primary', snapshotCache: {}, snapshotCacheOrder: [], drafts: {}, errors: {}, loading: false, hiddenProjects: [], unreadIds: [] }))
 describe('Thread navigation store', () => {
+  it.each(['select', 'openSecondary'] as const)('publishes the live state to the sidebar and timeline together on %s', async action => {
+    const live = snapshot('live')
+    live.thread.status = 'running'
+    const idle = { ...live.thread, status: 'idle' as const, lastTurnStatus: 'completed' as const }
+    useThreadStore.setState({ threads: [idle] })
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { read: async () => live } } })
+    await useThreadStore.getState()[action]('live')
+    expect(useThreadStore.getState().snapshotCache.live.thread.status).toBe('running')
+    expect(useThreadStore.getState().threads[0].status).toBe('running')
+  })
+
+  it.each(['select', 'refresh'] as const)('rejects delayed %s across a new turn and accepts a later completion', async action => {
+    const idle = snapshot('race')
+    idle.sync = { epoch: 'a', revision: 1 }
+    idle.thread.lastTurnStatus = 'completed'
+    const live = snapshot('race')
+    live.thread.status = 'running'
+    live.sync = { epoch: 'a', revision: 2 }
+    let resolve!: (value: ThreadSnapshot) => void
+    const read = () => new Promise<ThreadSnapshot>(done => { resolve = done })
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { read } } })
+    useThreadStore.getState().adopt(idle)
+    const pending = useThreadStore.getState()[action]('race')
+    useThreadStore.getState().updateSnapshot(live)
+    resolve(idle)
+    await pending
+    const state = useThreadStore.getState()
+    expect([state.threads[0].status, state.snapshot?.thread.status, state.snapshotCache.race.thread.status])
+      .toEqual(['running', 'running', 'running'])
+    state.updateSnapshot({ ...idle, sync: { epoch: 'a', revision: 3 } })
+    state.updateSnapshot(live)
+    expect(useThreadStore.getState().snapshot?.thread.status).toBe('idle')
+    state.updateSnapshot({ ...live, sync: { epoch: 'b', revision: 0 } })
+    expect(useThreadStore.getState().threads[0].status).toBe('running')
+  })
+
   it('preserves an earlier native cursor when a streamed snapshot refreshes the recent window', async () => {
     const older = { type: 'message', id: 'older', role: 'user', text: 'Earlier' } as const
     const recent = { type: 'message', id: 'recent', role: 'assistant', text: 'Recent' } as const
@@ -127,6 +163,48 @@ describe('Thread navigation store', () => {
     await useThreadStore.getState().load()
     expect(useThreadStore.getState().selectedId).toBe('removed')
     expect(useThreadStore.getState().drafts).toEqual({ removed: 'draft' })
+  })
+  it('coalesces simultaneous history requests and preserves the live tail for subsequent deltas', async () => {
+    const current = snapshot('chunks')
+    const message = (id: string) => ({ type: 'message' as const, id, role: 'assistant' as const, text: id })
+    current.page = { before: 13262, total: 13263, live: 13263, hasMore: true }
+    current.sync = { epoch: 'epoch', revision: 1 }
+    current.events = [message('new')]
+    const history = vi.fn(async () => ({
+      events: Array.from({ length: 50 }, (_, i) => message('old-' + i)), before: 13212, total: 13263, hasMore: true
+    }))
+    const readSince = vi.fn(async () => ({
+      ok: true, epoch: 'epoch', revision: 3, live: 13265, thread: current.thread,
+      turns: [], events: [{ seq: 13264, event: message('next') }]
+    }))
+    const read = vi.fn()
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { history, readSince, read } } })
+    useThreadStore.setState({ selectedId: 'chunks', snapshot: current, threads: [current.thread] })
+    const { loadEarlier, refresh } = useThreadStore.getState()
+    const both = Promise.all([loadEarlier('chunks'), loadEarlier('chunks')])
+    useThreadStore.setState({ snapshot: {
+      ...current, events: [...current.events, message('during')], sync: { epoch: 'epoch', revision: 2 },
+      page: { before: 13262, total: 13264, live: 13264, hasMore: true }
+    } })
+    expect(await both).toEqual([50, 50])
+    expect(history).toHaveBeenCalledExactlyOnceWith('chunks', 13262, 50)
+    await refresh('chunks')
+    expect(readSince).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
+    const latest = useThreadStore.getState().snapshot!
+    expect(latest.page).toEqual({ before: 13212, total: 13265, live: 13265, hasMore: true })
+    expect(latest.events).toHaveLength(53)
+    expect(latest.events.slice(-4)).toEqual(['old-49', 'new', 'during', 'next'].map(message))
+  })
+  it('discards a page from a previous epoch even if its numeric cursor matches', async () => {
+    const current = { ...snapshot('rebase'), page: { before: 10, total: 10, hasMore: true }, sync: { epoch: 'old', revision: 1 } }
+    const history = vi.fn(async () => ({ events: [{ type: 'message', id: 'obsolete' }], total: 10, hasMore: false }))
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { history } } })
+    useThreadStore.setState({ selectedId: 'rebase', snapshot: current })
+    const pending = useThreadStore.getState().loadEarlier('rebase')
+    useThreadStore.setState({ snapshot: { ...current, sync: { epoch: 'new', revision: 1 } } })
+    expect(await pending).toBe(0)
+    expect(useThreadStore.getState().snapshot?.events).toEqual([])
   })
   it('prepends an older history page without changing the selected conversation', async () => {
     const current = { ...snapshot('paged'), events: [{ type: 'message' as const, id: 'new', role: 'assistant' as const, text: 'New' }], page: { before: 4, hasMore: true, total: 5 } }

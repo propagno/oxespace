@@ -6,6 +6,7 @@
  * Keeps zero direct `node:fs` imports so filesystem access remains centralized in allowlisted modules.
  */
 import type { AppDatabase } from '../../db'
+import { rustChat, rustChatEnabled } from './rust-chat'
 import type { ConversationThread, ThreadEvent } from '../../../../shared/types/thread'
 import type { ThreadPane } from '../../../../shared/types/thread-places'
 import { threadAgentName } from '../../../../shared/threadProviders'
@@ -46,9 +47,14 @@ function sanitizeOutput(raw: string): string {
 }
 
 function clipUtf8(text: string, maxBytes: number): { text: string; bytes: number; truncated: boolean } {
-  const fullBytes = Buffer.byteLength(text, 'utf8')
-  if (fullBytes <= maxBytes) return { text, bytes: fullBytes, truncated: false }
-  const buf = Buffer.from(text, 'utf8').subarray(0, Math.max(0, maxBytes))
+  // Each UTF-16 unit takes at least one UTF-8 byte, including in a surrogate pair.
+  // Bound encoding even when a multi-megabyte diff only contributes a small prefix.
+  if (text.length <= maxBytes) {
+    const bytes = Buffer.byteLength(text, 'utf8')
+    if (bytes <= maxBytes) return { text, bytes, truncated: false }
+  }
+  const budget = Math.max(0, maxBytes)
+  const buf = Buffer.from(text.slice(0, budget), 'utf8').subarray(0, budget)
   // Drop any incomplete trailing multi-byte UTF-8 sequence cleanly.
   const sliced = buf.toString('utf8').replace(/\uFFFD+$/, '')
   return { text: sliced, bytes: Buffer.byteLength(sliced, 'utf8'), truncated: true }
@@ -62,6 +68,19 @@ function clipTailUtf8(text: string, maxBytes: number): { text: string; bytes: nu
   return { text: tail, bytes: Buffer.byteLength(tail, 'utf8'), truncated: true }
 }
 
+async function clipContext(text: string, maxBytes: number, tail: boolean) {
+  // ScreenMirror already caps the terminal snapshot at 8,000 characters.
+  // Its UTF-8 representation can still exceed the 8 KiB attachment budget.
+  if (rustChatEnabled('text') && text.length <= 2 * 1024 * 1024 &&
+    (tail ? Buffer.byteLength(text) > maxBytes : text.length >= 64 * 1024)) {
+    const result = await rustChat<ReturnType<typeof clipUtf8>>('text', { text, maxBytes, tail })
+    if (result && typeof result.text === 'string' && typeof result.truncated === 'boolean' &&
+      result.bytes <= maxBytes && Buffer.byteLength(result.text) === result.bytes &&
+      (tail ? text.endsWith(result.text) : text.startsWith(result.text))) return result
+  }
+  return tail ? clipTailUtf8(text, maxBytes) : clipUtf8(text, maxBytes)
+}
+
 /**
  * Resolves `@changes` for the thread's checkout/worktree using safe Git commands.
  * Always bounded so giant diffs never blow up the prompt context.
@@ -73,7 +92,7 @@ export async function resolveGitChangesContext(
   const run = async (args: string[]): Promise<string> => (await execGit(rootPath, args, GIT_LIMITS)).stdout
   let status: string
   try {
-    status = sanitizeOutput(await run(['status', '--porcelain=v1', '-uall']))
+    status = sanitizeOutput(await run(['status', '--porcelain=v1', '-uall', '--', '.']))
   } catch {
     return null
   }
@@ -98,10 +117,10 @@ export async function resolveGitChangesContext(
   let diffBody = ''
   if (baseRef) {
     statSummary = sanitizeOutput(
-      await run(['--no-pager', 'diff', '--stat', '--no-ext-diff', '--no-textconv', baseRef, '--']).catch(() => '')
+      await run(['--no-pager', 'diff', '--stat', '--no-ext-diff', '--no-textconv', baseRef, '--', '.']).catch(() => '')
     )
     diffBody = sanitizeOutput(
-      await run(['--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--unified=2', baseRef, '--']).catch(() => '')
+      await run(['--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--unified=2', baseRef, '--', '.']).catch(() => '')
     )
   }
 
@@ -111,7 +130,7 @@ export async function resolveGitChangesContext(
   if (diffBody) sections.push(`Diff excerpt:\n${diffBody}`)
 
   const rawBody = sections.length > 0 ? sections.join('\n\n') : '(working tree is clean — no uncommitted changes)'
-  const clipped = clipUtf8(rawBody, maxBytes)
+  const clipped = await clipContext(rawBody, maxBytes, false)
   const body = clipped.truncated
     ? `${clipped.text}\n[diff truncated at ${clipped.bytes} bytes; inspect remaining files with git tools]`
     : clipped.text
@@ -183,7 +202,7 @@ export async function resolveTerminalContext(input: ResolveTerminalContextInput)
 
   if (!chosen) return null
 
-  const clipped = clipTailUtf8(chosen.screenText || '(no terminal output captured yet)', maxBytes)
+  const clipped = await clipContext(chosen.screenText || '(no terminal output captured yet)', maxBytes, true)
   const truncated = chosen.truncated || clipped.truncated
   const prefix = truncated && chosen.screenText ? '[earlier output omitted]\n' : ''
   const cwd = terminal.shellCwd?.(chosen.paneId) ?? terminal.status?.(chosen.paneId)?.launchDirectory ?? null

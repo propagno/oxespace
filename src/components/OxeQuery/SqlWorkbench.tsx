@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Trans, useTranslation } from 'react-i18next'
 import { Button, IconButton } from '../../ui/Button'
 import { AnchoredMenu, type MenuEntry } from '../../ui'
+import { useQueryTabs } from './useQueryTabs'
 import { Kbd } from '../../ui/Field'
 import { formatChord } from '../../keyboard/chords'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
@@ -70,8 +71,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   const main = useRef<HTMLDivElement>(null)
   const mainHeight = useHeight(main)
   // The toolbar wraps to a second row in a narrow window: what the bars really take is measured, not assumed.
-  const tabsBar = useRef<HTMLDivElement>(null), toolbar = useRef<HTMLDivElement>(null)
-  const barsHeight = useHeight(tabsBar, 'border') + useHeight(toolbar, 'border')
+  const toolbar = useRef<HTMLDivElement>(null)
   const [tabs, setTabs] = useState<QueryTab[]>(() => [newTab('SELECT now();', tq('workbench.queryTitle', { number: 1 }))])
   const [activeId, setActiveId] = useState(tabs[0].id)
   const [loaded, setLoaded] = useState(false)
@@ -99,6 +99,8 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null)
   const lint = useSqlLint(connection, editor, monacoRef)
   const active = tabs.find(tab => tab.id === activeId) ?? tabs[0]
+  const navigation = useQueryTabs(tabs.indexOf(active), true)
+  const barsHeight = useHeight(navigation.list, 'border') + useHeight(toolbar, 'border')
   const activeRef = useRef(active)
   // OXE-322: kept current after each render, never written while rendering (react-hooks/refs).
   useLayoutEffect(() => { activeRef.current = active })
@@ -352,6 +354,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   }, [loaded, editorRequest, connection.id])
 
   const closeTab = (id: string): void => {
+    navigation.focusAfterClose()
     if (tabs.length === 1) { patch(id, { outputs: [], outputIndex: 0, browse: null, details: null, explain: null }); replaceText(id, ''); return }
     const index = tabs.findIndex(tab => tab.id === id)
     const next = tabs.filter(tab => tab.id !== id)
@@ -444,10 +447,10 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
     <SchemaTree connection={connection} pinned={pinned} onPinnedChange={setPinned} onOpen={table => void openTable(table)} onInsert={text => addTab(text)} />
     <Splitter orientation="vertical" label={t('workbench.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
     <div className="oq-workbench-main" ref={main}>
-      <div className="oq-qtabs" ref={tabsBar} role="tablist" aria-label={t('workbench.queries')}>
-        {tabs.map(tab => <span key={tab.id} className="oq-qtab" data-active={tab.id === active.id}>
-          <button type="button" role="tab" aria-selected={tab.id === active.id} onClick={() => { setActiveId(tab.id); setSelectedRow(null); setCell(null) }}>{tab.title}</button>
-          <IconButton size="sm" variant="ghost" className="oq-tab-close" label={t('view.closeTab', { name: tab.title })} title={t('view.closeTab', { name: tab.title })} icon={<X size={11} aria-hidden="true" />} onClick={() => closeTab(tab.id)} />
+      <div className="oq-qtabs" ref={navigation.list} onKeyDown={navigation.onKeyDown} role="tablist" aria-label={t('workbench.queries')}>
+        {tabs.map((tab, index) => <span key={tab.id} className="oq-qtab" data-active={tab.id === active.id}>
+          <button type="button" {...navigation.tab(index)} title={tab.title} onClick={() => { setActiveId(tab.id); setSelectedRow(null); setCell(null) }}><span>{tab.title}</span></button>
+          <IconButton size="sm" variant="ghost" className="oq-tab-close" tabIndex={tab.id === active.id ? 0 : -1} label={t('view.closeTab', { name: tab.title })} title={t('view.closeTab', { name: tab.title })} icon={<X size={11} aria-hidden="true" />} onClick={() => closeTab(tab.id)} />
         </span>)}
         <IconButton size="sm" variant="ghost" className="oq-qtab-add" data-oq-action="newQuery" label={t('workbench.newQuery')} title={t('workbench.newQueryTitle')} disabled={tabs.length >= MAX_TABS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => addTab('')} />
         <span className="oq-spacer" />
@@ -479,7 +482,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
       </div>
       {notice && <div className="oq-notice"><ErrorState compact title={notice} /></div>}
       {/* Ctrl+Shift+Enter is also a built-in Monaco chord (insert a line above) and some platforms resolve it before ours: taken here, in the capture phase, it always means "run all". */}
-      <div className="oq-editor" style={{ height: editorHeight }}
+      <div className="oq-editor" {...navigation.panel()} style={{ height: editorHeight }}
         onContextMenu={event => { event.preventDefault(); openEditorMenu({ x: event.clientX, y: event.clientY }) }}
         onKeyDownCapture={event => {
           if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); runAllRef.current(); return }
@@ -491,7 +494,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => runRef.current())
           instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => runAllRef.current())
         }}
-        options={{ contextmenu: false, minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, tabSize: 2, padding: { top: 8 }, formatOnPaste: false,
+        options={{ contextmenu: false, minimap: { enabled: false }, fontSize: 13, fontFamily: 'var(--font-mono)', scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, tabSize: 2, padding: { top: 8 }, formatOnPaste: false,
           // Space, `(` and `.` end a word in SQL; they must not also accept whatever suggestion is highlighted (Enter and Tab do).
           acceptSuggestionOnCommitCharacter: false }} /></Suspense>
         {editorMenuOpen && <AnchoredMenu open point={editorMenuPoint} onOpenChange={open => { if (!open) setEditorMenuOpen(false) }} label={t('contextMenu.sqlEditorLabel')}
@@ -560,6 +563,39 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
             <dl>{columns.map((name, index) => <div key={`${name}:${index}`}><dt>{name}<small>{types[index]}</small></dt><dd className={row[index] === null ? 'is-null' : undefined} onDoubleClick={() => copy(displayCell(row[index]))} title={t('workbench.doubleClickCopy')}>{displayCell(row[index])}</dd></div>)}</dl>
           </aside>}
         </div>
+        {!active.explain && result && columns.length > 0 && (
+          <footer className="oq-pagination-footer" data-testid="oq-pagination-footer">
+            <span className="oq-pagination-range">
+              {(() => {
+                const from = active.browse ? active.browse.offset + 1 : 1
+                const to = active.browse ? active.browse.offset + result.rows.length : result.rows.length
+                return result.totalRows !== undefined
+                  ? t('pagination.showingOf', { from: formatNumber(from), to: formatNumber(to), total: formatNumber(result.totalRows) })
+                  : t('pagination.showing', { from: formatNumber(from), to: formatNumber(to) })
+              })()}
+            </span>
+            <span className="oq-pagination-sep" aria-hidden="true">·</span>
+            {active.browse ? (
+              <div className="oq-pagination-actions">
+                <Button size="sm" variant="ghost" disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}>
+                  {t('common.previous')}
+                </Button>
+                <Button size="sm" variant="secondary" disabled={running || !result.truncated} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: active.browse!.offset + PAGE })}>
+                  {t('pagination.loadMoreCount', { count: PAGE })}
+                </Button>
+              </div>
+            ) : result.pageId ? (
+              <div className="oq-pagination-actions">
+                <span className="oq-pagination-cursor">{t('pagination.cursorActive')}</span>
+                <Button size="sm" variant="secondary" disabled={running} onClick={() => void loadMore()}>
+                  {t('pagination.loadMoreCount', { count: Math.min(PAGE, maxRows) })}
+                </Button>
+              </div>
+            ) : (
+              <span className="oq-pagination-cursor">{t('pagination.allLoaded')}</span>
+            )}
+          </footer>
+        )}
       </div>
     </div>
   </div>

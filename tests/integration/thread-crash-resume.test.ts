@@ -1,9 +1,12 @@
+import { spawnSync } from 'node:child_process'
+import { NODE_EXECUTABLE } from '../helpers/node-child'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
+import { runStartupRecovery } from '../../electron/main/services/conversation/thread-orchestrator-helpers'
 import { settleVolatileThreadSnapshot } from '../../electron/main/services/conversation/thread-recovery.service'
 import { INTERRUPTED_TOOL_NOTE, pendingInterruptedTools, runCrashRecoveryCommand } from '../../electron/main/services/conversation/thread-crash-recovery'
 import type { ThreadSnapshot } from '../../shared/types/thread'
@@ -27,6 +30,163 @@ function seed(db: AppDatabase): ThreadSnapshot {
   db.prepare('INSERT INTO conversation_threads (id, workspace_id, thread_project_id, data_json, events_json) VALUES (?, ?, ?, ?, ?)').run('thread', 'ws', 'project', JSON.stringify(snapshot.thread), JSON.stringify(snapshot.events))
   return snapshot
 }
+
+describe('restart with an idle conversation and unfinished work', () => {
+  function fixture() {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-restart-'))
+    dirs.push(dir)
+    const db = openDatabase(join(dir, 'x.db'))
+    open.push(db)
+    seed(db)
+    const history = new ThreadHistory(db)
+    const snapshot = history.read('thread')
+    snapshot.thread.status = 'idle'
+    const recover = (fail = false) => runStartupRecovery({
+      db, history, sessions: { close() { throw Error('unexpected connection') } },
+      checkpoints: { failAllOpen() {}, delete() {} }, clearCached() {},
+      save(value, options) {
+        history.write(value, options)
+        if (fail) throw Error('injected failure')
+      }
+    })
+    return { snapshot, history, recover, path: join(dir, 'x.db') }
+  }
+
+  it('expires orphan approvals on an idle parent exactly once across SQLite recovery', () => {
+    const { snapshot, history, recover, path } = fixture()
+    snapshot.events = [{ type: 'request', id: 'r', request: {
+      id: 'r', nativeId: 'native', nativeMethod: 'approve', kind: 'approval',
+      title: 'Approve', generation: 7, createdAt: 2, state: 'pending'
+    } }]
+    history.write(snapshot)
+    recover()
+    recover()
+    const db = openDatabase(path)
+    open.push(db)
+    const restored = new ThreadHistory(db).read('thread')
+    expect(restored.events.filter(event => event.type === 'request-resolved')).toMatchObject([
+      { id: 'r', state: 'cancelled', resolution: 'connection-lost' }
+    ])
+    expect(restored.events[0]).toMatchObject({ request: { state: 'cancelled' } })
+    expect(restored.thread.status).toBe('idle')
+  })
+
+  it('keeps a rejected continuation pending on disk until the person retries', async () => {
+    const { snapshot, history, recover, path } = fixture()
+    history.write(snapshot)
+    recover()
+    const host = {
+      read: () => history.read('thread'),
+      save: (value: ThreadSnapshot) => history.write(value),
+      send: async () => { throw Error('Configuration is already being updated') }
+    }
+    await expect(runCrashRecoveryCommand(host, 'thread', '/continue-interrupted rm')).rejects.toThrow('Configuration')
+    const db = openDatabase(path)
+    open.push(db)
+    const reopened = new ThreadHistory(db)
+    expect(pendingInterruptedTools(reopened.read('thread')).map(event => event.id)).toEqual(['rm'])
+    await runCrashRecoveryCommand({ ...host, send: async () => {} }, 'thread', '/continue-interrupted rm')
+    expect(pendingInterruptedTools(reopened.read('thread'))).toEqual([])
+  })
+
+  it('commits the continuation and the original tool decision together, preserving operation identity', async () => {
+    const { snapshot, history, recover, path } = fixture()
+    history.write(snapshot, { operationId: 'previous' })
+    recover()
+    const db = openDatabase(path)
+    open.push(db)
+    const reopened = new ThreadHistory(db)
+    const before = db.prepare('SELECT event_id, operation_id FROM conversation_event_envelopes WHERE seq = 2').get()
+    const next = history.read('thread')
+    const eventsFrom = next.events.length
+    next.events.push({ type: 'message', id: 'u2', role: 'user', text: 'Continuation' })
+    const options = { eventsFrom, operationId: 'continuation', continuedToolIds: new Set(['rm']) }
+    db.exec("CREATE TRIGGER fail_continuation BEFORE UPDATE ON conversation_threads BEGIN SELECT RAISE(ABORT, 'write interrupted'); END")
+    expect(() => history.write(next, options)).toThrow('write interrupted')
+    expect(pendingInterruptedTools(next)).toHaveLength(1)
+    expect(pendingInterruptedTools(reopened.read('thread'))).toHaveLength(1)
+    expect(reopened.read('thread').events).toHaveLength(eventsFrom)
+    db.exec('DROP TRIGGER fail_continuation')
+    history.write(next, options)
+    // A second connection sees the choice even before the provider acknowledges the turn.
+    expect(pendingInterruptedTools(reopened.read('thread'))).toEqual([])
+    expect(reopened.read('thread').events.at(-1)).toMatchObject({ id: 'u2' })
+    expect(db.prepare('SELECT event_id, operation_id FROM conversation_event_envelopes WHERE seq = 2').get()).toEqual(before)
+    expect(db.prepare('SELECT operation_id FROM conversation_event_envelopes WHERE seq = ?').get(eventsFrom)).toEqual({ operation_id: 'continuation' })
+    await runCrashRecoveryCommand({
+      read: () => reopened.read('thread'),
+      save() { throw Error('unexpected write') },
+      async send() { throw Error('unexpected duplicate send') }
+    }, 'thread', '/continue-interrupted rm')
+  })
+
+  it('rolls back both journal and snapshot on a second interruption and retries once', () => {
+    const { snapshot, history, recover } = fixture()
+    history.write(snapshot)
+    history.beginOperation({ threadId: 'thread', generation: 1, kind: 'turn', state: 'running' })
+    expect(() => recover(true)).toThrow('injected failure')
+    expect(history.operations('thread')[0].state).toBe('running')
+    expect(history.read('thread').events.at(-1)).toMatchObject({ state: 'running' })
+    recover()
+    expect(history.operations('thread')[0].state).toBe('unknown')
+    const saved = history.read('thread')
+    expect(pendingInterruptedTools(saved)).toHaveLength(1)
+    expect(saved.thread.status).toBe('idle')
+    recover(true)
+    expect(history.read('thread')).toEqual(saved)
+  })
+
+  it('recovers the committed send after a writer exits mid-transaction without closing SQLite', () => {
+    const { snapshot, history, recover, path } = fixture()
+    snapshot.events.pop()
+    history.write(snapshot)
+    const writer = spawnSync(NODE_EXECUTABLE, ['-e', `
+      const db = new (require('node:sqlite').DatabaseSync)(process.argv[1])
+      const write = db.prepare("UPDATE conversation_threads SET data_json = json_set(data_json, '$.queue', json(?)) WHERE id = 'thread'")
+      write.run(JSON.stringify([{ id: 'q1', text: 'check', createdAt: 2, state: 'sending' }]))
+      db.exec('BEGIN IMMEDIATE')
+      write.run('[]')
+      process.exit(73)
+    `, path], { timeout: 5000, windowsHide: true })
+    expect(writer.status, writer.stderr?.toString()).toBe(73)
+    expect(history.read('thread').thread.queue?.[0].state).toBe('sending')
+    recover()
+    expect(history.read('thread').thread.queue).toMatchObject([{ id: 'q1', state: 'unknown' }])
+    recover(true)
+  })
+
+  it('settles a sending entry without replaying it or changing the last confirmed result', () => {
+    const { snapshot, history, recover } = fixture()
+    snapshot.events.pop()
+    snapshot.thread.queue = [{ id: 'q', operationId: 'op', text: 'next', createdAt: 2, state: 'sending' }]
+    history.write(snapshot)
+    recover()
+    expect(history.read('thread').thread).toMatchObject({ status: 'idle', queue: [{ id: 'q', state: 'unknown', text: 'next' }] })
+    recover(true)
+  })
+
+  it('settles an orphan operation without rewriting the conversation', () => {
+    const { snapshot, history, recover } = fixture()
+    snapshot.events.pop()
+    history.write(snapshot)
+    history.beginOperation({ threadId: 'thread', generation: 1, kind: 'turn', state: 'running' })
+    recover(true)
+    expect(history.operations('thread')[0].state).toBe('unknown')
+    expect(history.read('thread').thread.status).toBe('idle')
+  })
+
+  it('closes an unfinished turn exactly once even if the summary is idle', () => {
+    const { snapshot, history, recover } = fixture()
+    snapshot.events.pop()
+    snapshot.turns = [{ id: 'u1', sequence: 1, status: 'running', configuration: {} }]
+    history.write(snapshot)
+    recover()
+    recover(true)
+    const saved = history.read('thread')
+    expect(saved.turns?.[0].status).toBe('interrupted')
+    expect(saved.events.filter(event => event.type === 'completed')).toHaveLength(1)
+  })
+})
 
 describe('crash between a tool start and its finish', () => {
   it('marks the running tool interrupted on the next launch, never completed, and never re-runs it', async () => {

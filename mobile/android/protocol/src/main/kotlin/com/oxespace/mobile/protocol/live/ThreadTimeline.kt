@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 
 /** One timeline item and where it first appeared. */
@@ -50,6 +51,24 @@ class ThreadTimeline : StreamListener {
         synchronized(this) {
             readHeader(body)?.let { header = it }
             readItems(body).forEach(::put)
+        }
+    }
+
+    /**
+     * Front D4: the newest [limit] items as a snapshot page (`{ thread, items: [{ seq, item }], hasMore }`), for the
+     * offline cache. Restoring it is [onSnapshot]; the desktop's own snapshot replaces it on the next connection.
+     */
+    fun page(limit: Int = 50): JsonObject = synchronized(this) {
+        val newest = byId.values.sortedBy { it.seq }.takeLast(limit)
+        buildJsonObject {
+            header?.let { put("thread", RemoteFrames.json.encodeToJsonElement(RemoteThreadHeader.serializer(), it)) }
+            put("items", JsonArray(newest.map { entry ->
+                buildJsonObject {
+                    put("seq", JsonPrimitive(entry.seq))
+                    put("item", RemoteFrames.json.encodeToJsonElement(RemoteThreadItem.serializer(), entry.item))
+                }
+            }))
+            put("hasMore", JsonPrimitive(hasMore || byId.size > newest.size))
         }
     }
 

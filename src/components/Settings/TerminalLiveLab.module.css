@@ -1,0 +1,110 @@
+.lab {
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--bd-subtle);
+  background: var(--surface-chrome);
+}
+
+.barTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--fs-xs);
+  color: var(--tx-primary);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.meta {
+  color: var(--tx-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.presets {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.screen {
+  display: grid;
+  gap: var(--space-0-5);
+  padding: var(--space-3) var(--space-4);
+  background: var(--term-bg);
+  color: var(--term-fg);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 0.55ch;
+  min-height: 1.2em;
+}
+
+.prompt {
+  color: var(--term-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.added {
+  color: color-mix(in srgb, var(--intent-warning-fg) 25%, var(--term-fg));
+}
+
+.ok {
+  color: color-mix(in srgb, var(--intent-success-fg) 25%, var(--term-fg));
+  font-weight: var(--weight-semibold);
+}
+
+.dim {
+  color: color-mix(in srgb, var(--term-fg) 78%, var(--term-bg));
+}
+
+.cursor {
+  display: inline-block;
+  margin-left: 0;
+  background: var(--accent);
+}
+
+.cursor[data-cursor-style='block'] {
+  width: 0.6em;
+  height: 1.05em;
+}
+
+.cursor[data-cursor-style='bar'] {
+  width: 2px;
+  height: 1.1em;
+}
+
+.cursor[data-cursor-style='underline'] {
+  width: 0.65em;
+  height: 2px;
+  align-self: flex-end;
+  margin-bottom: 2px;
+}
+
+.cursor[data-blink='true'] {
+  animation: oxe-pulse calc(var(--duration-slow) * 3) var(--ease-standard) infinite;
+}
+
+:global(:root[data-motion='reduce']) .cursor[data-blink='true'] {
+  animation: none;
+}

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { shellSafeInvocation } from '../utils/windows-command-line'
 import type {
   OxeDashboardHandle,
   OxeDetect,
@@ -43,10 +44,11 @@ function spawnOxe(args: string[], cwd: string | undefined, timeoutMs: number): P
   return new Promise((resolve) => {
     let child
     try {
-      child = spawn('oxe', args, {
+      // npm-global bins on Windows are `.cmd` shims, resolved by cmd.exe: one escaped line, no argument array (OXE-544).
+      const run = shellSafeInvocation('oxe', args, process.platform === 'win32')
+      child = spawn(run.file, run.args, {
         cwd,
-        // npm-global bins on Windows are `.cmd` shims — resolve via the shell.
-        shell: process.platform === 'win32',
+        shell: run.shell,
         windowsHide: true,
         env: process.env
       })
@@ -189,9 +191,10 @@ export class OxeService {
 
     let child: ChildProcess
     try {
-      child = spawn('oxe', ['dashboard', '--no-open', '--port', '0', '--json'], {
+      const run = shellSafeInvocation('oxe', ['dashboard', '--no-open', '--port', '0', '--json'], process.platform === 'win32')
+      child = spawn(run.file, run.args, {
         cwd: rootPath,
-        shell: process.platform === 'win32',
+        shell: run.shell,
         windowsHide: true,
         env: process.env
       })

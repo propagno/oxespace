@@ -1,6 +1,15 @@
 import { EMPTY_CONTEXT_USAGE, type ContextUsageSnapshot } from '../../../../shared/types/usage'
-import { listAntigravitySessions, listAntigravitySessionsSync } from './antigravity-sessions'
 import type { SessionMetadata, UsageProvider } from './types'
+
+/**
+ * OXE-505 · The Antigravity session reader loads on first use, not with the main entry. The synchronous listing, asked
+ * before it has arrived, returns nothing and starts the load; the asynchronous one waits for it.
+ */
+let sessionsModule: typeof import('./antigravity-sessions') | null = null
+let sessionsLoading: Promise<typeof import('./antigravity-sessions')> | null = null
+function loadSessions(): Promise<typeof import('./antigravity-sessions')> {
+  return sessionsLoading ??= import('./antigravity-sessions').then(m => (sessionsModule = m), error => { sessionsLoading = null; throw error })
+}
 
 /**
  * Discovers local Antigravity CLI sessions stored under `<antigravityHome>/brain/<uuid>`
@@ -18,10 +27,11 @@ export class AntigravityUsageProvider implements UsageProvider {
   }
 
   listSessions(workspaceRootPath: string): SessionMetadata[] {
-    return listAntigravitySessionsSync(workspaceRootPath, this.antigravityHome)
+    if (!sessionsModule) { void loadSessions().catch(() => undefined); return [] }
+    return sessionsModule.listAntigravitySessionsSync(workspaceRootPath, this.antigravityHome)
   }
 
   async listSessionsAsync(workspaceRootPath: string, onPartial?: (sessions: SessionMetadata[]) => void): Promise<SessionMetadata[]> {
-    return listAntigravitySessions(workspaceRootPath, { antigravityHome: this.antigravityHome, onPartial })
+    return (await loadSessions()).listAntigravitySessions(workspaceRootPath, { antigravityHome: this.antigravityHome, onPartial })
   }
 }

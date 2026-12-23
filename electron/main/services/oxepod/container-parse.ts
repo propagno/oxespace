@@ -179,7 +179,7 @@ export function parseInspect(stdout: string): ContainerInspect | null {
   }
 }
 
-const DEFAULTS: Record<DatabaseEngine, { port: number }> = { postgres: { port: 5432 }, mongodb: { port: 27017 } }
+const DEFAULTS: Record<DatabaseEngine, { port: number }> = { postgres: { port: 5432 }, mongodb: { port: 27017 }, sqlite: { port: 0 } }
 
 function envMap(raw: Record<string, unknown>): Record<string, string> {
   const values: Record<string, string> = {}

@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const cachedResources = vi.hoisted(() => ({
+  groups: [{ kind: 'agent', threadId: 'held' }, { kind: 'terminal', threadId: 'held' }]
+}))
+vi.mock('../electron/main/services/diagnostics/resource-monitor', () => ({ resourceSnapshot: async () => cachedResources }))
+
 const hooks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   appEvents: new Map<string, (...args: unknown[]) => void>(),
@@ -64,6 +69,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-10-30T12:00:00Z'))
   sender = new Sender()
   registerDiagnosticsIpc({} as AppDatabase, {} as InternalMcpHandle, {
+    idleDiagnostics: () => [{ threadId: 'held', reason: 'grant' }, { threadId: 'unrelated', reason: 'queue' }],
     terminals: { counts: () => ({ running: 2, agents: 1 }) },
     mcp: { healthCounts: () => ({ total: 3, healthy: 2, quarantined: 1, failing: 0 }) }
   }, service)
@@ -78,6 +84,14 @@ afterEach(() => {
 })
 
 describe('diagnostics measurement by subscription', () => {
+  it('annotates only an attributed chat without exposing other sessions or modifying cached resources', async () => {
+    await expect(call(IPC_CHANNELS.diagnostics.resourceUsage, { threadId: 'held' })).rejects.toThrow()
+    expect(await call(IPC_CHANNELS.diagnostics.resourceUsage)).toEqual({ groups: [
+      { kind: 'agent', threadId: 'held', idleReason: 'grant' }, { kind: 'terminal', threadId: 'held' }
+    ] })
+    expect(cachedResources.groups[0]).not.toHaveProperty('idleReason')
+  })
+
   it('measures nothing and holds no timer without a subscription', async () => {
     await call(IPC_CHANNELS.diagnostics.incidents)
     await call(IPC_CHANNELS.diagnostics.unwatch, { subscriptionId: '00000000-0000-4000-8000-000000000000' })

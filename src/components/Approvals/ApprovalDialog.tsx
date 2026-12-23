@@ -172,7 +172,7 @@ export function ApprovalDialog({ request, position, total, api, armMs = ARM_MS }
   return <Dialog title={formatMainMessage(request.title)} size="lg" onClose={deny} closeLabel={t('approvals.closeDeny')} testId="approval-dialog" onEscapeKeyDown={onEscape}
     description={<><span data-testid="approval-summary">{summaryLine(request)}</span><span className={styles.srOnly}> {factsSentence(request)}</span></>}
     footer={<>
-      <Button variant="ghost" data-align="start" icon={<History size={14} aria-hidden="true" />} onClick={() => useApprovalsStore.getState().setHistoryOpen(true)}>{t('approvals.history.open')}</Button>
+      <Button variant="secondary" data-align="start" icon={<History size={14} aria-hidden="true" />} onClick={() => useApprovalsStore.getState().setHistoryOpen(true)}>{t('approvals.history.open')}</Button>
       {options.map(option => {
         const isDefault = option.id === fallback?.id
         const allow = option.intent !== 'deny'

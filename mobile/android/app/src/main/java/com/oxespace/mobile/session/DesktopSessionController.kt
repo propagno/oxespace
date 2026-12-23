@@ -59,6 +59,8 @@ class DesktopSessionController(
     private val now: () -> Long = { SystemClock.elapsedRealtime() },
     /** OXE-383: which manual addresses are allowed; private LAN by default, plus 100.64/10 when VPN opt-in is active. */
     private val hostAllowed: (String) -> Boolean = LanAddress::isPrivate,
+    /** Front D4: the phone forgot the desktop (unpaired, revoked, lapsed): nothing of it may stay, the offline copies included. */
+    private val onForget: () -> Unit = {},
 ) {
     private val tokens = TokenHolder()
     private val mutableStatus = MutableStateFlow(initial())
@@ -145,6 +147,7 @@ class DesktopSessionController(
         tokens.token = null
         desktop?.let { keysFor(it.keyAlias).delete() }
         store.clear()
+        onForget()
         mutableStatus.value = DesktopStatus.Unpaired()
     }
 
@@ -219,6 +222,7 @@ class DesktopSessionController(
                         networkJob?.cancel()
                         keys.delete()
                         store.clear()
+                        onForget()
                         tokens.token = null
                         mutableStatus.value = DesktopStatus.Unpaired(revokedFrom = desktop.desktopName, revoked = true, lapsed = state.reason == SessionEnd.PAIRING_LAPSED)
                     }

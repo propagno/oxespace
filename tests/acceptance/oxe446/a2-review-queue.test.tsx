@@ -237,7 +237,8 @@ describe('OXE-446 A2 · Review Queue backend actions and UI', () => {
 
     expect(await screen.findByTestId('review-queue-count')).toHaveTextContent('1')
     expect(await screen.findByText('Fixed failing unit test in checkout service.')).toBeInTheDocument()
-    expect(await screen.findByText(/\+return true/)).toBeInTheDocument()
+    expect(screen.getByText('src/checkout.ts')).toBeInTheDocument()
+    expect(await screen.findByTestId('review-queue-diff')).toBeInTheDocument()
 
     // Open conversation
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
@@ -245,7 +246,7 @@ describe('OXE-446 A2 · Review Queue backend actions and UI', () => {
     expect(onClose).toHaveBeenCalled()
 
     // Create PR
-    fireEvent.click(screen.getByRole('button', { name: 'Create PR' }))
+    fireEvent.click(screen.getByRole('button', { name: /Approve & create PR|Create PR/i }))
     await waitFor(() => expect(createPrFromRun).toHaveBeenCalledWith('run-ui-1'))
 
     // Discard with confirmation

@@ -43,3 +43,6 @@ tests/.upgrade-mirror/
 
 # TypeScript incremental build state (tsc --incremental, task gates)
 *.tsbuildinfo
+
+# Rust build artifacts (native sidecar crates)
+native/**/target/

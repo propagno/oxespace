@@ -108,16 +108,44 @@ export interface DelegationTask extends DelegationInput {
   provisionNotices?: import('../messages').MainMessage[]
 }
 export interface DelegationEvent { cursor: number; taskId: string; kind: string; text: string; createdAt: number }
+export interface DelegationCheckpoint { cursor: number; text: string; createdAt: number }
+export interface DelegationReceipt { stage: string; createdAt: number }
+export interface DelegationDiffSummary { filesChanged: number; insertions: number; deletions: number; summary: string }
+export interface DelegationTaskDetails {
+  task: DelegationTask
+  events: DelegationEvent[]
+  checkpoints: DelegationCheckpoint[]
+  receipts: DelegationReceipt[]
+  diffSummary: DelegationDiffSummary | null
+}
 export interface DelegationTarget { workspaceId: string; name: string; rootPath: string; expiresAt: number; allowEvidence: boolean }
 export interface DelegationPreflight { previewId?: string; targetWorkspaceId: string; targetName: string; ready: boolean; reason: string | null; checkout: DelegationCheckout; effects: string[] }
 export interface DelegationSnapshot { enabled: boolean; tasks: DelegationTask[]; targets?: DelegationTarget[]; nextCursor?: string | null }
+export interface DelegationCreateDraft {
+  workspaceId?: string
+  targetWorkspaceId?: string
+  agentProfileId?: string
+  provider?: 'claude' | 'codex' | 'antigravity'
+  objective?: string
+  handoff?: string
+  acceptance?: string
+  surface?: DelegationSurface
+  mode?: 'analysis' | 'isolated-change'
+  branchIntent?: DelegationBranchIntent
+  evidenceFiles?: string[]
+  sourceThreadIds?: string[]
+  origin?: { kind: 'pane' | 'thread'; id: string }
+}
 export interface DelegationApi {
   create(workspaceId: string, origin: { kind: 'pane' | 'thread'; id: string }, input: DelegationInput): Promise<DelegationTask>
   status(workspaceId: string, cursor?: string, limit?: number): Promise<DelegationSnapshot>
   preview(workspaceId: string, objective: string, branchIntent?: DelegationBranchIntent): Promise<DelegationPreflight>
   configure(workspaceId: string, enabled: boolean): Promise<void>
   control(workspaceId: string, taskId: string, action: DelegationRecoveryAction): Promise<void>
+  message(workspaceId: string, taskId: string, text: string): Promise<void>
+  details(workspaceId: string, taskId: string): Promise<DelegationTaskDetails>
   configureTarget(workspaceId: string, rootPath: string, enabled: boolean, allowEvidence: boolean): Promise<void>
   adopt(workspaceId: string, taskId: string, paneId: string): Promise<void>
   onChanged(listener: (event: { workspaceId: string; taskId: string }) => void): () => void
+  onOpenCreateDialog?(listener: (draft: DelegationCreateDraft) => void): () => void
 }

@@ -3,6 +3,15 @@ import type { CustomAgentDefinition } from './custom-agents'
 export type { CustomAgentDefinition, CustomAgentHandoff, CustomAgentMode, CustomAgentSource } from './custom-agents'
 /** Conversation identity is distinct from native session, memory run and pane IDs. */
 export type ThreadProvider = 'claude' | 'codex' | 'antigravity'
+
+/**
+ * Who wrote a `user` message that the person did not type. Absent means the person (the window, the phone, a stored
+ * prompt sent again). `agent` is another conversation speaking through OXESpace tools: its text reaches the model
+ * inside a teammate envelope and can never act with the person's authority. `system` is text OXESpace itself wrote.
+ */
+export type MessageAuthor =
+  | { kind: 'agent'; label: string; threadId?: string; provider?: ThreadProvider }
+  | { kind: 'system'; source: 'delegation' }
 export type ThreadStatus = 'idle' | 'running' | 'approval' | 'interrupted' | 'failed'
 export type ThreadOperationState = 'created' | 'sent' | 'acknowledged' | 'running' | 'completed' | 'failed' | 'cancelled' | 'unknown'
 export type ThreadOperationKind = 'turn' | 'queue' | 'request' | 'configuration' | 'command' | 'recovery'
@@ -74,6 +83,8 @@ export interface ThreadConfiguration {
   hooksEnabled?: boolean
   /** Per-conversation MCP tool denials (`<serverKey>/*` or `<serverKey>/<toolName>`), merged with project rules at launch. */
   disabledMcpTools?: string[]
+  /** Isolated native provider account id; null or omitted uses the provider default account. */
+  accountId?: string | null
 }
 /** `defaultKnown: false` means project or user settings may choose another model, so no default is named. */
 export interface ThreadModelCatalog { models: ThreadModel[]; defaultModel?: string; defaultEffort?: string; defaultKnown?: boolean }
@@ -104,8 +115,24 @@ export interface ThreadCapabilityManifest {
 }
 export interface ThreadUsageWindow { label: string; usedPercent: number; resetsAt?: number; windowMinutes?: number }
 export interface ThreadUsage { windows: ThreadUsageWindow[]; checkedAt: number }
+/** One provider, account and model a conversation can run on. An absent model is the provider's default. */
+export interface ThreadModelChoice { provider: ThreadProvider; model?: string; accountId?: string | null; reasoningEffort?: string }
+/** B4 · account pool: `fillFirst` fills accounts in order, `spread` evens them out. */
+export type AccountPoolStrategy = 'off' | 'fillFirst' | 'spread'
+export interface ThreadFailoverState {
+  /** The backup the conversation runs on now, and the choice it left. */
+  active?: ThreadModelChoice
+  original?: ThreadModelChoice
+  reason?: 'usage' | 'provider-error'
+  /** When a usage limit move goes back to `original`. */
+  returnAt?: number
+  /** Choices that failed recently and are passed over until `until`. */
+  cooldowns?: { key: string; until: number }[]
+  /** The message being retried and the choices already tried for it: each runs it at most once. */
+  retry?: { hash: string; tried: string[]; at: number }
+}
 export interface ThreadFailure { id: string; occurredAt: number; code: 'authentication' | 'usage' | 'rate-limit' | 'context' | 'budget' | 'server' | 'network' | 'sandbox' | 'configuration' | 'session-busy' | 'unknown'; message: string; detail?: string; providerCode?: string; httpStatus?: number; usage?: ThreadUsage; usageUnavailable?: boolean }
-export interface ThreadCommandResult { kind: 'applied' | 'panel' | 'navigate' | 'confirm'; confirm?: import('../threadConfirmations').ThreadConfirmation; title?: string; text?: string; externalUrl?: string; surface?: 'model' | 'effort' | 'permissions' | 'accounts' | 'commands' | 'sessions' | 'rename' | 'settings' | 'delegations' | 'changes' | 'rules' | 'spending' | 'work' | 'events'; threadId?: string; usage?: ThreadUsage; rows?: { label: string; detail?: string; id?: string; turnId?: string }[] }
+export interface ThreadCommandResult { kind: 'applied' | 'panel' | 'navigate' | 'confirm'; confirm?: import('../threadConfirmations').ThreadConfirmation; title?: string; text?: string; externalUrl?: string; surface?: 'model' | 'effort' | 'permissions' | 'accounts' | 'commands' | 'sessions' | 'rename' | 'settings' | 'delegations' | 'changes' | 'rules' | 'spending' | 'work' | 'events' | 'usage' | 'background'; settingsPage?: 'general' | 'appearance' | 'providers' | 'keyboard' | 'terminal' | 'mcp' | 'privacy' | 'diagnostics'; threadId?: string; usage?: ThreadUsage; rows?: { label: string; detail?: string; id?: string; turnId?: string }[] }
 /** Resolved in the main process; skill paths are never accepted from the renderer. */
 export interface ThreadAttachment {
   id: string
@@ -180,6 +207,8 @@ export interface ThreadRequest {
   reason?: string
   threadId?: string
   turnId?: string
+  /** OXE-585: the background task (a Claude subagent) that asked. Its prompt outlives the turn and ends with the agent process. */
+  taskId?: string
   generation: number
   createdAt: number
   expiresAt?: number
@@ -195,6 +224,8 @@ export interface ThreadRequest {
   toolName?: string
   /** Files an approval would write, when the provider says. */
   paths?: string[]
+  /** One approval of an exact provider-supplied patch set. No reference for path-only requests. */
+  artifactReview?: { itemId?: string; version: string; artifacts: string[]; preview: string; truncated: boolean }
   /** What OXESpace's permission rules say about this approval. */
   policy?: ThreadRequestPolicy
   preview?: ThreadPreviewApproval
@@ -202,6 +233,8 @@ export interface ThreadRequest {
   impact?: ThreadRequestImpact
   /** F7 A26: Always allow offer or refusal reason built in main. */
   alwaysAllow?: ThreadAlwaysAllowOffer
+  /** OXE-530: ExitPlanMode (Claude): the modes an approved plan can run in here; empty or absent, a plain approval. */
+  planModes?: ('default' | 'acceptEdits' | 'bypassPermissions')[]
 }
 export type ThreadAlwaysAllowReasonKind = 'destructive' | 'network' | 'push' | 'code' | 'elevation' | 'broad' | 'compound' | 'redirect'
 export interface ThreadAlwaysAllowRule {
@@ -258,6 +291,7 @@ export interface ThreadShellCheck {
 }
 /** One saved event of a conversation as the debug inspector shows it. */
 export interface ThreadDebugRow {
+  execution?: { sequence: number; eventId: string }
   seq: number
   eventId?: string
   operationId?: string
@@ -335,6 +369,8 @@ export interface ThreadRequestResponse {
   reason?: string
   /** Edited tool input (e.g. `{ command }` after inline editing) merged by providers that support updatedInput. */
   updatedInput?: Record<string, unknown>
+  /** OXE-530: an approved plan runs approving each edit (`default`) or accepting them (`acceptEdits`), when offered. */
+  planMode?: 'default' | 'acceptEdits'
 }
 
 export interface ThreadQueuedInput {
@@ -349,6 +385,8 @@ export interface ThreadQueuedInput {
   configuration?: ThreadConfiguration
   /** Set by main when the person's window queued it: the only items that may run a desktop command when they drain. */
   origin?: 'window'
+  /** Set when an agent or OXESpace queued it; it keeps its envelope when it drains. */
+  author?: MessageAuthor
   createdAt: number
   state: 'queued' | 'sending' | 'failed' | 'unknown'
   error?: string
@@ -412,7 +450,7 @@ export interface ThreadFileChange {
   source: 'native-patch' | 'tool-input' | 'working-tree-observation'
   /** Only native provider patches prove provider authorship. */
   authorship?: 'provider' | 'indeterminate'
-  state: 'running' | 'completed' | 'failed' | 'unknown'
+  state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'
   additions?: number
   deletions?: number
   artifactId?: string
@@ -426,7 +464,7 @@ export interface ThreadSubagent {
   status: 'pending' | 'running' | 'interrupted' | 'completed' | 'failed' | 'closed' | 'not-found' | 'unknown'
   message?: string
 }
-export interface ThreadTurn { id: string; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
+export interface ThreadTurn { id: string; undoIncomplete?: true; dispatchedAt?: number; acceptedAt?: number; firstTextAt?: number; inputAcknowledged?: boolean; operationId?: string; nativeId?: string; sequence: number; startedAt?: number; completedAt?: number; status: 'running' | 'completed' | 'failed' | 'interrupted'; configuration: ThreadConfiguration; attachmentIds?: string[]; /** Set when the person edited this turn's prompt: the id of the turn that sent the edited text (OXE-167). */ editedInto?: string }
 
 /** A worktree created for one conversation; the record that lets archiving clean it up. */
 export interface OwnedThreadWorktree {
@@ -455,6 +493,19 @@ export interface ThreadWorktreeRequestInput {
   allowDirtyBase?: boolean
 }
 
+export type ThreadPrState = 'open' | 'merged' | 'closed' | 'draft'
+
+export interface ThreadLinkedPr {
+  repo: string
+  number: number
+  url: string
+  title?: string
+  state?: ThreadPrState
+  additions?: number
+  deletions?: number
+  fetchedAt?: number
+}
+
 export interface ConversationThread {
   nativeHistoryCursor?: { before: number; size: number; identity: string; skipSuffix?: boolean; fingerprint?: string; modifiedAt?: number; claudeLineage?: 'linked' | 'legacy'; claudeParent?: string }
   agentProfileId?: string
@@ -474,7 +525,13 @@ export interface ConversationThread {
    */
   ownedWorktree?: OwnedThreadWorktree
   provider: ThreadProvider
+  /** Isolated native provider account id bound to this conversation; null or omitted uses the provider default. */
+  accountId?: string | null
   nativeSessionId: string | null
+  /** Parent native session ID to branch from on the first Claude turn (`--resume <parent> --fork-session --session-id <new>`). */
+  forkFromNativeSessionId?: string
+  /** One-shot redacted continuation context prepended to the first prompt on a transcript-forked conversation. */
+  pendingForkContext?: string
   title: string
   pinned: boolean
   /**
@@ -482,6 +539,8 @@ export interface ConversationThread {
    * window writes it (keepAfterPr); while a number is here, closing that PR never offers to archive the conversation.
    */
   keptAfterPr?: number[]
+  /** GitHub PRs created or referenced in this conversation (hydrated lazily for sidebar hover badge). */
+  linkedPrs?: ThreadLinkedPr[]
   status: ThreadStatus
   /** Last finished turn, used to distinguish a new idle thread from completed work in navigation. */
   lastTurnStatus?: ThreadTurn['status']
@@ -491,7 +550,7 @@ export interface ConversationThread {
    * Background tasks (shells, agents) the provider reported as started and not yet finished, so lists that
    * do not read the events still know the conversation is busy after its turn ended.
    */
-  background?: { running: number; since: number }
+  background?: { running: number; since: number; signals?: number[]; unconfirmed?: boolean }
   createdAt: number
   updatedAt: number
   /** A native interactive CLI exclusively owns this conversation until it exits. */
@@ -499,6 +558,10 @@ export interface ConversationThread {
   cliNotice?: string
   model?: string
   reasoningEffort?: string
+  /** Ordered models to move to when the provider refuses a turn before it did any work (see provider-failover). At most 8. */
+  backupModels?: ThreadModelChoice[]
+  /** Set while the conversation runs on a backup model, and the failures that led there. */
+  failover?: ThreadFailoverState
   access?: ThreadConfiguration['access']
   networkAccess?: boolean
   approvalPolicy?: ThreadConfiguration['approvalPolicy']
@@ -563,11 +626,11 @@ export type ThreadEvent =
   | { type: 'connection-closed'; at: number }
   | { type: 'turn-accepted'; nativeTurnId: string; at: number }
   | { type: 'activity'; id: string; phase: 'preparing' | 'connecting' | 'reasoning' | 'responding'; at: number; summary?: string }
-  | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; historicalQuestions?: { title: string; options: string[] | null }[]; attachments?: Omit<ThreadAttachment, 'path'>[]; context?: { path: string; bytes: number; truncated?: boolean }[]; brief?: string; /** Set when the prompt came from Run plan (OXE-167). */ origin?: 'execute-plan' }
-  | { type: 'delta'; id: string; text: string }
+  | { type: 'message'; id: string; role: 'user' | 'assistant'; text: string; phase?: 'steer' | 'intermediate' | 'final'; turnId?: string; textTruncated?: boolean; originalLength?: number; historicalQuestions?: { title: string; options: string[] | null }[]; attachments?: Omit<ThreadAttachment, 'path'>[]; context?: { path: string; bytes: number; truncated?: boolean }[]; brief?: string; /** Set when the prompt came from Run plan (OXE-167). */ origin?: 'execute-plan'; /** Set when an agent or OXESpace wrote it, not the person. */ author?: MessageAuthor }
+  | { type: 'delta'; id: string; text: string; originalLength?: number; offset?: number }
   /** The agent's visible reasoning (Claude thinking, Codex summaries), re-emitted whole as it grows. */
   | { type: 'reasoning'; id: string; text: string; startedAt: number; completedAt?: number }
-  | { type: 'tool'; id: string; name: string; state: 'running' | 'completed' | 'failed' | 'unknown'; detail: string; output?: string; outputTruncated?: boolean; exitCode?: number; startedAt?: number; completedAt?: number; turnId?: string; files?: ThreadFileChange[]; /** Set when the app closed while this ran; the effect may or may not have happened. */ interrupted?: boolean; interruptedHandled?: 'continued' | 'dismissed' }
+  | { type: 'tool'; id: string; name: string; reconcileOnly?: boolean; agentId?: string; attempt?: number; state: 'running' | 'completed' | 'failed' | 'unknown' | 'cancelled'; detail: string; output?: string; outputTruncated?: boolean; evidenceRedactions?: number; exitCode?: number; startedAt?: number; completedAt?: number; turnId?: string; files?: ThreadFileChange[]; /** Set when the app closed while this ran; the effect may or may not have happened. */ interrupted?: boolean; interruptedHandled?: 'continued' | 'dismissed' }
   | { type: 'subagent'; id: string; action: string; state: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown'; senderThreadId?: string; receiverThreadIds: string[]; agents: ThreadSubagent[]; prompt?: string; model?: string; reasoningEffort?: string; startedAt?: number; completedAt?: number; signalAt?: number; turnId?: string }
   | { type: 'approval'; id: string; title: string; detail: string }
   | { type: 'approval-resolved'; id: string }
@@ -577,9 +640,9 @@ export type ThreadEvent =
   | { type: 'model-picker'; id: string; models: ThreadModel[]; selectedModel?: string; selectedEffort?: string }
   | { type: 'configuration'; model?: string; reasoningEffort?: string; access?: ThreadConfiguration['access']; networkAccess?: boolean; approvalPolicy?: ThreadConfiguration['approvalPolicy']; hooksEnabled?: boolean; mode?: ThreadConfiguration['mode']; confirmed?: boolean }
   | { type: 'turn-diff'; id: string; turnId: string; files: ThreadFileChange[] }
-  | { type: 'plan'; id: string; turnId?: string; explanation?: string; steps: { label: string; status: 'pending' | 'inProgress' | 'completed' }[] }
+  | { type: 'plan'; id: string; turnId?: string; explanation?: string; revision?: number; steps: { id?: string; label: string; status: 'pending' | 'inProgress' | 'completed' | 'blocked' | 'skipped' | 'failed' }[] }
   | { type: 'cli-command'; id: string; command: string }
-  | { type: 'completed'; status: 'completed' | 'interrupted' | 'failed'; error?: string; errorCode?: ThreadFailure['code']; failure?: ThreadFailure }
+  | { type: 'completed'; turnId?: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; errorCode?: ThreadFailure['code']; failure?: ThreadFailure }
   | { type: 'failure-details'; id: string; usage?: ThreadUsage; usageUnavailable?: boolean }
   /** F4 A15: a place's branch moved under the conversation; saved once per change. `by` is a hint, never certain. */
   | { type: 'place-drift'; placeId: string; from: import('./thread-places').ThreadPlaceHead; to: import('./thread-places').ThreadPlaceHead; by: { kind: 'pane'; id: string; title: string }[]; certain: false; seenAt: number }
@@ -595,8 +658,9 @@ export interface ConversationCapabilities {
   queue?: boolean
   steering?: boolean
   nativeSessions?: boolean
-  /** The adapter can stop one background task of the provider session. */
+  /** Legacy per-task stop operation. A tracking-only stop cannot cancel provider work. */
   stopTasks?: boolean
+  taskStopScope?: 'tracking' | 'native'
 }
 
 export interface ConversationProtocolEvidence {
@@ -610,6 +674,7 @@ export interface AgentConversationAdapter {
   readonly capabilities: ConversationCapabilities
   readonly evidence: ConversationProtocolEvidence
   readonly closed?: boolean
+  canReuse?(): boolean | Promise<boolean>
   /** True while the adapter awaits a reactive wakeup (scheduled timer or async subagent) and must not be idle-suspended. */
   hasPendingBackground?(now?: number): boolean
   start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void>
@@ -648,10 +713,15 @@ export interface ThreadSnapshot {
   sync?: ThreadSyncCursor
 }
 
-export interface ThreadSyncCursor { epoch: string; revision: number }
+export interface ThreadSyncCursor {
+  epoch: string
+  revision: number
+  /** Renderer opts in only when holding a complete vector of turns for this revision. */
+  turnPatches?: true
+}
 
 export type ThreadDelta =
-  | { ok: true; epoch: string; revision: number; live: number; thread: ConversationThread; events: { seq: number; event: ThreadEvent }[]; turns: ThreadTurn[]; deliveries: Record<string, ThreadDelivery>; pendingRequests: ThreadRequest[] }
+  | { ok: true; epoch: string; revision: number; live: number; thread: ConversationThread; events: { seq: number; event: ThreadEvent }[]; turns: ThreadTurn[]; turnsFromRevision?: number; deliveries: Record<string, ThreadDelivery>; pendingRequests: ThreadRequest[] }
   | { ok: false; reset: 'epoch' | 'unknown' | 'limit' }
 
 export interface ThreadHistoryPage { events: ThreadEvent[]; before?: number; hasMore: boolean; total: number }
@@ -746,6 +816,10 @@ export interface ThreadSideChat {
 
 /** What a side chat sends to the window: the same events a conversation shows, usage included so its cost is visible. */
 export interface ThreadSideEvent { sideId: string; event: ThreadEvent }
+/** OXE-520: streamed text of an assistant message, `at` characters into it as main has it. */
+export interface ThreadStreamChunk { id: string; at: number; text: string }
+/** owner binds this entire frame to the generation and local turn at enqueue time. */
+export interface ThreadStreamEvent { threadId: string; owner?: string; chunks: ThreadStreamChunk[]; sentAt?: number }
 
 /** Opening refused: the provider cannot fork its session, or the conversation has no native session yet. */
 export type ThreadSideOpenResult = { ok: true; side: ThreadSideChat } | { ok: false; message: import('../messages').MainMessage }
@@ -756,7 +830,10 @@ export interface ThreadApi {
   importPortable?(id: string): Promise<ThreadSnapshot | null>
   projectDiff?(id: string): Promise<import('./git').GitDiff>
   models?(id: string, refresh?: boolean): Promise<ThreadModelCatalog>
+  providerModels?(provider: ThreadProvider, rootPath?: string, refresh?: boolean): Promise<ThreadModelCatalog>
   configure?(id: string, configuration: ThreadConfiguration, revision: number): Promise<ThreadSnapshot>
+  /** Ordered backup models (at most 8); an empty list turns automatic failover off for the conversation. */
+  setBackupModels?(id: string, backups: ThreadModelChoice[]): Promise<ThreadSnapshot>
   command?(id: string, text: string): Promise<ThreadCommandResult>
   recover?(id: string): Promise<void>
   observe?(id: string): Promise<ThreadProviderObservation>
@@ -767,7 +844,7 @@ export interface ThreadApi {
   addProject(rootPath: string): Promise<ThreadProjectSummary>
   relinkProject(projectId: string, rootPath: string): Promise<ThreadProjectSummary>
   setProjectHidden(projectId: string, hidden: boolean): Promise<void>
-  list(): Promise<ConversationThread[]>
+  list(ids?: string[]): Promise<ConversationThread[]>
   /** Requests still pending in every conversation that waits for approval. Read-only. */
   pendingRequestsAll?(): Promise<ThreadPendingRequestSummary[]>
   /** Side chat (B1.2, OXE-466): open a read-only copy or ephemeral session, send to it, close it. Nothing reaches the main conversation. */
@@ -781,7 +858,7 @@ export interface ThreadApi {
    * With `worktree`, a new branch is created in its own worktree next to the repository and the conversation
    * starts there. Refusals carry a cause the dialog can show (branch exists, invalid base…).
    */
-  create(input: { projectId: string; rootPath?: string; provider: ThreadProvider; worktree?: ThreadWorktreeRequestInput }): Promise<ThreadSnapshot>
+  create(input: { projectId: string; rootPath?: string; provider: ThreadProvider; access?: ThreadConfiguration['access']; accountId?: string | null; worktree?: ThreadWorktreeRequestInput }): Promise<ThreadSnapshot>
   read(id: string): Promise<ThreadSnapshot>
   history?(id: string, before?: number, limit?: number): Promise<ThreadHistoryPage>
   attach?(id: string, input: { name: string; mimeType: ThreadAttachment['mimeType']; data: ArrayBuffer }): Promise<ThreadAttachment>
@@ -798,6 +875,7 @@ export interface ThreadApi {
   contextUsage?(id: string): Promise<ThreadContextReport | null>
   stopTask?(id: string, taskId: string): Promise<void>
   turnFiles?(id: string, turnId: string): Promise<ThreadTurnFileStatus[]>
+  turnsFiles?(id: string, turnIds: string[]): Promise<Record<string, ThreadTurnFileStatus[]>>
   undoTurnFile?(id: string, turnId: string, path: string): Promise<void>
   turnFileHunks?(id: string, turnId: string, path: string): Promise<ThreadFileHunk[]>
   undoTurnHunk?(id: string, turnId: string, path: string, hunkId: string): Promise<void>
@@ -824,6 +902,12 @@ export interface ThreadApi {
   /** Minutes without activity after which a conversation's agent process is closed; 0 never closes it. */
   idleSuspendMinutes?(): Promise<number>
   setIdleSuspendMinutes?(minutes: number): Promise<number>
+  /** B4: how a provider's accounts share the work (off by default). */
+  accountPool?(): Promise<AccountPoolStrategy>
+  setAccountPool?(strategy: AccountPoolStrategy): Promise<AccountPoolStrategy>
+  /** Whether OxeChat's Claude conversations get Claude Code's artifact tools (off by default; applies when Claude starts). */
+  claudeArtifacts?(): Promise<boolean>
+  setClaudeArtifacts?(enabled: boolean): Promise<boolean>
   /** The access a conversation the person creates starts with (Settings > Agents). */
   newConversationAccess?(): Promise<NonNullable<ThreadConfiguration['access']>>
   setNewConversationAccess?(access: NonNullable<ThreadConfiguration['access']>): Promise<NonNullable<ThreadConfiguration['access']>>
@@ -847,6 +931,9 @@ export interface ThreadApi {
   pin(id: string, pinned: boolean): Promise<void>
   /** T40: the person keeps this conversation although its pull request `prNumber` closed or merged (see keptAfterPr). */
   keepAfterPr?(id: string, prNumber: number): Promise<void>
+  clearArchived?(projectId?: string): Promise<{ deleted: number }>
+  /** Hydrates linked GitHub PR summaries (title, state, additions/deletions) in batch for sidebar hover cards. */
+  prSummaries?(threadIds?: string[]): Promise<Record<string, ThreadLinkedPr[]>>
   /** What Git says about the worktree this conversation was started in; null when it has none. */
   worktreeInspect?(id: string): Promise<import('../threadWorktree').ThreadWorktreeInspection | null>
   /** Archives or deletes the conversation, then cleans up its worktree as the choice allows. */
@@ -876,6 +963,9 @@ export interface ThreadApi {
   /** Main pushes thread:places-changed when a conversation's places, drift or writes change. */
   onPlacesChanged?(listener: (event: { threadId: string }) => void): () => void
   onChanged(listener: (value: { threadId: string }) => void): () => void
+  setStreamTargets?(targets: { id: string; workspaceId: string }[]): Promise<void>
+  /** OXE-520: main pushes thread:stream within a frame of a provider's text, ahead of the batched thread:changed. */
+  onStream?(listener: (event: ThreadStreamEvent) => void): () => void
 }
 
 /** One file changed by a turn, against the working tree now. */

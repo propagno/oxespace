@@ -3,6 +3,7 @@
     "title": "Settings",
     "searchLabel": "Search settings",
     "searchPlaceholder": "Find a setting",
+    "searchPlaceholderShort": "Search",
     "settingsFor": "Settings for",
     "scope": "Settings scope",
     "application": "Application",
@@ -14,16 +15,18 @@
     "scopeApp": "App",
     "sectionPages": "Pages in this section",
     "sections": {
-      "general": { "label": "General", "hint": "Navigation, workspace caches and the external editor" },
-      "appearance": { "label": "Appearance", "hint": "Mode, scale, density and language" },
-      "agents": { "label": "Agents & permissions", "hint": "Agent CLIs, approvals and what agents can do" },
+      "general": { "label": "General", "hint": "Navigation, external editor and notifications" },
+      "appearance": { "label": "Appearance", "hint": "Theme, scale, density and language" },
+      "agents": { "label": "Agents & Accounts", "hint": "CLI engines, isolated accounts and routing" },
+      "security": { "label": "Security & Permissions", "hint": "Policies, approvals and agent scope" },
+      "mcp": { "label": "MCP & Skills", "hint": "MCP servers, tool rules and agent skills" },
+      "terminal": { "label": "Terminal & Shortcuts", "hint": "Font, cursor, scrollback and keyboard shortcuts" },
+      "integrations": { "label": "Devices & Integrations", "hint": "Phone, Android and Git/GitHub integration" },
+      "data": { "label": "Data & System", "hint": "Usage, activity, diagnostics and version" },
       "notifications": { "label": "Notifications", "hint": "Desktop alerts and sounds" },
       "keyboard": { "label": "Keyboard", "hint": "Shortcuts and key bindings" },
-      "terminal": { "label": "Terminal", "hint": "Font, cursor, scrolling and behavior" },
-      "mcp": { "label": "MCP and Skills", "hint": "MCP servers, tool rules and agent skills" },
       "devices": { "label": "Phone and devices", "hint": "Phones and paired devices" },
       "git": { "label": "Git", "hint": "GitHub and Azure DevOps CLI authentication and pull requests" },
-      "data": { "label": "Data & diagnostics", "hint": "Usage, agent activity and diagnostics" },
       "about": { "label": "About", "hint": "Version, updates and licenses" }
     },
     "noMatch": "No matching settings",
@@ -154,18 +157,27 @@
       },
       "light": {
         "label": "Light",
-        "hint": "Quiet light surfaces in the Obsidian Minimal palette"
+        "hint": "Quiet light surfaces tuned for daytime clarity"
       },
       "dark": {
         "label": "Dark",
-        "hint": "Quiet dark surfaces in the Obsidian Minimal palette"
+        "hint": "Quiet dark surfaces tuned for focused work"
       }
     },
     "scheme": {
       "title": "Color scheme",
-      "hint": "Official Obsidian Minimal color schemes for light and dark mode.",
+      "hint": "Signature OXESpace palettes and classic schemes calibrated for light and dark mode.",
+      "groups": {
+        "oxespace": "OXESpace",
+        "classics": "Classics"
+      },
       "options": {
         "default": "Minimal",
+        "mandacaru": "Mandacaru",
+        "xingo": "Xingó",
+        "terracota": "Terracota",
+        "atalaia": "Orla de Atalaia",
+        "xilogravura": "Xilogravura",
         "obsidian": "Obsidian",
         "flexoki": "Flexoki",
         "nord": "Nord",
@@ -197,14 +209,14 @@
     },
     "density": {
       "title": "Density",
-      "hint": "How tightly controls and lists sit. Workspaces and the OxeChat list follow this unless you set their own.",
+      "hint": "How tightly controls and lists sit. Workspaces and the Chat list follow this unless you set their own.",
       "compact": "Compact",
       "comfortable": "Comfortable",
       "workspaceOverride_one": "1 workspace uses its own density.",
       "workspaceOverride_other": "{{count}} workspaces use their own density.",
       "useAppInWorkspaces": "Use app density in all workspaces",
-      "threadOverride": "The OxeChat list uses its own density: {{density}}.",
-      "useAppInThread": "Use app density in the OxeChat list"
+      "threadOverride": "The Chat list uses its own density: {{density}}.",
+      "useAppInThread": "Use app density in the Chat list"
     },
     "motion": {
       "title": "Motion",
@@ -223,6 +235,14 @@
     }
   },
   "diagnostics": {
+    "mcpWindow": "MCP · recent calls ({{count}})",
+    "mcpAdmission": "Since server startup · {{attempts}} attempts · {{listRequests}} catalog requests · {{unknownTool}} unknown · {{malformed}} malformed · {{busy}} at capacity · {{beforeStart}} refused before recording · {{persistenceFailures}} storage failures",
+    "mcpCounts": "Active {{running}} · Errors {{errors}} · Rejected {{rejected}} · Cancelled {{cancelled}} · Timeouts {{timedOut}} · Unconfirmed {{unknown}} · Cached {{cached}}",
+    "mcpLatency": "Duration in ms · p50 {{p50}} · p95 {{p95}} · p99 {{p99}} · {{bytes}} response bytes",
+    "mcpByTool": "Usage by tool",
+    "mcpTool": "Calls {{calls}} · Failed {{failed}} · Bytes {{bytes}}",
+    "mcpRecent": "Recent operations",
+    "mcpThread": "MCP execution receipts ({{count}})",
     "kicker": "Runtime",
     "title": "Diagnostics",
     "description": "Compact local diagnostics: up to 1.5 MiB for seven days. Export excludes prompts, terminal output and command arguments.",
@@ -253,10 +273,10 @@
       "antivirusHint": "Antivirus scanning (MsMpEng.exe) is using {{percent}}% CPU. Excluding your project build caches in Windows Security may reduce latency.",
       "managedTitle": "Managed by OXESpace",
       "managedEmpty": "No OXESpace-managed agent processes are running right now.",
-      "externalTitle": "External agent processes",
-      "externalReadOnly": "Read only · started outside OXESpace",
-      "externalEmpty": "No external agent processes detected on this machine.",
-      "externalBadge": "External",
+      "externalTitle": "Unlinked agents",
+      "externalReadOnly": "Read only. In Resources, check whether the PID belongs to a terminal without a tab.",
+      "externalEmpty": "No unlinked agents detected.",
+      "externalBadge": "Unlinked",
       "childrenCount_one": "+{{count}} child",
       "childrenCount_other": "+{{count}} children",
       "summary": {
@@ -264,7 +284,7 @@
         "managedRam": "Managed RAM",
         "activeIdle": "Active / Idle",
         "activeIdleValue": "{{active}} active · {{idle}} idle",
-        "externalCount": "External agents"
+        "externalCount": "Unlinked"
       },
       "units": {
         "percent": "{{value}}%",
@@ -291,8 +311,8 @@
         "ownership": "Scope"
       },
       "kinds": {
-        "chat": "OxeChat",
-        "terminal": "OxeCode",
+        "chat": "Chat",
+        "terminal": "Code",
         "delegation": "Delegation",
         "automation": "Scheduled"
       },
@@ -416,12 +436,12 @@
     "never": "Never",
     "minutes_one": "{{count}} minute without activity",
     "minutes_other": "{{count}} minutes without activity",
-    "hint": "Each open OxeChat conversation keeps an agent process and its MCP servers running. Closing idle ones frees memory; your next message resumes the same session. A conversation with a running turn, a question, queued messages, a background task or a permission allowed for the session stays open.",
+    "hint": "Each open Chat conversation keeps an agent process and its MCP servers running. Closing idle ones frees memory; your next message resumes the same session. A conversation with a running turn, a question, queued messages, a background task or a permission allowed for the session stays open.",
     "saveFailed": "Could not save this setting"
   },
   "conversation": {
     "title": "Conversations",
-    "description": "Lean defaults for how OxeChat displays reasoning, tool output, and active turns.",
+    "description": "Lean defaults for how Chat displays reasoning, tool output, and active turns.",
     "thinkingStyle": {
       "label": "Thinking style",
       "hint": "Choose how agent reasoning appears while streaming and after it finishes.",
@@ -440,6 +460,11 @@
     "autoExpandFailures": {
       "label": "Auto-expand failed commands",
       "hint": "Open failed shell command output right away so errors are immediately visible."
+    },
+    "claudeArtifacts": {
+      "label": "Claude artifacts (publish to claude.ai)",
+      "hint": "Gives Claude conversations the claude-artifacts tools, as in a Code terminal. Adds about 8–13k tokens to every request. Needs Ask or Full access; applies when the conversation's Claude starts again.",
+      "saveFailed": "Could not save the Claude artifacts setting."
     },
     "activeTurnAction": {
       "label": "Action while agent is working",
@@ -489,7 +514,7 @@
     "blink": "Blinking cursor",
     "blinkHint": "Animate the caret in focused terminals",
     "resume": "Resume agent sessions",
-    "resumeHint": "After OXESpace restarts, Claude Code and Codex panes reopen the session they were in",
+    "resumeHint": "After OXESpace restarts, compatible AI agent panes reopen the session they were in",
     "scrollback": "Scrollback",
     "lines": "{{lines}} lines",
     "opacity": "Background opacity",
@@ -497,10 +522,10 @@
     "globalDefaults": "<strong>Global</strong> defaults. Workspaces can override them.",
     "agentsFullAccess": "Start agents without permission prompts",
     "agentsFullAccessOn": "Agents started in a terminal now skip their permission prompts",
-    "agentsFullAccessHint": "Claude Code, Codex and Antigravity started by OXESpace in a terminal run commands and edit files without asking. Off: each agent asks the way its own CLI does. A command that already chooses its mode keeps it.",
+    "agentsFullAccessHint": "AI agents started by OXESpace in a terminal run commands and edit files without asking. Off: each agent asks the way its own CLI does. A command that already chooses its mode keeps it.",
     "resumeBypass": "Resume sessions that skipped permission prompts the same way",
     "resumeBypassOn": "Resumed sessions now skip permission prompts when they did before",
-    "resumeBypassHint": "A Claude Code session started with its permission prompts skipped resumes the same way after a restart or Restore session. Off: it resumes asking for permission.",
+    "resumeBypassHint": "A compatible AI agent session started with its permission prompts skipped resumes the same way after a restart or Restore session. Off: it resumes asking for permission.",
     "quitBehavior": "When quitting OXESpace",
     "quitBehaviorHint": "Detach leaves PTY daemon terminals running across app restarts. Quit & stop terminals ends every running terminal process.",
     "quitBehaviorOptions": {
@@ -510,7 +535,7 @@
   },
   "hooks": {
     "title": "Agent status hooks",
-    "callout": "Let Claude Code and Codex report <strong>working / waiting / done</strong> themselves instead of guessing from terminal output. Writes to the agent's own config; your existing hooks are kept.",
+    "callout": "Let compatible AI agents with native status hooks report <strong>working / waiting / done</strong> directly (other providers use automatic output detection).",
     "installed": "Installed.",
     "partial": "Partially installed (missing: {{missing}}).",
     "notInstalled": "Not installed — using output heuristics.",
@@ -613,7 +638,7 @@
   },
   "policy": {
     "title": "Policy",
-    "intro": "Rules that block what agents may use: providers, tools, MCP servers, skills, databases and shared memory. They only block; they never grant anything. To change a rule, edit the file. The last matching rule decides, so the managed file wins.",
+    "intro": "Layered deny rules for providers, tools, MCP servers, skills, and databases. Managed policy always wins.",
     "notApplied": "Not applied: {{problem}}",
     "layers": {
       "project": {
@@ -755,14 +780,28 @@
     "gateway": {
       "title": "Phone connection",
       "label": "Let phones on this network connect",
-      "hint": "Off by default. When on, OXESpace listens only on private network addresses, over an encrypted connection that only paired phones can use.",
+      "hint": "Listens only on your local private network with encrypted pairing.",
       "listening": "Listening on {{addresses}}, port {{port}}",
       "off": "Off. No port is open.",
       "failed": "Could not change the phone connection: {{error}}",
       "on": "Phones can now connect to this computer",
       "vpnLabel": "Also reach this computer over a VPN (Tailscale, WireGuard)",
-      "vpnHint": "Off by default. When on, OXESpace also listens on private VPN addresses (100.64/10) so paired phones can connect over your own VPN. Changing this restarts the phone connection.",
+      "vpnHint": "Listens on private VPN addresses (100.64/10). Restarts the connection.",
       "vpnFailed": "Could not change the VPN setting: {{error}}"
+    },
+    "vpn": {
+      "title": "Reach this computer away from home",
+      "intro": "Use your own VPN, such as Tailscale or WireGuard, on this computer and on the phone. OXESpace adds no server of its own: the phone talks to this computer through your VPN, with the same pairing and encryption.",
+      "checkAgain": "Check again",
+      "pairAction": "Pair over the VPN",
+      "pairingNote": "This code points to the VPN address {{address}}. Turn on the VPN and “Connect over a VPN” on the phone before scanning.",
+      "steps": {
+        "install": { "title": "Install a VPN", "todo": "No VPN was found on this computer. Install Tailscale or WireGuard here and on the phone, and sign in to the same network on both.", "done": "Found {{name}} at {{address}}." },
+        "allow": { "title": "Allow the VPN in OXESpace", "todo": "Turn on “Also reach this computer over a VPN” above.", "done": "The VPN option is on." },
+        "listen": { "title": "Listen on the VPN", "todo": "Turn on the phone connection with the VPN connected, so OXESpace listens on its address.", "done": "Listening on {{address}}, port {{port}}." },
+        "firewall": { "title": "Let the VPN through the firewall", "todo": "Windows Firewall doesn't let phones in yet. Use Allow in the firewall notice above.", "done": "The firewall lets the VPN reach OXESpace.", "public": "Windows calls the VPN network Public, so the Private-only rule doesn't cover it. Set the VPN network to Private in Windows Settings › Network & internet.", "blocked": "A Block rule in Windows Defender Firewall stops connections over the VPN. OXESpace never removes it." },
+        "pair": { "title": "Pair the phone over the VPN", "todo": "Once the steps above are done, use “Pair over the VPN” below." }
+      }
     },
     "network": {
       "publicTitle": "Windows calls “{{network}}” a Public network, so phones can’t reach this computer",
@@ -894,7 +933,9 @@
         "jobs": "See background jobs",
         "delegations": "See delegations",
         "agents": "See every agent and what needs you",
-        "paneConversation": "Read a terminal agent's conversation (read only)"
+        "paneConversation": "Read a terminal agent's conversation (read only)",
+        "channels": "See channels (read only, when the phone supports it)",
+        "channel": "Read a channel (read only)"
       },
       "commands": {
         "threadSend": "Send a message to a conversation",
@@ -909,7 +950,7 @@
         "paneConversation": "Read older messages of a terminal agent"
       },
       "forbidden": {
-        "oxequeryApprove": "Approve OxeQuery changes",
+        "oxequeryApprove": "Approve Query changes",
         "mcpConfirm": "Confirm MCP tool calls that ask for it",
         "mcpTrust": "Trust an MCP server",
         "accountsSignIn": "Sign in to an account",
@@ -923,12 +964,22 @@
     }
   },
   "tools": {
+    "profiles": {
+      "title": "Planned tools by profile",
+      "scope": "Full definitions before session rules. The client decides which definitions to send to the model. Billed usage is unavailable.",
+      "catalog": "Server catalog",
+      "project": "Project file",
+      "codex": "Codex conversation",
+      "claude": "Claude with deferred search",
+      "compact": "Claude with on-demand groups",
+      "size": "{{tools}} tools · {{bytes}} bytes"
+    },
     "tabs": {
       "label": "MCP and Skills sections",
       "mcp": "MCP",
       "skills": "Skills"
     },
-    "whereToAdd": "To add or remove an MCP server, use Tools › Manage MCP servers.",
+    "whereToAdd": "Use \"Manage MCP servers…\" above or press Ctrl+K to add or remove MCP servers.",
     "manageMcp": "Manage MCP servers…",
     "skillsList": {
       "title": "Skills",
@@ -944,36 +995,36 @@
       }
     },
     "title": "Tools",
-    "intro": "The groups of OXESpace MCP tools that agents in this project are offered, how each group is offered and what it costs. Agents that start after a change get it. Modes are saved in the project's file:",
+    "intro": "OXESpace MCP tool groups offered to agents in this project. Saved in:",
     "reload": "Reload",
     "loading": "Reading the tool groups…",
     "loadFailed": "Could not read the tool groups",
     "unavailable": "This version of OXESpace cannot show this yet.",
     "providers": {
-      "title": "How each provider gets the tools",
-      "claude": "Groups always on send their definitions with every request. Groups on demand send only the tool names, and Claude loads a definition when it searches for it.",
-      "codex": "Every group that is not off is available from the start; there is no turning a group on during a session. Codex sends no definitions up front and loads them as it needs them."
+      "title": "How AI engines load MCP tools",
+      "claude": "Claude can load tools on demand. Search settings and project groups determine the initial list.",
+      "codex": "Codex receives enabled groups at startup. Which definitions reach the model depends on the client version and settings."
     },
     "totals": {
-      "title": "What a Claude conversation sends with every request",
-      "plain": "A conversation that asks for nothing extra",
+      "title": "Estimate by configuration",
+      "plain": "Base (always on)",
       "everything": "With every group on demand",
       "estimate": "Tokens are estimated from characters."
     },
     "cost": {
       "label": "What {{group}} costs",
       "value": "≈ {{tokens}} tokens · {{chars}} characters",
-      "claudeFixed": "Claude, with every request",
-      "claudeLoaded": "Claude, once loaded",
-      "codex": "Codex",
-      "codexValue": "From the start; {{cost}} once used",
+      "claudeFixed": "Initial estimate",
+      "claudeLoaded": "Once loaded",
+      "codex": "Codex definitions",
+      "codexValue": "Estimated {{cost}}",
       "notOffered": "Not offered"
     },
     "sections": {
       "mcpAndSkills": "MCP servers and skills",
       "project": "Groups this project chooses",
       "role": "Groups that follow the role",
-      "roleIntro": "These come with what a conversation or terminal is: a team member, a delegated task, or an agent in an OxeCode terminal. They cannot be changed here."
+      "roleIntro": "These come with what a conversation or terminal is: a team member, a delegated task, or an agent in a Code terminal. They cannot be changed here."
     },
     "groups": {
       "core": {
@@ -986,7 +1037,7 @@
       },
       "data": {
         "name": "Data",
-        "description": "Databases and containers; every data read and change is approved by you in OxeQuery."
+        "description": "Databases and containers; every data read and change is approved by you in Query."
       },
       "docs": {
         "name": "Documentation",
@@ -1012,9 +1063,13 @@
         "name": "Delegated task",
         "description": "A conversation that runs a delegated task or an Agent Work task: context, updates, checkpoints and the result."
       },
+      "channel": {
+        "name": "Channel member",
+        "description": "A channel member's own conversation (Channels beta): read the channel, hand work to other members, ask them a short question and post its result."
+      },
       "code": {
-        "name": "OxeCode terminal",
-        "description": "Agents in OxeCode terminals: panes, terminals, scripts, background jobs, worktrees, tasks and agents. Always on there, never offered to an OxeChat conversation."
+        "name": "Code terminal",
+        "description": "Agents in Code terminals: panes, terminals, scripts, background jobs, worktrees, tasks and agents. Always on there, never offered to a Chat conversation."
       }
     },
     "toolCount_one": "{{count}} tool.",
@@ -1043,7 +1098,7 @@
       "role": "Follows what the conversation or terminal is."
     },
     "rules": {
-      "intro": "Each group also lists its tools: run without asking, ask you (the default), or block. Blocking holds everywhere; running without asking holds in OxeChat conversations.",
+      "intro": "Each group also lists its tools: run without asking, ask you (the default), or block. Blocking holds everywhere; running without asking holds in Chat conversations.",
       "summary_one": "Rules per tool · {{count}} set",
       "summary_other": "Rules per tool · {{count}} set",
       "listLabel": "Rules for the tools of {{group}}",
@@ -1054,8 +1109,8 @@
         "deny": "Block"
       },
       "scope": {
-        "everywhere": "Blocked everywhere: OxeChat conversations, OxeCode terminals and MCP.",
-        "oxechat": "Runs without asking in OxeChat conversations; agents in OxeCode terminals follow their own CLI's permissions."
+        "everywhere": "Blocked everywhere: Chat conversations, Code terminals and MCP.",
+        "oxechat": "Runs without asking in Chat conversations; agents in Code terminals follow their own CLI's permissions."
       },
       "source": {
         "user": "Set in your user policy; change it there.",
@@ -1070,7 +1125,7 @@
       "otherEmpty": "No rules for other MCP servers' tools in this project.",
       "confirmAllow": {
         "title": "Run {{tool}} without asking?",
-        "description": "In this project's OxeChat conversations, {{tool}} will run without asking you first. Agents in OxeCode terminals keep following their own CLI's permissions. You can change it back here at any time.",
+        "description": "In this project's Chat conversations, {{tool}} will run without asking you first. Agents in Code terminals keep following their own CLI's permissions. You can change it back here at any time.",
         "confirm": "Run without asking"
       }
     },
@@ -1242,6 +1297,82 @@
       "prSummary": "Pull request summary",
       "timeTravel": "Time travel",
       "branchFromCheckpoint": "Branch from checkpoint"
+    }
+  },
+  "liveStudios": {
+    "appearance": {
+      "compact": "Compact",
+      "comfortable": "Comfortable",
+      "testWave": "Test wave",
+      "sunCycleDay": "Aracaju Day (Orla)",
+      "sunCycleNight": "Sertão Night (Mandacaru)",
+      "samplePrompt": "Review diff and run tests",
+      "sampleOk": "✓ 677 passed · 0 errors",
+      "sampleCmd": "npm run verify"
+    },
+    "general": {
+      "presetsLabel": "Cockpit presets",
+      "presetApplied": "Preset applied: {{title}}",
+      "soloTitle": "Solo focus",
+      "soloHint": "2 workspaces · Comfortable",
+      "multirepoTitle": "Multi-repo",
+      "multirepoHint": "5 workspaces · Compact",
+      "leanTitle": "Lean (RAM)",
+      "leanHint": "1 workspace · Compact"
+    },
+    "sound": {
+      "groupLabel": "Completion chimes",
+      "toastTitle": "Sound: {{label}}",
+      "toastDesc": "Turn completion chime preview.",
+      "triangulo": "Triangle",
+      "marimba": "Marimba",
+      "pulso": "Soft pulse",
+      "silencio": "Silent"
+    },
+    "policy": {
+      "postureTitle": "Autonomy posture",
+      "zonesLabel": "Autonomy zones",
+      "observer": "Observer",
+      "copilot": "Copilot",
+      "beltedAuto": "Belted Auto",
+      "simulatorLabel": "Simulator: what if an agent tries…",
+      "placeholder": "git push --force",
+      "allowed": "Allowed",
+      "approve": "Hold-to-Approve",
+      "blocked": "Blocked",
+      "reasonEmpty": "Type or pick an action to simulate.",
+      "reasonPolicyDeny": "Blocked by active policy ({{action}} · {{resource}}).",
+      "reasonGuardrail": "Blocked by system & secrets protection.",
+      "reasonApprove": "Requires manual confirmation (Hold-to-Approve) before running.",
+      "reasonAllow": "Allowed under standard read/verify workflow."
+    },
+    "terminal": {
+      "liveLab": "Live Lab",
+      "compact": "Compact",
+      "balanced": "Editorial",
+      "stage": "Stage",
+      "sampleCmd": "git status --short",
+      "sampleFile": "src/components/Settings/AppearanceSettings.tsx",
+      "samplePassed": "677 tests passed",
+      "sampleWarnings": "· 0 warnings",
+      "sampleDev": "oxe dev"
+    },
+    "center": {
+      "switchToLight": "Switch to Light",
+      "switchToDark": "Switch to Dark",
+      "useComfortable": "Use Comfortable",
+      "useCompact": "Use Compact",
+      "muteSound": "Mute sound",
+      "enableSound": "Enable sound",
+      "peekTitle": "Toggle transparency to peek app",
+      "backToSettings": "Back to settings",
+      "peekApp": "Peek app"
+    },
+    "doctor": {
+      "label": "Oxe Doctor"
+    },
+    "skills": {
+      "filterPlaceholder": "/skill..."
     }
   }
 }

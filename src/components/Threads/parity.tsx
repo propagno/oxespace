@@ -17,6 +17,11 @@ export function parityState(source: ParitySource, feature: ParityFeature): { ena
   const fromManifest = source.manifest?.features?.[feature]
   if (fromManifest) {
     if (fromManifest.enabled) return { enabled: true, reason: null }
+    // Conversations persisted before a provider gained a feature (e.g. Claude/Antigravity fork)
+    // may still carry a stale `parity.notAvailable` entry; re-check the live parity table.
+    if (!fromManifest.implemented && fromManifest.messageCode?.code === 'parity.notAvailable') {
+      if (parityFor(source.provider, feature).available) return { enabled: true, reason: null }
+    }
     const reason = fromManifest.messageCode
       ? formatMainMessage(fromManifest.messageCode)
       : (fromManifest.reason ?? formatMainMessage({

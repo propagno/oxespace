@@ -69,7 +69,7 @@ test('B20/#486: the automatic archive after a PR closes or merges, with Keep, pa
     await page.locator('button[data-app-mode="code"]').first().click()
     await page.waitForTimeout(12_000)
     log.leftCount = await offer(page).count()
-    expect.soft(log.leftCount, 'leaving OxeChat withdraws it').toBe(0)
+    expect.soft(log.leftCount, 'leaving Chat withdraws it').toBe(0)
     expect.soft(await archives(app), 'and nothing was archived meanwhile').toBe(0)
     await page.locator('button[data-app-mode="thread"]').first().click(); await page.waitForTimeout(800); await read(page)
     await expect.soft(offer(page), 'back on the conversation: offered again').toBeVisible({ timeout: 35_000 })

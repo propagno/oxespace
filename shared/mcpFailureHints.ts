@@ -41,6 +41,8 @@ export function mcpFailureHints(input: McpFailureInput): string[] {
     hints.push(`Node.js ${input.node} is too old for this server; it needs 20.19 or newer (22 LTS recommended). Ubuntu 24.04's apt package is Node 18: install Node 22 (NodeSource or nvm), then restart OXESpace.`)
   } else if (!input.node && /\b(?:npx|node|npm)\b/i.test(input.command ?? '') && /ENOENT|not found|not recognized/i.test(message)) {
     hints.push('Node.js was not found on the PATH OXESpace uses. Install Node 22 LTS, then restart OXESpace.')
+  } else if (/\b(?:uvx|uv)\b/i.test(input.command ?? '') && /ENOENT|not found|not recognized/i.test(message)) {
+    hints.push('Astral uv/uvx was not found on the PATH. Install uv (Windows: winget install astral-sh.uv, macOS/Linux: https://docs.astral.sh/uv/), then restart OXESpace.')
   }
   const missing = (input.requiredEnv ?? []).filter(name => !env[name]?.trim())
   if (missing.length) hints.push(`Set ${missing.join(', ')} in the server's variables; it cannot start without ${missing.length === 1 ? 'it' : 'them'}.`)

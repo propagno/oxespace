@@ -13,8 +13,12 @@ describe('moving between prompts', () => {
     row({ type: 'message', id: 'p3', role: 'user', text: 'three' })
   ]
 
-  it('finds the rows that hold a prompt', () => {
+  it('finds the rows that hold a prompt and skips <task-notification> user notices', () => {
     expect(promptRowIndexes(rows)).toEqual([0, 2, 4])
+    expect(promptRowIndexes([
+      ...rows,
+      row({ type: 'message', id: 'n1', role: 'user', text: '<task-notification><status>completed</status><summary>Job done</summary></task-notification>' })
+    ])).toEqual([0, 2, 4])
   })
 
   it('moves to the previous or next prompt from the one in view', () => {

@@ -13,10 +13,14 @@
   margin-left: auto;
   margin-right: 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 42%, transparent);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
-  box-shadow: none;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 5%, transparent);
+}
+.thread-view[data-agent-tinted='true'] .thread-message-user {
+  border-color: color-mix(in srgb, var(--agent-tint) 28%, var(--bd-subtle));
+  background: color-mix(in srgb, var(--agent-tint) 11%, var(--surface-raised));
 }
 .thread-view .thread-message-user:has(.thread-prompt-editor) {
   width: 100%;
@@ -58,8 +62,23 @@
 .thread-view .thread-prompt-edited { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .thread-view .thread-prompt-editor { display: flex; flex-direction: column; gap: var(--space-2); }
 .thread-view .thread-prompt-editor-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.thread-opening-medallion {
+  display: inline-grid;
+  place-items: center;
+  width: var(--space-10);
+  height: var(--space-10);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface-raised));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-on-accent) 18%, transparent), 0 0 28px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.thread-view[data-agent-tinted='true'] .thread-opening-medallion {
+  border-color: color-mix(in srgb, var(--agent-tint) 42%, var(--bd-subtle));
+  background: color-mix(in srgb, var(--agent-tint) 14%, var(--surface-raised));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-on-accent) 18%, transparent), 0 0 28px color-mix(in srgb, var(--agent-tint) 22%, transparent);
+}
 .thread-opening-mark { color: var(--tx-accent); flex: none; }
-.thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt) {
+.thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt, .thread-pasted-message) {
   color: var(--tx-primary);
   font-weight: var(--weight-regular);
   line-height: 1.55;
@@ -86,16 +105,6 @@
   font-weight: var(--weight-medium);
 }
 
-.thread-view .thread-final-label {
-  margin-left: 0;
-  padding: 1px 7px;
-  border-radius: var(--radius-full);
-  background: var(--accent-soft);
-  color: var(--tx-accent);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-semibold);
-}
-
 .thread-message-assistant {
   border: 0;
   border-radius: 0;
@@ -114,12 +123,12 @@
 .collision-chips-more { font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-outside-file { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-base); }
 .thread-outside-file-content { flex: 1; min-height: 0; margin: 0; padding: var(--space-3); overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); }
-.thread-path-link { display: inline; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: none; cursor: pointer; }
-.thread-path-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.thread-path-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: none; cursor: pointer; }
+.thread-path-link:hover { text-decoration: none; }
 /* The project path link (F33) is a button. In a conversation the generic button rule gave it a button's box: 34 px tall
    in an 18 px line, 10 px of padding on each side of a path in a sentence, and a smaller font than the code beside it.
-   It is text in the line. */
-.thread-view button.path-link { display: inline; padding: 0; gap: 0; border-radius: 0; font: inherit; vertical-align: baseline; }
+   It is text in the line, with zero outer margin/padding so trailing punctuation hugs it cleanly. */
+.thread-view button.path-link { display: inline; margin: 0; padding: 0; border: 0; gap: 0; min-width: 0; min-height: 0; border-radius: 0; font: inherit; line-height: inherit; vertical-align: baseline; }
 .thread-view button.path-link:hover { background: none; }
 .thread-path-missing { color: var(--tx-muted); font-family: var(--font-mono); }
 .thread-path-looked { color: var(--tx-muted); font-size: var(--fs-xs); }
@@ -135,7 +144,16 @@
 .thread-resume-native { display: flex; flex-direction: column; gap: var(--space-2); }
 .thread-project-change, .thread-worktree-choice { display: flex; flex-direction: column; gap: var(--space-2); }
 .thread-opening-hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.thread-live-activity-stop { flex: none; }
+/* Lane Q: Stop waiting sits at the end of the one waiting line, a quiet ghost action, not a boxed native-looking button. */
+.thread-live-activity-main .thread-live-activity-stop { flex: none; margin-left: auto; height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-2); color: var(--tx-secondary); font-size: var(--fs-xs); }
+.thread-live-activity-main .thread-live-activity-stop:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
+/* OXE-532: a running command's clock in its row, and the stopped turn's way back. */
+.thread-step-elapsed { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.thread-turn-stopped-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-left: var(--space-2); }
+/* OXE-529: a failed action's exit code: quiet, in the action's own row (the row's signal already says it failed); in the
+   diagnostic of Verbose and Summary, a caption under the output with the same space as the output above it. */
+.thread-step-exit { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.thread-tool-diagnostic .thread-step-exit { display: block; margin: 0 0 var(--space-2); }
 .thread-nav-search { padding: 0 var(--space-2) var(--space-2); }
 .thread-message-outgoing { opacity: 0.88; }
 .thread-compaction-divider {
@@ -158,8 +176,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
@@ -168,3 +187,80 @@
   text-align: left;
   cursor: pointer;
 }
+.thread-change-toggle strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-change-toggle .thread-file-stats {
+  margin-left: 0;
+  flex: none;
+  white-space: nowrap;
+}
+.thread-change-chevron {
+  flex: none;
+  color: var(--tx-muted);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+.thread-change-toggle[aria-expanded='true'] .thread-change-chevron {
+  transform: rotate(90deg);
+}
+@container thread-change-summary (max-width: 480px) {
+  .thread-change-summary > header {
+    flex-wrap: wrap;
+    row-gap: var(--space-1-5);
+  }
+  .thread-change-summary > header > .thread-change-toggle {
+    flex: 1 1 100%;
+  }
+  .thread-change-summary > header > .thread-change-actions {
+    margin-left: auto;
+  }
+}
+
+/* Sent image attachment square tiles (56x56) with hover preview and lightbox trigger. */
+.thread-sent-attachments li.thread-sent-attachment-tile {
+  width: 56px;
+  height: 56px;
+  max-width: 56px;
+  padding: 0;
+  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.thread-sent-attachments li.thread-sent-attachment-tile:hover {
+  border-color: var(--bd-strong);
+}
+.thread-sent-attachments li.thread-sent-attachment-tile > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.thread-sent-attachment-btn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.thread-sent-attachment-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.thread-sent-attachment-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thread-query-preview { max-width: 100%; max-height: 18rem; overflow: auto; }
+.thread-query-preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--space-1); }

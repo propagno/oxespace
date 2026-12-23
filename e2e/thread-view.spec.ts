@@ -1,10 +1,11 @@
 import { modeButton } from './helpers/modes'
+import { threadCapabilityManifest } from '../electron/main/services/conversation/thread-capabilities'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { recordThreadVisualAudit } from './helpers/thread-visual-audit'
+import { checkComposerLayout, checkRunningCommand, checkUsageFailureCard, recordThreadVisualAudit } from './helpers/thread-visual-audit'
 import { pressUntilValueChanges } from './helpers/pressUntilValueChanges'
 
 test('Thread UI preserves Code terminals and renders a structured conversation', async () => {
@@ -38,7 +39,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         return screenshot(options)
       }
     }
-    await app.evaluate(({ ipcMain, BrowserWindow }, fixtureRoot) => {
+    await app.evaluate(({ ipcMain, BrowserWindow }, { fixtureRoot, codexCapabilities }) => {
       // A pull request with one failing check, for the CI status bar.
       ipcMain.removeHandler('github:get-pull-request-status')
       ipcMain.handle('github:get-pull-request-status', () => ({
@@ -86,14 +87,15 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         windows: [{ kind: 'session', usedPct: 40, resetsAtMs: Date.now() + 3600000 }, { kind: 'weekly', usedPct: 30, resetsAtMs: Date.now() + 86400000 }], display: { kind: 'weekly', usedPct: 30, resetsAtMs: Date.now() + 86400000 } }))
       ipcMain.removeHandler('copilot:credits')
       ipcMain.handle('copilot:credits', () => ({ installed: false, credits: null, plan: null, error: null }))
-      ipcMain.removeHandler('thread:respond')
-      ipcMain.handle('thread:respond', (_event, _id, requestId, response) => {
+      ipcMain.removeHandler('thread:respond-pending')
+      ipcMain.handle('thread:respond-pending', (_event, { requestId, response }) => {
         ;(globalThis as Record<string, unknown>).lastThreadAnswer = response
         delete snapshot!.pendingRequests
         const request = (snapshot!.events as Array<Record<string, unknown>>).find(event => event.type === 'request' && event.id === requestId)
         if (request) Object.assign(request.request as object, { state: response.decision === 'cancel' ? 'cancelled' : 'resolved', resolution: response.decision === 'decline' ? 'declined' : response.decision === 'cancel' ? 'cancelled-by-user' : 'answered', resolvedAt: Date.now() })
         ;(snapshot!.thread as Record<string, unknown>).status = 'idle'
         changed()
+        return { ok: true }
       })
       const reviewPatch = '--- a/src/App.tsx\n+++ b/src/App.tsx\n@@ -12,5 +12,7 @@\n export function App() {\n-  return <ThreadView />\n+  return <ThreadWorkbench>\n+    <ThreadView />\n+  </ThreadWorkbench>\n }\n'
       ipcMain.handle('thread:artifact', (_event, id, artifactId) => {
@@ -204,6 +206,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
         if (text.trim() === '/permissions') { (snapshot!.events as unknown[]).push({ type: 'cli-command', id: 'native-permissions', command: text.trim() }); changed(); return }
         thread.title = 'Authentication flow'
         if (text === 'Usage failure fixture') {
+          if (thread.provider === 'codex') thread.capabilities = codexCapabilities
           thread.status = 'failed'
           thread.lastTurnStatus = 'failed'
           snapshot!.events = [{ type: 'message', id: 'quota-user', role: 'user', text }, { type: 'completed', status: 'failed', errorCode: 'usage', failure: {
@@ -270,7 +273,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
       ipcMain.handle('thread-cli:stop', () => { (snapshot!.thread as Record<string, unknown>).cliActive = false; changed() })
       ipcMain.handle('thread-cli:link', () => {})
 
-    }, repo)
+    }, { fixtureRoot: repo, codexCapabilities: threadCapabilityManifest('codex') })
     await page.getByTestId('btn-new-workspace').click()
     await page.getByTestId('wizard-dir-input').fill(repo)
     await page.getByTestId('wizard-layout-card-1').click()
@@ -345,8 +348,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(codeFooter.every(b => b.height === codeFooter[0].height && b.height > 0)).toBe(true)
     expect(threadFooter.every(b => b.height === threadFooter[0].height && b.height > 0)).toBe(true)
     expect(threadFooter[0].height).toBeCloseTo(codeFooter[0].height, 0)
-    await expect(page.getByRole('heading', { name: 'Start your first conversation' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'OxeChat projects' })).toBeVisible()
+    await expect(page.getByTestId('new-conversation')).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Chat projects' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Workspaces', exact: true })).toHaveCount(0)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-section"]').getByRole('button', { name: 'Add project' })).toHaveCount(1)
     await expect(page.locator('.thread-navigation [data-ui="sidebar-header"]').getByRole('button', { name: 'New conversation', exact: true })).toHaveCount(1)
@@ -365,27 +368,29 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(projectTree.locator('.thread-project-count')).toHaveCount(0)
     await expect(projectTree.locator('.thread-project-rows .thread-navigation-row')).toHaveCount(1)
     await expect(projectTree.locator('.thread-project-rows .thread-session-title')).toHaveText('New conversation')
-    await expect(projectTree.locator('.thread-project-rows .thread-session-meta')).toContainText('Idle')
-    await expect(projectTree.locator('.thread-session-indicator')).toHaveAttribute('data-status', 'ready')
-    await expect(projectTree.locator('.thread-session-state')).toHaveText('Idle')
+    // OXE-552 (CR-S1): a new, idle conversation is a calm row: one line, no glyph, Idle in its description and tooltip.
+    const newRow = projectTree.locator('.thread-project-rows [data-ui="sidebar-row"]')
+    await expect(newRow).toHaveAttribute('data-variant', 'calm'); await expect(newRow).toHaveAttribute('data-status', 'ready')
+    await expect(newRow).toHaveAccessibleDescription(/Idle/)
+    await expect(projectTree.locator('.thread-session-indicator')).toHaveCount(0)
     await app.evaluate(({BrowserWindow}, url) => BrowserWindow.getAllWindows()[0].webContents.send('mcp-internal:on-web-preview', {
       workspaceId:(globalThis as Record<string, unknown>).e2eWorkspaceId, threadId:'e2e-thread', url, requestedAt:Date.now()
     }), previewUrl)
     await expect(page.locator('.thread-review-panel').getByTestId('browser-preview-native')).toHaveAttribute('data-thread-id','e2e-thread')
     await expect(page.locator('.thread-review-panel').getByTestId('browser-preview-native')).toHaveAttribute('data-workspace-id', await app.evaluate(() => String((globalThis as Record<string, unknown>).e2eWorkspaceId)))
     await page.getByRole('button',{name:'Close workbench panel'}).click()
-    const readyIcon = await projectTree.locator('.thread-session-indicator').evaluate(el => ({ icon: el.querySelector('svg')?.getAttribute('class'), color: getComputedStyle(el).color }))
-    expect(readyIcon.icon).toContain('circle')
-    expect(readyIcon.color).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--intent-info-solid)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
+    const readyIcon = { color: await newRow.locator('small').first().evaluate(el => getComputedStyle(el).color) }
+    expect(readyIcon.color).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--tx-muted)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
     await expect(projectTree.locator('.thread-project-children')).toHaveCSS('border-left-style', 'solid')
     await page.screenshot({ path: 'test-results/thread-project-hierarchy.png' })
     // Color comes from light or dark mode; workspace palettes no longer apply.
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.mode)).toMatch(/^(light|dark)$/)
     await page.getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('menuitem', { name: /^Text size/ }).hover()
     await expect(page.getByRole('menuitem', { name: 'Larger text' })).toBeVisible()
     await page.getByRole('menuitem', { name: 'Larger text' }).click()
     await expect(page.getByRole('menuitem', { name: 'Larger text' })).toBeVisible()
-    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('oxe.thread-appearance') || '{}').state?.fontSize)).toBe(15)
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('oxe.thread-appearance') || '{}').state?.fontSize)).toBe(16)
     await page.evaluate(() => { const raw = JSON.parse(localStorage.getItem('oxe.thread-appearance') || '{}'); if (raw.state) raw.state.fontSize = 14; localStorage.setItem('oxe.thread-appearance', JSON.stringify(raw)) })
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
@@ -451,10 +456,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(message).toBeVisible()
     await modelPicker.getByRole('button', { name: /Native model Native catalog model/ }).click()
     await message.fill('Keep this draft')
-    await page.getByRole('button', { name: /^Model: / }).click()
+    await page.getByRole('button', { name: /^Effort: / }).click()
     await page.getByRole('button', { name: 'High', exact: true }).click()
     await expect(message).toHaveValue('Keep this draft')
-    await page.getByRole('button', { name: /^Model: / }).click()
+    await page.getByRole('button', { name: /^Effort: / }).click()
     await expect(page.getByRole('button', { name: 'High', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
     const threadBounds = await page.locator('.thread-view').boundingBox()
@@ -487,25 +492,11 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.locator('.thread-heading h1')).toHaveText('Authentication flow')
     await expect(page.locator('.thread-navigation-row').filter({ has: page.locator('.thread-session-title', { hasText: 'Authentication flow' }) }).locator('.thread-session-state')).toHaveText('Failed')
-    const failedColor = await page.locator('.thread-session-indicator[data-status="failed"]').first().evaluate(el => getComputedStyle(el).color)
+    const failedColor = await page.locator('.thread-session-indicator[data-status="failed"] [data-ui="status-signal"]').first().evaluate(el => getComputedStyle(el).color)
+    expect(failedColor).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'var(--intent-danger-solid)'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
     expect(failedColor).not.toBe(readyIcon.color)
     await expect(page.locator('.workbench-titlebar')).not.toContainText('Authentication flow')
-    const failureCard = page.locator('.thread-failure-card')
-    await expect(failureCard.getByText('Usage allowance exhausted', { exact: true })).toBeVisible()
-    await failureCard.locator('.thread-failure-technical > summary').click()
-    await expect(failureCard.getByLabel('Technical details', { exact: true })).toContainText('hit the session usage limit')
-    await expect(failureCard.getByText(/^Session · 5 hours · 100% used · Resets in (59m|60m|1h)$/)).toBeVisible()
-    await expect(failureCard.locator('.thread-usage-window time')).toHaveCount(2)
-    await failureCard.getByRole('button', { name: 'Refresh usage', exact: true }).click()
-    await expect(failureCard.getByText(/^Weekly · 72% used · Resets in (23h|24h)$/)).toBeVisible()
-    for (const width of [900, 1280]) {
-      await page.setViewportSize({ width, height: 720 })
-      await expect(failureCard.getByRole('button', { name: 'Refresh usage', exact: true })).toBeVisible()
-      expect(await failureCard.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-      await page.screenshot({ path: `test-results/thread-failure-usage-${width}.png` })
-    }
-    await failureCard.locator(':scope > summary').click()
-    await expect(failureCard).not.toHaveAttribute('open')
+    await checkUsageFailureCard(page)
     await expect(native).toHaveCount(0)
     await page.setViewportSize({ width: 1440, height: 900 })
     await openDraft('Claude', 'Investigate authentication')
@@ -524,13 +515,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await accountsDialog.getByRole('button', { name: 'Close', exact: true }).click()
     await authCard.getByRole('button', { name: 'Try again', exact: true }).click()
     await expect(page.getByText('Verified fixture response', { exact: true })).toBeVisible()
-    await expect(page.locator('.thread-navigation-row').filter({ has: page.locator('.thread-session-title', { hasText: 'Authentication flow' }) }).locator('.thread-session-state')).toHaveText('Finished')
-    const completedIcon = await page.locator('.thread-session-indicator[data-status="completed"]').first().evaluate(el => ({ icon: el.querySelector('svg')?.getAttribute('class'), color: getComputedStyle(el).color }))
-    expect(completedIcon.icon).toContain('lucide-check')
-    // Since OXE-448 a finished conversation uses a minimal 12px check in muted semantic green; the blue dot is one that has not started.
-    expect(completedIcon.color).toBe(await page.evaluate(() => { const el = document.createElement('span'); el.style.color = 'color-mix(in srgb, var(--intent-success-fg) 65%, var(--tx-muted))'; document.body.append(el); const color = getComputedStyle(el).color; el.remove(); return color }))
-    expect(completedIcon.color).not.toBe(readyIcon.color)
-    expect(completedIcon.color).not.toBe(failedColor)
+    // OXE-552 (CR-S1): a finished conversation is calm: no glyph and no line 2, Finished in its description.
+    const finishedRow = page.locator('.thread-navigation-row').filter({ has: page.locator('.thread-session-title', { hasText: 'Authentication flow' }) }).locator('[data-ui="sidebar-row"]')
+    await expect(finishedRow).toHaveAttribute('data-variant', 'calm'); await expect(finishedRow).toHaveAccessibleDescription(/Finished/)
+    await expect(finishedRow.locator('.thread-session-indicator')).toHaveCount(0)
     await expect(page.locator('.thread-activity-single')).toHaveCount(1)
     await expect(page.locator('.thread-turn-timing')).toContainText('1 action')
     await expect(page.getByRole('table')).toHaveCount(1)
@@ -597,7 +585,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     const find = page.getByRole('searchbox', { name: 'Find in conversation' })
     await expect(find).toBeFocused()
     await find.fill('Review message 12')
-    await expect(page.getByRole('search', { name: 'Find in conversation' }).getByRole('status')).toHaveText('1 of 111')
+    await expect(page.getByRole('search', { name: 'Find in conversation' }).getByRole('status')).toHaveText('1 / 111')
     await expect(page.locator('.thread-message-user').filter({ hasText: /^Review message 12$/ })).toBeInViewport()
     await find.press('Enter')
     await expect(page.locator('.thread-message-user').filter({ hasText: /^Review message 120$/ })).toBeInViewport()
@@ -657,33 +645,38 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.getByRole('button', { name: 'Stop turn', exact: true })).toBeVisible()
     const liveActivity = page.locator('.thread-live-activity')
     await expect(liveActivity.getByRole('status')).toHaveText('Analyzing request')
-    await expect(liveActivity).toContainText('Last provider signal')
+    await expect(liveActivity.locator('time')).toHaveAttribute('title', /Last provider signal|No provider signal yet/) // lane Q: the clock's tooltip
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(true))
-    await expect(liveActivity).toContainText('Running command')
-    await expect(liveActivity.locator('time')).toContainText('Turn ·')
-    expect(await liveActivity.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    await checkRunningCommand(liveActivity)
     await app.evaluate(() => (globalThis as unknown as Record<string, (enabled: boolean) => void>).longThreadCommandFixture(false))
     const runningDot = page.locator('.thread-session-indicator[data-status="running"]').first()
     await expect(runningDot).toBeVisible()
-    const runningColors = await runningDot.evaluate(el => ({ label: getComputedStyle(el).color, dot: getComputedStyle(el, '::before').backgroundColor, green: (() => { const token = document.createElement('span'); token.style.color = 'var(--intent-success-solid)'; document.body.append(token); const color = getComputedStyle(token).color; token.remove(); return color })() }))
-    expect(runningColors.label).toBe(runningColors.green)
-    expect(runningColors.dot).toBe(runningColors.green)
+    const activeRow = page.locator('[data-thread-row]').filter({ has: page.locator('.thread-session-indicator[data-status="running"]') }).first()
+    await activeRow.hover()
+    await expect(runningDot).toBeVisible()
+    await activeRow.locator('button').first().focus()
+    await page.mouse.move(0, 0)
+    await expect(activeRow.locator(':focus')).toHaveCount(1)
+    await expect(runningDot).toBeVisible()
+    const runningSignal = runningDot.locator('[data-ui="status-signal"]')
+    await expect(runningSignal).toHaveAttribute('data-state', 'working')
+    const runningColors = await runningSignal.evaluate(el => ({ dot: getComputedStyle(el).color, accent: (() => { const token = document.createElement('span'); token.style.color = 'var(--accent)'; document.body.append(token); const color = getComputedStyle(token).color; token.remove(); return color })() }))
+    expect(runningColors.dot).toBe(runningColors.accent)
     expect(runningColors.dot).not.toBe(readyIcon.color)
-    const runningActions = await page.evaluate(() => {
-      const footer = document.querySelector('.thread-composer > footer')!.getBoundingClientRect()
+    const runningStop = await page.evaluate(() => {
+      const shell = document.querySelector('.thread-composer-shell')!.getBoundingClientRect()
       const stop = document.querySelector('.thread-stop')!.getBoundingClientRect()
-      const send = document.querySelector('.thread-send')!.getBoundingClientRect()
-      return { gap: send.left - stop.right, rightInset: footer.right - send.right, stopWidth: stop.width, sendWidth: send.width }
+      return { rightInset: shell.right - stop.right, stopWidth: stop.width, hasSend: Boolean(document.querySelector('.thread-send')) }
     })
-    expect(runningActions.gap).toBeGreaterThanOrEqual(0)
-    expect(runningActions.gap).toBeLessThanOrEqual(12)
-    expect(runningActions.rightInset).toBeLessThanOrEqual(12)
-    // T57: Stop is a labelled pill, wider than the round Send, and its word is on screen.
-    expect(runningActions.stopWidth).toBeGreaterThan(28)
-    await expect(page.locator('.thread-stop')).toContainText('Stop')
-    expect(runningActions.sendWidth).toBe(28)
+    expect(runningStop.rightInset).toBeGreaterThanOrEqual(0)
+    expect(runningStop.rightInset).toBeLessThanOrEqual(16)
+    expect(runningStop.stopWidth).toBe(28)
+    expect(runningStop.hasSend).toBe(false)
+    await expect(page.locator('.thread-stop')).toHaveAttribute('aria-label', 'Stop turn')
     await expectReadingAnchor()
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Unsent draft')
+    const runningSend = await page.evaluate(() => { const stop = document.querySelector('.thread-stop')!.getBoundingClientRect(); const send = document.querySelector('.thread-send')!.getBoundingClientRect(); return { sendWidth: send.width, leftOfStop: send.right <= stop.left } })
+    expect(runningSend).toEqual({ sendWidth: 28, leftOfStop: true })
     await modeButton(page, 'code').click()
     await expect(grid).toBeVisible()
     expect(await page.locator('.xterm').count()).toBe(terminalCount)
@@ -703,15 +696,15 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.getByRole('button', { name: /Latest messages/ }).click()
     await expect.poll(() => timeline.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(64)
     await page.screenshot({ path: 'test-results/thread-long-900.png' })
-    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+    await page.locator('.thread-navigation').getByRole('button', { name: /^Collapse (the )?sidebar/ }).click()
     await expect(page.getByRole('button', { name: /^Expand (the )?sidebar/ }).first()).toBeVisible()
     await page.getByRole('button', { name: /^Expand (the )?sidebar/ }).filter({ visible: true }).first().click()
-    await expect(page.getByRole('navigation', { name: 'OxeChat projects' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Chat projects' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Unsent draft')
     await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Sidebar history fixture'))
     await page.getByRole('button', { name: /^Show \d+ more$/ }).click()
     await expect(page.getByRole('button', { name: /^History conversation 69/ })).toBeAttached()
-    const projects = page.getByRole('navigation', { name: 'OxeChat projects' }); const compactList = page.getByRole('button', { name: 'Compact conversation list', exact: true })
+    const projects = page.getByRole('navigation', { name: 'Chat projects' }); const compactList = page.getByRole('button', { name: 'Compact conversation list', exact: true })
     await expect(projects.locator('.thread-project-rows .thread-navigation-row')).toHaveCount(71)
     await page.screenshot({ path: 'test-results/thread-project-history.png' })
     await compactList.click(); await expect(compactList).toHaveAttribute('aria-pressed', 'true')
@@ -759,7 +752,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.screenshot({ path: 'test-results/thread-session-menu.png' })
     await sessionMenu.getByRole('menuitem', { name: 'Mark as unread' }).click()
     await expect(page.getByRole('button', { name: /^Unread conversation History conversation 69/ })).toBeVisible()
-    await page.getByRole('button', { name: 'Open History conversation 69 side by side' }).click()
+    await sessionActions.click()
+    await sessionMenu.getByRole('menuitem', { name: 'Open to the side' }).click()
     await expect(page.getByRole('group', { name: 'Side-by-side conversations' })).toBeVisible()
     await expect(page.getByRole('button', { name: /^Unread conversation History conversation 69/ })).toHaveCount(0)
     const cells = page.locator('.thread-cell')
@@ -772,34 +766,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await app.evaluate(() => ((globalThis as Record<string, unknown>).finishThreadFixture as () => void)())
     await expect(page.getByRole('button', { name: 'Stop turn' })).toHaveCount(0)
     await page.setViewportSize({ width: 1640, height: 900 })
-    const wideGeometry = await page.evaluate(() => {
-      const view = document.querySelector('.thread-view')!.getBoundingClientRect()
-      const column = document.querySelector('.thread-reading-column')!
-      const reading = column.getBoundingClientRect()
-      const padding = getComputedStyle(column)
-      const composer = document.querySelector('.thread-composer-column')!.getBoundingClientRect()
-      return {
-        // The column's content box: what messages, cards and code are laid out in.
-        readingWidth: reading.width - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight),
-        composerWidth: composer.width,
-        viewWidth: view.width,
-        readingCenterDelta: Math.abs((reading.left + reading.width / 2) - (view.left + view.width / 2)),
-        composerCenterDelta: Math.abs((composer.left + composer.width / 2) - (view.left + view.width / 2))
-      }
-    })
-    // OXE-401: --measure-chat widened from 800px to 1080px
-    expect(Math.abs(wideGeometry.readingWidth - 1080)).toBeLessThanOrEqual(1)
-    // One width for the conversation and the message box (VIS-10): they were 694 and 779 px.
-    expect(Math.abs(wideGeometry.composerWidth - wideGeometry.readingWidth)).toBeLessThanOrEqual(1)
-    expect(wideGeometry.viewWidth).toBeGreaterThan(wideGeometry.readingWidth)
-    // The timeline reserves an 8px scrollbar gutter, so its visual center may
-    // differ by half that gutter while remaining aligned with the composer.
-    expect(wideGeometry.readingCenterDelta).toBeLessThanOrEqual(5)
-    expect(wideGeometry.composerCenterDelta).toBeLessThanOrEqual(5)
-    await page.screenshot({ path: 'test-results/thread-wide-layout-1440.png' })
+    await checkComposerLayout(page, message)
     await message.fill('Workbench fixture'); await message.press('Enter')
     await expect(page.locator('.thread-file-activity')).toHaveCount(3)
-    await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Expand file diff src/App.tsx' }).click()
     await expect(page.locator('.thread-inline-evidence')).toContainText('ThreadWorkbench')
     const inlineDiff = page.locator('.thread-inline-evidence')
@@ -809,9 +779,9 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     })).toBe(true)
     expect(await inlineDiff.locator('.thread-review-diff').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
     await page.getByRole('button', { name: 'Expand file diff src/App.tsx' }).click()
-    await page.locator('[data-ui="chat-header"]').getByRole('button', { name: 'More panels' }).click()
-    await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click()
-    await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toBeVisible()
+    await page.locator('[data-ui="chat-header"]').getByRole('button', { name: 'More tools' }).click()
+    await page.getByRole('menu', { name: /Panels|More tools/ }).getByRole('menuitemcheckbox', { name: 'Editor', exact: true }).click()
+    await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toBeVisible()
     await expect(page.locator('.thread-workbench')).not.toHaveClass(/is-drawer/)
     // The side panel is as wide as it is dragged, but the conversation keeps 360 px; it can take the whole workbench.
     const reviewHost = page.locator('.thread-review-host'), conversation = page.locator('.thread-workbench > .thread-view')
@@ -845,8 +815,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(page.locator('.thread-turn-review-diff')).toContainText('return <ThreadWorkbench>')
     await expect(page.getByText('src/ExistingWork.ts')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/thread-turn-changes.png' })
-    await page.getByRole('button', { name: 'All changes' }).click()
+    await page.getByRole('button', { name: 'Compare branches' }).click()
     await expect(turnFiles).toHaveCount(0)
+    await expect(page.getByTestId('changes-panel')).toBeVisible()
+    await page.screenshot({ path: 'test-results/thread-branch-comparison.png' })
     await page.getByRole('button', { name: /^Select workbench panel: / }).click()
     await page.getByRole('menuitemradio', { name: 'Files', exact: true }).click()
     // CI status bar for the branch's pull request: summary, checks list and a ready-made fix prompt.
@@ -940,7 +912,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: 'test-results/thread-workbench-900.png' })
     await page.getByRole('button', { name: 'Close workbench panel' }).click()
-    await expect(page.getByRole('complementary', { name: 'OxeChat workbench' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Chat workbench' })).toHaveCount(0)
     await expect(message).toBeFocused()
     await expect(page.locator('.xterm')).toHaveCount(terminalCount)
     const actions = page.getByRole('button', { name: 'More actions' })
@@ -979,7 +951,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(latestResponse.getByRole('button', { name: 'Copy final response' })).toBeVisible()
     await expect(page.locator('.thread-virtual-turn.is-turn-end').last().locator('.thread-turn-timing')).toContainText('Finished')
     await page.screenshot({ path: 'test-results/thread-message-actions.png' })
-    await latestResponse.getByRole('button', { name: 'Copy final response' }).click()
+    await latestResponse.hover(); await latestResponse.getByRole('button', { name: 'Copy final response' }).click()
     await expect.poll(() => page.evaluate(() => window.oxe.clipboard.readText())).toContain('A detailed response to verify the conversation history.')
     await page.setViewportSize({ width: 900, height: 600 })
     await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Long command fixture'))
@@ -1049,6 +1021,10 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await app.evaluate(() => (globalThis as unknown as Record<string, (missing: boolean) => void>).missingInputFixture(false))
     const requestDock = page.getByRole('region', { name: 'Pending agent requests' })
     await expect(requestDock.getByText('Allow this memory update?')).toBeVisible()
+    await page.locator('button[aria-controls="thread-pending-requests-e2e-thread"][aria-expanded="true"]').click()
+    await expect(requestDock).toHaveCount(0)
+    await page.keyboard.press('Alt+Shift+j')
+    await expect(requestDock.locator('section[tabindex="-1"]').first()).toBeFocused()
     await timeline.evaluate(element => { element.scrollTop = 0 })
     // An MCP request with nothing to fill in is a yes or no, with the words of an approval.
     await expect(requestDock.getByRole('button', { name: 'Approve', exact: true })).toBeInViewport()
@@ -1069,15 +1045,13 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(suggestions.getByRole('button', { name: 'A (Recomendado)' })).toBeVisible()
     await suggestions.getByRole('button', { name: 'A (Recomendado)' }).click()
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('A')
-    const archived = page.getByRole('region', { name: 'Archived conversations' })
-    await expect(archived.getByRole('button', { name: 'Archived 1' })).toHaveAttribute('aria-expanded', 'false')
-    await archived.getByRole('button', { name: 'Archived 1' }).click()
-    await expect(archived.getByRole('button', { name: 'Restore Archived agent work' })).toBeVisible()
-    await archived.scrollIntoViewIfNeeded()
+    await page.getByTestId('open-archived-dialog-btn').click()
+    const archivedDialog = page.getByRole('dialog', { name: /Archived|Arquivadas/i })
+    await expect(archivedDialog.getByRole('button', { name: 'Restore Archived agent work' })).toBeVisible()
     await page.screenshot({ path: 'test-results/thread-archived-sessions.png' })
-    await archived.getByRole('button', { name: 'Restore Archived agent work' }).click()
+    await archivedDialog.getByRole('button', { name: 'Restore Archived agent work' }).click()
     await expect(page.locator('.thread-heading h1')).toHaveText('Archived agent work')
-    await expect(page.getByRole('region', { name: 'Archived conversations' })).toHaveCount(0)
+    await expect(page.getByTestId('open-archived-dialog-btn')).toHaveCount(0)
     if (process.env.OXESPACE_VISUAL_AUDIT_OUTPUT) {
       await page.setViewportSize({ width: 900, height: 600 })
       await page.getByRole('button', { name: 'Actions for repo', exact: true }).click()

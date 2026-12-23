@@ -39,10 +39,14 @@
   background: var(--surface-overlay);
   border: 1px solid var(--bd-subtle);
   box-shadow: var(--elevation-2);
+  max-width: calc(100% - var(--space-4));
+  box-sizing: border-box;
 }
 
 .terminal-search-input {
-  width: 160px;
+  flex: 1 1 160px;
+  min-width: 60px;
+  width: auto;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--surface-base);
@@ -90,10 +94,10 @@
 .terminal-statusbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 27px;
+  gap: var(--space-1-5);
+  height: var(--bar-sm);
   margin: 0;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   background: var(--term-bg, var(--surface-raised));
   color: color-mix(in srgb, var(--term-fg, var(--tx-muted)) 72%, transparent);
   border: 0;
@@ -107,6 +111,34 @@
   container-name: statusbar;
   position: relative;
   z-index: var(--layer-sticky);
+}
+
+.terminal-statusbar[data-compact='true'] {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--bar-sm);
+  background: transparent;
+  border-top-color: transparent;
+  pointer-events: none;
+}
+
+.terminal-statusbar[data-compact='true'] .statusbar-dot {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.terminal-statusbar[data-compact='true'] .statusbar-more {
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.terminal-pane:hover .terminal-statusbar[data-compact='true'] .statusbar-more,
+.terminal-statusbar[data-compact='true']:focus-within .statusbar-more,
+.terminal-statusbar[data-compact='true'][data-open='true'] .statusbar-more {
+  opacity: 1;
 }
 
 .statusbar-text {

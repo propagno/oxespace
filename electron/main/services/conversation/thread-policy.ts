@@ -1,6 +1,8 @@
+import { evidenceText } from './thread-evidence'
+import { createHash } from 'node:crypto'
 import type { AgentHostDecision } from '../../../../shared/types/agent-permissions'
 import type { ThreadAuditEntry, ThreadConfiguration, ThreadPermissionRule, ThreadRequest, ThreadRequestPolicy, ThreadRequestResponse } from '../../../../shared/types/thread'
-import { fullAccessPolicy } from './kernel/permission-policy'
+import { fullAccessPolicy, mcpToolName } from './kernel/permission-policy'
 import type { ThreadPermissionStore } from './thread-permissions'
 import { policyBlockedMessage } from '../../../../shared/policy'
 import { policyStore } from '../policy'
@@ -9,8 +11,38 @@ import { activeHostDecision } from '../approvals/agent-permissions'
 import { requestImpact } from '../approvals/request-impact'
 import { alwaysAllowOffer } from '../approvals/always-allow'
 import { parseHttpCalls } from '../http-audit/parse'
+import { ThreadSessionGrants } from './thread-session-grants'
 
 const BRIDGE_PREFIX = `mcp__${OXESPACE_BRIDGE_KEY}__`
+
+/**
+ * Delegated worker coordination tools auto-approved ONLY when the thread itself is a delegated worker
+ * (`delegations.destinationThreadId = threadId`), avoiding a step-0 approval deadlock without loosening generic threads.
+ */
+const DELEGATED_WORKER_COORDINATION_TOOLS = new Set([
+  'oxespace_delegation_context',
+  'oxespace_delegation_update',
+  'oxespace_delegation_checkpoint',
+  'oxespace_delegation_inbox',
+  'oxespace_delegation_acknowledge',
+  'oxespace_delegation_message'
+])
+
+interface DelegationLookupDb {
+  prepare(sql: string): { get(...params: unknown[]): unknown }
+}
+
+function defaultIsDelegatedWorker(permissions: ThreadPermissionStore): (threadId: string) => boolean {
+  return (threadId: string): boolean => {
+    try {
+      const db = (permissions as unknown as { db?: DelegationLookupDb }).db
+      if (!db || typeof db.prepare !== 'function') return false
+      return Boolean(db.prepare("SELECT 1 FROM delegations WHERE json_extract(payload, '$.destinationThreadId') = ? LIMIT 1").get(threadId))
+    } catch {
+      return false
+    }
+  }
+}
 
 type AuditInput = Omit<ThreadAuditEntry, 'id' | 'at' | 'threadId' | 'projectRoot'>
 
@@ -26,16 +58,19 @@ export function requestSubject(request: ThreadRequest): string {
  * one conversation: rules and records are scoped by the project the conversation works in.
  */
 export class ThreadPolicy {
+  /** OXE-531: what each conversation allowed for its session, in memory only (thread-session-grants.ts). */
+  private readonly sessionGrants = new ThreadSessionGrants()
   constructor(
     private readonly permissions: ThreadPermissionStore,
     /** The project root of a conversation; throws for one that does not exist. */
     private readonly rootOf: (id: string) => string,
-    private readonly resolve: (id: string, requestId: string, generation: number, response: ThreadRequestResponse) => Promise<unknown>,
-    private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision
+    private readonly resolve: (id: string, requestId: string, generation: number, response: ThreadRequestResponse, beforeSend?: () => void) => Promise<unknown>,
+    private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision,
+    private readonly isDelegatedWorker: (threadId: string) => boolean = defaultIsDelegatedWorker(permissions)
   ) {}
 
-  /** The rules' answer to a request, combined with the conversation's access level. */
-  evaluate(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access']) {
+  /** The rules' answer to a request, combined with the conversation's access level and what `threadId` allowed for its session. */
+  evaluate(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access'], threadId?: string) {
     if (request.kind === 'approval' && !request.impact) {
       request.impact = requestImpact(request, { root: rootPath })
     }
@@ -68,6 +103,13 @@ export class ThreadPolicy {
     try { policy = this.permissions.evaluate(rootPath, request) } catch { policy = undefined }
     const combined = fullAccessPolicy(request, policy, access)
     if (combined?.decision === 'deny') return combined
+    if (request.artifactReview) return { ...combined, decision: 'ask' as const, reasons: combined?.reasons ?? [] }
+    if (threadId && request.kind === 'approval' && combined?.decision !== 'allow' && !combined?.guarded) {
+      const mcp = mcpToolName(request.toolName)
+      if (mcp && mcp.server === OXESPACE_BRIDGE_KEY && DELEGATED_WORKER_COORDINATION_TOOLS.has(mcp.tool) && this.isDelegatedWorker(threadId)) {
+        return { decision: 'allow' as const, reasons: ['Delegated worker coordination tool on its assigned task.'] }
+      }
+    }
     if (hostMustAsk) {
       return {
         ...(combined ?? { reasons: [] }),
@@ -76,22 +118,61 @@ export class ThreadPolicy {
         reasons: [`HTTP host ${hostMustAsk} requires approval first.`, ...(combined?.reasons ?? [])]
       }
     }
+    // OXE-531: a command this conversation allowed for its session is answered again, unless a rule, the organization or
+    // the agent-steering guard says otherwise; the grant itself refuses what "Always allow" refuses.
+    if (combined?.decision !== 'allow' && !combined?.guarded && combined?.level !== 'red' && !combined?.risk && this.sessionGrants.allows(threadId, request)) {
+      return { decision: 'allow' as const, reasons: ['Allowed for the session of this conversation in OXESpace.'] }
+    }
     return combined
   }
+
+  /**
+   * OXE-531: checks that `request` may be allowed for this conversation's session and returns the function that records
+   * it, to run once the agent has the answer; throws, recording nothing, when it may not.
+   */
+  sessionGrant(id: string, request: ThreadRequest, response: ThreadRequestResponse): () => void {
+    if (response.decision !== undefined && response.decision !== 'accept') throw Error('Only an approval is given for the session')
+    new ThreadSessionGrants().grant(id, request, Boolean(response.updatedInput))
+    return () => { this.sessionGrants.grant(id, request) }
+  }
+
+  /** The session ends (archive, delete, quit): what it allowed is forgotten. */
+  endSession(id: string): void { this.sessionGrants.end(id) }
+
+  /** The rules this conversation allowed for its session. */
+  sessionRules(id: string): string[] { return this.sessionGrants.list(id) }
 
   /** Answers a request the permission rules decided; on any failure the person still sees the prompt. */
   async apply(id: string, request: ThreadRequest): Promise<void> {
     const policy = request.policy!, allow = policy.decision === 'allow', decision = allow ? 'accept' as const : 'decline' as const
     if (request.availableDecisions && !request.availableDecisions.includes(decision)) return
     try {
-      await this.resolve(id, request.id, request.generation, allow ? { decision } : { decision, reason: `Blocked by an OXESpace permission rule. ${policy.reasons.join(' ')}`.trim() })
-      this.audit(id, { action: 'policy', actor: 'policy', summary: `${allow ? 'Allowed' : 'Declined'} ${requestSubject(request)}`, detail: policy.reasons.join('\n') })
+      const entry = { action: 'policy', actor: 'policy', summary: (allow ? 'Allowed ' : 'Declined ') + requestSubject(request), detail: policy.reasons.join('\n') } as const
+      let confirm: (() => void) | undefined
+      const response = allow ? { decision } : { decision, reason: ('Blocked by an OXESpace permission rule. ' + policy.reasons.join(' ')).trim() }
+      await this.resolve(id, request.id, request.generation, response,
+        allow ? () => { confirm = this.reserveGrant(id, request, response, entry) } : undefined)
+      if (allow) confirm?.()
+      else this.audit(id, entry)
     } catch { /* Still pending: the person answers it. */ }
   }
 
-  /** Records a decision; auditing never interrupts the action it describes. */
+  /** Run after the registry acquires the request but before any provider or session side effect. */
+  reserveGrant(id: string, request: Pick<ThreadRequest, 'id' | 'generation' | 'command' | 'paths' | 'requestedPermissions' | 'preview' | 'artifactReview'>, response: ThreadRequestResponse, entry: AuditInput): () => void {
+    const digest = createHash('sha256').update(JSON.stringify([request.id, request.generation,
+      request.command, request.paths, request.requestedPermissions, request.preview, request.artifactReview?.version, response])).digest('hex')
+    const summary = evidenceText(entry.summary)
+    const detail = evidenceText('generation=' + request.generation + ' request=' + request.id.slice(0, 200) + ' digest=' + digest + '\n' + (entry.detail ?? ''))
+    const receipt = this.permissions.audit({ ...entry, threadId: id, projectRoot: this.rootOf(id), summary: 'Grant requested, delivery unconfirmed', detail })
+    return () => {
+      try { this.permissions.confirmGrant(receipt, id, summary) }
+      catch { /* The durable intent remains unconfirmed. Never resend a delivered grant. */ }
+    }
+  }
+
+  /** Denials and informational records remain possible if storage is offline. */
   audit(id: string, entry: AuditInput): void {
-    try { this.permissions.audit({ ...entry, threadId: id, projectRoot: this.rootOf(id) }) } catch { /* best effort */ }
+    try { this.permissions.audit({ ...entry, summary: evidenceText(entry.summary), detail: entry.detail && evidenceText(entry.detail), threadId: id, projectRoot: this.rootOf(id) }) } catch { /* best effort */ }
   }
 
   /** Rules that answer this conversation's approvals: its project's and the global ones. */

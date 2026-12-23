@@ -10,6 +10,7 @@ import { ShortcutGuideHost } from './components/Keyboard/ShortcutGuideHost'
 import { TerminalFocusHost } from './components/Keyboard/TerminalFocusHost'
 import { ReportProblemHost } from './components/Diagnostics/ReportProblemHost'
 import { AboutHost } from './components/About/AboutHost'
+import { ChannelsHost } from './components/Channels/ChannelsHost'
 import { WhatsNewHost } from './components/Updates/whatsNew'
 import { ApprovalsHost } from './components/Approvals/ApprovalsHost'
 import { StartupInteractiveMark } from './lib/startupTiming'
@@ -19,13 +20,13 @@ import { installRendererErrorReporting } from './lib/rendererErrorsBoot'
 import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode, savedAppearance, savedColorScheme, savedSurfaceStyle } from './design/mode'
 import { initI18n } from './i18n'
 import { installCloseGuard } from './lib/closeGuard'
+import { startChunks } from './app/codeSidebar'
 import { applyMotion, resolveMotion, savedMotion } from './design/motion'
 // Layer order and the base reset load before every other stylesheet.
 import './styles/reset.css'
 import './styles.css'
 // Workspace color (A8): [data-ws] maps to the --ws tokens.
 import './design/workspace-color.css'
-import '@xyflow/react/dist/style.css'
 
 // Crashes nothing caught reach the incident journal, as names and a stack hash only.
 installRendererErrorReporting()
@@ -60,8 +61,9 @@ function plainFailure(failure: import('../shared/types/app').StartupFailure): vo
   root.replaceChildren(box)
 }
 
-// The interface language loads before the first render, so no text flashes in the other language.
-void Promise.all([initI18n().catch(error => console.error('[i18n] could not start the translator', error)), startupFailure()]).then(async ([, failure]) => {
+// The interface language loads before the first render, so no text flashes in the other language; with it, the start view's
+// own chunks (OxeCode's sidebar, OXE-546), so the first frame never waits on them.
+void Promise.all([initI18n().catch(error => console.error('[i18n] could not start the translator', error)), startupFailure(), startChunks()]).then(async ([, failure]) => {
   if (failure) {
     try {
       const { StartupFailureScreen } = await import('./components/Startup/StartupFailureScreen')
@@ -80,6 +82,7 @@ void Promise.all([initI18n().catch(error => console.error('[i18n] could not star
         <ErrorBoundary id="host" component="TerminalFocusHost" fallback={null}><TerminalFocusHost /></ErrorBoundary>
         <ErrorBoundary id="host" component="ReportProblemHost" fallback={null}><ReportProblemHost /></ErrorBoundary>
         <ErrorBoundary id="host" component="AboutHost" fallback={null}><AboutHost /></ErrorBoundary>
+        <ErrorBoundary id="host" component="ChannelsHost" fallback={null}><ChannelsHost /></ErrorBoundary>
         <ErrorBoundary id="host" component="WhatsNewHost" fallback={null}><WhatsNewHost /></ErrorBoundary>
         {/* Approval requests from main, in the window instead of a native dialog (F18). Its window loads at idle. */}
         <ErrorBoundary id="approvals" component="ApprovalsHost" fallback={null}><ApprovalsHost /></ErrorBoundary>

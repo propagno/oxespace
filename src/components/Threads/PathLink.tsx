@@ -1,11 +1,15 @@
-import { useRef, useState, type ReactElement } from 'react'
+import { lazy, Suspense, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AnchoredMenu, Button, type MenuEntry } from '../../ui'
 import type { ThreadPathResolution, ThreadPathStep, ThreadPlace } from '../../../shared/types/thread-places'
 import { useThreadStore } from '../../store/thread.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
+import { withPathBreaks } from '../PathMenu/pathBreaks'
+import { detectMediaKind, fileBasename, getMediaBridge, type MediaKind } from '../Media/mediaTypes'
 import { openPlaceFile } from './openPlaceFile'
 import { placeApi, relativeToPlace } from './OutsideFileTab'
+
+const MediaLightbox = lazy(() => import('../Media/MediaLightbox').then(m => ({ default: m.MediaLightbox })))
 
 /** Where a missing path was looked for: the first three steps show, the rest fold into "and N more". */
 const FOLD = 3
@@ -31,13 +35,14 @@ const withoutLine = (raw: string): string => raw.replace(/:\d+(?::\d+)?$/, '')
  * its checkout, the task worktree, the project root, the task's places, sibling worktrees). Found opens it at its
  * line; ambiguous asks which one, each candidate named by its place; missing says where it looked.
  */
-export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: string; turnId?: string }): ReactElement {
+export function PathLink({ threadId, raw, turnId, label }: { threadId: string; raw: string; turnId?: string; label?: string }): ReactElement {
   const { t } = useTranslation('thread')
   const link = useRef<HTMLAnchorElement>(null)
   const busy = useRef(false)
   const [choices, setChoices] = useState<{ label: string; candidate: Candidate }[] | null>(null)
   const [missing, setMissing] = useState<Looked | null>(null)
   const [failed, setFailed] = useState(false)
+  const [lightbox, setLightbox] = useState<{ kind: MediaKind; mediaUrl: string; name: string; fullPath: string; sizeBytes?: number } | null>(null)
 
   const kindLabel = (place: ThreadPlace | undefined, placeId: string | null): string => {
     if (placeId === null) return t('pathLink.kind.sibling')
@@ -72,6 +77,22 @@ export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: str
     busy.current = true
     setChoices(null); setMissing(null); setFailed(false)
     try {
+      const target = withoutLine(raw.trim())
+      const mediaKind = detectMediaKind(target)
+      const mediaBridge = mediaKind ? getMediaBridge() : undefined
+      if (mediaKind && mediaBridge?.resolve) {
+        const resolved = await mediaBridge.resolve({ target, threadId }).catch(() => null)
+        if (resolved?.ok && resolved.mediaUrl && resolved.fullPath) {
+          setLightbox({
+            kind: mediaKind,
+            mediaUrl: resolved.mediaUrl,
+            name: resolved.name || fileBasename(resolved.fullPath),
+            fullPath: resolved.fullPath,
+            sizeBytes: resolved.sizeBytes
+          })
+          return
+        }
+      }
       const api = placeApi()
       if (!api?.resolvePath) throw new Error('thread.place.unavailable')
       const result = await api.resolvePath(threadId, raw, turnId ? { turnId } : {})
@@ -100,11 +121,12 @@ export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: str
     onSelect: () => { setChoices(null); void openPlaceFile({ threadId, path: candidate.path, placeId: candidate.placeId }) }
   }))
 
+  const display = raw.trim()
   return <span className="thread-path-link">
-    <a ref={link} href="#" className="path-link"
+    <a ref={link} href="#" className="path-link" title={label ? display : undefined} data-file-label={label ? true : undefined}
       onClick={event => { event.preventDefault(); void activate() }}
       onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void activate() } }}>
-      <code>{raw}</code>
+      {label || <code>{withPathBreaks(display)}</code>}
     </a>
     {choices && <AnchoredMenu open onOpenChange={open => { if (!open) setChoices(null) }} label={t('pathLink.which')} items={items} returnFocus={() => link.current} />}
     {missing && <span className="thread-path-missing" role="status">
@@ -115,5 +137,17 @@ export function PathLink({ threadId, raw, turnId }: { threadId: string; raw: str
       <Button size="sm" variant="ghost" onClick={askAgent}>{t('pathLink.askAgent')}</Button>
     </span>}
     {failed && <span className="thread-path-missing" role="status">{t('pathLink.failed', { path: raw })}</span>}
+    {lightbox && (
+      <Suspense fallback={null}>
+        <MediaLightbox
+          kind={lightbox.kind}
+          mediaUrl={lightbox.mediaUrl}
+          name={lightbox.name}
+          fullPath={lightbox.fullPath}
+          sizeBytes={lightbox.sizeBytes}
+          onClose={() => setLightbox(null)}
+        />
+      </Suspense>
+    )}
   </span>
 }

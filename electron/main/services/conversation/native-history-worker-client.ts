@@ -2,7 +2,16 @@ import { Worker } from 'node:worker_threads'
 import type { ConversationThread } from '../../../../shared/types/thread'
 import type { NativeSessionHistory } from './native-session-history'
 
-/** One lazy worker per Thread runtime; never executes parsing on Electron's UI thread. */
+/**
+ * One lazy worker per Thread runtime; never executes parsing on Electron's UI thread.
+ *
+ * Retirement Phase R2-B note: `read()` remains on the Node worker thread because its contract requires
+ * reverse byte-offset pagination (`NativeHistoryCursor` with `dev:ino:birthtimeMs` identity & SHA-256 fingerprint),
+ * Claude `parentUuid` lineage chain reconstruction, strict project `cwd` verification, Antigravity `brain/` reading,
+ * and Codex `app-server` stdio JSON-RPC fallback — none of which `oxed`'s `discoverNativeSessions` / `searchTranscripts`
+ * RPCs provide. Transcript discovery/search already use those Rust daemon RPCs in `session-search/index.ts` and
+ * `session-discovery-client.ts`.
+ */
 export class NativeHistoryWorkerClient {
   private worker?: Worker
   private sequence = 0

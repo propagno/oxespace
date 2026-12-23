@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { Tooltip } from './Overlay'
+import { Tooltip } from './Tooltip'
 import { cx } from './cx'
 import styles from './Button.module.css'
 
@@ -7,6 +7,8 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Standalone text actions use secondary (default) so they read as buttons before hover.
+   * Reserve ghost for controls whose surroundings already signal interaction, such as toolbar icons. */
   variant?: ButtonVariant
   /** md, the default, is `.button` itself and emits no data-size; sm and lg are styled by data-size. */
   size?: ButtonSize
@@ -22,8 +24,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   // While loading the button keeps its focus (a disabled one would drop it mid-action): it says it is busy and
   // unavailable, and ignores clicks, a form submit included.
   return <button ref={ref} type={type} data-ui={square ? "icon-button" : "button"} data-size={size} data-variant={variant} className={cx(styles.button, className)}
-    disabled={disabled} aria-disabled={loading || undefined} aria-busy={loading || undefined}
-    onClick={loading ? event => event.preventDefault() : onClick} {...rest}>
+    {...rest} disabled={disabled} aria-disabled={loading || rest['aria-disabled']} aria-busy={loading || rest['aria-busy']}
+    onClick={loading ? event => { event.preventDefault(); event.stopPropagation() } : onClick}>
     {loading ? <span className={styles.spinner} aria-hidden="true" /> : icon}
     {children}
   </button>

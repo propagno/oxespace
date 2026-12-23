@@ -30,7 +30,7 @@ describe('MCP normal Thread handoff', () => {
         },
         send: vi.fn(async () => undefined)
       }
-      const executions = new ExecutionRegistry()
+      const executions = new ExecutionRegistry({ db })
       const env = executions.register({ owner: { kind: 'thread', id: source.id }, workspaceId: source.workspaceId, cwd: root })
       const ctx = { db, threads: Promise.resolve(manager), executions, workspaceId: source.workspaceId,
         executionId: env.OXESPACE_EXECUTION_ID, executionToken: env.OXESPACE_EXECUTION_TOKEN } as unknown as ToolContext
@@ -40,8 +40,13 @@ describe('MCP normal Thread handoff', () => {
       const repeated = JSON.parse((await create.handler({ key: 'create-123' }, ctx)).content[0].text!) as { threadId: string; created: boolean }
       expect(first.created).toBe(true)
       expect(repeated).toMatchObject({ threadId: first.threadId, created: false })
+      await expect(create.handler({ key: 'create-123', provider: 'claude' }, ctx)).rejects.toThrow('different Thread creation')
+      await expect(create.handler({ key: 'create-123', gitRef: 'different' }, ctx)).rejects.toThrow('different Thread creation')
+      executions.register({ owner: { kind: 'thread', id: first.threadId }, workspaceId: source.workspaceId, cwd: root })
+      expect(executions.forOwner({ kind: 'thread', id: first.threadId })).toMatchObject({ rootExecutionId: ctx.executionId, depth: 1 })
       expect(db.prepare('SELECT COUNT(*) AS n FROM mcp_thread_handoffs').get()).toEqual({ n: 1 })
       const message = { threadId: first.threadId, key: 'send-12345', text: `${root}\\screenshots` }
+      await expect(send.handler(message, { ...ctx, threads: Promise.reject(new Error('Service restarting')) })).rejects.toThrow('Service restarting')
       const submitted = await send.handler(message, ctx)
       expect(JSON.parse(submitted.content[0].text!)).toMatchObject({ threadId: first.threadId, state: 'submitted' })
       expect(JSON.parse((await send.handler(message, ctx)).content[0].text!)).toMatchObject({ repeated: true, state: 'submitted' })
@@ -62,8 +67,29 @@ describe('MCP normal Thread handoff', () => {
       expect(next.messages).toHaveLength(1)
       expect(next.messages[0].text.length).toBeLessThan(5000)
       expect(next.truncated).toBe(true)
+      destination.events.push(...Array.from({ length: 12 }, (_, i) => ({ type: 'message' as const, id: 'long-' + i, role: 'assistant' as const, text: String(i).padEnd(4000, '.') })))
+      const large = JSON.parse((await read.handler({ threadId: first.threadId, cursor: 4 }, ctx)).content[0].text!)
+      expect(large).toMatchObject({ hasMore: true, cursor: 12 })
+      const rest = JSON.parse((await read.handler({ threadId: first.threadId, cursor: large.cursor }, ctx)).content[0].text!)
+      expect(rest.messages[0].text).toMatch(/^8\./)
+      expect(rest.hasMore).toBe(false)
       // Conversations outside this origin's lineage stay private.
       await expect(read.handler({ threadId: source.id }, ctx)).rejects.toThrow('not created by this origin')
+      manager.send.mockRejectedValueOnce(new Error('Lost acknowledgement'))
+      const uncertain = { ...message, key: 'send-unknown' }
+      const deliveries = await Promise.all([send.handler(uncertain, ctx), send.handler(uncertain, ctx)])
+      expect(deliveries.map(reply => JSON.parse(reply.content[0].text!).delivery)).toEqual(['unknown', 'unknown'])
+      expect(JSON.parse((await send.handler(uncertain, ctx)).content[0].text!)).toMatchObject({ state: 'unknown', repeated: true })
+      expect(manager.send).toHaveBeenCalledTimes(2)
+      const pending = [
+        send.handler({ ...message, key: 'send-expired' }, ctx),
+        create.handler({ key: 'create-expired' }, ctx),
+        findTool('oxespace_thread_read')!.handler({ threadId: first.threadId }, ctx)
+      ]
+      executions.endOwner({ kind: 'thread', id: source.id })
+      for (const operation of pending) await expect(operation).rejects.toThrow()
+      expect(manager.send).toHaveBeenCalledTimes(2)
+      expect(snapshots.size).toBe(2)
     } finally { db.close() }
   })
 })

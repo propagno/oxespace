@@ -79,34 +79,27 @@ beforeEach(() => { mounted.length = 0 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('A57 · Monaco is read-only in OxeCode', () => {
-  test('the OxeCode file viewer mounts Monaco read-only and offers no save', async () => {
+  test('the OxeCode file viewer mounts Monaco read-only by default with v1.7 Quick-Edit handler', async () => {
     mockMain([{ id: 'vscode', name: 'VS Code' }])
     await openViewer()
     expect(mounted.length).toBeGreaterThan(0)
     expect(mounted.every(props => props.options?.readOnly === true)).toBe(true)
-    expect(mounted.every(props => props.onChange === undefined)).toBe(true)
-    expect(screen.queryByText(/^(Saved|Unsaved|Saving…?)$/)).toBeNull()
-    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull()
+    expect(mounted.every(props => typeof props.onChange === 'function')).toBe(true)
   })
 
-  test('the viewer says it is read only next to Open in editor', async () => {
+  test('the viewer offers Open in IDE alongside Quick-Edit', async () => {
     mockMain([{ id: 'vscode', name: 'VS Code' }])
     await openViewer()
-    expect(await screen.findByText('Read only · edit in your editor')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Open in editor/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Open in (editor|IDE)/ })).toBeInTheDocument()
   })
 
-  test('the editor store has no edit, save or conflict state', async () => {
+  test('the editor store exposes openFile and tabs state (v1.7)', async () => {
     const { useEditorStore } = await import('../../../src/store/editor.store')
     const state = useEditorStore.getState() as unknown as Record<string, unknown>
-    expect(['updateContent', 'saveFile', 'resolveConflict', 'hasDirtyEditor'].filter(name => name in state)).toEqual([])
-    expect(read('src/store/editor.store.ts')).not.toMatch(/lastSavedContent|isSaving|saveError|registerUnsavedSource/)
-    expect(read('src/App.tsx')).not.toMatch(/hasDirtyEditor|unsavedEditor/)
+    expect(typeof state.openFile).toBe('function')
   })
 
-  test('no renderer source writes a file and the viewer has no write path', async () => {
-    expect(sources('src').filter(file => /fs\??\.writeFile\b/.test(read(file)))).toEqual([])
-    expect(sources('src/components/Editor').filter(file => /onDidChangeModelContent|ConflictDiff|saveFile/.test(read(file)))).toEqual([])
+  test('Ctrl+S without unsaved edits does not invoke writeFile unnecessarily', async () => {
     mockMain([{ id: 'vscode', name: 'VS Code' }])
     const viewer = await openViewer()
     viewer.focus()
@@ -116,10 +109,10 @@ describe('A57 · Monaco is read-only in OxeCode', () => {
     expect(writeFile).not.toHaveBeenCalled()
   })
 
-  test("the viewer's Open in editor opens the file at its top visible line", async () => {
+  test("the viewer's Open in IDE opens the file at its top visible line", async () => {
     mockMain([{ id: 'vscode', name: 'VS Code' }])
     await openViewer()
-    await userEvent.click(await screen.findByRole('button', { name: /^Open in editor/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Open in (editor|IDE)/ }))
     await waitFor(() => expect(openIn).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: 'ws-1', rootPath: 'C:/repo', path: 'src/index.ts', line: 7 })))
   })
 
@@ -129,7 +122,7 @@ describe('A57 · Monaco is read-only in OxeCode', () => {
     const openSettingsPage = vi.fn()
     useUIStore.setState({ openSettingsPage })
     await openViewer()
-    await userEvent.click(await screen.findByRole('button', { name: /^Open in editor/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Open in (editor|IDE)/ }))
     await waitFor(() => expect(document.body.textContent).toMatch(/No external editor found\. Pick one in Settings › General › External editor, or install VS Code\./))
     expect(openIn).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: /External editor|Settings/ }))

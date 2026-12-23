@@ -60,18 +60,22 @@ export type { Task, TaskExecution, TaskVerifyOutputEvent }
 export type { GitBranchInput, GitBranchStatus, GitDiff, GitDiffFile, GitDiffHunk, GitDiffLine, GitDiffInput, GitLineType } from './git'
 export type { GitHubBranch, GitHubCheckpoint, GitHubCliStatus, GitHubCommit, GitHubCommitDetails, GitHubConnectedRepository, GitHubMessageResult, GitHubPanelTab, GitHubPullRequest, GitHubRelease, GitHubRepositorySummary, GitHubWorkflow, GitHubWorkflowRun, GitHubWorkflowRunDetails, GitHubWorkspaceStatus } from './github'
 export type { IntegrationGroup, IntegrationMember, IntegrationHandoff, IntegrationRole, IntegrationSession, IntegrationStatus } from './integration'
-export type { FileSystemApi, FileSystemFileChangedEvent, FileSystemListTreeInput, FileSystemReadBinaryInput, FileSystemReadBinaryResult, FileSystemReadFileInput, FileSystemReadFileResult, FileSystemUnwatchFileInput, FileSystemWatchFileInput, FileSystemWatchFileResult, FileSystemWriteFileInput, FileSystemWriteFileResult, FileTreeNode, FileTreeNodeType } from './filesystem'
+export type { FileSystemApi, FileSystemFileChangedEvent, FileSystemListTreeInput, FileSystemProbePathsInput, FileProbeKind, FileSystemReadBinaryInput, FileSystemReadBinaryResult, FileSystemReadFileInput, FileSystemReadFileResult, FileSystemUnwatchFileInput, FileSystemWatchFileInput, FileSystemWatchFileResult, FileSystemWriteFileInput, FileSystemWriteFileResult, FileTreeNode, FileTreeNodeType } from './filesystem'
 import type { TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDetachInput, TerminalDetachResult, TerminalStatusResult, TerminalSizeLease, TerminalSizeLeaseEvent, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
 export type { TerminalSizeLease, TerminalSizeLeaseEvent, TerminalStartInput, TerminalWriteInput, TerminalResizeInput, TerminalStopInput, TerminalDataEvent, TerminalExitEvent, TerminalActivityEvent, TerminalAttachInput, TerminalAttachResult, TerminalDetachInput, TerminalDetachResult, TerminalStatusResult, TerminalQuitBehavior, PaneAgentResume, PaneAgentSession, SplitPaneInput, UpdatePaneTypeInput, UpdatePaneNameInput } from './ipc/terminal'
 
 import { AGENTS_CHANNELS } from './ipc/agents'
 export type { AgentsApi } from './ipc/agents'
+import { OXE_AGENTS_CHANNELS } from './ipc/oxe-agents'
+import { CHANNEL_IPC } from './channel'
+import { MEDIA_IPC } from './media'
+export type { OxeAgentsApi } from './ipc/oxe-agents'
 
 export const IPC_CHANNELS = {
   agents: AGENTS_CHANNELS,
-  agentAccount: { read: 'agent-account:read', login: 'agent-account:login', logout: 'agent-account:logout', cancel: 'agent-account:cancel', code: 'agent-account:code', browser: 'agent-account:browser', changed: 'agent-account:changed' },
-  thread: { projectDiff: 'thread:project-diff', artifact: 'thread:artifact', exportPortable: 'thread:export-portable', importPortable: 'thread:import-portable', models: 'thread:models', configure: 'thread:configure', command: 'thread:command', recover: 'thread:recover', observe: 'thread:observe', commands: 'thread:commands', listCustomAgents: 'thread:list-custom-agents', projects: 'thread:projects', addProject: 'thread:project-add', relinkProject: 'thread:project-relink', setProjectHidden: 'thread:project-hidden', list: 'thread:list', pendingRequestsAll: 'thread:pending-requests-all', sideOpen: 'thread:side-open', sideSend: 'thread:side-send', sideClose: 'thread:side-close', onSideEvent: 'thread:side-event', respondPending: 'thread:respond-pending', create: 'thread:create', read: 'thread:read', history: 'thread:history', attach: 'thread:attach', removeAttachment: 'thread:remove-attachment', send: 'thread:send', steer: 'thread:steer', stopTask: 'thread:stop-task', turnFiles: 'thread:turn-files', undoTurnFile: 'thread:undo-turn-file', turnFileHunks: 'thread:turn-file-hunks', undoTurnHunk: 'thread:undo-turn-hunk', sections: 'thread:sections', saveSections: 'thread:sections-save', sessions: 'thread:sessions', session: 'thread:session', createChat: 'thread:chat-create', openChat: 'thread:chat-open', permissionRules: 'thread:permission-rules', addPermissionRule: 'thread:permission-rule-add', removePermissionRule: 'thread:permission-rule-remove', auditLog: 'thread:audit-log', debugEvents: 'thread:debug-events', autoApproveReads: 'thread:auto-approve-reads', setAutoApproveReads: 'thread:set-auto-approve-reads', idleSuspendMinutes: 'thread:idle-suspend-minutes', setIdleSuspendMinutes: 'thread:set-idle-suspend-minutes', newConversationAccess: 'thread:new-conversation-access', setNewConversationAccess: 'thread:set-new-conversation-access', shellCheck: 'thread:shell-check', usageSummary: 'thread:usage-summary', workRuns: 'thread:work-runs', cancelWork: 'thread:work-cancel', updateQueued: 'thread:queue-update', deleteQueued: 'thread:queue-delete', reorderQueued: 'thread:queue-reorder', readSince: 'thread:read-since', retryTurn: 'thread:retry-turn', editPrompt: 'thread:edit-prompt', executePlan: 'thread:execute-plan', contextUsage: 'thread:context-usage', resumeQueue: 'thread:queue-resume', sendQueuedNow: 'thread:queue-send-now', interrupt: 'thread:interrupt', approve: 'thread:approve', respond: 'thread:respond', pin: 'thread:pin', keepAfterPr: 'thread:keep-after-pr', changed: 'thread:changed', worktreeInspect: 'thread:worktree-inspect', worktreeFinish: 'thread:worktree-finish', places: 'thread:places', placeDiff: 'thread:place-diff', placeRead: 'thread:place-read', resolvePath: 'thread:resolve-path', placeDriftAnswer: 'thread:place-drift-answer', placeUndo: 'thread:place-undo', placeRestore: 'thread:place-restore', placeDiscard: 'thread:place-discard', panes: 'thread:panes', collisions: 'thread:collisions', activeWriters: 'thread:active-writers', agentSummary: 'thread:agent-summary', placesChanged: 'thread:places-changed', steerQueued: 'thread:queue-steer', toolTabs: 'thread:tool-tabs', toolTabsChanged: 'thread:tool-tabs-changed', background: 'thread:background', backgroundChanged: 'thread:background-changed' },
-  delegation: { create: 'delegation:create', status: 'delegation:status', preview: 'delegation:preview', configure: 'delegation:configure', control: 'delegation:control', changed: 'delegation:changed', configureTarget: 'delegation:configure-target', adopt: 'delegation:adopt' },
+  agentAccount: { read: 'agent-account:read', login: 'agent-account:login', logout: 'agent-account:logout', cancel: 'agent-account:cancel', code: 'agent-account:code', browser: 'agent-account:browser', changed: 'agent-account:changed', listAccounts: 'agent-account:list-accounts', createAccount: 'agent-account:create-account', renameAccount: 'agent-account:rename-account', deleteAccount: 'agent-account:delete-account', setDefaultAccount: 'agent-account:set-default-account', continueThread: 'agent-account:continue-thread' },
+  thread: { projectDiff: 'thread:project-diff', artifact: 'thread:artifact', exportPortable: 'thread:export-portable', importPortable: 'thread:import-portable', models: 'thread:models', providerModels: 'thread:provider-models', configure: 'thread:configure', setBackupModels: 'thread:set-backup-models', accountPool: 'thread:account-pool', setAccountPool: 'thread:set-account-pool', claudeArtifacts: 'thread:claude-artifacts', setClaudeArtifacts: 'thread:set-claude-artifacts', command: 'thread:command', recover: 'thread:recover', observe: 'thread:observe', commands: 'thread:commands', listCustomAgents: 'thread:list-custom-agents', projects: 'thread:projects', addProject: 'thread:project-add', relinkProject: 'thread:project-relink', setProjectHidden: 'thread:project-hidden', list: 'thread:list', pendingRequestsAll: 'thread:pending-requests-all', sideOpen: 'thread:side-open', sideSend: 'thread:side-send', sideClose: 'thread:side-close', onSideEvent: 'thread:side-event', respondPending: 'thread:respond-pending', create: 'thread:create', read: 'thread:read', history: 'thread:history', attach: 'thread:attach', removeAttachment: 'thread:remove-attachment', send: 'thread:send', steer: 'thread:steer', stopTask: 'thread:stop-task', turnFiles: 'thread:turn-files', turnsFiles: 'thread:turns-files', undoTurnFile: 'thread:undo-turn-file', turnFileHunks: 'thread:turn-file-hunks', undoTurnHunk: 'thread:undo-turn-hunk', sections: 'thread:sections', saveSections: 'thread:sections-save', sessions: 'thread:sessions', session: 'thread:session', createChat: 'thread:chat-create', openChat: 'thread:chat-open', permissionRules: 'thread:permission-rules', addPermissionRule: 'thread:permission-rule-add', removePermissionRule: 'thread:permission-rule-remove', auditLog: 'thread:audit-log', debugEvents: 'thread:debug-events', autoApproveReads: 'thread:auto-approve-reads', setAutoApproveReads: 'thread:set-auto-approve-reads', idleSuspendMinutes: 'thread:idle-suspend-minutes', setIdleSuspendMinutes: 'thread:set-idle-suspend-minutes', newConversationAccess: 'thread:new-conversation-access', setNewConversationAccess: 'thread:set-new-conversation-access', shellCheck: 'thread:shell-check', usageSummary: 'thread:usage-summary', workRuns: 'thread:work-runs', cancelWork: 'thread:work-cancel', updateQueued: 'thread:queue-update', deleteQueued: 'thread:queue-delete', reorderQueued: 'thread:queue-reorder', readSince: 'thread:read-since', retryTurn: 'thread:retry-turn', editPrompt: 'thread:edit-prompt', executePlan: 'thread:execute-plan', contextUsage: 'thread:context-usage', resumeQueue: 'thread:queue-resume', sendQueuedNow: 'thread:queue-send-now', interrupt: 'thread:interrupt', approve: 'thread:approve', respond: 'thread:respond', pin: 'thread:pin', keepAfterPr: 'thread:keep-after-pr', clearArchived: 'thread:clear-archived', prSummaries: 'thread:pr-summaries', changed: 'thread:changed', setStreamTargets: 'thread:stream-targets', onStream: 'thread:stream', worktreeInspect: 'thread:worktree-inspect', worktreeFinish: 'thread:worktree-finish', places: 'thread:places', placeDiff: 'thread:place-diff', placeRead: 'thread:place-read', resolvePath: 'thread:resolve-path', placeDriftAnswer: 'thread:place-drift-answer', placeUndo: 'thread:place-undo', placeRestore: 'thread:place-restore', placeDiscard: 'thread:place-discard', panes: 'thread:panes', collisions: 'thread:collisions', activeWriters: 'thread:active-writers', agentSummary: 'thread:agent-summary', placesChanged: 'thread:places-changed', steerQueued: 'thread:queue-steer', toolTabs: 'thread:tool-tabs', toolTabsChanged: 'thread:tool-tabs-changed', background: 'thread:background', backgroundChanged: 'thread:background-changed' },
+  delegation: { create: 'delegation:create', status: 'delegation:status', preview: 'delegation:preview', configure: 'delegation:configure', control: 'delegation:control', message: 'delegation:message', details: 'delegation:details', changed: 'delegation:changed', configureTarget: 'delegation:configure-target', adopt: 'delegation:adopt', onOpenCreateDialog: 'delegation:open-create-dialog' },
   app: {
     getUpdateState: 'app:get-update-state',
     checkForUpdates: 'app:check-for-updates',
@@ -174,6 +178,7 @@ export const IPC_CHANNELS = {
   },
   fs: {
     listTree: 'fs:list-tree',
+    probePaths: 'fs:probe-paths',
     readFile: 'fs:read-file',
     readBinary: 'fs:read-binary',
     watchFile: 'fs:watch-file',
@@ -211,7 +216,7 @@ export const IPC_CHANNELS = {
     status: 'remote:status', devices: 'remote:devices', changed: 'remote:changed', setEnabled: 'remote:set-enabled', startPairing: 'remote:start-pairing',
     cancelPairing: 'remote:cancel-pairing', answerPairing: 'remote:answer-pairing', revoke: 'remote:revoke', rename: 'remote:rename',
     setDesktopName: 'remote:set-desktop-name', setPhoneWrite: 'remote:set-phone-write', setPhoneHidden: 'remote:set-phone-hidden', setAllowVpn: 'remote:set-allow-vpn', pairingFailed: 'remote:pairing-failed',
-    firewallStatus: 'remote:firewall-status', firewallRepair: 'remote:firewall-repair', firewallUndo: 'remote:firewall-undo'
+    firewallStatus: 'remote:firewall-status', firewallRepair: 'remote:firewall-repair', firewallUndo: 'remote:firewall-undo', vpnDiagnostics: 'remote:vpn-diagnostics'
   },
   agentHooks: {
     status: 'agent-hooks:status',
@@ -406,6 +411,7 @@ export const IPC_CHANNELS = {
     reveal: 'data-export:reveal'
   },
   browserPreview: {
+    listTabs: 'browser-preview:list-tabs',
     session: 'browser-preview:session',
     mount: 'browser-preview:mount',
     bounds: 'browser-preview:bounds',
@@ -456,7 +462,9 @@ export const IPC_CHANNELS = {
     watch: 'diagnostics:watch', unwatch: 'diagnostics:unwatch', onMetrics: 'diagnostics:metrics', incidents: 'diagnostics:incidents',
     clearIncidents: 'diagnostics:clear-incidents', onIncidentsChanged: 'diagnostics:incidents-changed', previewBundle: 'diagnostics:preview-bundle',
     exportBundle: 'diagnostics:export-bundle', analysisSummary: 'diagnostics:analysis-summary', reportPerf: 'diagnostics:report-perf',
-    reportRendererError: 'diagnostics:report-renderer-error', agentProcesses: 'diagnostics:agent-processes'
+    reportRendererError: 'diagnostics:report-renderer-error', agentProcesses: 'diagnostics:agent-processes',
+    onWindowVisible: 'diagnostics:window-visible',
+    resourceUsage: 'diagnostics:resource-usage', killProcessGroup: 'diagnostics:kill-process-group'
   },
   policy: {
     get: 'policy:get',
@@ -467,12 +475,12 @@ export const IPC_CHANNELS = {
   httpAudit: {
     list: 'http-audit:list'
   },
+  mcpReceipts: { timeline: 'agent-activity:mcp-timeline' },
   agentActivity: {
     list: 'agent-activity:list',
     detail: 'agent-activity:detail',
     badge: 'agent-activity:badge',
-    /** main -> renderer: an agent activity source changed (PQ-07·7); payload AgentActivityChange. */
-    changed: 'agentActivity:changed'
+    changed: 'agentActivity:changed' // main -> renderer, AgentActivityChange
   },
   paneConversation: {
     has: 'pane-conversation:has',
@@ -494,6 +502,9 @@ export const IPC_CHANNELS = {
     clear: 'hosts-proxy:clear', retry: 'hosts-proxy:retry', changed: 'hosts-proxy:changed'
   },
   remoteHosts: { call: 'remote-hosts:call', changed: 'remote-hosts:changed' },
+  channel: CHANNEL_IPC,
+  media: MEDIA_IPC,
+  oxeAgents: OXE_AGENTS_CHANNELS,
 } as const
 
 export interface WorkspaceApi {
@@ -568,7 +579,7 @@ export interface AgentApi {
   create(input: CreateAgentProfileInput): Promise<AgentProfile>
   update(id: string, input: UpdateAgentProfileInput): Promise<AgentProfile>
   delete(id: string): Promise<void>
-  discover(forceRefresh?: boolean): Promise<AgentReadiness[]>
+  discover(forceRefresh?: boolean | 'first-run'): Promise<AgentReadiness[]>
   getReadiness(): Promise<AgentReadiness[]>
   /** The last nightly provider contract result; null when it cannot be read. */
   compatibility?(): Promise<import('../providerCompatibility').ProviderCompatibility | null>
@@ -597,7 +608,7 @@ export interface GitApi {
   getFileOriginal(input: import('./git').GitFileOriginalInput): Promise<import('./git').GitFileOriginal>
   getFileAtRef(input: import('./git').GitFileAtRefInput): Promise<import('./git').GitFileOriginal>
   /** OXE-185: the number of changed files (git status) of a scope, debounced in main; null when git cannot tell. */
-  changedCount(input: { rootPath: string }): Promise<number | null>
+  changedCount(input: { rootPath: string; refresh?: boolean }): Promise<number | null>
   onDiffUpdate(listener: (diff: import('./git').GitDiff) => void): () => void
 }
 
@@ -608,7 +619,8 @@ export interface SearchApi {
 }
 
 export interface GitHubApi {
-  getCliStatus(input: GitHubWorkspaceInput): Promise<GitHubCliStatus>
+  /** With `poll` (OXE-516), a first reading still on its way answers at once with `pending: true`. */
+  getCliStatus(input: import('./github').GitHubPollInput): Promise<GitHubCliStatus>
   getWorkspaceStatus(input: GitHubWorkspaceInput): Promise<GitHubWorkspaceStatus>
   fetch(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
   pullFfOnly(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
@@ -638,7 +650,8 @@ export interface GitHubApi {
   approveRepoHook(input: { rootPath: string; kind: import('./repo-config').RepoHookKind; contentHash: string }): Promise<import('./repo-config').RepoConfigSnapshot>
   listPullRequests(input: GitHubPullRequestListInput): Promise<GitHubPullRequest[]>
   createPullRequest(input: GitHubCreatePullRequestInput): Promise<GitHubMessageResult>
-  getPullRequestStatus(input: GitHubWorkspaceInput): Promise<import('./github').GitHubPrStatus | null>
+  /** With `poll` (OXE-516), a first reading still on its way answers at once with `{ pending: true }`. */
+  getPullRequestStatus(input: import('./github').GitHubPollInput): Promise<import('./github').GitHubPrStatus | import('./github').GitHubPending | null>
   setPullRequestAutoMerge(input: import('./github').GitHubPrAutoMergeInput): Promise<GitHubMessageResult>
   listCommits(input: GitHubWorkspaceInput): Promise<GitHubCommit[]>
   getCommitDetails(input: GitHubCommitDetailsInput): Promise<GitHubCommitDetails>
@@ -832,9 +845,12 @@ export interface OxeApi {
   agentActivity: import('./agent-activity').AgentActivityApi
   paneConversation?: PaneConversationApi
   featureUsage: FeatureUsageApi
-  hostsProxy: HostsProxyApi
+  hostsProxy: import('./hosts-proxy').HostsProxyApi
   repository?: import('./repo-config').RepositoryWorktreeTemplateApi
   remoteHosts?: import('./remote-hosts').RemoteHostsApi
+  oxeAgents?: import('./ipc/oxe-agents').OxeAgentsApi
+  channel?: import('./channel').ChannelApi
+  media?: import('./media').MediaApi
 }
 
 export type PaneConversationPageResult =
@@ -958,29 +974,4 @@ export interface FeatureUsageApi {
   onChanged(listener: (status?: import('../feature-usage').FeatureUsageStatus) => void): () => void
 }
 
-export interface HostsProxyRow {
-  host: string
-  port: number
-  count: number
-  lastSeen: number
-  firstSeen: number
-  conversationId?: string
-  conversationTitle?: string
-}
-
-export type HostsProxyStateKind = 'running' | 'stopped' | 'failed'
-
-export interface HostsProxyStatus {
-  enabled: boolean
-  state: HostsProxyStateKind
-  reason?: import('../messages').MainMessage
-  hosts: HostsProxyRow[]
-}
-
-export interface HostsProxyApi {
-  state(): Promise<HostsProxyStatus>
-  setEnabled(enabled: boolean): Promise<HostsProxyStatus | void>
-  clear(): Promise<HostsProxyStatus | void>
-  retry(): Promise<HostsProxyStatus | void>
-  onChanged(listener: (status?: HostsProxyStatus) => void): () => void
-}
+export type { HostsProxyRow, HostsProxyStateKind, HostsProxyStatus, HostsProxyApi } from './hosts-proxy'

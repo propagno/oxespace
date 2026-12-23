@@ -49,7 +49,7 @@ for (const appearance of ['light', 'dark'] as Appearance[]) {
     test.setTimeout(120_000)
     const { app, page, consoleErrors } = await launchWith([RICH], { appearance })
     try {
-      const dialog = page.getByRole('dialog', { name: 'OxeQuery · request from an agent' })
+      const dialog = page.getByRole('dialog', { name: 'Query · request from an agent' })
       await expect(dialog).toBeVisible({ timeout: 15_000 })
       await expect(page.getByTestId('approval-production')).toContainText('Production · billing')
       // The target has its own Where row since #243's design review.
@@ -160,6 +160,11 @@ test('main’s sample: the crash prompt comes first and is acknowledged; a cut t
     await expect(dialog.locator('[data-default="true"]')).toHaveText('Keep working')
     await expect(dialog.locator('[data-default="true"]')).toBeFocused()
     await expect(page.getByTestId('approval-queue')).toHaveText('Request 1 of 4')
+    // The keyboard guard restarts on window activation. A focused DOM button
+    // alone does not establish that Electron owns the keyboard.
+    await page.bringToFront()
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true)
+    await expect(dialog.locator('[data-default="true"]')).toBeFocused()
     await page.waitForTimeout(ARMED)
     await page.keyboard.press('Escape')
     // Same creation time for the rest: by id, the long read whose text was cut comes next.

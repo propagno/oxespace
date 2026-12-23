@@ -135,7 +135,12 @@ const settingsDialog = (page: Page) => page.getByRole('dialog', { name: 'Setting
 async function openSettings(page: Page, category: 'Appearance' | 'About'): Promise<Locator> {
   const settings = settingsDialog(page)
   if (!await settings.isVisible()) await openSettingsDialog(page)
-  await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
+  if (category === 'About') {
+    await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: /^Data & System\b/ }).click()
+    await settings.getByRole('tablist', { name: 'Pages in this section' }).getByRole('tab', { name: 'About', exact: true }).click()
+  } else {
+    await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: new RegExp(`^${category}`) }).click()
+  }
   await expect(settings.getByRole('heading', { name: category, exact: true }).first()).toBeVisible()
   return settings
 }
@@ -156,6 +161,9 @@ test('audited surfaces have targets of at least 24×24 px in both densities', as
     for (const density of ['Compact', 'Comfortable'] as const) {
       const tag = density.toLowerCase()
       await setDensity(page, density)
+      const scope = settingsDialog(page).getByRole('radiogroup', { name: 'Settings scope' }).getByRole('radio')
+      await expect(scope).toHaveCount(2)
+      for (const option of await scope.all()) await expectTarget(tag + ' Settings scope', option)
       await check(page, `${tag}-settings-appearance`, settingsDialog(page))
       for (const row of await settingsDialog(page).getByRole('navigation', { name: 'Settings categories' }).getByRole('button').all()) await expectTarget(`${tag} Settings nav row "${await row.textContent()}"`, row)
       await check(page, `${tag}-settings-updates`, await openSettings(page, 'About'))

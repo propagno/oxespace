@@ -15,6 +15,20 @@ async function setup(onSave = vi.fn(async () => {})) {
   await screen.findByRole('radio', { name: /Compact/ }, { timeout: 10_000 })
   return { onSave, onClose }
 }
+test('compact categories expose the last destination, follow search and retain the active page', async () => {
+  await setup()
+  fireEvent.click(screen.getByRole('radio', { name: 'App' }))
+  const picker = screen.getByRole('combobox', { name: 'Settings category' }) as HTMLSelectElement
+  const last = picker.options[picker.options.length - 1]
+  fireEvent.change(picker, { target: { value: last.value } })
+  expect(picker).toHaveValue(last.value)
+  const search = screen.getByLabelText('Search settings')
+  fireEvent.change(search, { target: { value: 'zzzz-unmatched' } })
+  expect(picker).toBeDisabled()
+  fireEvent.change(search, { target: { value: '' } })
+  expect(picker).toHaveValue(last.value)
+})
+
 // U2 (S-01): workspace settings apply at once, so there is no draft to protect and no "Save your changes?" guard.
 test('a workspace change applies at once and leaving needs no confirmation', async () => {
   const { onSave, onClose } = await setup()
@@ -94,16 +108,12 @@ test('OXE-431: Integrations is split into MCP and Skills, Phone and devices, and
   expect(resolveAppPage('skills')).toBe('mcp')
   expect(resolveAppPage('mcp')).toBe('mcp')
 
-  render(<SettingsCenter initialPage="general" workspaces={[workspace]} shellProfiles={[]} onSave={vi.fn()} onClose={vi.fn()}
+  render(<SettingsCenter initialPage="github" workspaces={[workspace]} shellProfiles={[]} onSave={vi.fn()} onClose={vi.fn()}
     agentProfiles={[]} agentReadiness={[]} isDiscoveringAgents={false} onDiscoverAgents={vi.fn()} onConfigureAgent={vi.fn()} onNewCustomAgent={vi.fn()} />)
   const nav = screen.getByRole('navigation', { name: 'Settings categories' })
-  expect(within(nav).queryByRole('button', { name: /^Integrations/ })).toBeNull()
-  expect(within(nav).getByRole('button', { name: /^MCP and Skills/ })).toBeInTheDocument()
-  expect(within(nav).getByRole('button', { name: /^Phone and devices/ })).toBeInTheDocument()
-  const gitBtn = within(nav).getByRole('button', { name: /^Git\b/ })
-  expect(gitBtn).toBeInTheDocument()
+  expect(within(nav).getByRole('button', { name: /^MCP & Skills/ })).toBeInTheDocument()
+  expect(within(nav).getByRole('button', { name: /^Devices & Integrations/ })).toBeInTheDocument()
 
-  fireEvent.click(gitBtn)
   expect(await screen.findByTestId('settings-github-page', {}, { timeout: 10_000 })).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Git' })).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Azure DevOps (az CLI)' })).toBeVisible()

@@ -1,9 +1,11 @@
+import { isPortuguese } from './helpers/panels'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
+import { preparePerfProfile } from './helpers/perf-profile'
 
 /**
  * B13 (BE-M-02, BE-M-08) against the REAL packaged binary, whose fuses electron-builder flipped. CI only: the
@@ -150,7 +152,8 @@ function killTree(pid: number | undefined): void {
 function mainProcessCount(executablePath: string): number {
   if (process.platform === 'win32') {
     const name = basename(executablePath).replace(/'/g, "''")
-    const script = `@(Get-CimInstance Win32_Process -Filter "Name='${name}'" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count`
+    const path = executablePath.replaceAll('/', '\\').replace(/'/g, "''")
+    const script = `@(Get-CimInstance Win32_Process -Filter "Name='${name}'" | Where-Object { $_.ExecutablePath -eq '${path}' -and $_.CommandLine -notmatch '--type=' }).Count`
     return Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }).trim())
   }
   const out = execFileSync('ps', ['-eo', 'args='], { encoding: 'utf8' })
@@ -171,7 +174,7 @@ async function launchWizardToWorkspace(page: Page): Promise<void> {
   // OXE-331: a workspace made from the first run leaves it on screen; its footer OxeCode opens the workspace.
   await page.getByTestId('wizard-launch-btn').waitFor({ state: 'hidden', timeout: 30_000 })
   const firstRun = page.getByTestId('first-run')
-  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^OxeCode\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
+  if (await firstRun.isVisible()) await firstRun.getByRole('button', { name: /^Code\b/ }).click({ timeout: 5_000 }).catch(() => undefined)
 }
 
 async function openTerminal(page: Page, workspace: string): Promise<string> {
@@ -179,7 +182,7 @@ async function openTerminal(page: Page, workspace: string): Promise<string> {
   await page.getByTestId('wizard-dir-input').fill(workspace)
   await page.getByTestId('wizard-layout-card-1').click()
   await launchWizardToWorkspace(page)
-  await expect(page.getByTestId('terminal-status-label').filter({ hasText: 'running' }).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('terminal-status-label').filter({ hasText: await isPortuguese(page) ? 'rodando' : 'running' }).first()).toBeVisible({ timeout: 15_000 })
   const paneId = await page.getByTestId('terminal-pane').first().getAttribute('data-pane-id')
   expect(paneId, 'the terminal exposes its pane id').toBeTruthy()
   return paneId!
@@ -256,6 +259,8 @@ export function registerPackagedFuses({ platform, label }: PackagedFusesOptions)
     test('T2: the packaged binary does not run as Node with ELECTRON_RUN_AS_NODE', async () => {
       test.setTimeout(60_000)
       const root = scratch('run-as-node')
+      mkdirSync(join(root, 'user-data'), { recursive: true })
+      preparePerfProfile(join(root, 'user-data', 'oxespace.sqlite3'))
       const marker = 'RAN_AS_NODE_B13'
       // With the fuse off this starts the app itself (a GUI), so it gets its own database and is ended by tree.
       // --user-data-dir goes after the script: Node would take it as an option and fail, not print the marker.
@@ -285,6 +290,14 @@ export function registerPackagedFuses({ platform, label }: PackagedFusesOptions)
         const paneId = await openTerminal(page, join(root, 'workspace'))
         const script = join(root, 'tree.cjs'), pidFile = join(root, 'pids.txt')
         writeFileSync(script, TREE_SCRIPT)
+        // A running PTY can still be loading the shell profile. Probe with an idempotent
+        // command before launching the process tree exactly once.
+        const ready = join(root, 'shell-ready.txt')
+        await expect.poll(async () => {
+          if (existsSync(ready)) return true
+          await typeInto(page, paneId, `echo ready > ${quote(ready)}`)
+          return false
+        }, { timeout: 30_000, intervals: [1000, 2000] }).toBe(true)
         await app.evaluate(({ app, BrowserWindow }) => {
           const counters = { secondInstance: 0, restore: 0, focus: 0 }
           ;(globalThis as unknown as { __b13: typeof counters }).__b13 = counters
@@ -355,6 +368,8 @@ export function registerPackagedFuses({ platform, label }: PackagedFusesOptions)
       const claudeDir = join(root, 'claude'), codexDir = join(root, 'codex')
       // The agents' config homes point into the scratch folder: nothing of the runner's own config is touched.
       const { app, page } = await launch(root, { OXESPACE_DISABLE_SINGLE_INSTANCE: '1', CLAUDE_CONFIG_DIR: claudeDir, CODEX_HOME: codexDir })
+      const child = app.process()
+      let closing: Promise<void> | undefined
       try {
         const paneId = await openTerminal(page, workspace)
         await page.evaluate(() => {
@@ -386,15 +401,21 @@ export function registerPackagedFuses({ platform, label }: PackagedFusesOptions)
         const ran = JSON.parse(readFileSync(out, 'utf8')) as Array<{ agent: string; form: string; code: number; stdout: string }>
         console.log('[b13-t5]', JSON.stringify(ran.map(({ agent, form, code, stdout }) => ({ agent, form, code, stdout }))))
         expect(ran.map(({ agent, form, code, stdout }) => ({ agent, form, code, stdout }))).toEqual([
-          { agent: 'claude-code', form: platform === 'win32' ? 'exec' : 'sh', code: 0, stdout: '{}' },
+          { agent: 'claude-code', form: platform === 'win32' ? 'powershell' : 'sh', code: 0, stdout: '{}' },
           { agent: 'codex', form: platform === 'win32' ? 'powershell' : 'sh', code: 0, stdout: '{}' }
         ])
         await expect.poll(async () => page.evaluate(id => ((window as unknown as { __b13Hooks: Array<{ paneId: string; agent: string; state: string }> }).__b13Hooks)
           .filter(event => event.paneId === id && event.state === 'working').map(event => event.agent).sort(), paneId), { timeout: 15_000 })
           .toEqual(['claude-code', 'codex'])
+
+        // UserPromptSubmit leaves this terminal working. Confirm the real close guard so
+        // Playwright's emergency process-tree cleanup cannot silently pass as a clean exit.
+        closing = app.close()
+        await page.getByTestId('running-turns-proceed').click({ timeout: 10_000 })
       } finally {
-        await app.close()
+        await (closing ?? app.close())
       }
+      expect(child.exitCode, 'Electron quit cleanly after confirming active hooks').toBe(0)
     })
 
     test('T8: the shipped updater reads a loopback feed, sees a newer version and downloads nothing', async () => {

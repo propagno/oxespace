@@ -4,6 +4,7 @@
 // one [data-ui=dock-panel] region named by its title, with that title in an h2 of its header and the close control last.
 import { expect, test } from '@playwright/test'
 import { launchApp, layoutAtWidth, openDemoWorkspace } from '../../helpers/launch'
+import { togglePanel } from '../../helpers/panels'
 
 test('BRD-15 in the app: Changes and Browser are DockPanels', async () => {
   test.setTimeout(180_000)
@@ -11,9 +12,8 @@ test('BRD-15 in the app: Changes and Browser are DockPanels', async () => {
   try {
     await layoutAtWidth(app, page, 1440, 900)
     await openDemoWorkspace(page, workspaceRoot)
-    for (const name of ['Changes', 'Browser']) {
-      await page.getByTestId('btn-open-tools').click()
-      await page.getByRole('menu', { name: 'Panels' }).getByRole('menuitemcheckbox', { name: new RegExp(`^${name}$`) }).click()
+    for (const name of ['Changes', 'Browser'] as const) {
+      await togglePanel(page, name)
       const panel = page.locator(`[data-ui="dock-panel"][aria-label="${name}"]`)
       await expect(panel).toHaveCount(1)
       await expect(panel.locator('header h2')).toHaveText(name)

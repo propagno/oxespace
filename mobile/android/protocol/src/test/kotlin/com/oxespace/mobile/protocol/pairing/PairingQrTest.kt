@@ -35,6 +35,9 @@ class PairingQrTest {
         }
         assertEquals(PairingQrProblem.PUBLIC_HOST, problem(qr(host = "8.8.8.8")))
         assertEquals(PairingQrProblem.PUBLIC_HOST, problem(qr(host = "studio.local")))
+        // A VPN address the phone may not reach yet says so, instead of "outside your network".
+        assertEquals(PairingQrProblem.VPN_HOST, problem(qr(host = "100.101.102.103")))
+        assertEquals(PairingQrProblem.PUBLIC_HOST, problem(qr(host = "100.128.0.1")))
     }
 
     @Test

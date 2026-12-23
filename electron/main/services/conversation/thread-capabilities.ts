@@ -42,6 +42,7 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
       attachments: feature('attachments', 'The provider does not accept image inputs in this transport'),
       queue: feature('queue', 'Native provider queue is unavailable; follow-ups remain safe in the OXESpace local queue'),
       localQueue: capability(true),
+      usageRefresh: capability(provider === 'codex', 'Live usage lookup unavailable'),
       steering: feature('steering', provider === 'claude' ? 'Claude headless mode cannot steer an active turn' : 'Active-turn steering is unavailable'),
       historyPagination: capability(true),
       projectChanges: capability(true),
@@ -49,7 +50,7 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
       mcp: capability(true),
       mcpManagement: provider === 'codex' ? capability(true) : provider === 'antigravity' ? capability(false, 'Antigravity MCP servers are managed in its own settings; OXESpace attaches its own when the session opens')
         : experimental(true, 'Claude commands are discovered natively; authenticated management still requires a provider pilot'),
-      hooks: provider === 'claude' ? capability(true, 'Native hooks require explicit writable access') : capability(false, provider === 'antigravity' ? 'Antigravity hooks are not exposed to OxeChat' : 'Codex hooks can be inspected but are not edited by Thread'),
+      hooks: provider === 'claude' ? capability(true, 'Native hooks require explicit writable access') : capability(false, provider === 'antigravity' ? 'Antigravity hooks are not exposed to Chat' : 'Codex hooks can be inspected but are not edited by Thread'),
       appsAndPlugins: provider === 'codex' ? experimental(true, 'Codex app metadata and plugin lifecycle use experimental app-server methods')
         : provider === 'antigravity' ? capability(false, 'Antigravity plugins are managed in its own CLI') : experimental(true, 'Claude plugin commands are discovered from the installed CLI'),
       exportEvidence: capability(true),
@@ -60,12 +61,12 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
         ? experimental(true, 'Codex reports collaboration events; lifecycle remains owned by the active native turn')
         : provider === 'antigravity' ? capability(false, 'Antigravity does not report its subagents over ACP')
         : experimental(true, 'Native task events are observed after the parent result; real-account lifecycle validation is pending'),
-      subagentLifecycle: native?.stopTasks
+      subagentLifecycle: native?.stopTasks && native.taskStopScope !== 'tracking'
         ? capability(true, 'Running background tasks can be stopped; spawn, resume and retry stay with the provider', 'native')
         : capability(false, provider === 'antigravity' ? 'Antigravity does not expose child agent operations over ACP' : provider === 'codex'
           ? 'The Codex app-server version in use does not expose independent, idempotent child lifecycle operations'
           : 'Claude headless mode does not expose spawn, interrupt, resume or retry operations for child agents'),
-      additionalProviders: capability(false, 'OxeCode providers without a supported headless protocol remain OxeCode-only'),
+      additionalProviders: capability(false, 'Code providers without a supported headless protocol remain Code-only'),
       fork: parityCapability(provider, 'fork'),
       branch: parityCapability(provider, 'branch'),
       alwaysAllowBeyondSession: parityCapability(provider, 'alwaysAllowBeyondSession'),

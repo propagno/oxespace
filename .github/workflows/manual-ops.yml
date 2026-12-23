@@ -12,6 +12,23 @@ run-name: >-
 # Also validates e2e/release/** specs on PRs that modify them.
 
 on:
+  schedule:
+    - cron: '15 12 * * *'
+  workflow_call:
+    # A release must install the actual packages produced by this run.
+    inputs:
+      release_payload:
+        required: true
+        type: boolean
+      operation:
+        required: true
+        type: string
+      from_tag:
+        required: true
+        type: string
+      candidate_version:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       operation:
@@ -47,7 +64,7 @@ on:
         default: ""
         type: string
       from_tag:
-        description: Base release tag for install-over (latest-stable resolves newest published stable)
+        description: Base stable or published beta tag for install-over (default latest stable)
         required: false
         default: latest-stable
         type: string
@@ -81,6 +98,21 @@ permissions:
   contents: read
 
 jobs:
+  health:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node scripts/ci/health.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # ---------------------------------------------------------------------------
   # 1) acceptance (S0.4 — single spec from spec_ref overlaid onto product_ref)
   # ---------------------------------------------------------------------------
@@ -353,7 +385,7 @@ jobs:
   install-over-plan:
     name: Plan install-over
     if: >-
-      ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'install-over')
+      ${{ (inputs.operation == 'install-over')
       || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -389,7 +421,14 @@ jobs:
           if [ "$from_tag" = "latest-stable" ] || [ -z "$from_tag" ]; then
             from_tag=$(gh release list --repo "$GH_REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')
           fi
-          [[ "$from_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::invalid from_tag: $from_tag"; exit 1; }
+          # Explicit manual rehearsals may start from a published desktop beta.
+          # The automatic release path must still install over a stable version.
+          if [[ "$EVENT" == workflow_dispatch && "$from_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]; then
+            gh release view "$from_tag" --repo "$GH_REPO" --json isDraft,isPrerelease \
+              --jq '.isDraft == false and .isPrerelease == true' | grep -qx true
+          else
+            [[ "$from_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::invalid from_tag: $from_tag"; exit 1; }
+          fi
           run_win=true; run_linux=true
           case "$OS" in
             windows-2022) run_linux=false ;;
@@ -415,6 +454,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup OXESpace (Electron)
@@ -433,7 +473,15 @@ jobs:
         env:
           OXESPACE_UPGRADE_STEP: seed
 
+      - name: Download the release candidate (${{ env.CANDIDATE_VERSION }})
+        if: inputs.release_payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-${{ inputs.candidate_version }}-windows-x64
+          path: dist
+
       - name: Build candidate installer (${{ env.CANDIDATE_VERSION }})
+        if: '!inputs.release_payload'
         shell: pwsh
         run: ./scripts/ci/install-over-win.ps1 -Phase build-candidate
 
@@ -516,6 +564,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup OXESpace (Linux deps + x11-utils + Electron)
@@ -538,7 +587,26 @@ jobs:
         env:
           OXESPACE_UPGRADE_STEP: seed
 
+      - name: Download the release candidate (${{ env.CANDIDATE_VERSION }})
+        if: inputs.release_payload
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-${{ inputs.candidate_version }}-linux-x64
+          path: dist
+
+      - name: Select downloaded packages
+        if: inputs.release_payload
+        run: |
+          set -euo pipefail
+          deb="$PWD/dist/OXESpace-$CANDIDATE_VERSION-amd64.deb"
+          image="$PWD/dist/OXESpace-$CANDIDATE_VERSION-x64.AppImage"
+          test -s "$deb" && test -s "$image"
+          chmod +x "$image"
+          echo "CANDIDATE_DEB=$deb" >> "$GITHUB_ENV"
+          echo "CANDIDATE_APPIMAGE=$image" >> "$GITHUB_ENV"
+
       - name: Build candidate packages (${{ env.CANDIDATE_VERSION }})
+        if: '!inputs.release_payload'
         run: bash scripts/ci/install-over-linux.sh build-candidate
 
       - name: Install candidate over ${{ env.FROM_TAG }}
@@ -736,7 +804,7 @@ jobs:
             node scripts/check-fuses.mjs --app "$exe" --test-copy-of "$src/$(basename "$exe")"
             rm -rf dist
             printf "EXE_%s='%s'\n" "$side" "$exe" >> "$GITHUB_WORKSPACE/sides.env"
-            for f in perf-benchmark.spec.ts perceived-perf.spec.ts memory-footprint.spec.ts perf-resume.spec.ts helpers/input-timer.ts helpers/memory-budget.ts helpers/perf-launch.ts helpers/modes.ts helpers/panels.ts helpers/thread-fixtures.ts; do
+            for f in perf-benchmark.spec.ts perceived-perf.spec.ts memory-footprint.spec.ts perf-resume.spec.ts helpers/input-timer.ts helpers/memory-budget.ts helpers/perf-launch.ts helpers/leave-first-run.cjs helpers/modes.ts helpers/panels.ts helpers/thread-fixtures.ts; do
               mkdir -p "e2e/$(dirname "$f")"; cp "$GITHUB_WORKSPACE/harness/e2e/$f" "e2e/$f"
             done
             cp "$GITHUB_WORKSPACE/harness/perf-gate/boot-probe.spec.ts" e2e/perf-gate-boot.spec.ts
@@ -756,7 +824,9 @@ jobs:
         run: |
           set +e -uo pipefail
           source sides.env
-          skip='boot \+ workspace create|workspace transition:|repository: Files|boot: window interactive|memory: main process|idle memory cost|windows baselines'
+          # 'boot + workspace create' runs: it is the only test that prints workspace: launch→grid (in-window), a row of the
+          # table (OXE-304); boot itself comes from the boot probe above (OXE-506).
+          skip='workspace transition:|repository: Files|boot: window interactive|memory: main process|idle memory cost|windows baselines'
           run() {
             if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh npx playwright test --config playwright.tools.config.ts "$@" --reporter=line
             else npx playwright test --config playwright.tools.config.ts "$@" --reporter=line; fi

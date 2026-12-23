@@ -65,6 +65,23 @@ describe('OXE-434: related-e2e PR impact selector', () => {
     expect(plan.acceptance).toEqual([])
   })
 
+  it.each([
+    'resources/mcp-bridge/oxespace-mcp.cjs',
+    'electron/main/mcp-internal/tool-registry.ts',
+    'electron/main/services/conversation/thread-mcp.ts',
+    'shared/types/mcp-internal.ts'
+  ])('keeps MCP integration and quarantine checks for a change to %s even at the cap', file => {
+    const broad = ['src/App.tsx', 'src/components/Settings/x.tsx', 'src/components/Threads/x.tsx']
+    for (const paths of [[file], [...broad, file]]) {
+      const plan = planRelatedE2e(paths)
+      expect(plan.reasons).toContain('domain:mcp')
+      expect(plan.smoke).toEqual(expect.arrayContaining([
+        'e2e/mcp-cross-provider.spec.ts', 'e2e/mcp-quarantine.spec.ts', 'e2e/mcp-import.spec.ts'
+      ]))
+      expect(plan.smoke.length).toBeLessThanOrEqual(MAX_SMOKE_SPECS)
+    }
+  })
+
   it('caps smoke and acceptance specs even on broad multi-domain PRs', () => {
     const plan = planRelatedE2e([
       'src/App.tsx',

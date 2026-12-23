@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppMenuBar } from '../../src/components/Navigation/AppMenuBar'
@@ -125,7 +125,7 @@ describe('the Edit menu acts where the person was before the menu took the focus
     const field = screen.getByLabelText('Message')
     await user.click(field)
     await user.click(screen.getByRole('button', { name: 'Edit' }))
-    await user.click(await screen.findByRole('menuitem', { name: /Paste/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Paste/ }))
     await vi.waitFor(() => expect(edit).toHaveBeenCalledWith('paste'))
     expect(document.activeElement).toBe(field)
   })

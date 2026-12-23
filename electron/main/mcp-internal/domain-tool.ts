@@ -26,10 +26,14 @@ export interface ActionScope {
   sessionAccess: WorkspaceAccessLevel
   /** OXE-327: Effective access = min(workspaceCeiling, sessionAccess). */
   effectiveAccess: WorkspaceAccessLevel
+  /** Never infer explicit Full Access from the legacy default. */
+  executionAccess?: WorkspaceAccessLevel
 }
 
 /** `summary` is for the audit trail; the person sees a C3 summary with the tool, action and target, and `notes` (B10). */
 export interface Approval {
+  /** Main-only result for a request already satisfied without executing the action. */
+  unchanged?: Record<string, unknown>
   summary: string
   text: string
   /** Optional target shown in the modal ("Where") and summary; defaults to `scope.rootPath`. */
@@ -90,13 +94,13 @@ export async function resolveScope(ctx: ToolContext): Promise<ActionScope> {
     return {
       rootPath: execution.canonicalRoot, name: workspace?.name ?? basename(execution.canonicalRoot), workspaceId: execution.workspaceId, owner: execution.owner,
       actor: { key: execution.id, label: `${execution.owner.kind}:${execution.owner.id}`, workspaceId: execution.workspaceId, authenticated: true, requester: requesterFor(execution.owner) },
-      workspaceCeiling, sessionAccess, effectiveAccess: effectiveAccess(workspaceCeiling, sessionAccess)
+      workspaceCeiling, sessionAccess, executionAccess: execution.access, effectiveAccess: effectiveAccess(workspaceCeiling, sessionAccess)
     }
   }
   // The same refusal as requireProjectScope (tool-handlers.ts).
   if (ctx.workspaceId?.trim().toLowerCase().startsWith('thread:')) throw new ActionRefused('This Thread execution could not be verified. Start a new turn and try again.', 'no-execution')
   const named = ctx.workspaceId ? ctx.workspaceServ.get(ctx.workspaceId) : null
-  const workspace = named ?? ctx.workspaceServ.list().find(item => item.isActive === true) ?? null
+  const workspace = ctx.workspaceId ? named : ctx.workspaceServ.list().find(item => item.isActive === true) ?? null
   if (!workspace) throw new ActionRefused('No workspace is open in OXESpace. Open the project first.', 'no-workspace')
   const workspaceCeiling = workspace.accessCeiling ?? DEFAULT_WORKSPACE_ACCESS_CEILING
   const sessionAccess = ctx.sessionAccess ?? DEFAULT_WORKSPACE_ACCESS_CEILING
@@ -118,13 +122,32 @@ function reply(value: unknown, isError = false) {
  */
 export function domainTool(name: string, summary: string, actions: Record<string, DomainAction>): ToolEntry {
   const properties: Record<string, unknown> = { action: { type: 'string', enum: Object.keys(actions), description: 'What to do. See the tool description for each action.' } }
-  for (const action of Object.values(actions)) Object.assign(properties, action.properties ?? {})
+  // A client validates the advertised union before the server can select an
+  // action. Last-write-wins used to hide valid list scopes behind thread scope.
+  for (const action of Object.values(actions)) {
+    for (const [key, field] of Object.entries(action.properties ?? {})) {
+      const prior = properties[key] as { enum?: unknown[]; minimum?: number; maximum?: number } | undefined
+      const next = field as typeof prior
+      if (!prior || !next || JSON.stringify(prior) === JSON.stringify(next)) {
+        properties[key] = field
+        continue
+      }
+      properties[key] = {
+        ...next,
+        ...(prior.enum && next.enum ? { enum: [...new Set([...prior.enum, ...next.enum])] } : {}),
+        ...(prior.minimum !== undefined && next.minimum !== undefined ? { minimum: Math.min(prior.minimum, next.minimum) } : {}),
+        ...(prior.maximum !== undefined && next.maximum !== undefined ? { maximum: Math.max(prior.maximum, next.maximum) } : {}),
+        description: 'Values and defaults depend on the action.'
+      }
+    }
+  }
   const lines = Object.entries(actions).map(([key, action]) => {
     const needs = action.level === 'confirm' ? ` ${action.approvalNote ?? 'A person approves each call.'}` : ''
     const required = action.required?.length ? ` Requires: ${action.required.join(', ')}.` : ''
     return `- ${key} (${action.level}): ${action.description}${required}${needs}`
   })
   return {
+    actions,
     descriptor: { name, description: `${summary}\n${lines.join('\n')}`, inputSchema: { type: 'object', properties, required: ['action'], additionalProperties: false } },
     requiresWorkspace: false,
     handler: async (raw, ctx) => {
@@ -151,12 +174,34 @@ export function domainTool(name: string, summary: string, actions: Record<string
             'access-ceiling'
           )
         }
+        const execute = async (unchanged = false) => {
+          ctx.signal?.throwIfAborted()
+          if (level !== 'read') {
+            const current = await resolveScope(ctx)
+            if (!current.actor.authenticated || current.actor.key !== scope.actor.key || current.rootPath !== scope.rootPath ||
+                !accessSatisfies(current.effectiveAccess, requiredAccess)) throw new ActionRefused('Authorization changed.', 'denied')
+            if (ctx.requestId) {
+              const blocked = (await import('./tool-policy')).toolCallBlocked(name, ctx)
+              if (blocked) throw new ActionRefused(blocked, 'denied')
+            }
+            if (name === 'oxespace_workspace_change' && approval && (await action.confirm?.(args, current, ctx))?.text !== approval.text) {
+              throw new ActionRefused('Workspace changed. Request approval again.', 'denied')
+            }
+            if (unchanged) {
+              const checked = await action.confirm?.(args, current, ctx)
+              if (!checked?.unchanged || checked.text !== approval?.text) throw new ActionRefused('Target changed. Request approval again.', 'denied')
+              return checked.unchanged
+            }
+          }
+          return action.run(args, scope, ctx)
+        }
         const result = await (ctx.agentActions ?? fallbackActions).run(scope.actor, {
           tool: name, action: key, level,
           target: approval?.target ?? scope.rootPath,
           summary: approval?.summary,
           text: approval?.text,
           notes: approval?.notes,
+          onAsked: ctx.onApproval,
           brokerScope: approval?.brokerScope,
           brokerRisk: approval?.brokerRisk,
           risk: approval?.risk,
@@ -165,7 +210,7 @@ export function domainTool(name: string, summary: string, actions: Record<string
           workspaceCeiling: scope.workspaceCeiling,
           sessionAccess: scope.sessionAccess,
           requiredAccess
-        }, () => action.run(args, scope, ctx))
+        }, () => execute(), approval?.unchanged ? () => execute(true) : undefined)
         return reply({ schemaVersion: 1, ok: true, result })
       } catch (error) {
         if (error instanceof ActionRefused) return reply({ schemaVersion: 1, ok: false, code: error.code, message: error.message }, true)

@@ -11,6 +11,8 @@ import { mainMessage } from '../../../shared/messages'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
 import type { WorkspaceServicesContext } from './workspace-services'
+import { onceBeforeQuit } from '../before-quit'
+import { desktopWorkspacesChanged } from '../services/remote/desktop-changes'
 
 export interface InternalMcpAndAuditOptions {
   core: CoreServicesContext
@@ -39,6 +41,7 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
     sharedAgentActivity,
     skillService,
     mcpManager,
+    oxeAgentsService,
     creditsService,
     contextUsageService,
     fileSystemService,
@@ -60,14 +63,28 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   })
 
   const paneBus = new PaneBusService(db)
+  const focusAndSend = (channel: string, payload: unknown): void => {
+    const windows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed())
+    const primary = windows[0]
+    if (primary) {
+      if (primary.isMinimized()) primary.restore()
+      primary.show()
+      primary.focus()
+    }
+    for (const window of windows) window.webContents.send(channel, payload)
+  }
   const internalMcp = createInternalMcpHandle({
     threads: threadManager.manager,
     delegation: delegationService,
     executions,
     delegationAgents: () => delegationAgents.list().filter(p => (SUPPORTED_AGENT_PROVIDERS as readonly string[]).includes(p.parentProvider ?? p.provider)).map(p => {
-      try { launcher.resolve(p.agentProfileId); return { agentProfileId: p.agentProfileId, name: p.name, supported: true } }
-      catch (e) { return { agentProfileId: p.agentProfileId, name: p.name, supported: false, reason: String(e) } }
+      const provider = p.parentProvider ?? p.provider
+      try { launcher.resolve(p.agentProfileId); return { agentProfileId: p.agentProfileId, name: p.name, provider, supported: true } }
+      catch (e) { return { agentProfileId: p.agentProfileId, name: p.name, provider, supported: false, reason: String(e) } }
     }),
+    oxeAgents: oxeAgentsService,
+    openOxeAgent: request => focusAndSend(IPC_CHANNELS.oxeAgents.onOpenAgent, request),
+    openDelegationCreateDialog: draft => focusAndSend(IPC_CHANNELS.delegation.onOpenCreateDialog, draft),
     oxeQuery: () => oxeQuery.agent,
     oxeQueryError: () => oxeQuery.error,
     git: gitService,
@@ -92,7 +109,10 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
         setPaneAgent: (paneId, profileId, name) => internalMcpWorkspaceServ.setPaneAgent(paneId, profileId, name),
         setPaneRootPath: (paneId, rootPath) => internalMcpWorkspaceServ.setPaneRootPath(paneId, rootPath),
         closePane: paneId => internalMcpWorkspaceServ.closePane(paneId),
-        workspaceChanged: workspace => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.workspace.onChanged, workspace) }
+        workspaceChanged: workspace => {
+          for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.workspace.onChanged, workspace)
+          desktopWorkspacesChanged()
+        }
       }
     },
     db,
@@ -159,7 +179,11 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
     workspaceRoots: () => internalMcpWorkspaceServ.list().map(workspace => workspace.rootPath),
     previousDbVersion
   })
+  // Resource monitoring must not wait for conversation startup.
+  let idleDiagnostics: import('../ipc/diagnostics.ipc').DiagnosticsSources['idleDiagnostics']
+  void threadManager.manager.then(manager => { idleDiagnostics = () => manager.idleDiagnostics() }, () => {})
   registerDiagnosticsIpc(db, internalMcp, {
+    idleDiagnostics: () => idleDiagnostics?.() ?? [],
     terminals: terminalManager,
     mcp: mcpManager,
     enableAgentProcesses: true,
@@ -175,7 +199,7 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   registerHttpAuditIpc(httpAuditLog)
   httpAuditLog.prune()
   const pruneHttpInterval = setInterval(() => httpAuditLog.prune(), 24 * 60 * 60 * 1000)
-  app.once('before-quit', () => clearInterval(pruneHttpInterval))
+  onceBeforeQuit(() => clearInterval(pruneHttpInterval))
 
   const agentActivity = new AgentActivity(db, {
     isProductionHost: productionHostsFor({ db, policy: policyStore() ?? undefined }),
@@ -183,6 +207,7 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   })
   sharedAgentActivity.current = agentActivity
   registerAgentActivityIpc(agentActivity)
+  agentActivity.observeMcp()
 
   // OXESpace context manifest — prepended to the agent's initial prompt on pane spawn so the CLI knows the
   // workspace state without calling any MCP tool. Read shortcut; MCP is still the action path (see oxe-context.service.ts).
