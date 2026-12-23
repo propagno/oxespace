@@ -10,11 +10,14 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oxespace.mobile.R
 import com.oxespace.mobile.protocol.RemotePendingRequest
 import com.oxespace.mobile.protocol.live.LiveStreams
+import com.oxespace.mobile.ui.components.CRITICAL_ALLOW_PRESS_MS
+import com.oxespace.mobile.ui.components.CriticalDelayAllow
 import com.oxespace.mobile.ui.live.RequestScreen
 import com.oxespace.mobile.ui.live.requestActions
 import com.oxespace.mobile.ui.theme.OxeTheme
@@ -100,6 +103,39 @@ class RequestScreenActionsOnDeviceTest {
         compose.onNode(criticalAllow()).assertIsEnabled()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
             .assert(!hasClickAction())
+    }
+
+    @Test
+    fun switchingRequestsDuringAPressRequiresAFreshHold() {
+        val key = androidx.compose.runtime.mutableStateOf("first")
+        val completed = mutableListOf<String>()
+        val label = labels.getValue("accept")
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            OxeTheme {
+                val current = key.value
+                CriticalDelayAllow(
+                    label = label,
+                    countdown = { "" },
+                    holdMs = 0L,
+                    enabled = true,
+                    holdHint = label,
+                    onHeld = { completed += current },
+                    requestKey = current,
+                )
+            }
+        }
+        val button = compose.onNode(criticalAllow())
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(CRITICAL_ALLOW_PRESS_MS / 2)
+        compose.runOnIdle { key.value = "second" }
+        compose.mainClock.advanceTimeBy(CRITICAL_ALLOW_PRESS_MS + 100)
+        button.performTouchInput { up() }
+        compose.runOnIdle { assertTrue(completed.isEmpty()) }
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(CRITICAL_ALLOW_PRESS_MS + 100)
+        button.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(listOf("second"), completed) }
     }
 
     @Test
