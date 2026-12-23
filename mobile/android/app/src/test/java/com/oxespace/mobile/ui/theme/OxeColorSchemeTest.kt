@@ -59,6 +59,21 @@ class OxeColorSchemeTest {
     }
 
     @Test
+    fun terminalControlsMeetContrastTargetsAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                assertTrue("$mode permission", contrast(c.textPrimary, c.fillSelected) >= 4.5)
+                assertTrue("$mode key label", contrast(c.textPrimary, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode Ctrl chord", contrast(c.textAccent, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode Ctrl active", contrast(c.surfaceCanvas, c.surfaceInverse) >= 4.5)
+                assertTrue("$mode key and input outlines", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+            }
+        }
+    }
+
+    @Test
     fun followsTheDesktopAccentPerMode() {
         assertEquals(LightOxeColors.accent, oxeColorScheme(LightOxeColors, dark = false).primary)
         assertEquals(DarkOxeColors.accent, oxeColorScheme(DarkOxeColors, dark = true).primary)
