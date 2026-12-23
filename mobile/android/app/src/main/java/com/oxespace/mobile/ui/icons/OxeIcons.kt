@@ -183,6 +183,18 @@ object OxeIcons {
     /** Navigation drawer toggle: sleek two-line menu icon. */
     val Menu: ImageVector by lazy { strokeIcon("Menu", "M4 8h16", "M4 16h11") }
 
+    val Plus: ImageVector by lazy { strokeIcon("Plus", "M12 5v14", "M5 12h14") }
+
+    val Copy: ImageVector by lazy {
+        strokeIcon(
+            "Copy",
+            "M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H9a2 2 0 0 1 -2 -2V11a2 2 0 0 1 2 -2z",
+            "M5 15H4a2 2 0 0 1 -2 -2V4a2 2 0 0 1 2 -2h9a2 2 0 0 1 2 2v1",
+        )
+    }
+
+    val Stop: ImageVector by lazy { strokeIcon("Stop", "M5 5h14v14H5z") }
+
     /** Dismiss / close action for sheets and drawers. */
     val Close: ImageVector by lazy { strokeIcon("Close", "M18 6L6 18", "M6 6l12 12") }
 }

@@ -10,11 +10,17 @@
     <string name="approval_prompt_answer">Send these answers</string>
     <string name="approval_prompt_cancel">Cancel this request</string>
     <string name="approval_prompt_decline">Deny this request</string>
+    <string name="composer_compact">Compact context</string>
+    <string name="composer_dismiss_actions">Close quick actions</string>
+    <string name="composer_paste">Paste from clipboard</string>
     <string name="composer_placeholder">Message the agent</string>
+    <string name="composer_plan">Plan before editing</string>
     <string name="composer_queued_line">queued</string>
     <string name="composer_queued_placeholder">Queued until the current step ends</string>
+    <string name="composer_quick_actions">Quick actions</string>
     <string name="composer_read_after_step">read after the current step</string>
     <string name="composer_send">Send</string>
+    <string name="composer_status">Show session status</string>
     <string name="composer_steer">Send</string>
     <string name="composer_steer_finished_before">The agent finished before your instruction arrived. Nothing was sent.</string>
     <string name="composer_steer_placeholder">Steer: read after the current step</string>
@@ -73,6 +79,7 @@
     <string name="live_agent_state_unknown">Not confirmed</string>
     <string name="live_agent_state_working">Working</string>
     <string name="live_back">Back</string>
+    <string name="live_caught_up">All caught up</string>
     <string name="live_channel_busy">working</string>
     <string name="live_channel_empty">No messages yet.</string>
     <string name="live_channel_gone">This channel is no longer available on %1$s.</string>
@@ -106,7 +113,7 @@
     <string name="live_delegation_state_review">In review</string>
     <string name="live_delegation_state_starting">Starting</string>
     <string name="live_delegation_state_unknown">Not confirmed</string>
-    <string name="live_empty_requests">Nothing waiting for you.</string>
+    <string name="live_empty_requests">Requests from your agents appear here.</string>
     <string name="live_empty_tasks">No background jobs or delegations.</string>
     <string name="live_empty_terminals">No open terminals.</string>
     <string name="live_empty_threads">No conversations on %1$s yet.</string>
@@ -223,6 +230,7 @@
     <string name="request_allow_in">in %1$s s</string>
     <string name="request_answered">Answered.</string>
     <string name="request_by">Requested by</string>
+    <string name="request_closed_title">Request closed</string>
     <string name="request_decision_accept">Allow once</string>
     <string name="request_decision_cancel">Cancel request</string>
     <string name="request_decision_decline">Deny</string>
