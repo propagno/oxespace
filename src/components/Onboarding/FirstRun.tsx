@@ -77,7 +77,7 @@ export function FirstRun({
   onOpenMode,
   onNewWorkspace
 }: FirstRunProps): ReactElement {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const step3HeadingRef = useRef<HTMLHeadingElement>(null)
   const hasReadyAgent = agents.some(agent => agent.status === 'ready')
   const isSigningIn = agents.some(agent => agent.status === 'signing-in')
@@ -131,10 +131,11 @@ export function FirstRun({
                   data-theme-pill={id}
                   className={cx(styles.themePill, selected && styles.themePillActive)}
                   onClick={event => runThemeTransition(() => setColorScheme(id), event)}
-                  title={`${identity.title} · ${identity.origin}`}
+                  aria-label={identity.title}
+                  title={`${identity.title} · ${i18n.language.startsWith('en') ? identity.originEn : identity.origin}`}
                 >
                   <ThemeSignatureGlyph scheme={id} size={13} blooming={selected} />
-                  <span>{identity.title}</span>
+                  <span>{t(`appearance.scheme.options.${id}`, { ns: 'settings' })}</span>
                 </Button>
               )
             })}

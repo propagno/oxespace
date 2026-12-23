@@ -87,7 +87,8 @@ function ColorSchemeOptions(): ReactElement {
                   interactive
                   padding="sm"
                   role="radio"
-                  aria-label={optionLabel}
+                  aria-label={identity?.title ?? optionLabel}
+                  aria-description={identity ? (isEnglish ? identity.originEn : identity.origin) : undefined}
                   aria-checked={colorScheme === id}
                   className={styles.schemeCard}
                   data-signature={identity ? 'true' : undefined}
