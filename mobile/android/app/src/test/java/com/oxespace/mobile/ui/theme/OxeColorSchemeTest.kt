@@ -39,6 +39,26 @@ class OxeColorSchemeTest {
     }
 
     @Test
+    fun conversationSurfacesMeetContrastTargetsAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                fun checkPair(name: String, foreground: Color, background: Color, minimum: Double = 4.5) {
+                    val ratio = contrast(foreground, background)
+                    assertTrue("$scheme dark=$dark $name is $ratio:1", ratio >= minimum)
+                }
+                checkPair("queue", c.textPrimary, c.surfaceRaised)
+                checkPair("file path", c.textPrimary, c.surfaceCanvas)
+                checkPair("prompt", c.textPrimary, c.fillSelected)
+                checkPair("shortened prompt", c.textSecondary, c.fillSelected)
+                checkPair("shortcut", c.textAccent, c.surfaceOverlay)
+                checkPair("shortcut description", c.textSecondary, c.surfaceOverlay)
+                checkPair("editor", c.borderControl, c.surfaceRaised, 3.0)
+            }
+        }
+    }
+
+    @Test
     fun followsTheDesktopAccentPerMode() {
         assertEquals(LightOxeColors.accent, oxeColorScheme(LightOxeColors, dark = false).primary)
         assertEquals(DarkOxeColors.accent, oxeColorScheme(DarkOxeColors, dark = true).primary)

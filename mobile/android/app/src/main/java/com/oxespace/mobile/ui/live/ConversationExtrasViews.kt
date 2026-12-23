@@ -92,7 +92,7 @@ fun QueuedPreview(preview: List<RemoteQueuedPreview>?, queued: Long, modifier: M
     ) {
         Text(stringResource(R.string.thread_extras_queued, queued.toString()), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, modifier = Modifier.semantics { heading() })
         for (message in shown) {
-            Text(displaySafe(message.text, RemoteQueuePreview.TEXT), style = MaterialTheme.typography.bodyMedium)
+            Text(displaySafe(message.text, RemoteQueuePreview.TEXT), style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textPrimary)
             if (message.truncated == true) {
                 Text(stringResource(R.string.thread_truncated), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
             }
@@ -113,7 +113,7 @@ fun ToolDiffView(diff: RemoteToolDiff, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
         for (file in shown.files) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                Text(showHidden(file.path), style = OxeCodeStyle)
+                Text(showHidden(file.path), style = OxeCodeStyle, color = Oxe.colors.textPrimary)
                 if (file.additions == 0L && file.deletions == 0L) {
                     Text(stringResource(R.string.thread_extras_no_lines), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
                 } else {
