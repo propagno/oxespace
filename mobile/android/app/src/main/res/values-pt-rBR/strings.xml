@@ -27,9 +27,6 @@
     <string name="home_address_hint">O endereço do computador na sua Wi-Fi, por exemplo 192.168.0.12. O OXESpace mostra em Configurações › Dispositivos.</string>
     <string name="home_address_invalid">Use o endereço do computador na sua rede local, como 192.168.0.12.</string>
     <string name="home_address_title">Endereço do computador</string>
-    <string name="home_benefit_answer">Responda aprovações e perguntas</string>
-    <string name="home_benefit_follow">Veja o que cada agente está fazendo, na hora</string>
-    <string name="home_benefit_terminal">Leia seus terminais e digite nos que você permitir</string>
     <string name="home_body">Pareie este celular com o OXESpace no seu computador, na mesma Wi-Fi, para acompanhar e responder suas sessões.</string>
     <string name="home_cancel">Cancelar</string>
     <string name="home_card_problem">Sem conexão</string>

@@ -27,9 +27,6 @@
     <string name="home_address_hint">The computer\'s address on your Wi-Fi, for example 192.168.0.12. OXESpace shows it in Settings › Devices.</string>
     <string name="home_address_invalid">Use the computer\'s address on your local network, like 192.168.0.12.</string>
     <string name="home_address_title">Computer\'s address</string>
-    <string name="home_benefit_answer">Answer approvals and questions</string>
-    <string name="home_benefit_follow">See what every agent is doing, as it happens</string>
-    <string name="home_benefit_terminal">Read your terminals and type in the ones you allow</string>
     <string name="home_body">Pair this phone with OXESpace on your computer, on the same Wi-Fi, to follow and answer your sessions.</string>
     <string name="home_cancel">Cancel</string>
     <string name="home_card_problem">Not connected</string>
