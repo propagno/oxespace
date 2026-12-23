@@ -1,6 +1,9 @@
-import { lazy, Suspense, useRef, useState, type ReactElement } from 'react'
+import { lazy, Suspense, useContext, useRef, useState, type ReactElement } from 'react'
+import { Copy, FileArchive, FileCode, FileSpreadsheet, FileText, FolderOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { AnchoredMenu, Button, type MenuEntry } from '../../ui'
+import { AnchoredMenu, Button, IconButton, copyText, type MenuEntry } from '../../ui'
+import { PathScopeContext } from '../PathMenu/PathLink'
+import { openPathIn } from '../../lib/openIn'
 import type { ThreadPathResolution, ThreadPathStep, ThreadPlace } from '../../../shared/types/thread-places'
 import { useThreadStore } from '../../store/thread.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
@@ -36,10 +39,11 @@ const withoutLine = (raw: string): string => raw.replace(/:\d+(?::\d+)?$/, '')
  * line; ambiguous asks which one, each candidate named by its place; missing says where it looked.
  */
 export function PathLink({ threadId, raw, turnId, label }: { threadId: string; raw: string; turnId?: string; label?: string }): ReactElement {
-  const { t } = useTranslation('thread')
+  const { t, i18n } = useTranslation('thread')
   const link = useRef<HTMLAnchorElement>(null)
   const busy = useRef(false)
-  const [choices, setChoices] = useState<{ label: string; candidate: Candidate }[] | null>(null)
+  const scope = useContext(PathScopeContext)
+  const [choices, setChoices] = useState<{ label: string; candidate: Candidate; reveal: boolean }[] | null>(null)
   const [missing, setMissing] = useState<Looked | null>(null)
   const [failed, setFailed] = useState(false)
   const [lightbox, setLightbox] = useState<{ kind: MediaKind; mediaUrl: string; name: string; fullPath: string; sizeBytes?: number } | null>(null)
@@ -72,7 +76,26 @@ export function PathLink({ threadId, raw, turnId, label }: { threadId: string; r
     return t('pathLink.candidate', { place: label, path })
   }
 
-  const activate = async (): Promise<void> => {
+  const openTarget = async ({ path, placeId }: Candidate, reveal: boolean, line?: number): Promise<void> => {
+    if (!reveal) return openPlaceFile({ threadId, path, placeId, ...(line !== undefined ? { line } : {}) })
+    // Reveal only. Main verifies the root and real path again before opening the folder.
+    if (scope) {
+      const roots = [...(scope.roots ?? []), scope.rootPath]
+      if (placeId && !roots.some(root => relativeToPlace(root, path))) {
+        const place = (await placeApi()?.places?.(threadId))?.places.find(item => item.id === placeId)
+        if (place?.kind === 'worktree' || place?.kind === 'root') roots.unshift(place.path)
+      }
+      for (const rootPath of roots) {
+        const relativePath = relativeToPlace(rootPath, path)
+        if (relativePath) {
+          await openPathIn({ workspaceId: scope.workspaceId, rootPath, relativePath }, 'reveal')
+          return
+        }
+      }
+    }
+    throw new Error('thread.place.unavailable')
+  }
+  const activate = async (reveal = false): Promise<void> => {
     if (busy.current) return
     busy.current = true
     setChoices(null); setMissing(null); setFailed(false)
@@ -80,7 +103,7 @@ export function PathLink({ threadId, raw, turnId, label }: { threadId: string; r
       const target = withoutLine(raw.trim())
       const mediaKind = detectMediaKind(target)
       const mediaBridge = mediaKind ? getMediaBridge() : undefined
-      if (mediaKind && mediaBridge?.resolve) {
+      if (!reveal && mediaKind && mediaBridge?.resolve) {
         const resolved = await mediaBridge.resolve({ target, threadId }).catch(() => null)
         if (resolved?.ok && resolved.mediaUrl && resolved.fullPath) {
           setLightbox({
@@ -97,12 +120,12 @@ export function PathLink({ threadId, raw, turnId, label }: { threadId: string; r
       if (!api?.resolvePath) throw new Error('thread.place.unavailable')
       const result = await api.resolvePath(threadId, raw, turnId ? { turnId } : {})
       if (result.kind === 'found') {
-        await openPlaceFile({ threadId, path: result.path, placeId: result.placeId, ...(result.line !== undefined ? { line: result.line } : {}) })
+        await openTarget(result, reveal, result.line)
         return
       }
       if (result.kind === 'missing') { setMissing(result.looked); return }
       const places = (api.places ? await api.places(threadId).catch(() => null) : null)?.places ?? []
-      setChoices(result.candidates.map(candidate => ({ candidate, label: candidateLabel(places, candidate) })))
+      setChoices(result.candidates.map(candidate => ({ candidate, label: candidateLabel(places, candidate), reveal })))
     } catch {
       setFailed(true)
     } finally {
@@ -116,18 +139,32 @@ export function PathLink({ threadId, raw, turnId, label }: { threadId: string; r
     const draft = store.drafts[threadId] ?? ''
     store.setDraft(threadId, `${draft ? `${draft}\n` : ''}${t('pathLink.askDraft', { path: withoutLine(raw) })}`)
   }
-  const items: MenuEntry[] = (choices ?? []).map(({ label, candidate }) => ({
+  const items: MenuEntry[] = (choices ?? []).map(({ label, candidate, reveal }) => ({
     label,
-    onSelect: () => { setChoices(null); void openPlaceFile({ threadId, path: candidate.path, placeId: candidate.placeId }) }
+    onSelect: () => { setChoices(null); void openTarget(candidate, reveal).catch(() => setFailed(true)) }
   }))
 
   const display = raw.trim()
+  const filename = fileBasename(withoutLine(display))
+  const archive = /\.(zip|7z|tar|tar\.gz|tgz|rar)$/i.test(filename)
+  const FileIcon = archive ? FileArchive : /\.(csv|tsv)$/i.test(filename) ? FileSpreadsheet : /\.(md|markdown|txt|pdf)$/i.test(filename) ? FileText : FileCode
+  const platform = window.oxe?.app?.platform
+  const revealLabel = label || archive ? i18n.getFixedT(null, 'common')(platform === 'win32' ? 'openIn.revealWindows' : platform === 'darwin' ? 'openIn.revealMac' : 'openIn.revealLinux') : ''
+  const copyLabel = label ? t('outsideFile.copyPath') : ''
   return <span className="thread-path-link">
-    <a ref={link} href="#" className="path-link" title={label ? display : undefined} data-file-label={label ? true : undefined}
-      onClick={event => { event.preventDefault(); void activate() }}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void activate() } }}>
+    <a ref={link} href="#" className="path-link" title={archive ? revealLabel + ' · ' + display : label ? display : undefined} data-file-label={label ? true : undefined}
+      onClick={event => { event.preventDefault(); void activate(archive) }}
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void activate(archive) } }}>
+      {label && <FileIcon size={14} aria-hidden="true" />}
       {label || <code>{withPathBreaks(display)}</code>}
+      {label && !label.includes(filename) && <span aria-hidden="true" className="thread-link-filename">{filename}</span>}
     </a>
+    {label && <span className="thread-link-actions">
+      <IconButton size="sm" label={copyLabel + ' · ' + filename} title={copyLabel} icon={<Copy size={13} aria-hidden="true" />}
+        onClick={() => void copyText(withoutLine(display), t('outsideFile.path'), t('outsideFile.pathCopied'))} />
+      {scope && <IconButton size="sm" label={revealLabel + ' · ' + filename} title={revealLabel} icon={<FolderOpen size={13} aria-hidden="true" />}
+        onClick={() => void activate(true)} />}
+    </span>}
     {choices && <AnchoredMenu open onOpenChange={open => { if (!open) setChoices(null) }} label={t('pathLink.which')} items={items} returnFocus={() => link.current} />}
     {missing && <span className="thread-path-missing" role="status">
       <span>{t('pathLink.missing', { path: raw })}</span>

@@ -31,6 +31,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   else if (id != null) {
     fs.appendFileSync(log, method + ':' + id + '\n')
     if (idleTest && params?.name === 'disconnect') process.exit(31)
+    if (idleTest && params?.name === 'change') write({ method: 'notifications/tools/list_changed' })
     const answer = () => write({ id, result: { content: [{ type: 'text', text: String(id) }] } })
     if (idleTest && params?.name === 'slow') setTimeout(answer, 800)
     else answer()
@@ -170,6 +171,32 @@ describe('opt-in lazy managed MCP discovery', () => {
     await session.end()
     expect(log().split('boot\n')).toHaveLength(4)
   }, 15000)
+
+  it('answers keepalives without pinning a stateless backend or waking it again', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    session.send({ id: 3, method: 'ping' })
+    expect(await session.read()).toMatchObject({ id: 3, result: {} })
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 4000 })
+    session.send({ id: 'alive', method: 'ping', params: {} })
+    expect(await session.read()).toMatchObject({ id: 'alive', result: {} })
+    await session.end()
+    expect(log()).toBe('boot\nend\n')
+  }, 10000)
+
+  it('forwards a list change and drops a previously static catalog before the next launch', async () => {
+    const { launch, log, schema } = project(true)
+    const session = await connect(launch)
+    session.send({ id: 3, method: 'tools/call', params: { name: 'change' } })
+    expect((await session.read()).method).toBe('notifications/tools/list_changed')
+    expect((await session.read()).id).toBe(3)
+    await session.end()
+    writeFileSync(schema, 'replacement')
+    const next = await connect(launch)
+    expect(next.name).toBe('replacement')
+    await next.end()
+    expect(log()).toBe('boot\ntools/call:3\nend\nboot\nend\n')
+  }, 10000)
 
   it('pins a session on cancellation and forwards the notification to the active backend', async () => {
     const { launch, log } = project(true)

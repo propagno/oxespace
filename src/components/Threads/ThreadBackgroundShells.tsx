@@ -2,6 +2,7 @@ import { useLayoutEffect, useState, type ReactElement } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { ThreadBackgroundShell } from '../../../shared/types/ipc'
+import { observeCatalog } from '../../store/catalogReads'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { Button, Spinner } from '../../ui'
 
@@ -19,46 +20,33 @@ function formatHHMM(since: number): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-export function ThreadBackgroundShells(props: {
+interface ShellProps {
   threadId: string
   onShowOutput?: (shellId: string) => void
-}): ReactElement | null {
-  const { threadId, onShowOutput } = props
+}
+
+export function ThreadBackgroundShells(props: ShellProps): ReactElement {
+  return <ConversationShells key={props.threadId} {...props} />
+}
+
+function ConversationShells({ threadId, onShowOutput }: ShellProps): ReactElement | null {
   const { t } = useTranslation('thread')
   const [shells, setShells] = useState<ThreadBackgroundShell[]>([])
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [showAll, setShowAll] = useState(false)
 
   useLayoutEffect(() => {
-    let cancelled = false
     const api = window.oxe?.thread
-
-    const load = (): void => {
-      if (!api?.background) return
-      try {
-        void api.background(threadId).then(result => {
-          if (!cancelled && Array.isArray(result)) {
-            flushSync(() => setShells(result))
-          }
-        }).catch(() => {
-          // Ignore transient IPC read errors.
-        })
-      } catch {
-        // Ignore synchronous mock errors.
-      }
-    }
-
-    load()
-    const unsubscribe = api?.onBackgroundChanged?.(event => {
-      if (!event?.threadId || event.threadId === threadId) {
-        load()
-      }
+    if (!api?.background) return
+    const catalog = observeCatalog(
+      () => api.background(threadId),
+      result => { if (Array.isArray(result)) flushSync(() => setShells(result)) }
+    )
+    const unsubscribe = api.onBackgroundChanged?.(event => {
+      if (!event?.threadId || event.threadId === threadId) void catalog.refresh()
     })
-
-    return () => {
-      cancelled = true
-      unsubscribe?.()
-    }
+    void catalog.refresh()
+    return () => { catalog.dispose(); unsubscribe?.() }
   }, [threadId])
 
   if (shells.length === 0) return null

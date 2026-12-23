@@ -2405,6 +2405,14 @@
     "looked": "Procurado em: {{places}}"
   },
   "pathLink": {
+    "searchRows": "Buscar nas linhas",
+    "clearSearch": "Limpar busca",
+    "previousPage": "Página anterior",
+    "nextPage": "Próxima página",
+    "rows": "{{start}}–{{end}} de {{total}}",
+    "noRows": "Nenhuma linha encontrada",
+    "previewLimit": "Este documento excede o limite da prévia interativa. Exibindo o código-fonte.",
+    "staticHtml": "Prévia estática do HTML com scripts e conteúdo remoto desativados",
     "which": "Qual deles?",
     "candidate": "{{place}} · {{path}}",
     "missing": "{{path}} não foi encontrado. Procurei, em ordem:",

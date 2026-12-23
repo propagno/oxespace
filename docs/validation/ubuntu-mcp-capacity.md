@@ -14,6 +14,25 @@ Use the outermost PID in each server tree. Repeat a label with different PIDs to
 
 The inventory is restricted to processes visible under the same UID. It cannot infer a detached server's original owner or prove a handshake. A root disappearing during sampling invalidates the run. A missing PSS for any visible member makes that total null and exits with code 2. Verify category counts and coverage before comparison. Inspect rows for parent/child chains instead of assuming that each PID represents a connected server. The diagnostic is bounded at 512 members and checks elapsed time between reads. Metrics are in KiB.
 
+## Optional component breakdown
+
+When the role and consumer of a process are independently known, identify each launcher, relay, backend and consumer as a separate root. Supply only numeric PIDs and the categories below. This illustrative snapshot binds one Azure server to a Claude terminal and an OXESpace server to a Codex chat.
+
+```sh
+python3 scripts/ubuntu-mcp-snapshot.py app=1200 terminal=1400 chat=1500 azure=1600 azure=1601 azure=1602 oxe-mcp=1800 \
+  --consumer 1400=claude --consumer 1500=codex \
+  --component 1600=launcher:managed:stdio:1400 --component 1601=relay:managed:stdio:1400 \
+  --component 1602=backend:managed:stdio:1400 --component 1800=backend:native:stdio:1500
+```
+
+Use `--consumer PID=provider` for a terminal, chat, matching CLI root or the app. Use `--component PID=role:source:transport:consumers` for an azure, playwright, oxe-mcp or other root. Source is managed, native or unknown. Transport is stdio, http, sse or unknown. Specify distinct consumer PIDs separated by commas, or a single dash for unknown ownership. Leave uncertain roles unbound. Each explicit root owns its remaining descendants, so omit no known intermediate relay or backend when comparing their costs.
+
+The optional mcp section reports each component once, even if several consumers reference it. Compare attributed plus outsideBindings with the visible total using complete PSS or private coverage. Per-consumer usage is already included in outsideBindings. Check the start ticks of each root before comparing samples. Repeat for idle, first use, simultaneous activation and teardown on each provider. The inventory does not establish server sharing or initiate any requests.
+
+## Live stdio discovery
+
+A health check can join an active tools/list refresh on the very same initialized stdio runtime. Complete pagination and pin verification precede publication. A subsequent list change invalidates that snapshot. A completed refresh is never reused by a later probe. Calls remain independent, as do other runtimes, CLI sessions and HTTP transports. The existing request deadline still applies. Validate with the concurrent cases in tests/integration/mcp.service.test.ts. This change does not enable late discovery or a shared MCP server.
+
 ## Candidate
 
 1. Start an isolated packaged test profile and fresh daemon with OXESPACE_LINUX_PSS=1. A previously running daemon retains its existing environment. Never terminate a shared daemon to change this setting.

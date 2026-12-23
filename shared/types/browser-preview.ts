@@ -37,6 +37,12 @@ export interface BrowserPreviewTabState {
 
 export interface BrowserPreviewSessionState {
   ownerKey: string
+  qaProfile?: boolean
+  networkMode?: 'offline'|'slow'
+  savedProfile?: boolean
+  routineSites?: { origin: string; expiresAt: number }[]
+  savedOrigins?: string[]
+  observeBackground?: boolean
   mode?: 'assisted' | 'autonomous'
   paused?: boolean
   sessionId: string
@@ -105,7 +111,7 @@ export interface BrowserPreviewEvent {
   ownerKey: string
   tabId: string
   /** `page-error`: an error the page wrote to its console (a failed request is one), heard without an agent attached; `row` is a console row. */
-  type: 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'automation' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error' | 'download'
+  type: 'popup' | 'login' | 'ready' | 'navigation' | 'loading' | 'title' | 'failed' | 'grab' | 'cancel' | 'session' | 'access' | 'grant' | 'automation' | 'agent-action' | 'console' | 'network' | 'broker' | 'page-error' | 'download'
   session?: BrowserPreviewSessionState
   url?: string
   title?: string
@@ -118,7 +124,7 @@ export interface BrowserPreviewEvent {
   /** `access`: main turned agent access off (T43); the window shows it and asks the person again to turn it on. */
   agentAccess?: boolean
   grant?: BrowserPreviewGrant | null
-  automation?: {action:'mediaState'|'mediaPlay'|'mediaPause'|'mediaSeek'|'locate'|'waitFor'|'selectOption'|'scrollElement'|'drag';state:'waiting'|'running'|'verified'|'interrupted';elapsedMs:number}
+  automation?: {action:'mediaState'|'mediaPlay'|'mediaPause'|'mediaSeek'|'locate'|'waitFor'|'selectOption'|'scrollElement'|'drag'|'focus'|'doubleClick'|'typeText'|'check'|'uncheck'|'diagnostics';approvalMs?:number;executionMs?:number;state:'waiting'|'running'|'verified'|'interrupted';elapsedMs:number}
   phase?: 'before' | 'after'
   action?: BrowserPreviewAgentAction
   result?: 'ok' | 'denied' | 'failed'
@@ -148,12 +154,12 @@ export interface BrowserPreviewSessionArtifact {
 export interface BrowserPreviewApi {
   /** Read existing pages without opening a session or changing agent access. */
   listTabs(input: { ownerKey: string }): Promise<Array<{ id: string; url: string }>>
-  session(input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;allowExternal?:boolean}): Promise<BrowserPreviewSessionState>
+  session(input: SavedSiteInput | {ownerKey:string;action:'routineSite';tabId:string;origin:string;enabled:boolean} | {ownerKey:string;action:'network';tabId:string;mode:'normal'|'offline'|'slow'} | {ownerKey:string;action:'profile';tabId:string;workspaceId:string;choice:'saved'|'temporary'|'clear'|'qa'} | {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;fromDevServer?:boolean;allowExternal?:boolean}): Promise<BrowserPreviewSessionState>
   mount(input: BrowserPreviewMount): Promise<BrowserPreviewMountResult>
   bounds(input: BrowserPreviewBounds): Promise<void>
   /** `grant` only when the person confirms access (T43): without it, main can keep or lower agent access but never raise it. */
   /** `autoVerify`: with access on, the agent is told with each message to check this page after it edits; false turns that off. */
-  setAccess(input: {mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
+  setAccess(input: {observeBackground?:boolean;mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
   /** `keep`: the picker stays on after each pick, for several elements in a row. */
   designMode(input: {ownerKey:string;tabId:string;enabled:boolean;keep?:boolean}): Promise<void>
   setZoom(input: {ownerKey:string;tabId:string;zoom:number}): Promise<void>
@@ -170,4 +176,11 @@ export interface BrowserPreviewApi {
   revokeGrant(input: { ownerKey: string; tabId: string }): Promise<void>
   setDevice(input: { ownerKey: string; tabId: string; deviceId: string | null; rotated: boolean }): Promise<void>
   onEvent(listener: (event: BrowserPreviewEvent) => void): () => void
+}
+export interface SavedSiteInput {
+  ownerKey: string
+  action: 'savedSite'
+  tabId: string
+  origin: string
+  operation: 'save' | 'forget' | 'reopen'
 }

@@ -36,6 +36,12 @@ Everything runs directly through the official agent CLIs you are already signed 
 
 ## Inside OXESpace
 
+### Chat — Review an agent's work and resume a browser session
+
+Open a local preview in the conversation to inspect it. When a message groups a screenshot with a related archive, Chat puts the file actions below the caption. Select the archive to reveal it in its folder.
+
+In Browser, start with one empty tab and choose **Permissions → Keep login**. Save a site to reopen it later in the same project and conversation. The shortcut keeps the site origin only. Reopening it turns off agent access. Enable **Background reading** separately if you want the agent to inspect a page while you work elsewhere. Use **Clear profile** from a single empty tab to remove login data and saved sites.
+
 ### Code — Terminal grid, in-place diff review & embedded Web Preview
 
 Run multiple real terminals side by side (**Claude Code**, **Codex**, **Antigravity**, **Copilot CLI**, **Cursor**, **Grok**, or any shell profile), review changes in a Monaco diff editor with inline line comments sent straight back to your agent, and open an embedded **Web Preview** with per-workspace `Agent access`, safe non-executable downloads, dynamic file uploads, and parallel workspace execution.

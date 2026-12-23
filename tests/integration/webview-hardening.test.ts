@@ -26,13 +26,18 @@ describe('browser preview hardening', () => {
     expect(source).toMatch(/webPreferences\.sandbox\s*=\s*true/)
   })
 
-  test('accepts only bounded ephemeral preview partitions and secures each profile', () => {
+  test('keeps legacy guests ephemeral and secures temporary, saved and disposable native profiles', () => {
     expect(security).toContain("const WEB_PREVIEW_PARTITION_PREFIX = 'oxe-webpreview-'")
     expect(source).toContain('params.partition?.startsWith(WEB_PREVIEW_PARTITION_PREFIX)')
     expect(source).toContain('params.partition = `${WEB_PREVIEW_PARTITION_PREFIX}${randomUUID()}`')
     expect(source).toContain('securePreviewSession(session.fromPartition(params.partition))')
     expect(security).toContain('securePreviewSession(previewSession)')
-    expect(native).toContain('session:previewSessionFor(input.ownerKey)')
+    expect(native).toContain("state.qaProfile ? previewSessionFor('qa:'+randomUUID()) : previewSessionFor(input.ownerKey,this.profiles.get(state))")
+    expect(native).toContain("if(choice==='saved')")
+    expect(native).toContain('this.profiles.delete(state)')
+    expect(native).toContain('state.savedProfile && this.profiles.get(state)!==input.workspaceId')
+    expect(security).toContain("createHash('sha256').update(JSON.stringify([savedWorkspaceId,ownerKey]))")
+    expect(security).toContain("persistent ? 'persist:oxe-browser-v1-' + persistent : `${WEB_PREVIEW_PARTITION_PREFIX}${ownerKey}`")
   })
 
   test('restricts guests to http(s)', () => {

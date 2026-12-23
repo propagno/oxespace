@@ -1,3 +1,4 @@
+import { ThreadCatalogObserver } from '../services/conversation/thread-catalog-shadow'
 import { ThreadStreamTargets } from './thread-stream-targets'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { setAccountPoolSource } from '../services/conversation/provider-account-pool'
@@ -341,11 +342,15 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.setProjectHidden, (event, projectId: unknown, hidden: unknown) => {
     if (typeof hidden !== 'boolean') throw Error('Invalid project visibility'); threadProjects.setHidden(string(projectId), hidden)
   })
-  ipcMain.handle(IPC_CHANNELS.thread.list, (_event, ids?: unknown) => {
-    if (ids === undefined) return manager.then(service => service.list())
-    const filter = stringList(ids, 64)
-    if (filter.some(id => id.length > 256)) throw Error('Invalid thread filter')
-    return manager.then(service => service.list(filter))
+  const catalog = process.env.OXESPACE_CATALOG_SHADOW === '1' ? new ThreadCatalogObserver() : undefined
+  ipcMain.handle(IPC_CHANNELS.thread.list, (event, ids?: unknown) => {
+    const filter = ids === undefined ? undefined : stringList(ids, 64)
+    if (filter?.some(id => id.length > 256)) throw Error('Invalid thread filter')
+    return manager.then(service => {
+      const threads = filter ? service.list(filter) : service.list()
+      catalog?.threads(event, threads, filter)
+      return threads
+    })
   })
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
@@ -369,7 +374,12 @@ export function registerThreadIpc(
     const validated = targets.map(target => ({ id: string(target?.id), workspaceId: string(target?.workspaceId) }))
     streamTargets.replace(sender, validated, id => service.streamWorkspace(id))
   })
-  ipcMain.handle(IPC_CHANNELS.thread.read, (event, id: unknown) => manager.then(service => service.readForRenderer(string(id))))
+  const turnWindow = (value: unknown): 1 | undefined => {
+    if (value !== undefined && value !== 1) throw Error('Invalid turn window version')
+    return value
+  }
+  ipcMain.handle(IPC_CHANNELS.thread.read, (event, id: unknown, version: unknown) =>
+    manager.then(service => service.readForRenderer(string(id), turnWindow(version))))
   ipcMain.handle(IPC_CHANNELS.thread.executePlan, (event, id: unknown, turnId: unknown) => manager.then(service => service.executePlan(string(id), string(turnId))))
   ipcMain.handle(IPC_CHANNELS.thread.retryTurn, (event, id: unknown, turnId: unknown, options: unknown) => {
     const restoreFiles = Boolean(options && typeof options === 'object' && (options as Record<string, unknown>).restoreFiles === true)
@@ -386,7 +396,8 @@ export function registerThreadIpc(
     if (input.turnPatches !== undefined && input.turnPatches !== true) throw Error('Invalid turn patch option')
     return manager.then(service => service.readSinceForRenderer(string(id), { epoch, revision, ...(input.turnPatches === true ? { turnPatches: true } : {}) }))
   })
-  ipcMain.handle(IPC_CHANNELS.thread.history, (event, id: unknown, before: unknown, limit: unknown) => manager.then(service => service.historyPage(string(id), optionalInteger(before, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), optionalInteger(limit, 1, 500))))
+  ipcMain.handle(IPC_CHANNELS.thread.history, (event, id: unknown, before: unknown, limit: unknown, version: unknown) => manager.then(service =>
+    service.historyPage(string(id), optionalInteger(before, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), optionalInteger(limit, 1, 500), turnWindow(version))))
   ipcMain.handle(IPC_CHANNELS.thread.attach, (event, id: unknown, input: unknown) => {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid attachment')
     const value = input as Record<string, unknown>
@@ -682,7 +693,7 @@ export function registerThreadIpc(
   registerThreadPlacesIpc({ manager })
   registerThreadSessionsIpc({ manager })
   forwardPlacesChanged({ manager })
-  const cockpit = registerThreadCockpitIpc(manager, background)
+  const cockpit = registerThreadCockpitIpc(manager, background, catalog)
   return { manager, projects: threadProjects, stop: async () => { streamTargets.stop(); cockpit.stop(); await sideChats?.then(chats => chats.stop()).catch(() => {}); await (await accounts).stop(); await (await manager).stop() } }
 }
 
@@ -697,7 +708,7 @@ export interface ThreadBackgroundHost {
  * F6 (ccr-f6-conversation.md §Contract): steer with a queued message, and the tool tabs and background shells as read
  * models. Each push carries only { threadId }, sent when what the window would read changed (coalesced per conversation).
  */
-function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: ThreadBackgroundHost): { stop(): void } {
+function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: ThreadBackgroundHost, catalog?: ThreadCatalogObserver): { stop(): void } {
   const toolTabs = async (service: ThreadManager, id: string): Promise<ThreadToolTabEntry[]> => {
     const { tools } = service.readToolSummary(id), seen = new Set<string>()
     const counts = { queries: 0, http: 0, containers: 0 }
@@ -812,10 +823,12 @@ function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: 
     const threadId = string(id), service = await manager, shells = backgroundShells(source(service, threadId))
     lastShells.set(threadId, JSON.stringify(shells))
     watch(service, threadId)
+    catalog?.background(event, threadId, shells)
     return shells
   })
   return {
     stop: () => {
+      catalog?.stop()
       for (const stop of unsubscribe) stop()
       for (const timer of pending.values()) clearTimeout(timer)
       for (const stop of watchers.values()) stop()

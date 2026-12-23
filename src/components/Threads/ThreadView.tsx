@@ -159,6 +159,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)
   const [openControl, setOpenControl] = useState<'model' | 'effort' | 'permissions' | null>(null)
+  const viewMode = useThreadViewModeStore(state => state.mode)
+  const debug = viewMode === 'debug'
+  const [finding, setFinding] = useState(false)
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [delegationOpen, setDelegationOpen] = useState(false)
   const [runRequest, setRunRequest] = useState<CodeBlockRunRequest | null>(null)
@@ -182,7 +185,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     scrollEnd,
     loadEarlier,
     reinitialize: reinitializeScroll
-  } = useThreadScrollAnchor(snapshot, shownId)
+  } = useThreadScrollAnchor(snapshot, shownId, finding || Boolean(panel) || debug)
   // The branch of the checkout the conversation works in, which is a worktree once the provider moves into one.
   // Personal space agents live in ~/.oxespace/agents/<slug> (not a Git repo), so skip Git branch polling.
   const branch = useGitBranch(
@@ -213,7 +216,6 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     panelOpener.current = null
     requestAnimationFrame(() => { if (opener?.isConnected) opener.focus(); else textarea.current?.focus() })
   }
-  const [finding, setFinding] = useState(false)
   const [findFocusToken, setFindFocusToken] = useState(0)
   const openFind = useCallback((): void => {
     setFinding(true)
@@ -278,8 +280,6 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const summary = useMemo(() => summarizeThreadEvents(events), [events])
   const pendingRequests = snapshot?.pendingRequests ?? (summary.pendingRequests.length ? summary.pendingRequests : NO_REQUESTS)
   useCompactFeedback(snapshot)
-  const viewMode = useThreadViewModeStore(state => state.mode)
-  const debug = viewMode === 'debug'
   // A stable key, so the timeline is not rebuilt on every render only because this array is new.
   const pendingRequestKey = pendingRequests.map(request => request.id).join('\n')
   const shownThreadId = snapshot?.thread.id

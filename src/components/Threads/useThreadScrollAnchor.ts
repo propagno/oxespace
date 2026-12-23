@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import type { ThreadSnapshot } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { useThreadStore } from '../../store/thread.store'
+import { hasReleasableHistory } from '../../store/threadHistoryRetention'
 import { threadError } from './threadError'
 
 /**
@@ -10,7 +11,7 @@ import { threadError } from './threadError'
  * earlier history at the top without jumping. A deliberate scroll (wheel,
  * touch, keys, drag) always wins over automatic positioning.
  */
-export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedId: string | null | undefined) {
+export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedId: string | null | undefined, pinHistory = false) {
   const timeline = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null)
   const updateTimelineViewport = useRef<(() => void) | null>(null)
   const following = useRef(true), initialized = useRef(false), lastCount = useRef(0)
@@ -23,8 +24,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   const lastTop = useRef(0)
   const restoreTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSave = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void } | null>(null)
-  const visibleThread = useRef(selectedId)
-  visibleThread.current = selectedId
+  const historyRead = useRef<AbortController | null>(null)
   const [showEnd, setShowEnd] = useState(false), [newMessages, setNewMessages] = useState(0), [loadingEarlier, setLoadingEarlier] = useState(false)
   const [unseen, setUnseen] = useState<string | null>(null)
   const previousTail = useRef<ThreadSnapshot['events'][number] | undefined>(undefined)
@@ -46,6 +46,42 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     }
   }, [])
 
+  useLayoutEffect(() => () => {
+    if (historyRead.current) {
+      historyRead.current.abort()
+      historyRead.current = null
+      setLoadingEarlier(false)
+    }
+  }, [selectedId])
+
+  const canRelease = hasReleasableHistory(snapshot)
+  useEffect(() => {
+    if (!canRelease || !selectedId || pinHistory || loadingEarlier || showEnd) return
+    const el = timeline.current
+    if (!el) return
+    const release = () => {
+      if (!following.current || pointerHeld.current || !el.clientHeight || restoreTop.current !== null ||
+          el.scrollHeight - el.clientHeight - el.scrollTop > 1.5) return
+      const selection = window.getSelection()
+      if (selection && !selection.isCollapsed && (el.contains(selection.anchorNode) ||
+          el.contains(selection.focusNode) || selection.containsNode(el, true))) return
+      if (el !== document.activeElement && el.contains(document.activeElement)) return
+      useThreadStore.getState().releaseEarlier(selectedId)
+    }
+    let timer = setTimeout(release, 250)
+    const schedule = () => {
+      clearTimeout(timer)
+      timer = setTimeout(release, 250)
+    }
+    el.addEventListener('scroll', schedule)
+    document.addEventListener('selectionchange', schedule)
+    return () => {
+      clearTimeout(timer)
+      el.removeEventListener('scroll', schedule)
+      document.removeEventListener('selectionchange', schedule)
+    }
+  }, [canRelease, selectedId, pinHistory, loadingEarlier, showEnd])
+
   const cancelScrollRestore = (direction?: 'up' | 'down') => {
     userScrollIntent.current = true
     if (direction !== undefined) lastScrollDirection.current = direction
@@ -58,26 +94,47 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     if (restoreTimer.current) clearTimeout(restoreTimer.current)
     restoreTimer.current = null
   }
-  const scrollEnd = () => { if (timeline.current) { cancelScrollRestore('down'); userScrollIntent.current = false; following.current = true; timeline.current.scrollTop = timeline.current.scrollHeight; setShowEnd(false); setUnseen(null); setNewMessages(0) } }
+  const scrollEnd = () => {
+    if (!timeline.current) return
+    historyRead.current?.abort()
+    historyRead.current = null
+    setLoadingEarlier(false)
+    cancelScrollRestore('down')
+    userScrollIntent.current = false
+    following.current = true
+    timeline.current.scrollTop = timeline.current.scrollHeight
+    setShowEnd(false)
+    setUnseen(null)
+    setNewMessages(0)
+  }
   const loadEarlier = async () => {
     const el = timeline.current
-    if (!el || !snapshot?.page?.hasMore || loadingEarlier) return
+    if (!el || !snapshot?.page?.hasMore || loadingEarlier || historyRead.current) return
     // The virtualizer anchors the visible key on prepend, excluding concurrent growth below it.
     cancelScrollRestore('up')
     userScrollIntent.current = false
     const loadingId = snapshot.thread.id
+    const controller = new AbortController()
+    historyRead.current = controller
     setLoadingEarlier(true)
     setHistoryFeedback(null)
     try {
-      const count = await useThreadStore.getState().loadEarlier(loadingId)
-      if (visibleThread.current !== loadingId) return
+      const count = await useThreadStore.getState().loadEarlier(loadingId, controller.signal)
+      if (controller.signal.aborted) return
       if (!count) setHistoryFeedback({ id: loadingId, text: i18n.t('thread:timeline.noPublicMessages') })
-    } catch (cause) { if (visibleThread.current === loadingId) setHistoryFeedback({ id: loadingId, text: threadError(cause), error: true }) }
-    finally { setLoadingEarlier(false) }
+    } catch (cause) {
+      if (!controller.signal.aborted) setHistoryFeedback({ id: loadingId, text: threadError(cause), error: true })
+    } finally {
+      if (historyRead.current === controller) { historyRead.current = null; setLoadingEarlier(false) }
+    }
   }
   useLayoutEffect(() => {
     const el = timeline.current
     if (!el || !snapshot || !el.clientHeight) return
+    // A prepend grows the array without adding any live messages. Count the
+    // actual suffix even when its arrival coincides with an older page.
+    const live = snapshot.page?.live
+    const count = live ?? snapshot.events.length
     if (!initialized.current) {
       setUnseen(null)
       setNewMessages(0)
@@ -95,22 +152,22 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
         }, 500)
       }
       initialized.current = true
-      lastCount.current = snapshot.events.length
+      lastCount.current = count
     } else if (following.current && !pointerHeld.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) {
       el.scrollTop = el.scrollHeight
     }
-    if (!following.current && !loadingEarlier && snapshot.events.length > lastCount.current) {
-      const added = snapshot.events.slice(lastCount.current).filter(event => event.type === 'message' && event.role === 'assistant').length
+    const trackTail = !following.current && (live !== undefined || !loadingEarlier)
+    if (trackTail && count > lastCount.current) {
+      const added = snapshot.events.slice(lastCount.current - count).filter(event => event.type === 'message' && event.role === 'assistant').length
       if (added) setNewMessages(count => count + added)
     }
     const tail = snapshot.events.at(-1)
-    if (!following.current && !loadingEarlier && tail && tail !== previousTail.current &&
-        snapshot.events.length >= lastCount.current &&
+    if (trackTail && tail && tail !== previousTail.current && count >= lastCount.current &&
         ['message', 'tool', 'subagent', 'request', 'plan', 'completed', 'turn-diff'].includes(tail.type)) {
       setUnseen(snapshot.thread.id)
     }
     previousTail.current = tail
-    lastCount.current = snapshot.events.length
+    lastCount.current = count
     setShowEnd(!following.current)
   }, [snapshot, loadingEarlier])
   useEffect(() => {

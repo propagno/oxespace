@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { ExecutionRegistry } from '../electron/main/services/execution-registry'
 import { findTool } from '../electron/main/mcp-internal/tool-registry'
+import { WebPreviewBus } from '../electron/main/mcp-internal/web-preview-bus'
 import type { ToolContext } from '../electron/main/mcp-internal/tool-registry'
 import { AgentActions } from '../electron/main/services/agent-actions/agent-actions'
 import { ApprovalBroker, type ApprovalDecision, type ApprovalPrompter, type ApprovalRequest } from '../electron/main/services/agent-actions/approval-broker'
@@ -19,11 +20,160 @@ function context(owner: {kind:'pane'|'thread';id:string}, workspaceId: string, p
 
 describe('Web Preview MCP execution scope', () => {
   const openPreview = (ctx: ToolContext) => findTool('oxespace_open_web_preview')!.handler({url:'http://localhost:5173'},ctx)
+  test.each(['timeout', 'abort'])('a stalled load probe stops on %s without accepting a late reply', async reason => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      let finish!: (state: 'loaded') => void
+      const probe = vi.fn(() => new Promise<'loaded'>(resolve => { finish = resolve }))
+      const bus = new WebPreviewBus(probe)
+      const result = bus.confirmLoad('thread:t', 'http://localhost:5173/', 200, controller.signal)
+      if (reason === 'abort') controller.abort()
+      await vi.advanceTimersByTimeAsync(reason === 'abort' ? 1 : 200)
+      const state = await Promise.race([result, Promise.resolve('pending')])
+      finish('loaded')
+      expect(state).toBe('timeout')
+      expect(await result).toBe('timeout')
+      expect(probe).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  test.each(['abort', 'end'])('no inspection or success after %s while confirming navigation', async reason => {
+    const owner = { kind: 'thread', id: 'waiting' } as const
+    const { ctx, executions, emitPreview } = context(owner, 'thread:project-a', false)
+    const controller = new AbortController()
+    ctx.signal = controller.signal
+    const documentation = vi.fn()
+    ctx.documentation = documentation
+    ctx.webPreview.confirmLoad = async () => {
+      if (reason === 'abort') controller.abort()
+      else executions.endOwner(owner)
+      return 'loaded'
+    }
+    await expect(findTool('oxespace_open_web_preview')!.handler({ url: 'http://localhost:5173', inspect: true }, ctx)).rejects.toThrow()
+    expect(emitPreview).toHaveBeenCalledOnce()
+    expect(documentation).not.toHaveBeenCalled()
+  })
+
+  test('an aborted polling wait clears the scheduled retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      const probe = vi.fn(() => 'loading' as const)
+      const result = new WebPreviewBus(probe).confirmLoad('thread:t', 'http://localhost:5173/', 8000, controller.signal)
+      await vi.advanceTimersByTimeAsync(10)
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(8000)
+      expect(await result).toBe('timeout')
+      expect(probe).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
   test('a Thread opens its own preview without a Code workspace', async () => {
     const {ctx,emitPreview} = context({kind:'thread',id:'thread-a'},'thread:project-a',false)
     const result = await openPreview(ctx)
     expect(result.isError).not.toBe(true)
     expect(emitPreview).toHaveBeenCalledWith(expect.objectContaining({workspaceId:'thread:project-a',threadId:'thread-a'}))
+  })
+
+  test('project discovery never probes ports or arbitrarily chooses between two servers',async()=>{
+    const {ctx,emitPreview}=context({kind:'thread',id:'t'},'thread:project-a',false)
+    ctx.workspaceServ.list=()=>[]
+    const launchJson=JSON.stringify({configurations:[{name:'a',url:'http://localhost:4100'},{name:'b',url:'http://localhost:4101'}]})
+    ctx.fileSystem={readFile:async()=>({content:launchJson})} as never
+    const result=await findTool('oxespace_open_web_preview')!.handler({url:'project'},ctx)
+    expect(JSON.stringify(result)).toContain('4101')
+    expect(emitPreview).not.toHaveBeenCalled()
+  })
+
+  const project = (ctx: ToolContext) => findTool('oxespace_open_web_preview')!.handler({url:'project'},ctx)
+  test('two conversations keep their own page when the project has two ports, without returning its private route', async () => {
+    const launchJson = JSON.stringify({configurations:[{name:'one',url:'http://localhost:4100'},{name:'two',url:'http://localhost:4101'}]})
+    const background = {list:vi.fn()}
+    await Promise.all(['a','b'].map(async (id,index) => {
+      const {ctx,emitPreview} = context({kind:'thread',id},'thread:project',false)
+      ctx.workspaceServ.list = () => []
+      ctx.fileSystem = {readFile:async()=>({content:launchJson})} as never
+      ctx.background = background as never
+      ctx.webPreview.projectTab = async (workspace,owner) => {
+        expect([workspace,owner.kind,owner.id]).toEqual(['thread:project','thread',id])
+        return {state:'active',href:'http://localhost:410'+index+'/private?secret=1'}
+      }
+      const response = JSON.stringify(await project(ctx))
+      expect(response).toContain('reused')
+      expect(response).not.toMatch(/secret|private/)
+      expect(emitPreview).not.toHaveBeenCalled()
+    }))
+    expect(background.list).not.toHaveBeenCalled()
+  })
+
+  test('a Chat reuses only its own authorized dev server tab on a dynamic port', async () => {
+    const {ctx, emitPreview}=context({kind:'thread',id:'a'},'thread:project',false)
+    ctx.workspaceServ.list=()=>[]
+    ctx.fileSystem={readFile:async()=>({content:JSON.stringify({scripts:{dev:'vite'}})})} as never
+    for (const [href, fromDevServer, reusable] of [
+      ['http://localhost:5941/private?secret=1',true,true],
+      ['http://localhost:5941/private?secret=1',false,false],
+      ['https://example.org/private?secret=1',true,false]
+    ] as const) {
+      ctx.webPreview.projectTab=async()=>({state:'active',href,fromDevServer})
+      const reply=JSON.stringify(await project(ctx))
+      expect(reply.includes('reused')).toBe(reusable)
+      expect(reply).not.toMatch(/secret|private/)
+    }
+    expect(emitPreview).not.toHaveBeenCalled()
+  })
+
+  test('Code uses the actual local server port from a matching live job only',async()=>{
+    const {ctx,emitPreview} = context({kind:'pane',id:'p'},'ws',true)
+    ctx.workspaceServ.get = () => ({id:'ws',rootPath:process.cwd(),panes:[{id:'p'}]}) as never
+    ctx.fileSystem = {readFile:async()=>({content:JSON.stringify({scripts:{dev:'vite'}})})} as never
+    const job = {id:'job',workspaceId:'ws',cwd:process.cwd(),command:'npm run dev',label:'dev server: dev',status:'running'}
+    const getOutput = vi.fn((jobId:string)=>({jobId,lines:['Local: http://localhost:5199/private?value=1']}))
+    ctx.background = {list:()=>[{...job,workspaceId:'other'},{...job,cwd:process.cwd()+'/other'},
+      {...job,status:'exited'},{...job,command:'other'},job],getOutput} as never
+    await project(ctx)
+    expect(getOutput).toHaveBeenCalledTimes(1)
+    expect(emitPreview).toHaveBeenCalledWith(expect.objectContaining({url:'http://localhost:5199/'}))
+    emitPreview.mockClear()
+    getOutput.mockReturnValue({jobId:'job',lines:['Local: https://example.org/']})
+    expect(JSON.stringify(await project(ctx))).toContain('Start the project')
+    expect(emitPreview).not.toHaveBeenCalled()
+  })
+
+  test.each([['pnpm-lock.yaml','pnpm'],['yarn.lock','yarn'],['bun.lock','bun']])('Code matches %s and asks on conflicting live ports', async (lock, manager) => {
+    const {ctx, emitPreview} = context({ kind: 'pane', id: 'p' }, 'ws', true)
+    const rootPath = process.cwd()
+    ctx.workspaceServ.get = () => ({id:'ws',rootPath,panes:[{id:'p'}]}) as never
+    const listTree = vi.fn(async () => [{ name: lock, type: 'file' }])
+    ctx.fileSystem = {listTree, readFile:async()=>({content:JSON.stringify({scripts:{dev:'vite'}})})} as never
+    const job = {id:'one',workspaceId:'ws',cwd:rootPath,command:manager+' run dev',label:'dev server: dev',status:'running'}
+    const jobs = [job, {...job, id:'stale', command:'npm run dev'}]
+    const getOutput = vi.fn((jobId: string) => ({jobId, lines:['Local: http://localhost:' + (jobId === 'one' ? '5123' : '5124')]}))
+    ctx.background = {list:()=>jobs, getOutput} as never
+    await project(ctx)
+    expect(listTree).toHaveBeenCalledWith({ workspaceId:'ws', rootPath })
+    expect(getOutput).toHaveBeenCalledExactlyOnceWith('one')
+    expect(emitPreview).toHaveBeenCalledWith(expect.objectContaining({url:'http://localhost:5123/'}))
+    emitPreview.mockClear()
+    jobs.push({...job, id:'two'})
+    const choices = JSON.stringify(await project(ctx))
+    expect(choices).toContain('5123')
+    expect(choices).toContain('5124')
+    expect(emitPreview).not.toHaveBeenCalled()
+  })
+
+  test('pause and revocation while resolving a project never trigger navigation',async()=>{
+    const owner = {kind:'thread',id:'t'} as const
+    const {ctx,executions,emitPreview} = context(owner,'thread:project',false)
+    ctx.workspaceServ.list = () => []
+    ctx.fileSystem = {readFile:async()=>({content:JSON.stringify({configurations:[{name:'one',url:'http://localhost:4100'}]})})} as never
+    ctx.webPreview.projectTab = async () => ({state:'blocked'})
+    expect(JSON.stringify(await project(ctx))).toContain('pause')
+    ctx.webPreview.projectTab = async () => { executions.endOwner(owner); return {state:'closed'} }
+    await expect(project(ctx)).rejects.toThrow()
+    expect(emitPreview).not.toHaveBeenCalled()
   })
 
   test('a Code pane must still exist and an ended execution cannot open a preview', async () => {

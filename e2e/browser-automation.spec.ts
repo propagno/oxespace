@@ -15,8 +15,11 @@ const player = `<!doctype html><meta charset="utf-8"><title>Review fixture</titl
 <video muted playsinline aria-label="Montagem" src="/timing.mp4"></video>
 <h2>Revisão de montagem</h2><p>30 s · 30 fps</p>
 <select aria-label="Idioma"><option value="en">English</option><option value="pt">Português</option></select>
+<label>Buscar<input type=search id=query></label><label><input type=checkbox id=active>Ativos</label>
+<button type=button id=details>Detalhes</button><h3 id=summary hidden>Cliente RN-42</h3>
 <div id="host"></div><video style="margin-top:1800px" muted src="/timing.mp4"></video>
 <script>
+document.querySelector('#details').addEventListener('click',()=>document.querySelector('#summary').hidden=false)
 document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<button>Continuar</button><span id="choice">Revisar</span><button aria-labelledby="choice"></button>'
 for(const v of document.querySelectorAll('video')){
  for(const name of ['play','pause','seeked'])v.addEventListener(name,()=>fetch('/log/'+(v===document.querySelector('video')?'main':'other')+'/'+name))
@@ -71,7 +74,8 @@ for (const surface of ['Code', 'Chat'])
     'V01 · ' + surface + ' native MCP controls a real guest and returns evidence of the requested frame',
     async ({ browserName }, info) => {
       expect(browserName).toBe('chromium')
-      test.setTimeout(120000)
+      const measurePauses = process.env.OXE_BROWSER_PAUSE_STRESS === '1'
+      test.setTimeout(measurePauses ? 360000 : 120000)
       const pt = surface === 'Chat' && process.env.OXE_BROWSER_PT === '1'
       const root = mkdtempSync(join(tmpdir(), 'oxe-video-')),
         repo = join(root, 'repo')
@@ -168,7 +172,7 @@ for (const surface of ['Code', 'Chat'])
           )
         await expect.poll(async () => (await drive({ action: 'status' })).capabilities).toContain('mediaSeek')
         await expect.poll(async () => (await drive({ action: 'status' })).loading).toBe(false)
-        expect((await drive({ action: 'status' })).capabilities).toHaveLength(10)
+        expect((await drive({ action: 'status' })).capabilities).toHaveLength(16)
         const inspected = await drive({ action: 'inspect' })
         const { targetToken, snapshot } = inspected
         const ref = snapshot.elements.find((el: { label: string }) => el.label === 'Montagem').ref
@@ -218,13 +222,94 @@ for (const surface of ['Code', 'Chat'])
         expect((await invoke('mediaSeek', { ref, seconds: 44, operationId: 'out-of-range' })).state).toBe(
           'outside_seekable'
         )
+        const field = snapshot.elements.find((e:{label:string})=>e.label==='Buscar').ref
+        const active = snapshot.elements.find((e:{label:string})=>e.label==='Ativos').ref
+        expect((await invoke('focus',{ref:field})).state).toBe('verified')
+        expect((await invoke('typeText',{ref:field,text:'Aurora'})).state).toBe('verified')
+        expect((await invoke('check',{ref:active})).observed.checked).toBe(true)
+        expect((await invoke('uncheck',{ref:active})).observed.checked).toBe(false)
+        expect((await invoke('diagnostics')).observed.viewport.width).toBeGreaterThan(0)
+        expect((await invoke('waitFor',{by:'label',name:'Buscar',condition:'visible',operationId:'label'})).state).toBe('verified')
+        const details={selector:'#details',expectRole:'heading',expectName:'Cliente RN-42',expectCondition:'visible',operationId:'details'}
+        const receipt=await invoke('click',details)
+        expect(receipt.state).toBe('verified')
+        expect(await invoke('click',details)).toEqual(receipt)
+        await expect(page.getByRole('button', {
+          name: pt ? 'Copiar teste Playwright apenas para botões comuns' : 'Copy Playwright test for common buttons only'
+        })).toBeVisible()
+        const crop=await drive({targetToken,selector:'#query'},true)
+        expect(crop.png).toBeTruthy()
+        for (let index=0; index<100; index++) {
+          const action=index%2===0?'check':'uncheck'
+          const result=await invoke(action,{ref:active,operationId:'routine-'+index})
+          expect(result).toMatchObject({state:'verified',approvalMs:0,observed:{checked:index%2===0}})
+        }
+        await expect(page.getByTestId('approval-dialog')).toHaveCount(0)
         const select = snapshot.elements.find((el: { label: string }) => el.label === 'Idioma').ref
         const pending = invoke('selectOption', { ref: select, option: 'pt' })
         const dialog = page.getByTestId('approval-dialog')
         await dialog.locator('[data-intent="allow"]').click({ timeout: 8000 })
         expect((await pending).state).toBe('verified')
         await expect(dialog).toHaveCount(0)
+        // Even in autonomous mode with full access, a familiar label cannot grant
+        // a form submission or a destructive action. Nothing should reach the page.
+        const fixtureScript = (script: string) => app.evaluate(({ webContents }, { target, script }) =>
+          webContents.getAllWebContents().find(item => item.getURL() === target)!.executeJavaScript(script),
+          { target: url, script })
+        await fixtureScript(`
+          const panel = document.createElement('section')
+          panel.id = 'guard-fixtures'
+          panel.innerHTML = '<form action="/delete"><button id="queryBtn">Filtrar</button></form>' +
+            '<div data-action="remove"><button id="actionBtn">Detalhes</button></div>' +
+            '<button id="invisible" style="opacity:0">Detalhes</button>'
+          panel.addEventListener('click', event => { event.preventDefault(); panel.dataset.called = 'yes' })
+          panel.insertAdjacentHTML('beforeend', '<button>Salvar</button><button>Salvar</button>' +
+            '<label>Search<input type=search value="private-fixture-value"></label>' +
+            '<input type=password aria-label="Access key" value="private-fixture-key">')
+          document.body.prepend(panel)
+          window.scrollTo(0, document.body.scrollHeight)
+          true
+        `)
+        for (const name of ['Buscar', 'Search']) {
+          const fieldResult = await invoke('locate', { by: 'label', name, operationId: 'field-' + (name === 'Buscar' ? 'pt' : 'en') })
+          expect(fieldResult.observed.matched).toBe(true)
+          expect(JSON.stringify(fieldResult)).not.toContain('private-fixture')
+        }
+        expect((await invoke('locate', { role: 'button', name: 'Salvar', operationId: 'duplicate' })).state)
+          .toBe('ambiguous_target')
+        expect((await invoke('waitFor', { role: 'button', name: 'Salvar', condition: 'visible', operationId: 'duplicate-wait' })).state)
+          .toBe('ambiguous_target')
+        const secret = await invoke('locate', { by: 'label', name: 'Access key', operationId: 'secret' })
+        expect(secret.observed?.matched).not.toBe(true)
+        expect(JSON.stringify(secret)).not.toContain('private-fixture')
+        await fixtureScript('window.scrollTo(0,0);true')
+        // A denial turns off automatic authorization for subsequent operations.
+        // Exercise the covered-target guard while routine clicks are still enabled.
+        const hidden = await invoke('click', { selector: '#invisible', operationId: 'hidden-control' })
+        expect(hidden.state).not.toBe('verified')
+        for (const id of ['queryBtn', 'actionBtn']) {
+          const attempt = invoke('click', { selector: '#' + id, operationId: 'guard-' + id })
+          await dialog.locator('[data-intent="deny"]').first().click({ timeout: 8000 })
+          expect((await attempt).state).not.toBe('verified')
+          await expect(dialog).toHaveCount(0)
+        }
+        expect(await fixtureScript("document.getElementById('guard-fixtures').dataset.called || 'untouched'")).toBe('untouched')
+        await fixtureScript("document.getElementById('guard-fixtures').remove(); true")
         writeFileSync(info.outputPath('review.json'), JSON.stringify({ events, report }, null, 2))
+        await app.evaluate(({webContents},target)=>webContents.getAllWebContents().find(item=>item.getURL()===target)!.executeJavaScript(
+          `document.body.insertAdjacentHTML('beforeend','<section role="grid">'+Array.from({length:10000},(_,i)=>'<div role="row">Row '+i+'</div>').join('')+'</section>');true`),url)
+        // Start a separate simulated execution for pagination and pause. The 100
+        // routine actions and the guard cases share a bounded 128-receipt budget.
+        await app.evaluate(() => {
+          const state = globalThis as unknown as { identity: { kind: string; id: string } }
+          state.identity = { ...state.identity }
+        })
+        const firstPage=await drive({action:'inspect'})
+        expect(firstPage.snapshot.elements.length).toBeLessThanOrEqual(100)
+        expect(Buffer.byteLength(JSON.stringify(firstPage.snapshot))).toBeLessThanOrEqual(30000)
+        expect(firstPage.snapshot.nextOffset).toBeGreaterThan(0)
+        const more=await drive({action:'inspect',offset:firstPage.snapshot.nextOffset})
+        expect(more.snapshot.elements[0].index).toBeGreaterThanOrEqual(firstPage.snapshot.nextOffset)
         const mode = page.getByRole('combobox', { name: pt ? 'Controle do agente' : 'Agent control' })
         await expect(mode).toHaveValue('autonomous')
         await mode.selectOption('assisted')
@@ -247,7 +332,7 @@ for (const surface of ['Code', 'Chat'])
           condition: 'visible',
           defer: true
         })
-        expect(waiting.state).toBe('pending')
+        expect(waiting).toMatchObject({ state: 'pending' })
         const bar = page.getByTestId('browser-automation-bar')
         const pauseButton = bar.getByRole('button', { name: pt ? 'Pausar' : 'Pause', exact: true })
         await pauseButton.press('Enter')
@@ -263,6 +348,45 @@ for (const surface of ['Code', 'Chat'])
         expect(
           (await invoke('operationResult', { targetToken: fresh.targetToken, operationId: 'interrupt' })).code
         ).toBe('PREVIEW_ACTION_FAILED')
+        if (measurePauses) {
+          // Keep the pause stress series in its own execution budget as well.
+          await app.evaluate(() => {
+            const state = globalThis as unknown as { identity: { kind: string; id: string } }
+            state.identity = { ...state.identity }
+          })
+          const timings: number[] = []
+          for (let index = 0; index < 100; index++) {
+            const { targetToken } = await drive({ action: 'inspect' })
+            const operationId = 'pause-stress-' + index
+            const pendingWait = await invoke('waitFor', {
+              targetToken, operationId, role: 'button', name: 'Missing', condition: 'visible', defer: true
+            })
+            expect(pendingWait, operationId).toMatchObject({ state: 'pending' })
+            await pauseButton.evaluate(button => {
+              button.addEventListener('keydown', () => {
+                const start = performance.now()
+                const initial = button.textContent
+                delete button.dataset.qaPause
+                const frame = () => {
+                  if (button.textContent !== initial) button.dataset.qaPause = String(performance.now() - start)
+                  else if (button.isConnected && performance.now() - start < 5000) requestAnimationFrame(frame)
+                }
+                requestAnimationFrame(frame)
+              }, { once: true })
+            })
+            await pauseButton.press('Enter')
+            await expect(resumeButton).toHaveAttribute('data-qa-pause', /[0-9]/)
+            timings.push(Number(await resumeButton.getAttribute('data-qa-pause')))
+            expect(await drive({ action: 'status' })).toMatchObject({ availability: 'paused', tabId: null })
+            await resumeButton.press('Space')
+            await expect(pauseButton).toBeVisible()
+            expect((await invoke('operationResult', { targetToken, operationId })).code).toBe('PREVIEW_ACTION_FAILED')
+          }
+          const sorted = [...timings].sort((a, b) => a - b)
+          console.log('[pause]', surface, JSON.stringify({ n: timings.length, p50: sorted[49], p95: sorted[94], max: sorted[99] }))
+          await info.attach('pause.json', { body: JSON.stringify(timings), contentType: 'application/json' })
+          expect(sorted[94]).toBeLessThan(100)
+        }
         if (surface === 'Code') {
           const before = await app.evaluate(({ webContents }, target) => {
             const guest = webContents.getAllWebContents().find((item) => item.getURL() === target)!

@@ -387,6 +387,17 @@
   font: inherit;
 }
 
+.web-preview-agent-access:has(.browser-options[open]) {
+  flex-wrap: wrap;
+}
+
+.browser-options[open] {
+  flex-basis: 100%;
+  min-width: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+
 .browser-options summary {
   cursor: pointer;
   padding-block: var(--space-1);

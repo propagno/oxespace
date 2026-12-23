@@ -30,6 +30,7 @@ import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
 import { endRunningHelpers } from './utils/process-tree'
+import { quitMark } from './quit-marks'
 import { closeApprovedWindow, installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
@@ -370,6 +371,7 @@ async function registerIpcHandlers(): Promise<() => void> {
     event.preventDefault()
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
+    quitMark('accepted')
     // Overlap normal renderer unload with the drain only after F26 accepted quit.
     if (process.platform === 'win32') setImmediate(closeApprovedWindow)
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'

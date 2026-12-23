@@ -5,11 +5,12 @@ import { ObservedCommands } from './ObservedCommands'
 import { ResourcePanel } from './ResourcePanel'
 import { refreshResources } from './useResources'
 import { Activity, Check, CircleDot, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { BackgroundJob, BackgroundJobStatus } from '../../../shared/types/background'
 import type { DelegationRecoveryAction, DelegationTask } from '../../../shared/types/delegation'
 import { OPEN_THREAD_EVENT } from '../../app/openThread'
 import { selectJobs, selectOutput, useBackgroundStore } from '../../store/background.store'
+import { observeCatalog } from '../../store/catalogReads'
 import { useThreadStore } from '../../store/thread.store'
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
@@ -48,7 +49,17 @@ const STATUS_FILTERS: Array<'all' | BackgroundJobStatus> = ['all', 'running', 'e
 // Onda 4: this used to render its own modal shell with backdrop. After moving
 // background jobs into the right-side dock (see WorkspaceBackgroundPanel),
 // only the list contents live here. The dock wrapper provides the outer chrome.
-export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inConversation = false, conversation, onOpenDelegations }: BackgroundJobsPanelProps): ReactElement {
+type JobSource = 'jobs' | 'delegated' | 'resources'
+
+export function BackgroundJobsPanel(props: BackgroundJobsPanelProps): ReactElement {
+  const [source, setSource] = useState<JobSource>('jobs')
+  // A task or cancellation dialog from the previous workspace must never
+  // remain actionable while the new workspace's first page is loading.
+  return <WorkspaceJobs key={props.workspaceId} {...props} source={source} setSource={setSource} />
+}
+
+function WorkspaceJobs({ workspaceId, quietWhenEmpty = false, inConversation = false, conversation, onOpenDelegations,
+  source, setSource }: BackgroundJobsPanelProps & { source: JobSource; setSource(source: JobSource): void }): ReactElement {
   const { t } = useTranslation('code')
   const browserKey=conversation ? 'thread:'+conversation.thread.id : workspaceId
   const operation=useBrowserActivity(state=>state.active.get(browserKey))
@@ -67,11 +78,10 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
   const expandedJobId = useBackgroundStore((s) => s.expandedJobId)
   const setExpanded = useBackgroundStore((s) => s.setExpanded)
   const [filter, setFilter] = useState<'all' | BackgroundJobStatus>('all')
-  const [source, setSource] = useState<'jobs' | 'delegated' | 'resources'>('jobs')
   const [delegated, setDelegated] = useState<DelegationTask[]>([])
   const [delegatedError, setDelegatedError] = useState('')
   const [delegatedLoading, setDelegatedLoading] = useState(false)
-  const [delegatedRefresh, setDelegatedRefresh] = useState(0)
+  const refreshDelegations = useRef<(() => void) | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [cancellingTask, setCancellingTask] = useState<DelegationTask | null>(null)
 
@@ -81,22 +91,17 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
 
   useEffect(() => {
     if (!window.oxe?.delegation?.status) return
-    let active = true
-    const refresh = async (): Promise<void> => {
-      setDelegatedLoading(true)
-      try {
-        const page = await window.oxe.delegation.status(workspaceId, undefined, 50)
-        if (active) { setDelegated(page.tasks); setDelegatedError('') }
-      } catch (error) {
-        if (active) setDelegatedError(humanizeError(error))
-      } finally {
-        if (active) setDelegatedLoading(false)
-      }
-    }
-    void refresh()
-    const off = window.oxe.delegation.onChanged?.(event => { if (event.workspaceId === workspaceId) void refresh() })
-    return () => { active = false; off?.() }
-  }, [workspaceId, delegatedRefresh])
+    const catalog = observeCatalog(
+      () => window.oxe.delegation.status(workspaceId, undefined, 50),
+      page => { setDelegated(page.tasks); setDelegatedError(''); setDelegatedLoading(false) },
+      error => { setDelegatedError(humanizeError(error)); setDelegatedLoading(false) }
+    )
+    const refresh = () => { setDelegatedLoading(true); void catalog.refresh() }
+    refreshDelegations.current = refresh
+    const off = window.oxe.delegation.onChanged?.(event => { if (event.workspaceId === workspaceId) refresh() })
+    refresh()
+    return () => { refreshDelegations.current = null; catalog.dispose(); off?.() }
+  }, [workspaceId])
 
   const filtered = useMemo(() => {
     if (filter === 'all') return jobs
@@ -164,7 +169,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
     setBusy(task.id)
     try {
       await window.oxe.delegation.control(workspaceId || task.originWorkspaceId || task.workspaceId, task.id, action)
-      setDelegatedRefresh(value => value + 1)
+      refreshDelegations.current?.()
     } catch (error) {
       setDelegatedError(humanizeError(error))
     } finally {
@@ -196,7 +201,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
             variant="ghost" size="sm" square
             aria-label={t('background.refresh')}
             title={t('background.refresh')}
-            onClick={() => { if (source === 'jobs') { void loadJobs(workspaceId); if (observed.length) void refreshResources() } else if (source === 'resources') void refreshResources(); else setDelegatedRefresh(value => value + 1) }}
+            onClick={() => { if (source === 'jobs') { void loadJobs(workspaceId); if (observed.length) void refreshResources() } else if (source === 'resources') void refreshResources(); else refreshDelegations.current?.() }}
           >
             <RotateCw size={12} aria-hidden="true" />
           </Button>
@@ -228,7 +233,7 @@ export function BackgroundJobsPanel({ workspaceId, quietWhenEmpty = false, inCon
       </nav> : null}
 
       {source === 'resources' ? <ResourcePanel /> : source === 'delegated' ? <div className="bg-jobs-dock-list" aria-busy={delegatedLoading}>
-        {delegatedError ? <ErrorState compact title={t('background.delegatedFailed')} message={delegatedError} onRetry={() => setDelegatedRefresh(value => value + 1)} /> : null}
+        {delegatedError ? <ErrorState compact title={t('background.delegatedFailed')} message={delegatedError} onRetry={() => refreshDelegations.current?.()} /> : null}
         {delegatedLoading && delegated.length === 0 ? <Skeleton lines={3} label={t('background.delegatedLoading')} /> : null}
         {!delegatedLoading && !delegatedError && delegated.length === 0 ? <EmptyState icon={<Activity size={16} />} title={t('background.delegatedEmpty')}>{t('background.delegatedEmptyHint')}</EmptyState> : null}
         {delegated.map(task => {

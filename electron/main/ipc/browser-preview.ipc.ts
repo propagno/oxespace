@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
+import { isSiteOrigin } from '../../../shared/browser-sites'
 import { DESIGN_MODE_CHANNELS, type DesignGrabPayload } from '../../../shared/types/design-mode'
 import type { BrowserPreviewApi } from '../../../shared/types/browser-preview'
 import { expectBoolean, expectRecord, parseBoundedId, parseText } from './validation'
@@ -26,6 +27,34 @@ function listTabsInput(value: unknown): Input<'listTabs'> {
 
 function sessionInput(value: unknown): Input<'session'> {
   const input = owned(value)
+  if (input.fromDevServer !== undefined) {
+    expectBoolean(input.fromDevServer, 'fromDevServer')
+    if (input.action !== 'navigate') throw Error('Expected dev server navigation')
+  }
+  if (input.action === 'savedSite') {
+    const { origin, operation } = input
+    if (!isSiteOrigin(origin) || (operation !== 'save' && operation !== 'forget' && operation !== 'reopen'))
+      throw Error('Invalid saved Browser site')
+    return {action: 'savedSite', ownerKey: parseBoundedId(input.ownerKey, 'ownerKey'),
+      tabId: parseBoundedId(input.tabId, 'tabId'), operation, origin}
+  }
+  if (input.action === 'routineSite') {
+    parseBoundedId(input.tabId, 'tabId')
+    parseText(input.origin, 'origin', 100)
+    expectBoolean(input.enabled, 'enabled')
+    return value as Input<'session'>
+  }
+  if (input.action === 'network') {
+    parseBoundedId(input.tabId, 'tabId')
+    if (input.mode!=='normal' && input.mode!=='slow' && input.mode!=='offline') throw Error('Invalid network mode')
+    return value as Input<'session'>
+  }
+  if (input.action === 'profile') {
+    parseBoundedId(input.workspaceId, 'workspaceId')
+    parseBoundedId(input.tabId, 'tabId')
+    if (!['saved','temporary','clear','qa'].includes(String(input.choice)) || typeof input.choice !== 'string') throw Error('Invalid profile')
+    return value as Input<'session'>
+  }
   if (input.tabId !== undefined) parseText(input.tabId, 'tabId', 512)
   if (input.allowExternal !== undefined) expectBoolean(input.allowExternal, 'allowExternal')
   return value as Input<'session'>
@@ -45,7 +74,7 @@ function accessInput(value: unknown): Input<'setAccess'> {
   const input = expectRecord(tabInput(value), 'browser-preview:set-access input')
   expectBoolean(input.agentAccess, 'agentAccess')
   expectBoolean(input.allowExternal, 'allowExternal')
-  for (const key of ['grant', 'autoVerify', 'paused']) if (input[key] !== undefined) expectBoolean(input[key], key)
+  for (const key of ['grant', 'autoVerify', 'paused', 'observeBackground']) if (input[key] !== undefined) expectBoolean(input[key], key)
   if (input.mode !== undefined && (input.mode !== 'autonomous' && input.mode !== 'assisted' ||
       !input.agentAccess || input.paused !== undefined)) throw Error('Invalid browser mode')
   return value as Input<'setAccess'>
@@ -86,7 +115,10 @@ export function registerBrowserPreviewIpc(): void {
   // A session open can initialize grants. Reading Outputs must never create that session.
   handle(channels.listTabs, listTabsInput, (preview, window, { ownerKey }) =>
     preview.tabsFor(window, ownerKey).filter(tab => tab.url).map(({ id, url }) => ({ id, url })))
-  handle(channels.session, sessionInput, (preview, window, input) => preview.session(window, input, 'panel'))
+  handle(channels.session, sessionInput, (preview, window, input) =>
+    input.action === 'savedSite' ? preview.savedSite(window, input) :
+    input.action === 'routineSite' ? preview.routineSite(window, input) :
+    input.action === 'network' ? preview.network(window,input) : input.action === 'profile' ? preview.profile(window,input) : preview.session(window, input, 'panel'))
   handle(channels.bounds, tabInput<Input<'bounds'>>, (preview, window, input) => preview.bounds(window, input))
   handle(channels.setAccess, accessInput, (preview, window, input) => preview.setAccess(window, input))
   handle(channels.designMode, tabInput<Input<'designMode'>>, (preview, window, input) => preview.designMode(window, input))

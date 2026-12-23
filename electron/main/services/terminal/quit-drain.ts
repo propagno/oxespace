@@ -26,6 +26,8 @@ export interface QuitDrainResult {
   pending: number
   /** The RPC deadline expired independently of whether all shells exited. */
   daemonTimeout?: boolean
+  /** Shutdown failed before the deadline. Never include the transport error. */
+  daemonError?: boolean
   ms: number
 }
 

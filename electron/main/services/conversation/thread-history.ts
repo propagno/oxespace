@@ -160,7 +160,7 @@ export class ThreadHistory {
   }
 
   /** Bounded projection for the renderer. Main-process operations keep using read(). */
-  readWindow(id: string, limit = 250): ThreadSnapshot {
+  readWindow(id: string, limit = 250, turnWindow?: 1): ThreadSnapshot {
     let row = this.prepare('SELECT data_json, events_json, history_version FROM conversation_threads WHERE id = ?').get(id) as { data_json: string; events_json: string; history_version: number } | undefined
     if (!row) throw new MainRefusal('thread.notFound', {})
     if (!row.history_version) {
@@ -169,12 +169,25 @@ export class ThreadHistory {
     }
     const thread = parseThreadRow<ConversationThread>(row!.data_json)
     this.journal.reconcile(thread)
-    const page = this.page(id, undefined, limit)
+    // The delivery journal and the changes dock consume a suffix independently
+    // of the current event page. One extra indexed row detects truncation.
+    const recent = turnWindow ? this.recentTurns(id, DELIVERY_LIMIT + 1) : undefined
+    const partial = recent && recent.length > DELIVERY_LIMIT
+    const page = this.page(id, undefined, limit, partial ? 1 : undefined)
     if (!thread.parentThreadId) {
       const origin = this.handoffOrigin(id)
       if (origin) thread.parentThreadId = origin
     }
-    const turns = this.turns(id)
+    const turns = recent ?? this.turns(id)
+    if (partial) {
+      turns.shift()
+      const loaded = new Set(turns.map(turn => turn.id))
+      const extra = page.turns!.filter(turn => !loaded.has(turn.id))
+      if (extra.length) {
+        turns.push(...extra)
+        turns.sort((a, b) => a.sequence - b.sequence)
+      }
+    }
     const live = (this.prepare('SELECT COUNT(*) AS count FROM conversation_events WHERE thread_id = ?').get(id) as { count: number }).count
     return {
       thread,
@@ -182,6 +195,7 @@ export class ThreadHistory {
       deliveries: this.deliveries(id, thread, turns),
       pendingRequests: this.pendingRequests(id, thread),
       turns,
+      ...(partial && { turnWindow: 1 as const }),
       sync: this.cursor(id),
       page: { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore, total: page.total, live }
     }
@@ -218,8 +232,7 @@ export class ThreadHistory {
       .all(id, cursor.revision, DELTA_LIMIT + 1) as { data_json: string }[] : undefined
     if (changed && changed.length > DELTA_LIMIT) return { ok: false, reset: 'limit' }
     const turns = changed ? changed.map(value => JSON.parse(value.data_json) as ThreadTurn).sort((a, b) => a.sequence - b.sequence) : this.turns(id)
-    const recent = changed ? (this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence') DESC LIMIT ?")
-      .all(id, DELIVERY_LIMIT) as { data_json: string }[]).reverse().map(value => JSON.parse(value.data_json) as ThreadTurn) : turns
+    const recent = changed ? this.recentTurns(id, DELIVERY_LIMIT) : turns
     if (changed && !thread.lastTurnStatus) thread.lastTurnStatus = recent.at(-1)?.status
     const live = (this.prepare('SELECT COUNT(*) AS count FROM conversation_events WHERE thread_id = ?').get(id) as { count: number }).count
     return { ok: true, epoch: row.epoch, revision: row.revision, live, thread, turns, ...(changed && { turnsFromRevision: cursor.revision }),
@@ -230,6 +243,11 @@ export class ThreadHistory {
   private cursor(id: string): ThreadSyncCursor | undefined {
     const row = this.prepare('SELECT epoch, revision FROM conversation_threads WHERE id = ?').get(id) as { epoch: string | null; revision: number } | undefined
     return row?.epoch ? { epoch: row.epoch, revision: row.revision } : undefined
+  }
+
+  private recentTurns(id: string, limit: number): ThreadTurn[] {
+    return (this.prepare("SELECT data_json FROM conversation_turns WHERE thread_id = ? ORDER BY json_extract(data_json, '$.sequence') DESC LIMIT ?")
+      .all(id, limit) as { data_json: string }[]).reverse().map(value => JSON.parse(value.data_json) as ThreadTurn)
   }
 
   private turns(id: string): ThreadTurn[] {
@@ -387,7 +405,27 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     return { rows: picked.reverse(), matched, hasMore: matched > picked.length, scanLimited: scanned >= DEBUG_SCAN_LIMIT }
   }
 
-  page(threadId: string, before?: number, limit = 200): ThreadHistoryPage {
+  // A page may start in the middle of a turn or include a tool referencing
+  // another prompt. The journal owns the association even for legacy events
+  // without an explicit turnId. Only read rows in this thread.
+  private pageTurns(id: string, events: ThreadEvent[], first: number, end: number): ThreadTurn[] {
+    const ids = new Set<string>()
+    if (end > 0) {
+      const owners = this.prepare('SELECT turn_id FROM conversation_events WHERE thread_id = ? AND seq >= ? AND seq < ?')
+        .all(id, Math.max(0, first), end) as { turn_id: string | null }[]
+      for (const row of owners) if (row.turn_id) ids.add(row.turn_id)
+    }
+    for (const event of events) {
+      if ('turnId' in event && event.turnId) ids.add(event.turnId)
+      if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer') ids.add(event.id)
+    }
+    if (!ids.size) return []
+    const rows = this.prepare('SELECT data_json FROM conversation_turns WHERE thread_id = ? AND id IN (SELECT value FROM json_each(?))')
+      .all(id, JSON.stringify([...ids])) as { data_json: string }[]
+    return rows.map(row => JSON.parse(row.data_json) as ThreadTurn).sort((a, b) => a.sequence - b.sequence)
+  }
+
+  page(threadId: string, before?: number, limit = 200, turnWindow?: 1): ThreadHistoryPage {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw Error('Invalid history page size')
     const exists = this.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
     if (!exists) throw new MainRefusal('thread.notFound', {})
@@ -411,7 +449,13 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     }
     events.reverse()
     const hasMore = next > (native.first ?? 0) || Boolean((JSON.parse(exists.data_json) as ConversationThread).nativeHistoryCursor)
-    return { events, ...(hasMore ? { before: next } : {}), hasMore, total }
+    // Native imports can advance the epoch inside historyPage itself. A live
+    // page does not, so it must still belong to the renderer’s current epoch.
+    return {
+      events,
+      ...(turnWindow && { turns: this.pageTurns(threadId, events, next, upper) }),
+      ...(turnWindow && upper > 0 && { epoch: this.cursor(threadId)?.epoch }),
+      ...(hasMore ? { before: next } : {}), hasMore, total }
   }
 
   hasImportedBefore(threadId: string, before: number): boolean {
@@ -487,8 +531,21 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
 
   settleOpenOperations(threadId: string, state: Extract<ThreadOperationState, 'cancelled' | 'unknown'>, error: string): number {
     const now = Date.now()
-    const result = this.prepare("UPDATE conversation_operations SET state = ?, error = ?, updated_at = ? WHERE thread_id = ? AND state NOT IN ('completed', 'failed', 'cancelled', 'unknown')")
-      .run(state, error, now, threadId)
+    // A durable local queue entry is still actionable after restart. Marking
+    // its operation unknown would permanently block its eventual completion.
+    // Match local claims in one uncorrelated scan of the stored queue. Exclude
+    // null IDs so a legacy entry cannot mask an orphan via SQL's IN semantics.
+    const result = this.prepare(`UPDATE conversation_operations AS op
+      SET state = ?, error = ?, updated_at = ?
+      WHERE thread_id = ? AND state NOT IN ('completed', 'failed', 'cancelled', 'unknown')
+      AND NOT (? = 'unknown' AND kind = 'queue' AND state = 'created' AND (op.id, op.generation) IN (
+        SELECT json_extract(q.value, '$.operationId'), coalesce(json_extract(t.data_json, '$.generation'), 1)
+        FROM conversation_threads t, json_each(t.data_json, '$.queue') q
+        WHERE t.id = ? AND q.type = 'object' AND json_type(q.value, '$.operationId') = 'text'
+          AND json_extract(q.value, '$.state') = 'queued'
+          AND json_extract(q.value, '$.nativeId') IS NULL
+      ))`)
+      .run(state, error, now, threadId, state, threadId)
     return result.changes
   }
 

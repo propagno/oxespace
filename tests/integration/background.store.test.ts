@@ -29,6 +29,40 @@ describe('background.store', () => {
     }
   })
 
+  test('shares a slow list and retains updates, additions and removals made while waiting', async () => {
+    const workspaceId = 'workspace-1'
+    const first = createJob(workspaceId)
+    const second = { ...first, id: 'second' }
+    const removed = { ...first, id: 'removed' }
+    useBackgroundStore.setState({ jobsByWorkspace: { [workspaceId]: [first, removed] } })
+    const pending = Promise.withResolvers<typeof first[]>()
+    vi.mocked(window.oxe.background.list).mockReturnValueOnce(pending.promise)
+    const state = useBackgroundStore.getState()
+    const unsubscribe = state.subscribe()
+    const reads = [state.loadJobs(workspaceId), state.loadJobs(workspaceId)]
+    updateHandler?.({ job: { ...first, status: 'exited', finishedAtMs: 2, exitCode: 0 } })
+    updateHandler?.({ job: second })
+    await state.removeJob(workspaceId, removed.id)
+    pending.resolve([first, removed])
+    await Promise.all(reads)
+    expect(window.oxe.background.list).toHaveBeenCalledTimes(1)
+    expect(useBackgroundStore.getState().jobsByWorkspace[workspaceId]).toMatchObject([
+      { id: first.id, status: 'exited' }, { id: second.id, status: 'running' }
+    ])
+    unsubscribe()
+  })
+
+  test('keeps a terminal update ahead of a late start acknowledgement', async () => {
+    const workspaceId = 'workspace-1'
+    const state = useBackgroundStore.getState()
+    const unsubscribe = state.subscribe()
+    const starting = state.startJob({ workspaceId, workspaceRootPath: '/repo', command: 'test' })
+    updateHandler?.({ job: { ...createJob(workspaceId), status: 'failed', finishedAtMs: 2, exitCode: 1 } })
+    await starting
+    expect(useBackgroundStore.getState().jobsByWorkspace[workspaceId][0].status).toBe('failed')
+    unsubscribe()
+  })
+
   test('does not duplicate a job when update event arrives before start resolves', async () => {
     const unsubscribe = useBackgroundStore.getState().subscribe()
 

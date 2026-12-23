@@ -12,6 +12,8 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { launchForPerf, packagedExecutable } from './helpers/perf-launch'
 import { syntheticPerfEnv } from './helpers/perf-profile'
+import { startQuitObserver } from './helpers/quit-exits'
+import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from './helpers/quit-lines'
 import { observeQuitPipes, type QuitPipe } from './helpers/quit-pipes'
 import { ptyHost } from './helpers/pty-host'
 
@@ -22,7 +24,18 @@ const TOTAL = LAYOUTS.reduce((sum, panes) => sum + panes, 0)
 
 const root = mkdtempSync(join(tmpdir(), 'oxe-quit-many-'))
 
-interface Launched { app: ElectronApplication; page: Page; child: ChildProcess }
+type Observer = ReturnType<typeof startQuitObserver>
+interface Launched {
+  app: ElectronApplication
+  page: Page
+  child: ChildProcess
+  observer?: Observer
+  early?: Awaited<ReturnType<Observer['arm']>>
+}
+
+const appRoles = (app: ElectronApplication) =>
+  app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
+
 async function launch(profile = root): Promise<Launched> {
   // Run the same probe against another locally built worktree without touching its test files.
   const control = process.env.OXE_QUIT_BUILD_ROOT
@@ -32,7 +45,7 @@ async function launch(profile = root): Promise<Launched> {
     ...process.env,
     ...(control ? { OXESPACE_RUST_PTY_DAEMON: realpathSync.native(join(control, 'out', 'native',
       process.platform === 'win32' ? 'oxe-pty-daemon.exe' : 'oxe-pty-daemon')) } : {}),
-    TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_QUIT_TRACE: '1', OXESPACE_LOCALE: 'en-US',
+    TZ: 'UTC', OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_QUIT_TRACE: process.env.OXE_QUIT_MARKS === '0' ? '0' : '1', OXESPACE_LOCALE: 'en-US',
     OXESPACE_DB_PATH: join(profile, 'oxespace.sqlite3'), GIT_CEILING_DIRECTORIES: profile
   }
   const app = control
@@ -40,12 +53,20 @@ async function launch(profile = root): Promise<Launched> {
     : await launchForPerf(env)
   // Kept at launch: Playwright stops answering app.process() once the app has gone.
   const child = app.process()
+  let observer: Observer | undefined
   try {
     const page = await app.firstWindow()
     await page.waitForLoadState('load')
     await page.setViewportSize({ width: 1600, height: 1000 })
-    return { app, page, child }
+    const mode = process.platform === 'win32' && process.env.OXE_QUIT_WIN_TIMES
+    if (mode === '1' || mode === 'early') observer = startQuitObserver()
+    // Observe only the roles already present. No extra round trip at quit.
+    const early = mode === 'early'
+      ? await observer!.arm([{ pid: child.pid!, type: 'launcher' }, ...await appRoles(app)])
+      : undefined
+    return { app, page, child, observer, early }
   } catch (error) {
+    observer?.dispose()
     await app.close()
     throw error
   }
@@ -95,15 +116,20 @@ async function terminalOwner(app: ElectronApplication): Promise<number | null> {
   return pid
 }
 
-interface QuitResult { pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
+interface QuitResult { daemon: DaemonQuit; ackMs: number | null; detachedMs: number | null; pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
 /** app.quit() as a person's Quit does it; times the exit and the release of every stdio pipe, then looks for survivors. */
-async function quitTimed({ app, page, child }: Launched, pids: number[], owner: number | null): Promise<QuitResult> {
+async function quitTimed({ app, page, child, observer, early }: Launched, pids: number[], owner: number | null): Promise<QuitResult> {
   // On Windows Playwright launches via cmd.exe. Keep the original launcher
   // deadline and measure Chromium roles separately in diagnostic runs.
-  const roles = process.env.OXE_QUIT_ROLES === '1'
-    ? await app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
-    : []
+  const setupStarted = observer ? performance.now() : 0
+  const roles = (observer && !early) || process.env.OXE_QUIT_ROLES === '1' ? await appRoles(app) : []
+  const readExits = early ?? await observer?.arm([
+    { pid: child.pid!, type: 'launcher' }, ...roles,
+    ...pids.map(pid => ({ pid, type: pid === owner ? 'PTY owner' : 'shell' }))
+  ])
+  observer?.begin()
+  const observerSetupMs = observer ? Math.round(performance.now() - setupStarted) : undefined
   const pipes = observeQuitPipes(child)
   const started = Date.now()
   const remaining = new Map<number, string>(roles.map(({ pid, type }) => [pid, type]))
@@ -116,7 +142,7 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
   let lastSample = performance.now()
   let longestSampleGapMs = 0
   const freeMiB = () => Math.round(freemem() / 2 ** 20)
-  const freeAtQuit = roles.length ? freeMiB() : undefined
+  const freeAtQuit = roles.length || observer ? freeMiB() : undefined
   const times: Array<{ role: string; ms: number }> = []
   const sample = (): void => {
     const now = performance.now()
@@ -130,12 +156,23 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
       }
     }
   }
-  const timer = roles.length ? setInterval(sample, 25) : undefined
-  const trace = (chunk: Buffer): void => {
-    for (const line of String(chunk).split(/\r?\n/)) {
-      if (line.startsWith('[quit] ')) console.log('[quit-many-shells] +' + (Date.now() - started) + ' ms ' + line)
-    }
+  const timer = roles.length && process.env.OXE_QUIT_ROLES === '1' ? setInterval(sample, 25) : undefined
+  let debuggerWaitMs: number | null = null
+  let tail = ''
+  const inspector = (chunk: Buffer): void => {
+    if (debuggerWaitMs !== null) return
+    const line = tail + chunk.toString('latin1')
+    if (line.includes('Waiting for the debugger to disconnect')) debuggerWaitMs = Date.now() - started
+    tail = line.slice(-40)
   }
+  if (readExits) child.stderr?.on('data', inspector)
+  let daemon: DaemonQuit = 'unobserved'
+  const timing = daemonTiming()
+  const trace = quitLines(line => {
+    timing.observe(line)
+    daemon = daemonQuit(daemon, line)
+    console.log('[quit-many-shells] +' + (Date.now() - started) + ' ms ' + line)
+  })
   child.stdout?.on('data', trace)
   const exited = new Promise<{ at: number; code: number | null; signal: string | null }>(resolve => {
     child.once('exit', (code, signal) => resolve({ at: Date.now(), code, signal }))
@@ -152,9 +189,18 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
       await wait(50, undefined)
     }
   })()
-  await app.evaluate(({ app: electronApp }) => {
-    const start = Date.now()
-    const mark = (event: string): void => { console.info('[quit] ' + event + ' +' + (Date.now() - start) + ' ms') }
+  await app.evaluate(({ app: electronApp, webContents }) => {
+    const start = performance.now()
+    const mark = (event: string): void => { console.info('[quit] ' + event + ' +' + Math.round(performance.now() - start) + ' ms') }
+    if (process.env.OXESPACE_QUIT_TRACE === '1') {
+      // Correlate the main clock with the external observations without treating
+      // stdout delivery time as the time the event happened.
+      console.info('[quit] ' + JSON.stringify({ phase: 'probe', atMs: Math.round(start) }))
+      for (const contents of webContents.getAllWebContents()) {
+        const role = contents.getType()
+        contents.once('destroyed', () => mark('surface ' + role + ' destroyed'))
+      }
+    }
     electronApp.once('will-quit', () => mark('will-quit'))
     electronApp.once('window-all-closed', () => mark('windows closed'))
     process.once('exit', () => mark('process exit'))
@@ -171,17 +217,20 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
       times, unconfirmed: [...remaining.values()], longestSampleGapMs, freeAtQuit, freeAtExit: freeMiB()
     }))
   }
+  if (readExits) child.stderr?.off('data', inspector)
   const known = [...observed]
   const atExit = pipes.snapshot()
   if (!exit) {
+    child.stdout?.off('data', trace)
     pipes.dispose()
-    return { closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
+    return { daemon, ...timing.result(), closeState: 'no-exit', observed: known.length, exitMs: null, code: null, signal: null, pipesMs: null, closeMs: null, left: known.filter(alive) }
   }
   const closedAt = await Promise.race([closed, wait(PIPES_AFTER_EXIT_MS + 500, 0)])
   // Capture before the harness's two-second cleanup can destroy the local streams.
+  child.stdout?.off('data', trace)
   const atCheck = pipes.snapshot()
   pipes.dispose()
-  if (roles.length || !closedAt || closedAt - exit.at > PIPES_AFTER_EXIT_MS) {
+  if (observer || roles.length || !closedAt || closedAt - exit.at > PIPES_AFTER_EXIT_MS) {
     console.log('[quit-pipes]', JSON.stringify({ atExit, atCheck, launcherExitMs: exit.at - started }))
   }
   // Playwright's close, what the heavy-user probe times: it also waits for the app's CDP and inspector sockets.
@@ -193,7 +242,11 @@ async function quitTimed({ app, page, child }: Launched, pids: number[], owner: 
   // A process gone with its parent can take a moment to be reaped: up to a second.
   let left = known.filter(alive)
   for (let tries = 0; left.length && tries < 10; tries++) { await wait(100, undefined); left = left.filter(alive) }
-  return { pipes: atCheck, closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
+  if (readExits) {
+    const times = await readExits(started)
+    console.log('[quit-windows]', JSON.stringify({ times, scope: early ? 'startup' : 'all', debuggerWaitMs, observerSetupMs, freeAtQuit, launcherEventMs: exit.at - started }))
+  }
+  return { daemon, ...timing.result(), pipes: atCheck, closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
 }
 
 function expectQuick(result: QuitResult, what: string): void {
@@ -213,6 +266,14 @@ function expectQuick(result: QuitResult, what: string): void {
   expect(result.closeState, said).toBe('resolved')
   expect(result.closeMs, `${said} (Playwright's close() still waiting after the exit)`).not.toBeNull()
   expect(result.closeMs!, said).toBeLessThanOrEqual(PIPES_AFTER_EXIT_MS)
+  // Allow a control build without trace support unless explicitly qualifying the daemon.
+  if (result.daemon !== 'unobserved' || process.env.OXE_QUIT_REQUIRE_DAEMON_REPLY === '1') {
+    expect(result.daemon, said).toBe('confirmed')
+    expect(result.ackMs, said).not.toBeNull()
+    expect(result.detachedMs, said).not.toBeNull()
+    expect(result.ackMs!, said).toBeLessThanOrEqual(800)
+    expect(result.detachedMs!, said).toBeLessThanOrEqual(800)
+  }
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -233,12 +294,14 @@ async function verifyCreated(profile: string, layouts: number[], full: boolean):
     const { ids, pids } = await shells(launched.page)
     expect(ids).toHaveLength(count)
     if (full) {
+      expect(owner, 'a confirmed PTY owner must be included in survivor checks').not.toBeNull()
       expect(new Set(pids.filter(alive)).size).toBe(count)
       console.log('[quit-ready]', { count, ms: Math.round(performance.now() - started) })
     }
     const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids], owner)
     expectQuick(result, `${count} shells created in this session (${pids.length} with a pid, PTY owner ${owner ?? 'absent'})`)
   } finally {
+    launched.observer?.dispose()
     await launched.app.close().catch(() => undefined)
   }
 }
@@ -297,6 +360,7 @@ test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () 
     const { pids, running } = await shells(launched.page)
     const live = new Set(pids.filter(alive)).size
     if (process.env.OXE_BENCH_QUIT_16 === '1') {
+      expect(owner, 'a restored PTY owner must be included in survivor checks').not.toBeNull()
       expect(running).toBe(TOTAL)
       expect(live).toBe(TOTAL)
     }
@@ -304,6 +368,7 @@ test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () 
     expectQuick(result, `${TOTAL} panes restored (${running} running, ${live} live PIDs, PTY owner ${owner ?? 'absent'})`)
   } finally {
     // Quick when the app has already gone; otherwise ends it (e2e/helpers/electron-close.ts).
+    launched.observer?.dispose()
     await launched.app.close().catch(() => undefined)
   }
 })

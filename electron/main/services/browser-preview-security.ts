@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { app, session, type DownloadItem, type Session, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -58,7 +59,7 @@ export function guestProbeWebPreferences(env: NodeJS.ProcessEnv = process.env, p
 }
 const securedPreviewSessions = new WeakSet<Session>()
 
-/** Every preview profile is ephemeral and has deny-by-default permissions, no Referer, and safe non-executable downloads. */
+/** Temporary and opt-in saved profiles have deny-by-default permissions, no Referer, and safe non-executable downloads. */
 export function securePreviewSession(previewSession: Session): void {
   if (securedPreviewSessions.has(previewSession)) return
   securedPreviewSessions.add(previewSession)
@@ -112,15 +113,29 @@ export function securePreviewSession(previewSession: Session): void {
   })
 }
 
-export function previewSessionFor(ownerKey: string): Session {
+export function previewSessionFor(ownerKey: string, savedWorkspaceId?: string): Session {
   if (!/^[a-zA-Z0-9:-]{1,100}$/.test(ownerKey)) throw new Error('Invalid browser owner')
-  const previewSession = session.fromPartition(`${WEB_PREVIEW_PARTITION_PREFIX}${ownerKey}`)
+  const persistent = savedWorkspaceId && createHash('sha256').update(JSON.stringify([savedWorkspaceId,ownerKey])).digest('hex')
+  const previewSession = session.fromPartition(persistent ? 'persist:oxe-browser-v1-' + persistent : `${WEB_PREVIEW_PARTITION_PREFIX}${ownerKey}`)
   securePreviewSession(previewSession)
   return previewSession
+}
+
+const popupListeners = new WeakMap<WebContents,(url:string)=>void>()
+export function onPreviewPopup(guest:WebContents, notify:(url:string)=>void) {
+  popupListeners.set(guest,notify)
 }
 
 export function securePreviewGuest(guest: WebContents): void {
   // A page cannot silently escape the embedded browser. The user's explicit
   // "Open in browser" control is the only route to the system browser.
-  guest.setWindowOpenHandler(() => ({ action: 'deny' }))
+  guest.setWindowOpenHandler(({url,postBody}) => {
+    const listener=popupListeners.get(guest)
+    if (listener && !postBody && url.length<=2048) {
+      const target=URL.parse(url)
+      if (target && /^https?:$/.test(target.protocol) && !target.username && !target.password &&
+          !target.search && !target.hash && target.origin===URL.parse(guest.getURL())?.origin) listener(target.href)
+    }
+    return {action:'deny'}
+  })
 }

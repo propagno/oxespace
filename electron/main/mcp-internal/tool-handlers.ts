@@ -25,6 +25,9 @@ function textResult(value: unknown): InternalMcpToolCallResult {
 function errorResult(message: string): InternalMcpToolCallResult {
   return { content: [{ type: 'text', text: message }], isError: true }
 }
+import { resolve } from 'node:path'
+import { detectDevServers, packageManagerFor, urlFromOutput } from '../../../shared/dev-server'
+import { createToolCallBlocker } from './tool-policy'
 import { requirePreviewExecution } from './preview-scope'
 import { PREVIEW_LOAD_WAIT_MS } from './web-preview-bus'
 import type { PreviewRequest } from '../services/browser-preview/preview-automation'
@@ -334,8 +337,74 @@ export function previewApproval(target: Extract<PreviewUrl, { kind: 'external' }
  */
 async function openWebPreview(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   const execution = requirePreviewExecution(ctx)
-  const input = asRecord(args) as Partial<OpenWebPreviewArgs>
-  const url = expectString(input.url, 'url')
+  const verifyExecution = (): void => {
+    const current = requirePreviewExecution(ctx)
+    if (current.id !== execution.id || current.generation !== execution.generation ||
+        current.owner.kind !== execution.owner.kind || current.owner.id !== execution.owner.id ||
+        current.canonicalRoot !== execution.canonicalRoot || ctx.signal?.aborted)
+      throw Error('Preview authorization changed')
+  }
+  const input = asRecord(args) as Partial<OpenWebPreviewArgs> & { inspect?: boolean }
+  if (input.inspect !== undefined && typeof input.inspect !== 'boolean') return errorResult('Invalid inspect option')
+  let url = expectString(input.url, 'url')
+  let reusedHref: string | undefined
+  if (url === 'project') {
+    const scope = await requireProjectScope(ctx)
+    const config = async (relativePath: string) => {
+      const file = await ctx.fileSystem.readFile({workspaceId:scope.fileScopeId,rootPath:scope.rootPath,relativePath}).catch(()=>null)
+      return file && file.content.length <= 262144 ? file.content : null
+    }
+    // Match DevServerMenu's command exactly, including the project's package manager.
+    const rootFiles = scope.kind === 'code' && ctx.background && ctx.fileSystem.listTree
+      ? ctx.fileSystem.listTree({workspaceId:scope.fileScopeId,rootPath:scope.rootPath})
+        .then(nodes => nodes.filter(node => node.type !== 'directory').map(node => node.name), () => [])
+      : []
+    const [launchJson,packageJson,files] = await Promise.all([config('.claude/launch.json'),config('package.json'),rootFiles])
+    const binding = await ctx.webPreview.projectTab?.(execution.workspaceId, execution.owner)
+    verifyExecution()
+    if (binding?.state === 'blocked') return textResult({ opened: false, next: 'Check Browser access, active tab and pause status before continuing.' })
+    const servers = detectDevServers({ launchJson, packageJson, packageManager: packageManagerFor(files) })
+    const configured = new Set<string>()
+    for (const server of servers) {
+      const candidate = classifyPreviewUrl(server.url)
+      if (candidate.kind === 'local') configured.add(new URL(candidate.href).origin)
+    }
+    // The background manager also lists related worktrees. Only use this workspace's
+    // live dev jobs and their matching command and folder. Never read a Chat terminal.
+    const running = new Set<string>()
+    if (scope.kind === 'code' && servers.length && ctx.background) {
+      let inspected = 0
+      for (const job of ctx.background.list(execution.workspaceId)) {
+        if (job.workspaceId !== execution.workspaceId || job.status !== 'running') continue
+        const config = servers.find(server => job.label === 'dev server: ' + server.name &&
+          server.command === job.command && sameRoot(resolve(scope.rootPath, server.cwd ?? ''), job.cwd))
+        if (!config || classifyPreviewUrl(config.url).kind !== 'local') continue
+        if (++inspected > 12) return textResult({opened:false, next:'Multiple running servers. Supply the exact URL.'})
+        const output = ctx.background.getOutput(job.id)
+        const printed = output.jobId === job.id && !output.startCharOffset
+          ? urlFromOutput(output.lines.slice(0, 100).map(line => line.slice(0, 1024)).join('\n')) : null
+        if (!printed) continue
+        const candidate = classifyPreviewUrl(printed)
+        if (candidate.kind === 'local') running.add(new URL(candidate.href).origin)
+      }
+    }
+    const origins = running.size ? running : configured
+    const active = binding?.state === 'active' ? classifyPreviewUrl(binding.href) : undefined
+    const launchedInChat = scope.kind === 'thread' && binding?.state === 'active' && binding.fromDevServer === true
+    if (active?.kind === 'local' && (launchedInChat || origins.has(new URL(active.href).origin))) {
+      reusedHref = active.href
+      url = new URL(active.href).origin
+    } else if (binding?.state === 'active' && origins.size) {
+      return textResult({opened:false, origins:[...origins].slice(0,12),next:'The current tab is on another site. Ask which local server to open.'})
+    } else if (!running.size && configured.size === 1 && !servers.some(server => !server.command)) {
+      return textResult({opened:false, origins:[...configured],next:'Start the project server from Browser or supply the running URL.'})
+    } else if (origins.size === 1) {
+      url = [...origins][0]
+    } else {
+      return textResult({opened:false,origins:[...origins].slice(0,12),next:origins.size?
+        'Ask which local server to use. Open the chosen URL explicitly.':'Start the project server from Browser or supply its URL.'})
+    }
+  }
   const target = classifyPreviewUrl(url)
   if (target.kind === 'refused') {
     // Never echo a URL that carries credentials.
@@ -347,11 +416,36 @@ async function openWebPreview(args: unknown, ctx: ToolContext): Promise<Internal
   const calledAt = Date.now()
   // Runs only once the page was let through, so nothing is waited for or probed before the OK.
   const open = async (): Promise<InternalMcpToolCallResult> => {
-    ctx.webPreview.emitPreview({ workspaceId: execution.workspaceId, threadId, url: target.href, requestedAt: Date.now() })
+    verifyExecution()
+    if (!reusedHref) ctx.webPreview.emitPreview({ workspaceId: execution.workspaceId, threadId, url: target.href, requestedAt: Date.now() })
     // The bridge drops this call at 10 s, so the time the person took to approve comes out of the wait.
-    const load = target.kind === 'local'
-      ? await ctx.webPreview.confirmLoad?.(ownerKey, target.href)
-      : await ctx.webPreview.confirmLoad?.(ownerKey, target.href, Math.max(0, PREVIEW_LOAD_WAIT_MS - (Date.now() - calledAt)))
+    const budget = Math.max(0, PREVIEW_LOAD_WAIT_MS - (Date.now() - calledAt))
+    const load = reusedHref ? 'loaded' : ctx.signal
+      ? await ctx.webPreview.confirmLoad?.(ownerKey, target.href, budget, ctx.signal)
+      : target.kind === 'local'
+        ? await ctx.webPreview.confirmLoad?.(ownerKey, target.href)
+        : await ctx.webPreview.confirmLoad?.(ownerKey, target.href, budget)
+    verifyExecution()
+    if (load === 'loaded' && target.kind === 'local' && input.inspect && ctx.documentation && enabledActions().length) {
+      const blocked = createToolCallBlocker(ctx, undefined, undefined, {recordIncidents:false})
+      if ((ctx.offered && !ctx.offered.has('oxespace_preview_interact')) || blocked('oxespace_preview_interact'))
+        return textResult({opened:true, inspection:null, next:'Inspection unavailable in this project.'})
+      const service = await ctx.documentation()
+      const verify = () => {
+        verifyExecution()
+        if (blocked('oxespace_preview_interact')) throw Error('Preview authorization changed')
+      }
+      verify()
+      try {
+        const inspection = await service.preview.run(execution.workspaceId, { action: 'inspect', expectedUrl: reusedHref ?? target.href }, verify, execution.owner)
+        verify()
+        return textResult({ opened: true, workspaceId: execution.workspaceId, threadId, inspection })
+      } catch {
+        verifyExecution()
+        return textResult({ opened: true, inspection: null, next: 'Check status. Do not reopen or bypass access controls.' })
+      }
+    }
+    if (reusedHref) return textResult({ opened: true, reused: true, workspaceId: execution.workspaceId, threadId })
     if (load === 'loaded') return textResult({ opened: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'The page loaded. Use oxespace_preview_interact with action=inspect before interacting or capturing.' })
     if (load === 'failed') return textResult({ opened: false, failed: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'The page did not load. Check that its server is running and answers at this URL, then open it again.' })
     return textResult({ queued: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'The renderer must open the page. Use oxespace_preview_interact with action=status or inspect to confirm the active URL before interacting or capturing.' })
@@ -416,6 +510,9 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   const execution = requirePreviewExecution(ctx)
   const input = asRecord(args)
   const fileName = input.fileName
+  const selector = input.selector
+  if (selector !== undefined && (!input.targetToken || typeof selector !== 'string' || !selector.trim() ||
+      selector.length > 512 || input.element !== undefined)) throw Error('Invalid capture selector')
   const targetToken = input.targetToken
   if(targetToken !== undefined && (!enabledActions().length || typeof targetToken !== 'string' || !/^[a-f0-9-]{36}$/.test(targetToken) || input.element!==undefined)) throw Error('Invalid preview target')
   const owner = execution.owner.kind === 'thread' ? execution.owner.id : execution.workspaceId
@@ -437,7 +534,7 @@ async function captureWebPreview(args: unknown, ctx: ToolContext): Promise<Inter
   if (!ctx.documentation) return errorResult('Browser preview service unavailable')
   const verify = (): void => { ctx.executions!.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId) }
   const service = await ctx.documentation()
-  const shot = await service.preview.capture(execution.workspaceId, { mode: 'viewport', ...(typeof targetToken==='string'?{targetToken}:{}) }, verify, execution.owner)
+  const shot = await service.preview.capture(execution.workspaceId, { ...(typeof selector === 'string' ? { mode: 'element', selector } : { mode: 'viewport' }), ...(typeof targetToken==='string'?{targetToken}:{}) }, verify, execution.owner)
   verify()
   const content: InternalMcpToolCallResult['content'] = []
   if (typeof fileName === 'string') {

@@ -20,6 +20,10 @@ const STALE_FAILURE_MS = 750
  * own scope; cross-workspace previews aren't possible in v1.
  */
 export class WebPreviewBus extends EventEmitter {
+  /** Main only. Never send an existing page's path, query or hash to the caller. */
+  projectTab?: (workspaceId: string, owner: import('../services/execution-registry').ExecutionOwner) =>
+    Promise<{ state: 'closed' | 'blocked' } | { state: 'active'; href: string; fromDevServer?: boolean }>
+
   constructor(private readonly probe?: PreviewLoadProbe) {
     super()
   }
@@ -29,24 +33,41 @@ export class WebPreviewBus extends EventEmitter {
   }
 
   /** Waits until the owner's page loaded or failed. Without a probe nothing can be confirmed, so it does not wait. */
-  async confirmLoad(ownerKey: string, url: string, timeoutMs = PREVIEW_LOAD_WAIT_MS): Promise<'loaded' | 'failed' | 'timeout'> {
-    if (!this.probe) return 'timeout'
+  async confirmLoad(ownerKey: string, url: string, timeoutMs = PREVIEW_LOAD_WAIT_MS, signal?: AbortSignal): Promise<'loaded' | 'failed' | 'timeout'> {
+    const probe = this.probe
+    if (!probe || signal?.aborted || timeoutMs <= 0) return 'timeout'
     const startedAt = Date.now()
-    let attemptSeen = false
-    for (;;) {
-      let state: PreviewLoadState
-      // A probe that cannot answer confirms nothing: the page stays queued.
-      try { state = await this.probe(ownerKey, url) } catch { return 'timeout' }
-      if (state === 'loaded') return 'loaded'
-      const waited = Date.now() - startedAt
-      if (state === 'failed') {
-        if (attemptSeen || waited >= STALE_FAILURE_MS || waited >= timeoutMs) return 'failed'
-      } else {
-        attemptSeen = true
-        if (waited >= timeoutMs) return 'timeout'
+    // The deadline also covers the probe itself. A late response cannot
+    // restart polling or confirm a page after the caller disconnected.
+    return new Promise(resolve => {
+      let attemptSeen = false
+      let settled = false
+      let retry: ReturnType<typeof setTimeout> | undefined
+      const finish = (result: 'loaded' | 'failed' | 'timeout'): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(retry)
+        clearTimeout(deadline)
+        signal?.removeEventListener('abort', stop)
+        resolve(result)
       }
-      await new Promise(resolve => setTimeout(resolve, Math.min(POLL_MS, timeoutMs - waited)))
-    }
+      const stop = (): void => finish('timeout')
+      const deadline = setTimeout(stop, timeoutMs)
+      signal?.addEventListener('abort', stop, { once: true })
+      const poll = async (): Promise<void> => {
+        if (settled) return
+        let state: PreviewLoadState
+        try { state = await probe(ownerKey, url) } catch { return stop() }
+        if (settled) return
+        const waited = Date.now() - startedAt
+        if (waited >= timeoutMs) return stop()
+        if (state === 'loaded') return finish('loaded')
+        if (state !== 'failed') attemptSeen = true
+        else if (attemptSeen || waited >= STALE_FAILURE_MS) return finish('failed')
+        retry = setTimeout(poll, POLL_MS)
+      }
+      void poll()
+    })
   }
 
   subscribe(listener: (event: InternalMcpWebPreviewEvent) => void): () => void {

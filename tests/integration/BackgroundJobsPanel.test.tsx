@@ -1,6 +1,6 @@
 import type { ThreadEvent, ThreadSnapshot } from '../../shared/types/thread'
 import { observedCommands } from '../../src/components/Background/commandObservations'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { BackgroundJobsPanel } from '../../src/components/Background/BackgroundJobsPanel'
@@ -74,6 +74,31 @@ describe('Background activity', () => {
     const cmd = { ...launch, detail: 'npm test', state: 'running' as const, output: undefined, completedAt: undefined }
     expect(observedCommands([cmd], true)).toHaveLength(1)
     expect(observedCommands([cmd], false)).toHaveLength(0)
+  })
+
+  test('keeps the child live after its parent finishes, coalesces bursts and clears old scopes', async () => {
+    const api = window.oxe.delegation
+    const first = Promise.withResolvers<Awaited<ReturnType<typeof api.status>>>()
+    vi.mocked(api.status).mockReturnValueOnce(first.promise)
+    const parent = { thread: { id: 'parent', status: 'idle', lastTurnStatus: 'completed' }, events: [] } as ThreadSnapshot
+    const view = render(<BackgroundJobsPanel workspaceId="workspace-1" conversation={parent} />)
+    const notify = vi.mocked(api.onChanged).mock.calls[0][0]
+    act(() => {
+      notify({ workspaceId: 'another', taskId: 'hidden' })
+      for (let i = 0; i < 100; i++) notify({ workspaceId: 'workspace-1', taskId: 'task-1' })
+    })
+    expect(api.status).toHaveBeenCalledTimes(1)
+    await act(async () => first.reject(new Error('stale read')))
+    expect(api.status).toHaveBeenCalledTimes(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Delegated work' }))
+    expect(await screen.findByText('Review the release')).toBeVisible()
+    expect(view.container.querySelector('[data-state="running"]')).not.toBeNull()
+    expect(screen.queryByText('stale read')).toBeNull()
+    const next = Promise.withResolvers<Awaited<ReturnType<typeof api.status>>>()
+    vi.mocked(api.status).mockReturnValueOnce(next.promise)
+    view.rerender(<BackgroundJobsPanel workspaceId="workspace-2" />)
+    expect(screen.queryByTestId('delegated-work-count')).toBeNull()
+    await act(async () => next.resolve({ enabled: true, tasks: [], nextCursor: null }))
   })
 
   test('separates local jobs from delegated agent work and eagerly shows the delegated count badge', async () => {

@@ -17,6 +17,26 @@ function mockThread(api: Record<string, unknown>): void {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('background shells in the composer dock', () => {
+  it('drops old output and pending results when switching conversations', async () => {
+    let notify!: (event: { threadId: string }) => void
+    const old = Promise.withResolvers<unknown[]>()
+    const fresh = Promise.withResolvers<unknown[]>()
+    const background = vi.fn().mockResolvedValueOnce([shell('original')])
+      .mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    mockThread({ background, onBackgroundChanged: (fn: typeof notify) => { notify = fn } })
+    const view = render(<ThreadBackgroundShells threadId="first" />)
+    expect(await screen.findByText('cmd original')).toBeTruthy()
+    for (let i = 0; i < 50; i++) notify({ threadId: 'first' })
+    expect(background).toHaveBeenCalledTimes(2)
+    view.rerender(<ThreadBackgroundShells threadId="second" />)
+    expect(screen.queryByText('cmd original')).toBeNull()
+    old.resolve([shell('wrong')])
+    fresh.resolve([shell('right')])
+    expect(await screen.findByText('cmd right')).toBeTruthy()
+    expect(screen.queryByText('cmd wrong')).toBeNull()
+    expect(background).toHaveBeenCalledTimes(3)
+  })
+
   it('shows a running shell in full and only the latest two finished ones, the rest behind Show earlier', async () => {
     mockThread({
       background: vi.fn(async () => [shell('a'), shell('b'), shell('c'), shell('d'), shell('live', { state: 'running', tail: ['tick'] })]),

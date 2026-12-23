@@ -1,6 +1,8 @@
+import { RoutineSiteOptions } from './RoutineSiteOptions'
+import { SavedSites } from './SavedSites'
 import { useBrowserActivity } from '../../store/browser-activity.store'
 import { AlertCircle, ArrowLeft, ArrowRight, Camera, ExternalLink, ImagePlus, MousePointerClick, Minus, MonitorPlay, MoreHorizontal, Plus, RotateCw, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactElement } from 'react'
 import { ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
 import { formatDesignGrab, formatDesignGrabs, previewElementLabel, type DesignGrabContext, type PreviewElementRef } from '../../../shared/types/design-mode'
 import type { DesignGrabSource } from '../../../shared/design-source'
@@ -15,6 +17,9 @@ import { useWorkspaceStore } from '../../store/workspace.store'
 import { DesignGrabSheet, type DesignGrabItem } from './DesignGrabSheet'
 import { locateDesignSource } from './designSource'
 import { buildDevServerMenuItems, DevServerMenu, useDevServers } from './DevServerMenu'
+import { readKeptSettings, writeKeptSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
+export { resetKeptPreviewSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
+import { useSessionRevision } from './useSessionRevision'
 import type { DevServerConfig } from '../../../shared/dev-server'
 import { addPreviewProblem, formatPreviewProblems, NO_PREVIEW_PROBLEMS, previewProblemCount, type PreviewProblems } from '../../../shared/preview-problems'
 import { NativePreviewHost } from './NativePreviewHost'
@@ -51,45 +56,6 @@ const NO_CONTEXT: DesignGrabContext = { source: null, candidates: [], components
 const keptGrabs = new Map<string, DesignGrabItem[]>()
 const NO_GRABS: DesignGrabItem[] = []
 
-export interface PreviewDeviceChoice {
-  deviceId: string | null
-  rotated: boolean
-}
-
-export interface PreviewOwnerSettings {
-  allowExternal: boolean
-  agentAutomation: boolean
-  autoVerifyChoice: boolean | null
-  zoom: number
-  deviceChoice: PreviewDeviceChoice
-}
-
-const DEFAULT_DEVICE_CHOICE: PreviewDeviceChoice = { deviceId: null, rotated: false }
-const DEFAULT_OWNER_SETTINGS: PreviewOwnerSettings = {
-  allowExternal: false,
-  agentAutomation: false,
-  autoVerifyChoice: null,
-  zoom: 100,
-  deviceChoice: DEFAULT_DEVICE_CHOICE
-}
-/** Per-owner preview access and display preferences kept across panel unmounts and chat switches while the window runs (OXE-442). */
-const keptSettings = new Map<string, PreviewOwnerSettings>()
-
-function readKeptSettings(ownerKey: string): PreviewOwnerSettings {
-  return keptSettings.get(ownerKey) ?? DEFAULT_OWNER_SETTINGS
-}
-
-function writeKeptSettings(ownerKey: string, patch: Partial<PreviewOwnerSettings>): PreviewOwnerSettings {
-  const next: PreviewOwnerSettings = { ...readKeptSettings(ownerKey), ...patch }
-  keptSettings.set(ownerKey, next)
-  return next
-}
-
-/** Resets cached per-owner preview settings (intended for test isolation). */
-export function resetKeptPreviewSettings(): void {
-  keptSettings.clear()
-}
-
 const DEFAULT_URL = 'http://localhost:3000'
 
 type Viewport = 'desktop' | 'tablet' | 'mobile'
@@ -109,6 +75,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const previewKey = threadId ? `thread:${threadId}` : workspace.id
   const [tabs, setTabs] = useState<PreviewTab[]>([])
   const [activeTabId, setActiveTabId] = useState('')
+  const [changingTab, setChangingTab] = useState(false)
   const [hydratedKey, setHydratedKey] = useState<string | null>(null)
   const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId) ?? NO_TAB, [tabs, activeTabId])
   const { draftUrl, url, loading, error: pageError, canGoBack, canGoForward } = activeTab
@@ -124,6 +91,19 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [automationNotice,setAutomationNotice] = useState<BrowserPreviewEvent['automation']>()
   const [pauseError,setPauseError] = useState(false)
   const [agentAutomation, setAgentAutomationState] = useState(() => readKeptSettings(previewKey).agentAutomation)
+  const [popup,setPopup] = useState<{tab:string;url:string;until:number}>()
+  useEffect(()=>{
+    if(!popup)return
+    const timer=setTimeout(()=>setPopup(undefined),Math.max(0,popup.until-Date.now()))
+    return ()=>clearTimeout(timer)
+  },[popup])
+  const [qaProfile,setQaProfile] = useState(false)
+  const [network,setNetwork] = useState<'normal'|'slow'|'offline'>('normal')
+  const [sites,setSites] = useState<NonNullable<BrowserPreviewSessionState['routineSites']>>([])
+  const [savedOrigins,setSavedOrigins] = useState<string[]>([])
+  const [savedProfile,setSavedProfile] = useState(false)
+  const [clearRequested,setClearRequested] = useState(false)
+  const [observeBackground,setObserveBackground] = useState(false)
   const [controlMode,setControlMode] = useState<'assisted'|'autonomous'>('autonomous')
   const [consentOpen, setConsentOpen] = useState(false)
   // Checking after an edit: with access on, the agent is told to look at this page after it edits (on unless turned off
@@ -155,12 +135,21 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setSessionKey(previewKey)
     setHydratedKey(null)
     setTabs([])
+    setChangingTab(false)
     setActiveTabId('')
     setCaptureNotice(null)
     setZoomState(restored.zoom)
     setDeviceChoiceState(restored.deviceChoice)
     setAllowExternalState(restored.allowExternal)
     setAgentAutomationState(restored.agentAutomation)
+    setPopup(undefined)
+    setQaProfile(false)
+    setNetwork('normal')
+    setSavedProfile(false)
+    setSavedOrigins([])
+    setSites([])
+    setClearRequested(false)
+    setObserveBackground(false)
     setConsentOpen(false)
     setAutoVerifyChoiceState(restored.autoVerifyChoice)
     setProblems(NO_PREVIEW_PROBLEMS)
@@ -183,7 +172,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const setAgentAutomation = useCallback((next: boolean): void => {
     writeKeptSettings(previewKey, { agentAutomation: next })
     setAgentAutomationState(next)
-    if(!next) { setAutomationPaused(false); setAutomationNotice(undefined) }
+    if(!next) { setObserveBackground(false); setAutomationPaused(false); setAutomationNotice(undefined) }
   }, [previewKey])
   const setAutoVerifyChoice = useCallback((next: boolean | null): void => {
     writeKeptSettings(previewKey, { autoVerifyChoice: next })
@@ -195,14 +184,32 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const hydratedRef = useRef<string | null>(null)
   const activeOwnerRef = useRef(previewKey)
   const activeUrlRef = useRef<string | null>(url)
+  const advanceSession = useSessionRevision()
   const applySession = useCallback((session: BrowserPreviewSessionState, hydrateOwner = false): void => {
-    setTabs(current => session.tabs.map(tab => {
-      const previous = current.find(item => item.id === tab.id)
-      return {id:tab.id,url:tab.url,draftUrl:previous?.draftUrl ?? tab.url ?? DEFAULT_URL,loading:tab.loading,error:tab.error,canGoBack:tab.canGoBack,canGoForward:tab.canGoForward}
-    }))
+    if (session.ownerKey !== previewKey) return
+    advanceSession()
+    setTabs(current => {
+      const byId = new Map(current.map(tab => [tab.id, tab]))
+      const next = session.tabs.map(tab => {
+        const previous = byId.get(tab.id)
+        if (previous && previous.url === tab.url && previous.error === tab.error && previous.loading === tab.loading &&
+            previous.canGoBack === tab.canGoBack && previous.canGoForward === tab.canGoForward) return previous
+        const draftUrl = tab.error !== 'renderer_gone' && previous && previous.draftUrl !== (previous.url ?? DEFAULT_URL)
+          ? previous.draftUrl : tab.url ?? DEFAULT_URL
+        return { id: tab.id, url: tab.url, draftUrl, loading: tab.loading, error: tab.error, canGoBack: tab.canGoBack, canGoForward: tab.canGoForward }
+      })
+      return next.length === current.length && next.every((tab, index) => tab === current[index]) ? current : next
+    })
     setActiveTabId(session.activeTabId ?? '')
     setPauseError(false)
     setAutomationNotice(undefined)
+    setQaProfile(session.qaProfile===true)
+    setNetwork(session.networkMode ?? 'normal')
+    setSavedProfile(session.savedProfile === true)
+    setSavedOrigins(previous => session.savedOrigins ?? (previous.length ? [] : previous))
+    setSites(previous => session.routineSites ?? (previous.length ? [] : previous))
+    setClearRequested(false)
+    setObserveBackground(session.observeBackground === true)
     setControlMode(session.mode ?? 'autonomous')
     setAutomationPaused(session.paused === true)
     if (session.activeTabId && (session.paused || !session.agentAccess)) {
@@ -238,9 +245,22 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       }
     }
     if (Object.keys(patch).length > 0) writeKeptSettings(previewKey, patch)
-  }, [previewKey])
+  }, [previewKey, advanceSession])
+  // Main broadcasts the snapshot and also returns it from the IPC. A late
+  // response must not overwrite a newer selection, grant or navigation.
+  const sessionReply = useCallback(() => {
+    const current = advanceSession()
+    return (session: BrowserPreviewSessionState) => {
+      if (current()) applySession(session)
+    }
+  }, [applySession, advanceSession])
+  const changeProfile = (choice:'temporary'|'saved'|'clear'|'qa') => {
+    setClearRequested(false)
+    void window.oxe.browserPreview.session({ownerKey:previewKey,workspaceId:workspace.id,tabId:activeTabId,action:'profile',choice})
+      .then(state=>{if(activeOwnerRef.current===previewKey) applySession(state,true)})
+      .catch(()=>{if(activeOwnerRef.current===previewKey) setPauseError(true)})
+  }
   useEffect(() => {
-    let cancelled = false
     activeOwnerRef.current = previewKey
     activeUrlRef.current = null
     hydratedRef.current = null
@@ -248,42 +268,43 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     readyTabs.current.clear()
     lastDesignMode.current = null
     const syncSession = (): void => {
+      const current = advanceSession()
       void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open'}).then(session => {
-        if (cancelled) return
+        if (!current()) return
         activeUrlRef.current = session.tabs.find(tab => tab.id === session.activeTabId)?.url ?? null
         const initial = hydratedRef.current !== previewKey
         if (initial) hydratedRef.current = previewKey
         applySession(session, initial)
-      }).catch(error => { if (!cancelled) setCaptureNotice(humanizeError(error, tc('preview.error.tabs'))) })
+      }).catch(error => { if (current()) setCaptureNotice(humanizeError(error, tc('preview.error.tabs'))) })
     }
     syncSession()
     // Reconcile authoritative main-process agentAccess whenever the window regains focus (prevents stale checked UI).
     const onFocus = (): void => { syncSession() }
     window.addEventListener('focus', onFocus)
-    return () => { cancelled = true; window.removeEventListener('focus', onFocus) }
-  },[previewKey,applySession])
+    return () => { advanceSession(); window.removeEventListener('focus', onFocus) }
+  },[previewKey, applySession, advanceSession])
   const setDraftUrl = (value: string): void => updateTab(activeTabId, tab => ({ ...tab, draftUrl: value }))
   const normalizedUrl = useMemo(() => normalizePreviewUrl(draftUrl, allowExternal), [draftUrl, allowExternal])
   const canOpen = normalizedUrl !== null
   const open = (): void => {
-    if (!activeTabId) return
+    if (!activeTabId || changingTab) return
     if (!normalizedUrl) {
       setCaptureNotice(allowExternal ? tc('preview.invalidUrl') : tc('preview.localOnly'))
       return
     }
     const nextUrl = normalizedUrl
-    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId:activeTabId,url:nextUrl,allowExternal}).then(applySession).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open'))))
+    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId:activeTabId,url:nextUrl,allowExternal}).then(sessionReply()).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open'))))
   }
 
   // The project's dev servers: started from here as background jobs; the page opens at the address the server prints.
   const dev = useDevServers(workspace, threadId)
   const autoVerify = autoVerifyChoice ?? dev.autoVerify ?? true
-  const showPage = useCallback((address: string): void => {
+  const showPage = useCallback((address: string, fromDevServer = false): void => {
     const nextUrl = normalizePreviewUrl(address, allowExternal)
     if (!nextUrl || !activeTabId) return
     updateTab(activeTabId, tab => ({ ...tab, draftUrl: address }))
-    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId:activeTabId,url:nextUrl,allowExternal}).then(applySession).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open'))))
-  }, [activeTabId, allowExternal, applySession, previewKey, updateTab])
+    void window.oxe.browserPreview.session({ownerKey:previewKey,action:'navigate',tabId:activeTabId,url:nextUrl,allowExternal,...(fromDevServer ? {fromDevServer:true} : {})}).then(sessionReply()).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open'))))
+  }, [activeTabId, allowExternal, sessionReply, previewKey, updateTab])
   const startServer = useCallback((config: DevServerConfig): void => {
     setCaptureNotice(tc('preview.devServer.starting', { name: config.name }))
     void dev.start(config).then(started => { if (!started) { setCaptureNotice(null); showPage(config.url) } })
@@ -298,7 +319,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     const timer = window.setTimeout(() => {
       settle()
       setCaptureNotice(printed ? null : tc('preview.devServer.noAddress', { name: starting.name, url: starting.url }))
-      showPage(printed ?? starting.url)
+      showPage(printed ?? starting.url, !!printed)
     }, printed ? 0 : Math.max(0, 8000 - (Date.now() - starting.since)))
     return () => window.clearTimeout(timer)
   }, [settle, showPage, starting])
@@ -326,7 +347,12 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     void window.oxe.browserPreview.reload({ownerKey:previewKey,tabId:activeTabId}).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.reload'))))
   }
   const changeTab = (action:'new'|'select'|'close',tabId?:string): void => {
-    void window.oxe.browserPreview.session({ownerKey:previewKey,action,tabId}).then(applySession).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.tabs'))))
+    if (changingTab) return
+    setChangingTab(true)
+    void window.oxe.browserPreview.session({ownerKey:previewKey,action,tabId})
+      .then(sessionReply())
+      .catch(error => { if (activeOwnerRef.current === previewKey) setCaptureNotice(humanizeError(error, tc('preview.error.tabs'))) })
+      .finally(() => { if (activeOwnerRef.current === previewKey) setChangingTab(false) })
     setDesignMode(false)
   }
 
@@ -342,9 +368,14 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   }
 
   // Native guest events arrive from the owning BrowserWindow; ignore other tabs.
-  useEffect(() => {
-    return window.oxe.browserPreview.onEvent((event: BrowserPreviewEvent) => {
+  const receiveBrowserEvent = useEffectEvent((event: BrowserPreviewEvent) => {
       if (event.ownerKey !== previewKey) return
+      if (hydratedRef.current === previewKey && (event.type === 'navigation' || event.type === 'access')) advanceSession()
+      if(event.tabId===activeTabId) {
+        if(event.type==='popup' && event.url && event.at) setPopup({tab:event.tabId,url:event.url,until:event.at+30000})
+        if(event.type==='navigation') setPopup(undefined)
+        if(event.type==='login') setCaptureNotice(tc('agentBrowser.login'))
+      }
       if(event.tabId===activeTabId && event.type==='automation') {
         setAutomationNotice(event.automation)
         useBrowserActivity.getState().update(event)
@@ -370,13 +401,19 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       }
       if (event.type === 'loading') updateTab(event.tabId, tab => ({...tab,loading:event.loading === true,error:event.loading ? null : tab.error}))
       if (event.type === 'failed') updateTab(event.tabId, tab => ({...tab,loading:false,error:event.message ?? tc('preview.pageFailed')}))
+      // Hidden guests finish loading independently. Never carry readiness
+      // forward to a replacement document or resurrect a closed tab.
+      if (event.type === 'ready' && tabs.some(tab => tab.id === event.tabId && tab.url && !tab.error)) {
+        readyTabs.current.add(event.tabId)
+      }
+      if (event.type === 'failed' || (event.type === 'loading' && event.loading)) readyTabs.current.delete(event.tabId)
       if (event.tabId !== activeTabId) return
       if (event.type === 'navigation' || event.type === 'failed' || (event.type === 'loading' && event.loading)) {
         setAutomationNotice(undefined)
         useBrowserActivity.getState().clear(previewKey, activeTabId)
       }
-      if (event.type === 'ready') { readyTabs.current.add(event.tabId); setGuestReady(true) }
-      if (event.type === 'loading' && event.loading) { readyTabs.current.delete(event.tabId); setGuestReady(false); setProblems(NO_PREVIEW_PROBLEMS) }
+      if (event.type === 'ready' || event.type === 'failed') setGuestReady(readyTabs.current.has(event.tabId))
+      if (event.type === 'loading' && event.loading) { setGuestReady(false); setProblems(NO_PREVIEW_PROBLEMS) }
       if ((event.type === 'page-error' || event.type === 'console' || event.type === 'network') && event.row) {
         setProblems(current => addPreviewProblem(current, event.row!, activeUrlRef.current ?? undefined))
         return
@@ -398,8 +435,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       void locateDesignSource(payload, { id: workspace.id, rootPath: workspace.rootPath })
         .then(found => patchGrab(id, item => ({ ...item, locating: false, context: { ...item.context, ...found } })))
         .catch(() => patchGrab(id, item => ({ ...item, locating: false })))
-    })
-  }, [previewKey, activeTabId, applySession, patchGrab, setAgentAutomation, setGrabs, updateTab, workspace.id, workspace.rootPath])
+  })
+  useEffect(() => window.oxe.browserPreview.onEvent(event => receiveBrowserEvent(event)), [])
 
   // A new document means a fresh guest with the picker off.
   useEffect(() => {
@@ -447,6 +484,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           if (lastAccessByTab.current.get(tab.id) === signature) lastAccessByTab.current.delete(tab.id)
         })
     }
+    for (const id of readyTabs.current) if (!activeIds.has(id)) readyTabs.current.delete(id)
     for (const id of [...lastAccessByTab.current.keys()]) {
       if (!activeIds.has(id)) lastAccessByTab.current.delete(id)
     }
@@ -528,9 +566,15 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     loadingPending.current = pending
     setCaptureNotice(null)
     if (!match) updateTab(tabId, tab => ({ ...tab, draftUrl: pending }))
+    const accept = sessionReply()
     void window.oxe.browserPreview.session(match ? {ownerKey:previewKey,action:'select',tabId:match.id} :
-      {ownerKey:previewKey,action:'navigate',tabId,url:nextUrl,allowExternal}).then(session => { applySession(session); setPendingWebPreview(previewKey, null) }).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open')))).finally(() => { loadingPending.current = null })
-  }, [previewKey, setPendingWebPreview, allowExternal, applySession, t, updateTab, tabs])
+      {ownerKey:previewKey,action:'navigate',tabId,url:nextUrl,allowExternal}).then(session => {
+        accept(session)
+        if (useUIStore.getState().pendingWebPreviewByWorkspace[previewKey] === pending) setPendingWebPreview(previewKey, null)
+      }).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.open')))).finally(() => {
+        if (loadingPending.current === pending) loadingPending.current = null
+      })
+  }, [previewKey, setPendingWebPreview, allowExternal, sessionReply, t, updateTab, tabs])
   useEffect(() => {
     if (hydratedKey !== previewKey || !pendingWebPreview || !activeTabId || loadingPending.current === pendingWebPreview) return
     // Taken in a microtask, so the effect itself sets no state (OXE-306); a newer request or an unmount drops it.
@@ -643,10 +687,10 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       <div className="web-preview-tabs" role="group" aria-label={t('preview.tabs')}>
         {tabs.map((tab, index) => <div className="web-preview-tab" key={tab.id} data-browser-tab-id={tab.id} data-active={tab.id === activeTabId} data-loading={tab.loading} data-error={Boolean(tab.error)}>
           {tab.loading ? <Spinner size="sm" label={t('preview.tabLoading')} /> : tab.error ? <AlertCircle size={12} role="img" aria-label={t('preview.tabFailed')} /> : null}
-          <Button size="sm" variant="ghost" className="web-preview-tab-select" aria-current={tab.id === activeTabId ? 'true' : undefined} aria-label={t('preview.tab', { index: index + 1, name: tab.url ? new URL(tab.url).hostname : t('preview.newTab') })} onClick={() => changeTab('select',tab.id)}>{tab.url ? new URL(tab.url).hostname : t('preview.newTab')}</Button>
-          <IconButton size="sm" variant="ghost" className="web-preview-tab-close" label={t('preview.closeTab', { index: index + 1 })} icon={<X size={12} aria-hidden="true" />} onClick={() => changeTab('close',tab.id)} />
+          <Button size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-select" aria-current={tab.id === activeTabId ? 'true' : undefined} aria-label={t('preview.tab', { index: index + 1, name: tab.url ? new URL(tab.url).hostname : t('preview.newTab') })} onClick={() => changeTab('select',tab.id)}>{tab.url ? new URL(tab.url).hostname : t('preview.newTab')}</Button>
+          <IconButton size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-close" title={t('preview.closeTab', { index: index + 1 })} label={t('preview.closeTab', { index: index + 1 })} icon={<X size={12} aria-hidden="true" />} onClick={() => changeTab('close',tab.id)} />
         </div>)}
-        <IconButton size="sm" variant="ghost" className="web-preview-new-tab" label={t('preview.newTabLabel')} icon={<Plus size={14} aria-hidden="true" />} onClick={() => changeTab('new')} />
+        <IconButton size="sm" variant="ghost" disabled={changingTab || !activeTabId} className="web-preview-new-tab" title={t('preview.newTabLabel')} label={t('preview.newTabLabel')} icon={<Plus size={14} aria-hidden="true" />} onClick={() => changeTab('new')} />
       </div>
 
       <div className="web-preview-browserbar" role="toolbar" aria-label={t('preview.toolbar')}>
@@ -656,14 +700,14 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         <input
           className="web-preview-address-input"
           aria-label={t('preview.address')}
-          disabled={!activeTabId}
+          disabled={!activeTabId || changingTab}
           value={draftUrl}
           onChange={(event) => setDraftUrl(event.currentTarget.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') open() }}
           placeholder="http://localhost:3000"
           spellCheck={false}
         />
-        <Button size="sm" variant="primary" className="web-preview-go-button" disabled={!canOpen || !activeTabId} onClick={open}>
+        <Button size="sm" variant="primary" className="web-preview-go-button" disabled={!canOpen || !activeTabId || changingTab} onClick={open}>
           {t('preview.go')}
         </Button>
         <IconButton
@@ -722,6 +766,21 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             .catch(() => { setAgentAutomation(false) })
         }}
         description={t('preview.access.body')} />}
+      {popup && popup.tab===activeTabId && (
+        <div className="agent-browser-strip">
+          <span className="agent-browser-strip-text">{tc('agentBrowser.popup',{host:new URL(popup.url).host})}</span>
+          <Button size="sm" variant="secondary" onClick={()=>{
+            setPopup(undefined)
+            if(popup.until<Date.now() || URL.parse(activeTab.url ?? '')?.origin!==new URL(popup.url).origin) return
+            const api=window.oxe.browserPreview
+            void api.session({ownerKey:previewKey,action:'new'}).then(state=>{
+              if(activeOwnerRef.current!==previewKey)return
+              return api.session({ownerKey:previewKey,action:'navigate',tabId:state.activeTabId,url:popup.url,allowExternal})
+            }).catch(()=>setCaptureNotice(tc('preview.error.open')))
+          }}>{tc('agentBrowser.openPopup')}</Button>
+          <Button size="sm" variant="ghost" onClick={()=>setPopup(undefined)}>{tc('agentBrowser.ignorePopup')}</Button>
+        </div>
+      )}
       {agentAutomation && activeTab.url && (
         <div className="agent-browser-strip" data-testid="browser-automation-bar">
           <span className="agent-browser-strip-text" role="status">
@@ -729,6 +788,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
               automationNotice ? tc(`agentBrowser.activity.${automationNotice.state}` as const, { action: tc(`agentBrowser.operations.${automationNotice.action}` as const), time: automationNotice.elapsedMs }) :
               tc('agentBrowser.readyFor', { agent:agentName })}
           </span>
+          {observeBackground && !automationPaused && <small>{tc('agentBrowser.background')}</small>}
+          {automationNotice?.executionMs && !automationPaused ? <small>{tc('agentBrowser.times', {approval:automationNotice.approvalMs ?? 0,run:automationNotice.executionMs})}</small> : null}
           <span className="agent-browser-strip-spacer" />
           <Button variant="secondary" size="sm" onClick={()=>void togglePause()}>
             {automationPaused ? tc('agentBrowser.resume') : tc('agentBrowser.pause')}
@@ -769,8 +830,49 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         ) : <strong>{tc('agentBrowser.manual')}</strong>}
         <span>{agentAutomation ? t('preview.access.on') : t('preview.access.off')}</span>
         <details className="browser-options">
-          <summary>{tc('agentBrowser.options')}</summary>
+          <summary>{tc('agentBrowser.options')}{qaProfile && (network==='normal'?' · QA':network==='slow'?' · +500 ms':' · Offline')}</summary>
           <div>
+        {!savedProfile && <label className="web-preview-external-toggle" title={tc('agentBrowser.profileHint')}>
+          <input type="checkbox" disabled={tabs.length!==1 || Boolean(activeTab.url)} checked={qaProfile}
+            onChange={event=>changeProfile(event.currentTarget.checked?'qa':'temporary')} />{tc('agentBrowser.qa')}
+        </label>}
+        {qaProfile && activeTab.url && <select className="browser-mode" value={network} aria-label={tc('agentBrowser.network')} onChange={event=>{
+          const mode=event.currentTarget.value as 'normal'|'slow'|'offline'
+          void window.oxe.browserPreview.session({ownerKey:previewKey,tabId:activeTabId,action:'network',mode})
+            .then(state=>{if(activeOwnerRef.current===previewKey && state.activeTabId===activeTabId)setNetwork(state.networkMode ?? 'normal')})
+            .catch(()=>setCaptureNotice(tc('agentBrowser.controlError')))
+        }}>
+          <option value="normal">Normal</option><option value="slow">+500 ms</option><option value="offline">Offline</option>
+        </select>}
+        <label className="web-preview-external-toggle" title={tc('agentBrowser.profileHint')}>
+          <input type="checkbox" disabled={qaProfile || tabs.length!==1 || Boolean(activeTab.url)} checked={savedProfile}
+            onChange={event=>changeProfile(event.currentTarget.checked?'saved':'temporary')} />{tc('agentBrowser.saved')}
+        </label>
+        {savedProfile && <SavedSites key={previewKey} origins={savedOrigins} url={activeTab.loading ? null : activeTab.url}
+          canOpen={origin => Boolean(normalizePreviewUrl(origin, allowExternal))}
+          change={async (operation,origin) => {
+            const accept = sessionReply()
+            const state = await window.oxe.browserPreview.session({ownerKey:previewKey,action:'savedSite',tabId:activeTabId,operation,origin})
+            accept(state)
+          }} />}
+        {savedProfile && <RoutineSiteOptions sites={sites} url={activeTab.url} canAdd={agentAutomation && !automationPaused && controlMode==='autonomous'}
+          change={async (origin,enabled)=>{
+            const state=await window.oxe.browserPreview.session({ownerKey:previewKey,action:'routineSite',tabId:activeTabId,origin,enabled})
+            if(activeOwnerRef.current===previewKey) setSites(state.routineSites ?? [])
+          }} />}
+        {savedProfile && tabs.length===1 && !activeTab.url &&
+          <Button size="sm" variant="ghost" onClick={()=>clearRequested?changeProfile('clear'):setClearRequested(true)}>
+            {clearRequested?tc('agentBrowser.confirmClear'):tc('agentBrowser.clearProfile')}
+          </Button>}
+        {agentAutomation && activeTab.url && (
+          <label className="web-preview-external-toggle">
+            <input type="checkbox" checked={observeBackground} onChange={event => {
+              const next = event.currentTarget.checked
+              void window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,observeBackground:next})
+                .catch(() => setPauseError(true))
+            }} />{tc('agentBrowser.background')}
+          </label>
+        )}
         {agentAutomation && threadId ? (
           <label className="web-preview-external-toggle" title={t('preview.verify.toggleTitle')}>
             <input type="checkbox" data-testid="preview-auto-verify" checked={autoVerify} onChange={event => {
@@ -818,7 +920,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             >
               <div className="web-preview-device-bar">
                 <span>{deviceFrame ? t('deviceEmulation.activeLabel', { name: activeDevice.name, width: deviceChoice.rotated ? activeDevice.height : activeDevice.width, height: deviceChoice.rotated ? activeDevice.width : activeDevice.height }) : t('deviceEmulation.desktop')}</span>
-                <code>{url}</code>
+                <code>{tab.url}</code>
               </div>
               <NativePreviewHost key={tab.id} mount={{ownerKey:previewKey,workspaceId:workspace.id,threadId,tabId:tab.id,url:tab.url,allowExternal,agentAccess:agentAutomation}} active={tab.id === activeTabId} zoom={zoom} device={deviceChoice} />
             </div>

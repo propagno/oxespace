@@ -147,9 +147,13 @@ const ANSI = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g
  */
 export function urlFromOutput(output: string): string | null {
   const text = output.replace(ANSI, '')
-  const match = /https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d{2,5})?(\/[^\s"'<>)\]]*)?/.exec(text)
-  if (!match) return null
-  const host = match[1] === '0.0.0.0' ? 'localhost' : match[1]
-  const path = (match[3] ?? '/').replace(/[.,;:]+$/, '') || '/'
-  return `${match[0].startsWith('https') ? 'https' : 'http'}://${host}${match[2] ?? ''}${path}`
+  // Match the entire authority. A hostname prefix or a truncated port is not a local server.
+  const address = /\bhttps?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:\d{1,5})?(?=[/?#\s"'<>)\],;]|$)(\/[^\s"'<>)\]]*)?/g
+  for (const match of text.matchAll(address)) {
+    if (match[2] && !port(match[2].slice(1))) continue
+    const host = match[1] === '0.0.0.0' ? 'localhost' : match[1]
+    const path = (match[3] ?? '/').replace(/[.,;:]+$/, '') || '/'
+    return `${match[0].startsWith('https') ? 'https' : 'http'}://${host}${match[2] ?? ''}${path}`
+  }
+  return null
 }

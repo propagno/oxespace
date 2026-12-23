@@ -1,0 +1,58 @@
+// A clean launcher exit does not establish that the daemon acknowledged
+// shutdown. Preserve a local timeout even when disposal then rejects the RPC.
+export type DaemonQuit = 'unobserved' | 'requested' | 'replied' | 'confirmed' | 'timeout' | 'error' | 'incomplete'
+
+export function daemonQuit(state: DaemonQuit, line: string): DaemonQuit {
+  if (!line.startsWith('[quit] {')) return state
+  let phase: unknown
+  try { phase = JSON.parse(line.slice(7))?.phase } catch { return state }
+  if (phase === 'daemon-timeout' || state === 'timeout') return 'timeout'
+  if (phase === 'daemon-error' || state === 'error') return 'error'
+  if (phase === 'daemon-request') return state === 'unobserved' ? 'requested' : 'incomplete'
+  if (phase === 'daemon-reply') return state === 'requested' ? 'replied' : 'incomplete'
+  if (phase === 'daemon-detached') return state === 'replied' ? 'confirmed' : 'incomplete'
+  return state
+}
+
+// A timer can fire late if the main loop is busy. Check the daemon budget
+// against the main process monotonic clock, never stdout arrival times.
+export function daemonTiming() {
+  let start: number | undefined
+  let ackMs: number | null = null, detachedMs: number | null = null
+  return {
+    observe(line: string) {
+      if (!line.startsWith('[quit] {')) return
+      let mark: { phase?: string; atMs?: number }
+      try { mark = JSON.parse(line.slice(7)) } catch { return }
+      const at = mark.atMs
+      if (at === undefined || !Number.isSafeInteger(at) || at < 0) return
+      if (mark.phase === 'daemon-request') start = at
+      if (start === undefined || at < start) return
+      if (mark.phase === 'daemon-reply') ackMs = at - start
+      if (mark.phase === 'daemon-detached' && ackMs !== null && at - start >= ackMs) detachedMs = at - start
+    },
+    result: () => ({ ackMs, detachedMs })
+  }
+}
+
+// stdout is a byte stream. A write may contain half a mark or several lines.
+// Discard oversized lines up to the next LF instead of retaining arbitrary output.
+export function quitLines(onLine: (line: string) => void): (chunk: Buffer) => void {
+  const limit = 2048
+  let pending = ''
+  let discard = false
+  return chunk => {
+    let start = 0
+    while (start < chunk.length) {
+      const lf = chunk.indexOf(10, start)
+      const end = lf < 0 ? chunk.length : lf
+      if (pending.length + end - start > limit) discard = true
+      if (!discard) pending += chunk.toString('latin1', start, end)
+      if (lf < 0) return
+      if (!discard && pending.startsWith('[quit] ')) onLine(pending.replace(/\r$/, ''))
+      pending = ''
+      discard = false
+      start = lf + 1
+    }
+  }
+}

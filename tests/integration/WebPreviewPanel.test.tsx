@@ -28,7 +28,7 @@ describe('OXE-306 · WebPreviewPanel and DevServerMenu', () => {
 
   test('WebPreviewPanel and DevServerMenu reset state on tab or workspace switch without effect-driven sync setState', async () => {
     const sessions = new Map<string, (state: BrowserPreviewSessionState) => void>()
-    const session = vi.fn((input: { ownerKey: string; action: string }) => input.action === 'open'
+    const session = vi.fn((input: { ownerKey: string; action: string }) => (input.action === 'open' || input.action === 'new')
       ? new Promise<BrowserPreviewSessionState>(resolve => { sessions.set(input.ownerKey, resolve) })
       : Promise.resolve({ ownerKey: input.ownerKey, activeTabId: 'a-1', tabs: [] } as unknown as BrowserPreviewSessionState))
     const previous = window.oxe
@@ -39,12 +39,25 @@ describe('OXE-306 · WebPreviewPanel and DevServerMenu', () => {
       await act(async () => sessions.get('project-a')!({ ownerKey: 'project-a', activeTabId: 'a-1', tabs: [{ id: 'a-1', url: null, loading: false, error: null, canGoBack: false, canGoForward: false }] } as BrowserPreviewSessionState))
       await waitFor(() => expect(address().disabled).toBe(false))
 
+      const newTab = screen.getByRole('button', { name: 'New browser tab' })
+      fireEvent.click(newTab)
+      expect(address()).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'New browser tab' })).toBeDisabled()
+      fireEvent.keyDown(address(), { key: 'Enter' })
+      expect(session.mock.calls.some(([input]) => input.action === 'navigate')).toBe(false)
+      const late = sessions.get('project-a')!
+
       // Another workspace: its tabs start empty at once (no tab, so no address yet), and only its own session opens.
       view.rerender(<WebPreviewPanel workspace={{ id: 'project-b', name: 'B' } as Workspace} onClose={() => {}} />)
       expect(address().disabled).toBe(true)
       expect(session).toHaveBeenLastCalledWith({ ownerKey: 'project-b', action: 'open' })
       await act(async () => sessions.get('project-b')!({ ownerKey: 'project-b', activeTabId: 'b-1', tabs: [{ id: 'b-1', url: null, loading: false, error: null, canGoBack: false, canGoForward: false }] } as BrowserPreviewSessionState))
       await waitFor(() => expect(address().disabled).toBe(false))
+      await act(async () => late({ ownerKey: 'project-a', activeTabId: 'a-2', tabs: [] } as unknown as BrowserPreviewSessionState))
+      fireEvent.change(address(), { target: { value: 'http://localhost:4123' } })
+      await act(async () => { fireEvent.keyDown(address(), { key: 'Enter' }) })
+      expect(session).toHaveBeenCalledWith(expect.objectContaining({ownerKey: 'project-b', tabId: 'b-1', action: 'navigate'}))
+      view.unmount()
     } finally { Object.defineProperty(window, 'oxe', { configurable: true, value: previous }) }
 
     // The React Compiler rules (eslint-plugin-react-hooks 7) find nothing left in either file.
@@ -212,6 +225,8 @@ describe('OXE-442 · OxeChat WebPreview preserves access and settings across cha
     })
     return {
       owners,
+      snapshot,
+      emit: (event: BrowserPreviewEvent) => listeners.forEach(notify => notify(event)),
       session,
       mount,
       setAccess,
@@ -230,6 +245,82 @@ describe('OXE-442 · OxeChat WebPreview preserves access and settings across cha
   const workspace = { id: 'ws-chat', name: 'Chat Project', rootPath: '', panes: [] } as unknown as Workspace
   const agentToggleLabel = (): string => i18n.t('preview.access.toggleLabel', { ns: 'code' })
   const agentAllowLabel = (): string => i18n.t('preview.access.allow', { ns: 'code' })
+
+  test('recovery replaces a sensitive draft with the site and waits for an explicit navigation', async () => {
+    const key = 'thread:recovery'
+    const bridge = installStatefulPreviewBridge()
+    try {
+      const view = render(<WebPreviewPanel workspace={workspace} threadId="recovery" embedded onClose={() => {}} />)
+      await waitFor(() => expect(bridge.mount).toHaveBeenCalled())
+      const address = view.container.querySelector('.web-preview-address-input')!
+      fireEvent.change(address, { target: { value: 'http://localhost:3000/private?code=secret#token' } })
+      const session = bridge.snapshot(key)
+      session.tabs[0].error = 'renderer_gone'
+      session.tabs[0].url = 'http://localhost:3000/'
+      bridge.session.mockClear()
+      bridge.mount.mockClear()
+      act(() => bridge.emit({ ownerKey: key, tabId: session.activeTabId, type: 'session', session }))
+      expect(address).toHaveValue('http://localhost:3000/')
+      expect(bridge.mount).not.toHaveBeenCalled()
+      expect(bridge.session).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'navigate' }))
+      await act(async () => { fireEvent.keyDown(address, { key: 'Enter' }) })
+      expect(bridge.session).toHaveBeenCalledWith(expect.objectContaining({ action: 'navigate', url: 'http://localhost:3000/' }))
+    } finally {
+      cleanup()
+      bridge.restore()
+    }
+  })
+
+  test('keeps a newer session when the focus refresh resolves out of order', async () => {
+    const key = 'thread:focus-refresh'
+    const bridge = installStatefulPreviewBridge()
+    try {
+      const view = render(<WebPreviewPanel workspace={workspace} threadId="focus-refresh" embedded onClose={() => {}} />)
+      await waitFor(() => expect(bridge.mount).toHaveBeenCalled())
+      const stale = bridge.snapshot(key)
+      let finish!: (state: BrowserPreviewSessionState) => void
+      bridge.session.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      fireEvent.focus(window)
+      const active = { ...stale.tabs[0], id: 'selected', url: 'http://localhost:4321/' }
+      const session = { ...stale, activeTabId: active.id, tabs: [active] }
+      act(() => bridge.emit({ ownerKey: key, tabId: active.id, type: 'session', session }))
+      await act(async () => finish(stale))
+      expect(view.container.querySelector('.web-preview-address-input')).toHaveValue(active.url)
+      expect(view.container.querySelector('.web-preview-tab[data-active="true"]')).toHaveAttribute('data-browser-tab-id', active.id)
+      bridge.session.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      fireEvent.focus(window)
+      const url = 'http://localhost:4321/details'
+      act(() => bridge.emit({ ownerKey: key, tabId: active.id, type: 'navigation', url }))
+      await act(async () => finish(session))
+      expect(view.container.querySelector('.web-preview-address-input')).toHaveValue(url)
+      view.unmount()
+    } finally { bridge.restore() }
+  })
+
+  test('records readiness and invalidations for a hidden tab without enabling the active tab picker', async () => {
+    const key = 'thread:background-ready'
+    const bridge = installStatefulPreviewBridge()
+    try {
+      const view = render(<WebPreviewPanel workspace={workspace} threadId="background-ready" embedded onClose={() => {}} />)
+      await waitFor(() => expect(bridge.mount).toHaveBeenCalled())
+      const initial = bridge.snapshot(key)
+      const first = initial.tabs[0]
+      const second = { ...first, id: 'background', url: 'http://localhost:4321/' }
+      const select = (tabId: string) => act(async () => bridge.emit({
+        ownerKey: key, tabId, type: 'session', session: { ...initial, activeTabId: tabId, tabs: [first, second] }
+      }))
+      await select(first.id)
+      act(() => bridge.emit({ ownerKey: key, tabId: second.id, type: 'ready' }))
+      expect(screen.getByTestId('design-mode-toggle')).toBeDisabled()
+      await select(second.id)
+      expect(screen.getByTestId('design-mode-toggle')).toBeEnabled()
+      await select(first.id)
+      act(() => bridge.emit({ ownerKey: key, tabId: second.id, type: 'loading', loading: true }))
+      await select(second.id)
+      expect(screen.getByTestId('design-mode-toggle')).toBeDisabled()
+      view.unmount()
+    } finally { bridge.restore() }
+  })
 
   test('an MCP URL cannot re-enable disabled external navigation', async () => {
     const key = 'thread:external-off'

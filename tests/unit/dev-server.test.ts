@@ -89,6 +89,8 @@ describe('small pieces', () => {
   })
 
   test('the address a server prints', () => {
+    expect(urlFromOutput('http://localhost.example.org:9000 http://127.0.0.10:80 http://localhost:80@other.example')).toBeNull()
+    expect(urlFromOutput('http://localhost:999999 http://localhost:65536 http://localhost:0 https://[::1]:4000/app')).toBe('https://[::1]:4000/app')
     expect(urlFromOutput('  VITE v6.0.1  ready in 312 ms\n\n  \u001b[32m➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:\u001b[1m5174\u001b[22m/\u001b[39m\n  ➜  Network: http://192.168.0.12:5174/')).toBe('http://localhost:5174/')
     expect(urlFromOutput(' ⚠ Port 3000 is in use, trying 3001 instead.\n   - Local:        http://localhost:3001\n   - Network:      http://10.0.0.4:3001')).toBe('http://localhost:3001/')
     expect(urlFromOutput('Server running at http://0.0.0.0:8080/app.')).toBe('http://localhost:8080/app')

@@ -101,27 +101,59 @@ export class PreviewGrants {
   private readonly audit?: PreviewGrantsDeps['audit']
   private readonly grants = new Map<string, Map<string, PreviewGrant>>()
   private readonly principals = new Map<string,Map<string,Set<string>>>()
-  private readonly sessions = new Map<string, { automatic: boolean; local: Set<string> }>()
+  private readonly sessions = new Map<string, { automatic: boolean; local: Set<string>; asking: Map<string, Promise<boolean>> }>()
 
   constructor(deps: PreviewGrantsDeps = {}) {
     this.now = deps.now ?? Date.now
     this.audit = deps.audit
   }
 
+  private session(id: string) {
+    let session = this.sessions.get(id)
+    if (!session) {
+      session = { automatic: true, local: new Set(), asking: new Map() }
+      this.sessions.set(id, session)
+    }
+    return session
+  }
+
   async authorize(input: PreviewAuthorizeInput): Promise<boolean> {
+    const page = judgePreviewUrl(input.url)
+    // Coalesce session grants only. One-time consent must never authorize a second effect.
+    if (page.kind !== 'loopback' || input.frameUrl || input.confirmOnce || !input.principal ||
+        input.action === 'navigate' || input.action === 'uploadFile' || input.routineFullAccess || READ_ACTIONS.has(input.action))
+      return this.decide(input)
+    // A new grant generation must never wait for an obsolete prompt or
+    // inherit its answer, even if the session ID and origin are reused.
+    const session = this.session(input.previewSessionId)
+    const key = JSON.stringify([input.principal, page.origin])
+    const active = session.asking.get(key)
+    if (active) {
+      const granted = await active
+      return granted && this.sessions.get(input.previewSessionId) === session &&
+        !!this.principals.get(input.previewSessionId)?.get(page.origin)?.has(input.principal)
+    }
+    const decision = this.decide(input)
+    session.asking.set(key, decision)
+    try { return await decision && this.sessions.get(input.previewSessionId) === session }
+    finally { session.asking.delete(key) }
+  }
+
+  private async decide(input: PreviewAuthorizeInput): Promise<boolean> {
     if (READ_ACTIONS.has(input.action)) return true
     const current = judgePreviewUrl(input.frameUrl ?? input.url)
     if (current.kind === 'refused') return false
     if (input.frameUrl !== undefined && judgePreviewUrl(input.url).kind === 'refused') return false
     const id = input.previewSessionId
     const validGrant = () => this.grants.get(id)?.has(current.origin) && this.principals.get(id)?.get(current.origin)?.has(input.principal ?? '')
-    const session = this.sessions.get(id) ?? { automatic: true, local: new Set<string>() }
-    this.sessions.set(id, session)
+    const session = this.session(id)
     const ask = async (origin: string, url: string, scope: PreviewGrantScope) => {
       const decision = await this.askOnce(input, { origin, url, scope })
       if (this.sessions.get(id) !== session) return false
       if (decision === false) {
-        session.automatic = false
+        // Retire this generation as well. A later answer from a concurrent
+        // question must not recreate consent after a denial.
+        this.sessions.set(id, { automatic: false, local: session.local, asking: new Map() })
         this.grants.get(id)?.delete(origin)
         this.principals.get(id)?.delete(origin)
       }
@@ -131,11 +163,11 @@ export class PreviewGrants {
       const target = judgePreviewUrl(input.target ?? '')
       if (target.kind === 'refused') return false
       if (target.kind !== 'loopback' || input.confirmOnce) {
-        return (await ask(target.origin, target.href, 'action')) !== false
+        return (await ask(target.origin, target.href, 'action')) !== false && this.sessions.get(id) === session
       }
     }
     if (input.action === 'uploadFile' || input.confirmOnce) {
-      return (await ask(current.origin, current.href, 'action')) !== false
+      return (await ask(current.origin, current.href, 'action')) !== false && this.sessions.get(id) === session
     }
     if (current.kind === 'loopback') {
       if (validGrant()) return true
@@ -144,11 +176,13 @@ export class PreviewGrants {
         return true
       }
       const decision = await ask(current.origin, current.href, 'session')
+      if (this.sessions.get(id) !== session) return false
       if (decision !== false) this.keep(input.previewSessionId, current.origin,input.principal)
       return decision !== false
     }
     if (validGrant()) return true
     const decision = await ask(current.origin, current.href, 'action')
+    if (this.sessions.get(id) !== session) return false
     // External origins remember a session grant ONLY when the person explicitly chose the origin-session option
     // ('session'). Plain `true` remains single-action (preserves A49). Navigating away or clicking End revokes it.
     if (decision === 'session') this.keep(input.previewSessionId, current.origin,input.principal)
@@ -165,10 +199,11 @@ export class PreviewGrants {
     if (to.kind === 'loopback') return true
     const from = judgePreviewUrl(input.from)
     if (from.kind !== 'loopback') return true
+    const session = this.session(input.previewSessionId)
     return (await this.askOnce(
       { previewSessionId: input.previewSessionId, action: 'navigate', ask: input.ask },
       { origin: to.origin, url: to.href, scope: 'action' }
-    )) !== false
+    )) !== false && this.sessions.get(input.previewSessionId) === session
   }
 
   /** Whether a page-driven move leaves a granted loopback origin for an external origin: decided synchronously. */
@@ -191,7 +226,7 @@ export class PreviewGrants {
 
   /** The window's End: the session's grants go at once, and the audit records it. */
   revoke(previewSessionId: string): void {
-    this.sessions.set(previewSessionId, { automatic: false, local: new Set() })
+    this.sessions.set(previewSessionId, { automatic: false, local: new Set(), asking: new Map() })
     this.grants.delete(previewSessionId)
     this.principals.delete(previewSessionId)
     this.audit?.record({ action: 'preview-end', target: previewSessionId, outcome: 'ok' })

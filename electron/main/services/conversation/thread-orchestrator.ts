@@ -263,9 +263,9 @@ export class ThreadOrchestrator {
     this.requests.invalidate(id)
   }
 
-  readForRenderer(id: string): ThreadSnapshot {
+  readForRenderer(id: string, turnWindow?: 1): ThreadSnapshot {
     this.deltas.flush(id)
-    const window = this.history.readWindow(id)
+    const window = this.history.readWindow(id, undefined, turnWindow)
     settleCompletedHistoryTools(window.events)
     if (!window.thread.lastTurnStatus) window.thread.lastTurnStatus = window.turns?.at(-1)?.status
     repairRecoveredThreadTitle(window, () => this.read(id), thread => this.history.updateThreadMetadata(thread), () => this.changed(id))
@@ -284,7 +284,7 @@ export class ThreadOrchestrator {
     return this.history.artifact(id, artifactId)
   }
 
-  async historyPage(id: string, before?: number, limit?: number): Promise<import('../../../../shared/types/thread').ThreadHistoryPage> {
+  async historyPage(id: string, before?: number, limit?: number, turnWindow?: 1): Promise<import('../../../../shared/types/thread').ThreadHistoryPage> {
     this.deltas.flush(id)
     if (before !== undefined && before <= 0 && !this.history.hasImportedBefore(id, before)) {
       let pending = this.nativePageLoads.get(id)
@@ -294,7 +294,7 @@ export class ThreadOrchestrator {
       }
       try { await pending } finally { if (this.nativePageLoads.get(id) === pending) this.nativePageLoads.delete(id) }
     }
-    return this.history.page(id, before, limit)
+    return this.history.page(id, before, limit, turnWindow)
   }
 
   private loadNativePage(id: string): Promise<void> { return loadNativeHistoryPages({ id, isStopping: () => this.stopping, read: tid => this.read(tid), nativeCli: this.nativeCli, db: this.db, history: this.history }) }

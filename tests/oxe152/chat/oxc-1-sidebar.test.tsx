@@ -11,9 +11,9 @@
 // with the provider name in them, a footer strip that counts conversations and archived ones, no mini card.
 // Contract (the pixels are the brand conformance scenes' job, marca/conformidade; this file pins structure, words and
 // behaviour):
-// - Mould of the OxeCode sidebar (OxeCode F5): exactly one src/ui SidebarHeader ([data-ui=sidebar-header]) titled
-//   "Conversas" (thread:sidebar.conversations) whose actions are IconButtons ([data-ui=icon-button]): Nova conversa
-//   (thread:view.newConversation; calls onCreate), Agendamentos (thread:schedules.title), and the collapse button last
+// - A selected Conversas tab and exactly one src/ui SidebarHeader with a labeled Nova conversa button
+//   (thread:view.newConversation, calls onCreate) followed by two IconButtons for Agendamentos
+//   (thread:schedules.title) and the collapse button last
 //   (common nav.collapseSidebarShortcut); one SidebarFilter ([data-ui=sidebar-filter]) holding the "Filtrar conversas"
 //   searchbox; one SidebarFooter ([data-ui=sidebar-footer]) whose controls are IconButtons, among them Contas dos agentes
 //   (thread:sidebar.agentAccounts) and Abrir configurações (common nav.openSettings).
@@ -126,19 +126,23 @@ beforeEach(() => { localStorage.clear(); resetSectionsForTests(); onCreate.mockR
 afterEach(async () => { cleanup(); vi.restoreAllMocks(); await changeLanguage('en') })
 
 describe('OXE-166 OXC-1 sidebar (A10)', () => {
-  it('has the OxeCode mould: one header with Conversas and its three IconButtons, one filter, one footer of IconButtons', async () => {
+  it('selects Conversations and offers one labeled create button, two header icons, one filter and one footer', async () => {
     await renderSidebar()
     const headers = all('[data-ui="sidebar-header"]'), filters = all('[data-ui="sidebar-filter"]'), footers = all('[data-ui="sidebar-footer"]')
     expect([headers.length, filters.length, footers.length], 'one header, one filter, one footer').toEqual([1, 1, 1])
-    expect(headers[0]).toHaveTextContent(tt('sidebar.conversations'))
+    expect(within(aside()).getByRole('radio', { name: tt('oxeAgents.sidebar.conversationsTab'), checked: true })).toBeVisible()
     const actions = within(headers[0]).getAllByRole('button')
-    for (const button of actions) expect(button, `header control "${button.getAttribute('aria-label')}"`).toHaveAttribute('data-ui', 'icon-button')
+    expect(actions).toHaveLength(3)
+    const create = within(headers[0]).getByRole('button', { name: tt('view.newConversation') })
+    expect(actions[0]).toBe(create)
+    expect(create).toHaveAttribute('data-ui', 'button')
+    expect(create).toHaveTextContent(tt('view.newConversation'))
+    for (const button of actions.slice(1)) expect(button).toHaveAttribute('data-ui', 'icon-button')
     const names = actions.map(button => button.getAttribute('aria-label') ?? '')
-    expect(names.some(name => name.startsWith(tt('view.newConversation'))), `Nova conversa in ${names.join(' | ')}`).toBe(true)
     expect(names.some(name => name.startsWith(tt('schedules.title'))), `Agendamentos in ${names.join(' | ')}`).toBe(true)
     expect(names.at(-1), 'collapse is the last header action').toBe(tc('nav.collapseSidebarShortcut'))
     expect(names.some(name => name.startsWith(tt('sidebar.addProject'))), 'Adicionar projeto leaves the header').toBe(false)
-    fireEvent.click(actions.find(button => button.getAttribute('aria-label')?.startsWith(tt('view.newConversation')))!)
+    fireEvent.click(create)
     expect(onCreate).toHaveBeenCalled()
     expect(within(filters[0]).getByRole('searchbox', { name: tt('sidebar.filter') })).toBeInTheDocument()
     const footer = within(footers[0]).getAllByRole('button')

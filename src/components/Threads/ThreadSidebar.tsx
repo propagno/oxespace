@@ -5,7 +5,7 @@ import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
+import { Activity, CircleAlert, Folder, MessagesSquare, SquarePen, ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
 import type { Channel } from '../../../shared/types/channel'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
@@ -75,8 +75,8 @@ const markDraftCurrent = (wrap: HTMLDivElement | null): void => { wrap?.querySel
 const relativeTime = (timestamp: number): string => relativeAge(timestamp)
 
 /**
- * The OxeChat sidebar (BRD-02, OXE-166, OXC-1) on OxeCode's mould: a src/ui SidebarHeader (Conversations, New
- * conversation, Schedules, collapse), a SidebarFilter, Pinned, the Projects label, one SidebarGroup per project with its
+ * The Chat sidebar (BRD-02, OXE-166, OXC-1) has a src/ui SidebarHeader (New conversation, Schedules,
+ * collapse), a mode switch, a SidebarFilter, Pinned, the Projects label, one SidebarGroup per project with its
  * sections and then No section, Archived last and collapsed, and a SidebarFooter of IconButtons. Each conversation is a
  * SidebarRow of its variant (calm one line, work and signal two: threadRowVariant.ts, OXE-552); one that waits shows its needs-you mini card, read from pendingRequestsAll(). A session's parallel
  * chats (OXC-5, OXE-170) are one-line rows right under their parent, in the session's order; a parent row offers
@@ -642,7 +642,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       reviewPendingCount={reviewPendingCount}
       onArchived={() => setShowArchived(true)} />}
     {!collapsed && <div className="nav-panel">
-      <SidebarHeader title={sidebarTab === 'agents' ? t('oxeAgents.sidebar.agentsTab') : t('sidebar.conversations')} actions={<><SidebarHeaderActions actions={railPrimary} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
+      <SidebarHeader title={sidebarTab === 'agents' ? t('oxeAgents.sidebar.agentsTab') : <Button variant="secondary" size="sm" className={styles.newConversation} data-dialog-return="" disabled={railPrimary[0].disabled} onClick={railPrimary[0].onClick}><SquarePen size={15} aria-hidden="true" /><span>{t('view.newConversation')}</span></Button>} actions={<><SidebarHeaderActions actions={sidebarTab === 'agents' ? railPrimary : railPrimary.slice(1)} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
       <SegmentedControl
         className={styles.sidebarModeSwitch}
         data-testid="oxechat-sidebar-tabs"
@@ -679,7 +679,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         onKeyDown={event => { if (event.key === 'Escape' && !query && navStateFilter !== 'all') { event.preventDefault(); event.stopPropagation(); setNavStateFilter('thread', 'all') } }}
         onFocus={() => setFilterFocused(true)} onBlur={event => { if (!chipsRef.current?.contains(event.relatedTarget as Node | null)) setFilterFocused(false) }} />
       <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
-        options={NAV_STATE_FILTERS.map(value => ({ value, label: <><span className={styles.stateLabel}><span className={styles.stateLong}>{t(`sidebar.stateFilter.${NAV_STATE_KEYS[value]}`)}</span><span className={styles.stateShort} aria-hidden="true">{t(`sidebar.stateFilter.short.${NAV_STATE_KEYS[value]}`)}</span></span>{' '}<span className={cx('sidebar-state-count', styles.stateCount)} data-attention={value === 'needs-you' && stateCounts[value] > 0 ? 'true' : undefined}>{stateCounts[value]}</span></> }))} />
+        options={NAV_STATE_FILTERS.map(value => ({ value, label: <><span className={styles.stateLabel}><span className={styles.stateLong}>{t(`sidebar.stateFilter.${NAV_STATE_KEYS[value]}`)}</span><span className={styles.stateShort} aria-hidden="true">{t(`sidebar.stateFilter.short.${NAV_STATE_KEYS[value]}`)}</span></span><span className={styles.stateIcon} aria-hidden="true">{value==='needs-you' ? <CircleAlert size={15}/> : value==='working' ? <Activity size={15}/> : <MessagesSquare size={15}/>}</span>{' '}<span className={cx('sidebar-state-count', styles.stateCount)} data-attention={value === 'needs-you' && stateCounts[value] > 0 ? 'true' : undefined}>{stateCounts[value]}</span></> }))} />
       {(filterFocused || query || stateFilter) && <div ref={chipsRef} role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}
         onBlur={event => { const next = event.relatedTarget as Node | null; if (next !== search.current && !event.currentTarget.contains(next)) setFilterFocused(false) }}>
         {STATE_CHIPS.map(chip => <Button key={chip.filter} size="sm" variant={stateFilter === chip.filter ? 'secondary' : 'ghost'} aria-pressed={stateFilter === chip.filter}
@@ -740,7 +740,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
             <SidebarGroup className={cx('thread-project-toggle', styles.groupRow)} data-list-item aria-expanded={open} aria-label={summary} onSelect={() => toggle(group.id)}
               meta={signal ? <StatusSignal state={signal} label={signalLabel} size={12} /> : undefined}
               lead={<ChevronDown size={12} className={styles.chevron} aria-hidden="true" />}
-              title={<><span className={styles.projectDot} aria-hidden="true" /><span className={cx('thread-project-name', styles.name)} data-truncate-tip title={group.name}>{group.name}</span>{unavailable && <small className={styles.dupPath}> {t('sidebar.directoryMissing')}</small>}{duplicate && <small className={styles.dupPath}> {group.path.split(/[\\/]/).slice(-2).join('/')}</small>}</>}
+              title={<><Folder className={styles.projectFolder} size={14} aria-hidden="true" /><span className={cx('thread-project-name', styles.name)} data-truncate-tip title={group.name}>{group.name}</span>{unavailable && <small className={styles.dupPath}> {t('sidebar.directoryMissing')}</small>}{duplicate && <small className={styles.dupPath}> {group.path.split(/[\\/]/).slice(-2).join('/')}</small>}</>}
               actions={<>
                 <IconButton size="sm" data-list-action data-testid="thread-row-action" label={t('sidebar.newInNamed', { name: group.name })} title={t('sidebar.newIn')} disabled={!group.rootPath || unavailable} icon={<Plus size={14} aria-hidden="true" />} onClick={() => { closeOxeAgents(); onCreate(group.id, group.rootPath) }} />
                 <Menu label={t('sidebar.projectActions', { name: group.name })} align="end"

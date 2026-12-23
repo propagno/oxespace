@@ -8,7 +8,7 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 60%, var(--bd-default));
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 5%, transparent);
@@ -149,7 +149,7 @@
   grid-template-rows: minmax(calc(var(--control-lg) + var(--space-5)), auto) auto;
   align-items: center;
   gap: var(--space-2) var(--space-1);
-  padding: var(--space-3) var(--space-2-5) var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2-5);
 }
 .thread-composer[data-ui='composer'] textarea {
   grid-area: 1 / 1 / 2 / -1;
