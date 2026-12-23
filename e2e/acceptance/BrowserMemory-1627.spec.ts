@@ -71,6 +71,27 @@ test('Web Preview startup, tab count and memory baseline', async () => {
       heap: await diagnostics.send('Runtime.getHeapUsage'),
       dom: await diagnostics.send('Memory.getDOMCounters')
     } : undefined
+    // QA only. Count registrations without holding references to elements or callbacks.
+    // Only the local, empty perf fixture runs here. No guest data or handler text.
+    await page.evaluate(() => {
+      const add = EventTarget.prototype.addEventListener
+      const remove = EventTarget.prototype.removeEventListener
+      const counts: Record<string, number> = Object.create(null)
+      Object.assign(window, { __qaCounts: counts })
+      const record = (target:EventTarget, type:string, direction:string) => {
+        const tag = target instanceof Element ? target.localName : target.constructor.name
+        const name = direction+' '+tag+' '+type
+        counts[name] = (counts[name] ?? 0) + 1
+      }
+      EventTarget.prototype.addEventListener = function(...args) {
+        record(this,args[0],'+')
+        return add.apply(this,args)
+      }
+      EventTarget.prototype.removeEventListener = function(...args) {
+        record(this,args[0],'-')
+        return remove.apply(this,args)
+      }
+    })
     const before = await snapshot()
     const rendererBefore = await rendererSample()
     const results = []
@@ -115,6 +136,13 @@ test('Web Preview startup, tab count and memory baseline', async () => {
       results.push(result)
       if (cycles > 1) writeFileSync(test.info().outputPath('cycles.json'), JSON.stringify(results, null, 2))
       console.log('[browser-preview-performance]', JSON.stringify(result))
+      if (cycle === 0 || (cycle+1)%5 === 0) {
+        const counts = await page.evaluate(() => {
+          const data = Object.entries((window as unknown as {__qaCounts: Record<string,number>}).__qaCounts)
+          return { total: data.filter(([k])=>k.startsWith('+')).reduce((n,[,v])=>n+v,0), most: data.sort((a,b)=>b[1]-a[1]).slice(0,14) }
+        })
+        console.log('[renderer-events]', JSON.stringify({cycle:cycle+1,...counts}))
+      }
       expect(afterClose.guestCount).toBe(0)
       expect(afterClose.processCount).toBe(before.processCount)
       // Preserve every budget violation. Diagnostic runs continue collecting the
