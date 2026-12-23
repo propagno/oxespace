@@ -310,6 +310,9 @@
     <string name="settings_title">Settings</string>
     <string name="settings_typing_title">Typing in terminals</string>
     <string name="terminal_cancel">Cancel</string>
+    <string name="terminal_close_options">Close terminal options</string>
+    <string name="terminal_control_hint">Only panels shared with this phone appear here. The computer controls where you can type.</string>
+    <string name="terminal_control_title">Desktop control</string>
     <string name="terminal_conversation_caption">%1$s\'s conversation · read only</string>
     <string name="terminal_conversation_conversation">Conversation</string>
     <string name="terminal_conversation_empty">No messages yet.</string>
@@ -344,6 +347,7 @@
         <item quantity="one">This text has %1$d line. Send it?</item>
         <item quantity="other">This text has %1$d lines, and each runs as typed. Send them all?</item>
     </plurals>
+    <string name="terminal_paste_title">Send multiple lines?</string>
     <plurals name="terminal_redacted">
         <item quantity="one">%1$d secret value hidden by your computer.</item>
         <item quantity="other">%1$d secret values hidden by your computer.</item>

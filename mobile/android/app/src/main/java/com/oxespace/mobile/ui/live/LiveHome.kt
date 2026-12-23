@@ -94,6 +94,8 @@ import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.UnpairDialog
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.Notice
+import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeListRow
 import com.oxespace.mobile.ui.components.OxeMark
 import com.oxespace.mobile.ui.components.ProviderAvatar
@@ -396,7 +398,20 @@ fun LiveHome(
                         )
                     }
                 }
-                LiveTab.TERMINALS -> ListOrEmpty(workspaces.filter { it.panes.isNotEmpty() }, stringResource(R.string.live_empty_terminals), content) { WorkspacePanes(it, onOpenTerminal) }
+                LiveTab.TERMINALS -> ListOrEmpty(
+                    workspaces.filter { it.panes.isNotEmpty() },
+                    stringResource(R.string.live_empty_terminals),
+                    content,
+                    footer = {
+                        Notice(
+                            NoticeIntent.INFO,
+                            title = stringResource(R.string.terminal_control_title),
+                            text = stringResource(R.string.terminal_control_hint),
+                            icon = OxeIcons.Monitor,
+                            modifier = Modifier.padding(vertical = OxeSpace.space3),
+                        )
+                    },
+                ) { WorkspacePanes(it, onOpenTerminal) }
                 LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
                 LiveTab.AGENTS -> {
                     val agents = remember(live) { AgentsViewModel(live) }
@@ -628,7 +643,13 @@ private val LiveTab.icon: ImageVector
     }
 
 @Composable
-private fun <T> ListOrEmpty(items: List<T>, empty: String, modifier: Modifier, row: @Composable (T) -> Unit) {
+private fun <T> ListOrEmpty(
+    items: List<T>,
+    empty: String,
+    modifier: Modifier,
+    footer: (@Composable () -> Unit)? = null,
+    row: @Composable (T) -> Unit,
+) {
     if (items.isEmpty()) {
         EmptyState(title = stringResource(R.string.live_empty_title), text = empty, modifier = modifier)
         return
@@ -641,6 +662,7 @@ private fun <T> ListOrEmpty(items: List<T>, empty: String, modifier: Modifier, r
         items(items) { item ->
             row(item)
         }
+        if (footer != null) item { footer() }
     }
 }
 
@@ -696,26 +718,26 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
 private fun WorkspacePanes(workspace: RemoteWorkspace, onOpen: (RemotePane) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         // CR-A42b-2 (T-P1.6): Terminals are grouped under their workspace's chip.
-        WorkspaceChip(workspace.name, workspace.color?.toInt(), Modifier.padding(start = OxeSpace.space2, top = OxeSpace.space2, end = OxeSpace.space2))
+        WorkspaceChip(displaySafe(workspace.name, 80), workspace.color?.toInt(), Modifier.padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space2))
         for (pane in workspace.panes) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .clickable(role = Role.Button) { onOpen(pane) }
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-            ) {
-                Text(pane.title, style = MaterialTheme.typography.titleMedium)
-                val agent = pane.agent
-                val detail = when {
-                    agent != null -> stringResource(R.string.live_pane_agent, providerName(agent), agentStateLabel(pane.agentState ?: "unknown"))
-                    pane.phoneWrite -> stringResource(R.string.live_phone_write)
-                    else -> stringResource(R.string.live_read_only)
+            OxeListRow(onClick = { onOpen(pane) }) {
+                Icon(
+                    OxeIcons.OxeCode,
+                    contentDescription = null,
+                    tint = Oxe.colors.textSecondary,
+                    modifier = Modifier.padding(top = OxeSpace.space0_5).size(20.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+                    Text(displaySafe(pane.title, 200), style = MaterialTheme.typography.titleMedium)
+                    pane.agent?.let { agent ->
+                        Text(
+                            stringResource(R.string.live_pane_agent, providerName(displaySafe(agent, 40)), agentStateLabel(pane.agentState ?: "unknown")),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Oxe.colors.textSecondary,
+                        )
+                    }
+                    TerminalPermission(writable = pane.phoneWrite)
                 }
-                Text(detail, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
             }
         }
     }

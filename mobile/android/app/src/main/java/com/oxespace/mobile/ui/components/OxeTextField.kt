@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
@@ -37,6 +38,7 @@ fun OxeTextField(
     ),
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    outlineColor: Color? = null,
 ) {
     val c = Oxe.colors
     OutlinedTextField(
@@ -75,7 +77,7 @@ fun OxeTextField(
             cursorColor = c.accent,
             errorCursorColor = c.intentDangerSolid,
             focusedBorderColor = c.accent,
-            unfocusedBorderColor = c.borderSubtle.copy(alpha = 0.55f),
+            unfocusedBorderColor = outlineColor ?: c.borderSubtle.copy(alpha = 0.55f),
             disabledBorderColor = c.borderSubtle.copy(alpha = 0.35f),
             errorBorderColor = c.intentDangerSolid,
             focusedLabelColor = c.accent,

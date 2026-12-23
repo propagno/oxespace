@@ -311,6 +311,10 @@
     "stepExpanded": "Expandido"
   },
   "terminal": {
+    "controlTitle": "Controle no computador",
+    "controlHint": "Só aparecem aqui os painéis compartilhados com este celular. O computador controla onde você pode digitar.",
+    "closeOptions": "Fechar opções do terminal",
+    "pasteTitle": "Enviar várias linhas?",
     "redacted_one": "{{count}} valor secreto escondido pelo seu computador.",
     "redacted_other": "{{count}} valores secretos escondidos pelo seu computador.",
     "redacted_many": "{{count}} valores secretos escondidos pelo seu computador.",
