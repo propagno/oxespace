@@ -8,6 +8,7 @@ import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import com.android.resources.NightMode
 import com.oxespace.mobile.agents.AgentRequest
 import com.oxespace.mobile.agents.AgentRow
+import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.RemoteFrames
 import com.oxespace.mobile.protocol.live.ChannelLinesStore
 import com.oxespace.mobile.ui.live.ChannelScreen
@@ -99,21 +100,21 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
     fun tasks() {
         if (large) shot("active") { LiveHome("Studio", null, Samples.live(), {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS) }
         shot("empty") { LiveHome("Studio", null, Samples.live(empty = true), {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS) }
+        val live = Samples.live().apply {
+            jobs.onSnapshot(listOf(json("""{"jobs":[
+                {"id":"j-1","workspaceId":"w-1","label":"Build","status":"exited","exitCode":0,"startedAt":1,"finishedAt":2},
+                {"id":"j-2","workspaceId":"w-1","label":"Preview","status":"killed","exitCode":130,"startedAt":1,"finishedAt":3}]}""")))
+            delegations.onSnapshot(listOf(json("""{"delegations":[
+                {"id":"d-2","workspaceId":"w-1","objective":"Check the Android release","state":"failed",
+                "branch":"fix/android-release","error":"Build failed","updatedAt":4}]}""")))
+            check(jobs.items.value.size == 2 && delegations.items.value.single().error != null)
+        }
         shot("results") {
-            val live = Samples.live().apply {
-                jobs.onSnapshot(listOf(json("""{"jobs":[
-                    {"id":"j-1","workspaceId":"w-1","label":"Build","status":"exited","exitCode":0,"startedAt":1,"finishedAt":2},
-                    {"id":"j-2","workspaceId":"w-1","label":"Preview","status":"killed","exitCode":130,"startedAt":1,"finishedAt":3}]}""")))
-                delegations.onSnapshot(listOf(json("""{"delegations":[
-                    {"id":"d-2","workspaceId":"w-1","objective":"Check the Android release","state":"failed",
-                    "branch":"fix/android-release","error":"Build failed","updatedAt":4}]}""")))
-                check(jobs.items.value.size == 2 && delegations.items.value.single().error != null)
-            }
             LiveHome("Studio", null, live, {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS)
         }
     }
 
-    /** Capture the existing read-only surfaces before the next design review. */
+    /** Keep the same fixtures as the original directory and two-author feed. */
     @Test
     fun channels() {
         shot("index") {
@@ -132,5 +133,27 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
             }
             ChannelScreen(store, knownName = "release", desktopName = "Studio", onBack = {})
         }
+        val waiting = ChannelLinesStore()
+        shot("loading") { ChannelScreen(waiting, "release", "Studio") {} }
+        val gone = ChannelLinesStore().apply { onRefused(RemoteErrorCode.NOT_FOUND) }
+        shot("gone") { ChannelScreen(gone, "release", "Studio") {} }
+        val empty = ChannelLinesStore().apply {
+            onSnapshot(listOf(json("""{"channel":{"id":"c-2","name":"interface","purpose":""},"events":[],"hasMore":false}""")))
+        }
+        shot("empty") { ChannelScreen(empty, null, "Studio") {} }
+        val history = ChannelLinesStore().apply {
+            onSnapshot(listOf(json("""{"channel":{"id":"c-1","name":"release","purpose":""},"events":[
+                {"seq":41,"kind":"failed","from":"member","label":"Ana","text":"Build stopped","createdAt":34680000,"truncated":true},
+                {"seq":42,"kind":"note","from":"system","text":"Retry scheduled","createdAt":34800000}],"hasMore":true}""")))
+        }
+        shot("history") { ChannelScreen(history, "release", "Studio") {} }
+        val team = Samples.live(empty = true).apply {
+            channels.onSnapshot(listOf(json("""{"enabled":true,"channels":[
+                {"id":"c-1","workspaceId":"w-1","name":"android-accessibility-review","purpose":"","members":[
+                {"label":"Ana","provider":"claude","lead":true,"busy":true},{"label":"Marina","provider":"codex","lead":false,"busy":false}],
+                "openTasks":3,"lastSeq":2,"updatedAt":1},
+                {"id":"c-2","workspaceId":"w-1","name":"design","purpose":"","members":[],"openTasks":0,"lastSeq":0,"updatedAt":1}]}""")))
+        }
+        shot("team") { LiveHome("Studio", null, team, {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS) }
     }
 }

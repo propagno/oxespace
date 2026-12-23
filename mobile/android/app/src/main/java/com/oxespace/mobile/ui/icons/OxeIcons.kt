@@ -186,6 +186,8 @@ object OxeIcons {
     /** CR-A42b-2: the Tasks tab (background jobs and delegations): the clock. */
     val Clock: ImageVector by lazy { strokeIcon("Clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 7v5l3 2") }
 
+    val Channel: ImageVector by lazy { strokeIcon("Channel", "M10 3 6 21M18 3l-4 18M4 9h17M3 15h17") }
+
     /** Navigation drawer toggle: sleek two-line menu icon. */
     val Menu: ImageVector by lazy { strokeIcon("Menu", "M4 8h16", "M4 16h11") }
 
