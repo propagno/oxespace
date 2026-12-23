@@ -3,24 +3,26 @@ import assert from 'node:assert/strict'
 import { verifyPublisher } from './windows-publisher.mjs'
 
 const env = {
-  GITHUB_REPOSITORY: 'propagno/oxespace', GITHUB_REF: 'refs/tags/v1.6.25', VERSION: '1.6.25',
+  GITHUB_REPOSITORY: 'propagno/oxespace', GITHUB_REF: 'refs/tags/v1.6.26', VERSION: '1.6.26',
   REQUIRED: 'false', EXPECTED: 'unconfigured', HAS_CERTIFICATE: 'false', HAS_PASSWORD: 'false'
 }
 const unsigned = { status: 'NotSigned', signer: '', timestamp: false }
 const valid = { status: 'Valid', signer: 'A'.repeat(40), timestamp: true }
 
-test('unsigned artifacts fail outside the authorized 1.6.25 release context', () => {
+test('unsigned artifacts fail outside the authorized 1.6.26 release context', () => {
   const files = [unsigned, unsigned]
   assert.throws(() => verifyPublisher(env, files))
   const release = { ...env, GITHUB_ACTOR: 'propagno', GITHUB_TRIGGERING_ACTOR: 'propagno', GITHUB_REF_PROTECTED: 'true',
-    GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.25' }
+    GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.26' }
   assert.equal(verifyPublisher(release, files), 'unsigned')
   for (const change of [
     { GITHUB_ACTOR: 'other' }, { GITHUB_REF_PROTECTED: 'false' }, { GITHUB_WORKFLOW_REF: 'ci.yml' },
     { GITHUB_REF: 'refs/tags/v1.6.24-beta.5', VERSION: '1.6.24-beta.5' },
-    { GITHUB_REF: 'refs/tags/v1.6.26', VERSION: '1.6.26',
-      GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.26' },
-    { GITHUB_REF: 'refs/tags/v1.6.25-beta.1', VERSION: '1.6.25-beta.1' },
+    { GITHUB_REF: 'refs/tags/v1.6.25', VERSION: '1.6.25',
+      GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.25' },
+    { GITHUB_REF: 'refs/tags/v1.6.27', VERSION: '1.6.27',
+      GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.27' },
+    { GITHUB_REF: 'refs/tags/v1.6.26-beta.1', VERSION: '1.6.26-beta.1' },
     { GITHUB_TRIGGERING_ACTOR: 'other' }, { GITHUB_TRIGGERING_ACTOR: undefined },
     { GITHUB_REF: 'refs/tags/v1.6.24-beta.6', VERSION: '1.6.24-beta.6' },
     { GITHUB_REF: 'refs/tags/v1.6.20', VERSION: '1.6.20' },
