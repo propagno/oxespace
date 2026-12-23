@@ -3,6 +3,8 @@ package com.oxespace.mobile.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oxespace.mobile.R
@@ -61,7 +64,11 @@ class TerminalPermissionOnDeviceTest {
         compose.onNode(hasText("draft")).assertDoesNotExist()
         action(R.string.terminal_key_ctrl_active).assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, prompts) }
-        action(R.string.terminal_text_size).performClick()
+        val options = action(R.string.terminal_text_size)
+        options.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        options.performClick()
+        action(R.string.terminal_close_options).performClick()
+        options.assertIsFocused().performClick()
         action(R.string.terminal_close_options).assertIsDisplayed()
         compose.runOnIdle { watched.onEnded(RemoteErrorCode.NOT_FOUND, PANE_HIDDEN_REASON) }
         action(R.string.terminal_close_options).assertDoesNotExist()

@@ -157,7 +157,7 @@
       "unknown": "Não confirmado"
     },
     "readOnly": "Só leitura",
-    "phoneWrite": "Você pode digitar daqui",
+    "phoneWrite": "Escrita liberada",
     "age": {
       "now": "agora",
       "minutes": "há {{minutes}} min",
@@ -312,7 +312,7 @@
   },
   "terminal": {
     "controlTitle": "Controle no computador",
-    "controlHint": "Só aparecem aqui os painéis compartilhados com este celular. O computador controla onde você pode digitar.",
+    "controlHint": "O computador define quais painéis você vê e onde pode digitar.",
     "closeOptions": "Fechar opções do terminal",
     "pasteTitle": "Enviar várias linhas?",
     "redacted_one": "{{count}} valor secreto escondido pelo seu computador.",
@@ -361,7 +361,7 @@
     "panHint": "{{cols}} colunas · arraste para os lados",
     "fitWidth": "Ajustar à largura",
     "sizeTakenBack": "O computador retomou o tamanho dele para este terminal. Abra de novo para ajustar a este telefone.",
-    "typeOnScreen": "Digite na visão Tela",
+    "typeOnScreen": "Digite na aba Tela se o computador permitir.",
     "hiddenTitle": "Terminal"
   },
   "approval": {

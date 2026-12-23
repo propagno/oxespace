@@ -14,6 +14,8 @@ import com.oxespace.mobile.approval.Presence
 import com.oxespace.mobile.approval.PresenceGate
 import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.live.ConversationFetch
+import com.oxespace.mobile.protocol.live.ConversationItem
+import com.oxespace.mobile.protocol.live.ConversationPage
 import com.oxespace.mobile.protocol.live.LiveStreams
 import com.oxespace.mobile.protocol.live.PANE_HIDDEN_REASON
 import com.oxespace.mobile.protocol.live.PaneConversation
@@ -80,6 +82,26 @@ class TerminalPresentationSnapshotTest(private val night: Boolean, private val l
         shot("locked") {
             TerminalScreen(Samples.pane, Samples.terminal(), commands, PresenceGate { _, _ -> Presence.NOT_CONFIRMED }) {}
         }
+    }
+
+    @Test
+    fun conversation() = shot("agent") {
+        val conversation = PaneConversation(CoroutineScope(Dispatchers.Unconfined)) {
+            ConversationFetch.NoConversation
+        }.apply {
+            onSnapshot(
+                ConversationPage(
+                    listOf(
+                        ConversationItem("native:1", "user", "Fix the login redirect"),
+                        ConversationItem("native:2", "assistant", "Fixed, and the tests pass."),
+                    ),
+                    cursor = "c-1",
+                    epoch = 1,
+                ),
+            )
+        }
+        val pane = Samples.pane.copy(title = "Claude", agent = "claude", conversation = true)
+        TerminalScreen(pane, Samples.terminal(), commands, Samples.presence, conversation = conversation) {}
     }
 
     @Test
