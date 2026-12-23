@@ -1,231 +1,205 @@
 package com.oxespace.mobile.ui.live
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oxespace.mobile.R
+import com.oxespace.mobile.protocol.RemoteChannel
 import com.oxespace.mobile.protocol.RemoteChannelEvent
 import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.protocol.displaySafeBlock
 import com.oxespace.mobile.protocol.live.ChannelLinesStore
 import com.oxespace.mobile.ui.components.EmptyState
+import com.oxespace.mobile.ui.components.OxeCard
 import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.OxeListRow
+import com.oxespace.mobile.ui.components.OxeStatusPill
+import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
+import java.text.SimpleDateFormat
+import java.util.Date
 
-private const val CHANNEL_PERSON_ACCENT_TINT = 0.08f
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ChannelRow(channel: RemoteChannel, onOpen: () -> Unit) {
+    val lead = stringResource(R.string.live_channel_lead)
+    val busy = stringResource(R.string.live_channel_busy)
+    val members = channel.members.joinToString(", ") { member ->
+        val roles = listOfNotNull(lead.takeIf { member.lead }, busy.takeIf { member.busy })
+        displaySafe(member.label, 40) + roles.joinToString("") { " · $it" }
+    }
+    val c = Oxe.colors
+    OxeListRow(onClick = onOpen) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                Icon(OxeIcons.Channel, null, Modifier.size(20.dp), tint = c.textAccent)
+                Text(displaySafe(channel.name, 80), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Icon(OxeIcons.ChevronRight, null, Modifier.size(18.dp), tint = c.textAccent)
+            }
+            if (members.isNotBlank()) {
+                Text(members, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+                verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+            ) {
+                if (channel.openTasks > 0) {
+                    val count = channel.openTasks.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    OxeStatusPill(pluralStringResource(R.plurals.live_channel_open_tasks, count, count), OxeIcons.Clock)
+                }
+                Text(shortAgeLabel(channel.updatedAt), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            }
+        }
+    }
+}
 
-/**
- * Front C/D2 · One channel, read-only: who said what, newest at the bottom. There is no composer on purpose; the
- * person writes in a channel on the desktop, where the text is theirs (window origin), never from the phone.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The desktop owns writes. No action in the feed can post or redirect to an unrelated conversation. */
 @Composable
 fun ChannelScreen(store: ChannelLinesStore, knownName: String?, desktopName: String, onBack: () -> Unit) {
     val state by store.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
-    LaunchedEffect(state.lines.lastOrNull()?.seq) { if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.size) }
+    val unavailable = state.gone
+    val name = if (unavailable) null else state.name ?: knownName
+    LaunchedEffect(state.lines.lastOrNull()?.seq) {
+        if (state.lines.isNotEmpty() && !unavailable) list.animateScrollToItem(state.lines.size)
+    }
     Scaffold(
         containerColor = Oxe.colors.surfaceCanvas,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceCanvas),
-                title = {
-                    Text(
-                        displaySafe(state.name ?: knownName.orEmpty(), 60),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                },
-                navigationIcon = {
-                    OxeIconButton(
-                        icon = ImageVector.vectorResource(R.drawable.ic_back),
-                        contentDescription = stringResource(R.string.live_back),
-                        onClick = onBack,
-                    )
-                },
-            )
-        },
+        topBar = { ChannelBar(name, onBack) },
     ) { padding ->
-        when {
-            state.gone -> EmptyState(title = stringResource(R.string.live_channels), text = stringResource(R.string.live_channel_gone, desktopName), modifier = Modifier.padding(padding))
-            state.name == null -> EmptyState(title = stringResource(R.string.live_channels), text = stringResource(R.string.live_loading), modifier = Modifier.padding(padding))
-            else -> LazyColumn(
+        if (unavailable || state.name == null) {
+            EmptyState(
+                title = stringResource(R.string.live_channels),
+                text = if (unavailable) stringResource(R.string.live_channel_gone, displaySafe(desktopName, 80))
+                    else stringResource(R.string.live_loading),
+                modifier = Modifier.padding(padding).verticalScroll(rememberScrollState()),
+                icon = if (unavailable) OxeIcons.Info else OxeIcons.Clock,
+            )
+        } else {
+            LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 state = list,
                 contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
             ) {
                 item {
-                    val bannerShape = RoundedCornerShape(OxeRadius.xl)
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(bannerShape)
-                            .background(Oxe.colors.surfaceRaised, bannerShape)
-                            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f), bannerShape)
-                            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-                        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
                         if (state.purpose.isNotBlank()) {
-                            Text(
-                                displaySafeBlock(state.purpose, 500),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Oxe.colors.textPrimary,
-                            )
+                            Text(displaySafeBlock(state.purpose, 500), style = MaterialTheme.typography.titleMedium, color = Oxe.colors.textPrimary)
                         }
-                        Text(
-                            stringResource(R.string.live_channel_read_only),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Oxe.colors.textSecondary,
-                        )
+                        Text(stringResource(R.string.live_channel_read_only), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
                         if (state.hasMore) {
-                            Text(
-                                stringResource(R.string.live_channel_older),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Oxe.colors.textMuted,
-                            )
+                            Text(stringResource(R.string.live_channel_older), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
                         }
                     }
                 }
                 if (state.lines.isEmpty()) {
                     item {
-                        Text(
-                            stringResource(R.string.live_channel_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Oxe.colors.textSecondary,
-                            modifier = Modifier.padding(vertical = OxeSpace.space2),
-                        )
+                        OxeCard {
+                            Icon(OxeIcons.OxeChat, null, tint = Oxe.colors.textSecondary)
+                            Text(stringResource(R.string.live_channel_empty), style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textPrimary)
+                        }
                     }
                 }
-                items(state.lines, key = { it.seq }) { line -> Line(line) }
+                items(state.lines, key = { it.seq }) { line -> ChannelEventCard(line) }
             }
         }
     }
 }
 
 @Composable
-private fun Line(line: RemoteChannelEvent) {
+private fun ChannelBar(name: String?, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(end = OxeSpace.space4, top = OxeSpace.space1, bottom = OxeSpace.space1),
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OxeIconButton(icon = OxeIcons.ArrowLeft, contentDescription = stringResource(R.string.live_back), onClick = onBack)
+        Icon(OxeIcons.Channel, null, Modifier.size(20.dp), tint = Oxe.colors.textAccent)
+        Text(
+            name?.let { displaySafe(it, 80) } ?: stringResource(R.string.live_channels),
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            color = Oxe.colors.textPrimary,
+        )
+        OxeStatusPill(stringResource(R.string.live_read_only), OxeIcons.Lock)
+    }
+}
+
+@Composable
+private fun ChannelEventCard(line: RemoteChannelEvent) {
     val who = when (line.from) {
         "person" -> stringResource(R.string.live_channel_person)
         "system" -> stringResource(R.string.live_channel_system)
         else -> displaySafe(line.label ?: "?", 60)
     }
     val kind = kindLabel(line.kind)?.let { " · " + stringResource(it) }.orEmpty()
-    val text = displaySafeBlock(line.text, 4_000) + if (line.truncated == true) " " + stringResource(R.string.live_channel_truncated) else ""
-    val isFailed = line.kind == "failed"
-
-    when (line.from) {
-        "person" -> {
-            val bubbleShape = RoundedCornerShape(OxeRadius.xl)
-            Box(
-                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Column(
-                    Modifier
-                        .widthIn(max = 300.dp)
-                        .clip(bubbleShape)
-                        .background(lerp(Oxe.colors.surfaceCanvas, Oxe.colors.accent, CHANNEL_PERSON_ACCENT_TINT), bubbleShape)
-                        .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-                    verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-                ) {
-                    Text(
-                        who + kind,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isFailed) Oxe.colors.intentDangerFg else Oxe.colors.textAccent,
-                    )
-                    if (text.isNotBlank()) {
-                        Text(text, style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textPrimary)
-                    }
-                }
-            }
+    val icon = when {
+        line.kind == "failed" -> OxeIcons.Danger
+        line.from == "person" -> OxeIcons.Monitor
+        line.from == "system" -> OxeIcons.Info
+        else -> OxeIcons.OxeChat
+    }
+    val c = Oxe.colors
+    val tint = when {
+        line.kind == "failed" -> c.intentDangerFg
+        line.from == "system" -> c.textSecondary
+        else -> c.textAccent
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val time = remember(line.createdAt, locale) { SimpleDateFormat("HH:mm", locale).format(Date(line.createdAt)) }
+    OxeCard(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            Icon(icon, null, Modifier.size(18.dp), tint = tint)
+            Text(who + kind, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = tint)
+            Text(time, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
         }
-        "system" -> {
-            val stripShape = RoundedCornerShape(OxeRadius.lg)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(stripShape)
-                    .background(Oxe.colors.surfaceChrome, stripShape)
-                    .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f), stripShape)
-                    .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
-            ) {
-                Text(
-                    who + kind,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isFailed) Oxe.colors.intentDangerFg else Oxe.colors.textMuted,
-                )
-                if (text.isNotBlank()) {
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
-                }
-            }
+        if (line.text.isNotBlank()) {
+            Text(displaySafeBlock(line.text, 4_000), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
         }
-        else -> {
-            val cardShape = RoundedCornerShape(OxeRadius.xl)
-            val stroke = if (isFailed) Oxe.colors.intentDangerBorder.copy(alpha = 0.55f) else Oxe.colors.borderSubtle.copy(alpha = 0.42f)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Oxe.colors.surfaceRaised, cardShape)
-                    .border(1.dp, stroke, cardShape)
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-            ) {
-                Text(
-                    who + kind,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isFailed) Oxe.colors.intentDangerFg else Oxe.colors.textSecondary,
-                )
-                if (text.isNotBlank()) {
-                    Text(text, style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textPrimary)
-                }
-            }
-        }
+        if (line.truncated == true) OxeStatusPill(stringResource(R.string.live_channel_truncated), OxeIcons.Warning)
     }
 }
 

@@ -109,8 +109,6 @@ import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
 import kotlinx.coroutines.launch
 
-private val Row = 56.dp
-
 /** The header's gear keeps the 48 dp touch target. */
 private val HeaderTarget = 48.dp
 
@@ -767,22 +765,7 @@ private fun Tasks(
         // Front C/D2: the desktop's channels first (only with the beta on there), each opening read-only.
         if (channels.isNotEmpty()) item { Section(stringResource(R.string.live_channels)) }
         items(channels, key = { "channel:" + it.id }) { channel ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .clickable(role = Role.Button) { onOpenChannel(channel) }
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            ) {
-                Text(displaySafe(channel.name, 80), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val lead = stringResource(R.string.live_channel_lead)
-                val busy = stringResource(R.string.live_channel_busy)
-                val members = channel.members.joinToString(", ") { member -> displaySafe(member.label, 40) + listOfNotNull(lead.takeIf { member.lead }, busy.takeIf { member.busy }).joinToString("") { " · $it" } }
-                val open = if (channel.openTasks > 0) " — " + pluralStringResource(R.plurals.live_channel_open_tasks, channel.openTasks.toInt(), channel.openTasks.toInt()) else ""
-                Text(members + open, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            ChannelRow(channel) { onOpenChannel(channel) }
         }
         if (jobs.isNotEmpty()) item { JobSummary(jobs) }
         items(jobs) { JobCard(it) }
