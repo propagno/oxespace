@@ -98,10 +98,11 @@ class ConversationPresentationSnapshotTest(private val night: Boolean, private v
         val timeline = Samples.timeline(loaded = false).apply {
             onSnapshot(listOf(RemoteFrames.json.parseToJsonElement(
                 """{"thread":{"id":"t-1","workspaceId":"w-1","title":"Session","provider":"claude","status":"idle",
-                    "pendingRequests":0,"updatedAt":5,"queued":0},"hasMore":false,"items":[
+                    "pendingRequests":0,"updatedAt":5,"queued":0,"canSteer":false},"hasMore":false,"items":[
                     {"seq":1,"item":{"type":"message","id":"m1","role":"user","text":"Review session.ts","truncated":true}}]}""",
             )))
         }
+        checkNotNull(timeline.store.header) { "The offline fixture must decode a complete conversation header" }
         ThreadScreen("t-1", timeline, commands, Samples.presence, connected = false) {}
     }
 
