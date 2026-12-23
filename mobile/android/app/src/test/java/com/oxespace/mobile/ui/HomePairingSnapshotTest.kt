@@ -6,16 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
+import com.android.resources.Density
 import com.android.resources.NightMode
 import com.oxespace.mobile.pairing.PairingFailure
 import com.oxespace.mobile.pairing.PairingState
@@ -95,9 +94,6 @@ class HomePairingSnapshotTest(private val night: Boolean, private val locale: St
         capture("countdown", PairingState.Waiting("Studio", "28T5CY", Samples.clock() + 89_000))
         capture("expired", PairingState.Waiting("Studio", "28T5CY", Samples.clock()))
         capture("pending", PairingState.Waiting("Studio", ""))
-        shot("narrow") {
-            Box(Modifier.width(320.dp)) { PairingScreen(PairingState.Waiting("Studio", "W8T5CY"), {}, {}) {} }
-        }
         if (!large) return
         capture("scanning", PairingState.Scanning)
         capture("contacting", PairingState.Contacting("Studio"))
@@ -123,6 +119,46 @@ class HomePairingSnapshotTest(private val night: Boolean, private val locale: St
         )
         for (failure in PairingFailure.entries) {
             if (large || failure !in existing) capture("failure-" + failure.name.lowercase(), PairingState.Failed(failure))
+        }
+    }
+}
+
+/** Configure the device width itself so parent constraints cannot widen the 320 dp fixture. */
+@RunWith(Parameterized::class)
+class CompactPairingSnapshotTest(private val night: Boolean, private val locale: String, private val large: Boolean) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{1}-dark={0}-large={2}")
+        fun variants() = listOf(false, true).flatMap { dark ->
+            listOf("en", "pt-rBR").flatMap { language ->
+                listOf(false, true).map { big -> arrayOf<Any>(dark, language, big) }
+            }
+        }
+    }
+
+    @get:Rule
+    val paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig.PIXEL_6.copy(
+            nightMode = if (night) NightMode.NIGHT else NightMode.NOTNIGHT,
+            locale = locale,
+            density = Density.MEDIUM,
+            screenWidth = 320,
+            screenHeight = 900,
+            fontScale = if (large) 2f else 1f,
+        ),
+        renderExtensions = if (large) setOf(AccessibilityRenderExtension()) else emptySet(),
+        theme = "android:Theme.Material.NoActionBar",
+        maxPercentDifference = 0.1,
+    )
+
+    private fun shot(name: String, content: @Composable () -> Unit) = paparazzi.snapshot(name) {
+        OxeTheme(darkTheme = night) { CompositionLocalProvider(LocalClock provides Samples.clock) { content() } }
+    }
+
+    @Test
+    fun pairing() {
+        shot("narrow") {
+            PairingScreen(PairingState.Waiting("Studio", "W8T5CY"), {}, {}) {}
         }
     }
 }
