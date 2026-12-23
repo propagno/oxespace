@@ -19,7 +19,7 @@
       "appearance": { "label": "Aparência", "hint": "Tema, escala, densidade e idioma" },
       "agents": { "label": "Agentes & Contas", "hint": "Motores CLI, contas isoladas e roteamento" },
       "security": { "label": "Segurança & Permissões", "hint": "Políticas, aprovações e escopo dos agentes" },
-      "mcp": { "label": "MCP & Skills (habilidades)", "hint": "Servidores MCP, regras de ferramentas e habilidades" },
+      "mcp": { "label": "MCP & Skills dos agentes", "hint": "Servidores MCP, regras de ferramentas e skills" },
       "terminal": { "label": "Terminal & Atalhos", "hint": "Fonte, cursor, rolagem e atalhos de teclado" },
       "integrations": { "label": "Dispositivos & Integrações", "hint": "Celular, Android e integração Git/GitHub" },
       "data": { "label": "Dados & Sistema", "hint": "Uso, atividade, diagnóstico e versão" },
