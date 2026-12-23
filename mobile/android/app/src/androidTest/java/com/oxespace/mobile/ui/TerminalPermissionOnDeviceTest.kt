@@ -3,6 +3,9 @@ package com.oxespace.mobile.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -37,6 +40,30 @@ class TerminalPermissionOnDeviceTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun dismissingOptionsRestoresKeyboardFocusToItsTrigger() {
+        val pane = RemotePane("p-2", "Build log", "terminal", phoneWrite = false)
+        val watched = Watched(TerminalBuffer())
+        val commands = LiveStreams().commands
+        val presence = PresenceGate { _, _ -> Presence.CONFIRMED }
+        val resources = compose.activity.resources
+        lateinit var inputMode: InputModeManager
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            OxeTheme { TerminalScreen(pane, watched, commands, presence, imeVisible = false) {} }
+        }
+        // Android's non-text buttons cannot take keyboard focus while touch mode is active.
+        compose.runOnIdle { check(inputMode.requestInputMode(InputMode.Keyboard)) }
+        fun action(label: Int) = compose.onNode(hasContentDescription(resources.getString(label)) and hasClickAction())
+        val options = action(R.string.terminal_text_size)
+        options.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        options.performSemanticsAction(SemanticsActions.OnClick)
+        val close = action(R.string.terminal_close_options)
+        close.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        close.assertDoesNotExist()
+        options.assertIsFocused()
+    }
+
+    @Test
     fun withdrawingWriteRemovesTheEditorAndHidingThePaneDismissesItsSheet() {
         val pane = RemotePane("p-1", "Build log", "terminal", phoneWrite = false)
         val writable = mutableStateOf(false)
@@ -64,11 +91,7 @@ class TerminalPermissionOnDeviceTest {
         compose.onNode(hasText("draft")).assertDoesNotExist()
         action(R.string.terminal_key_ctrl_active).assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, prompts) }
-        val options = action(R.string.terminal_text_size)
-        options.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        options.performClick()
-        action(R.string.terminal_close_options).performClick()
-        options.assertIsFocused().performClick()
+        action(R.string.terminal_text_size).performClick()
         action(R.string.terminal_close_options).assertIsDisplayed()
         compose.runOnIdle { watched.onEnded(RemoteErrorCode.NOT_FOUND, PANE_HIDDEN_REASON) }
         action(R.string.terminal_close_options).assertDoesNotExist()

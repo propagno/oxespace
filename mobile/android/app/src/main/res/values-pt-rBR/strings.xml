@@ -331,7 +331,6 @@
     <string name="terminal_conversation_show_screen">Mostrar a tela</string>
     <string name="terminal_conversation_unavailable">A conversa deste terminal não está mais disponível. A tela continua ao vivo.</string>
     <string name="terminal_copied">Copiado</string>
-    <string name="terminal_copy">Copiar</string>
     <string name="terminal_copy_line">Copiar linha</string>
     <string name="terminal_copy_screen">Copiar tela</string>
     <string name="terminal_empty">Ainda sem saída.</string>
