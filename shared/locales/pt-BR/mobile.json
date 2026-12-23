@@ -1,5 +1,11 @@
 {
   "home": {
+    "directConnection": "Este celular se comunica diretamente com o seu computador.",
+    "guideComputer": "No computador",
+    "guideComputerBody": "Em Configurações › Dispositivos, ative a conexão com o celular e abra o QR.",
+    "guidePhone": "No celular",
+    "guidePhoneBody": "Use a mesma Wi-Fi ou uma VPN configurada nos dois aparelhos. Depois, leia o QR e compare os seis caracteres.",
+    "scan": "Ler QR",
     "title": "Seu computador no bolso",
     "body": "Pareie este celular com o OXESpace no seu computador, na mesma Wi-Fi, para acompanhar e responder suas sessões.",
     "pair": "Parear com o computador",
@@ -33,14 +39,11 @@
       "title": "Desparear de {{desktop}}?",
       "body": "Este celular esquece {{desktop}} e a chave usada com ele. Para voltar, pareie de novo pelo QR em Configurações › Dispositivos no computador."
     },
-    "cardProblem": "Sem conexão",
-    "benefitFollow": "Veja o que cada agente está fazendo, na hora",
-    "benefitAnswer": "Responda aprovações e perguntas",
-    "benefitTerminal": "Leia seus terminais e digite nos que você permitir"
+    "cardProblem": "Sem conexão"
   },
   "pairing": {
     "title": "Parear com o computador",
-    "instructions": "No computador, abra OXESpace › Configurações › Dispositivos, ligue a conexão com o celular e aponte a câmera para o código que aparece lá.",
+    "instructions": "Aponte a câmera para o QR em Configurações › Dispositivos no computador.",
     "cameraDescription": "Imagem da câmera para ler o código de pareamento",
     "cameraNeeded": "A câmera lê o código de pareamento na tela do computador. Nada do que ela vê sai do celular.",
     "allowCamera": "Permitir câmera",
@@ -100,7 +103,8 @@
     "requestsBadge_other": "{{count}} pedidos esperando",
     "requestsBadge_many": "{{count}} pedidos esperando",
     "emptyThreads": "Ainda não há conversas em {{desktop}}.",
-    "emptyRequests": "Nada esperando por você.",
+    "caughtUp": "Tudo em dia",
+    "emptyRequests": "Os pedidos dos seus agentes aparecem aqui.",
     "emptyTerminals": "Nenhum terminal aberto.",
     "emptyTasks": "Nenhuma tarefa em segundo plano nem delegação.",
     "loading": "Carregando…",
@@ -156,7 +160,7 @@
       "unknown": "Não confirmado"
     },
     "readOnly": "Só leitura",
-    "phoneWrite": "Você pode digitar daqui",
+    "phoneWrite": "Escrita liberada",
     "age": {
       "now": "agora",
       "minutes": "há {{minutes}} min",
@@ -175,6 +179,11 @@
       "cancelled": "Cancelada",
       "unknown": "Não confirmado"
     },
+    "jobsEnded": "Encerradas · {{ended}} de {{total}}",
+    "agentOpenChat": "Abrir conversa",
+    "agentOpenTerminal": "Abrir terminal",
+    "agentReview": "Revisar pedido",
+    "agentMarkSeen": "Marcar como visto",
     "agentsChip": {
       "all": "Todos",
       "needsYou": "Precisa de você",
@@ -310,11 +319,14 @@
     "stepExpanded": "Expandido"
   },
   "terminal": {
+    "controlTitle": "Controle no computador",
+    "controlHint": "O computador define quais painéis você vê e onde pode digitar.",
+    "closeOptions": "Fechar opções do terminal",
+    "pasteTitle": "Enviar várias linhas?",
     "redacted_one": "{{count}} valor secreto escondido pelo seu computador.",
     "redacted_other": "{{count}} valores secretos escondidos pelo seu computador.",
     "redacted_many": "{{count}} valores secretos escondidos pelo seu computador.",
     "empty": "Ainda sem saída.",
-    "copy": "Copiar",
     "copied": "Copiado",
     "copyScreen": "Copiar tela",
     "copyLine": "Copiar linha",
@@ -356,7 +368,7 @@
     "panHint": "{{cols}} colunas · arraste para os lados",
     "fitWidth": "Ajustar à largura",
     "sizeTakenBack": "O computador retomou o tamanho dele para este terminal. Abra de novo para ajustar a este telefone.",
-    "typeOnScreen": "Digite na visão Tela",
+    "typeOnScreen": "Digite na aba Tela se o computador permitir.",
     "hiddenTitle": "Terminal"
   },
   "approval": {
@@ -396,6 +408,7 @@
     "truncatedQuestion": "Parte desta pergunta não coube no celular. Responda no computador, onde dá para ler tudo.",
     "notConfirmed": "Não enviado: a confirmação neste celular foi cancelada.",
     "answered": "Respondido.",
+    "closedTitle": "Pedido encerrado",
     "gone": "Este pedido não está mais esperando.",
     "refused": {
       "notPending": "Ele já foi respondido ou não espera mais.",
@@ -429,6 +442,12 @@
     "refused": "O computador não aceitou."
   },
   "composer": {
+    "quickActions": "Ações rápidas",
+    "paste": "Colar da área de transferência",
+    "plan": "Planejar antes de editar",
+    "status": "Ver estado da sessão",
+    "compact": "Compactar contexto",
+    "dismissActions": "Fechar ações rápidas",
     "placeholder": "Mensagem para o agente",
     "send": "Enviar",
     "steer": "Enviar",
@@ -479,6 +498,8 @@
     "next": "O Android mostra o próprio aviso em seguida."
   },
   "settings": {
+    "language": "Idioma do app",
+    "textPreview": "Prévia do texto no terminal",
     "title": "Configurações",
     "back": "Voltar",
     "theme": {

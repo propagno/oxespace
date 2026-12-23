@@ -22,7 +22,10 @@ class MinimalPrimitivesSourceTest {
     private val rawButtonImport = Regex("""import\s+androidx\.compose\.material3\.(Button|OutlinedButton|TextButton|IconButton)\b""")
     private val rawButtonCall = Regex("""(?<![A-Za-z0-9_.])(Button|OutlinedButton|TextButton|IconButton)\(""")
     private val spLiteral = Regex("""(?<![\w.])\d+(?:\.\d+)?\.sp\b""")
-    private val hexColorLiteral = Regex("""Color\(0x""")
+    private val hexColorLiteral = Regex("""Color\s*\(\s*0[xX]""")
+
+    private fun isThemeTokenFile(file: File): Boolean =
+        file.parentFile == mainSources.resolve("ui/theme") && file.name in themeTokenFiles
 
     private fun sources(): List<File> =
         mainSources.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
@@ -39,14 +42,22 @@ class MinimalPrimitivesSourceTest {
 
     @Test
     fun noHardcodedHexColorsOutsideThemeTokens() {
-        val offenders = sources()
-            .filter { it.name !in themeTokenFiles }
-            .flatMap { file ->
-                stripComments(file).lines().mapIndexedNotNull { idx, line ->
-                    if (hexColorLiteral.containsMatchIn(line)) "${file.name}:${idx + 1}: ${line.trim()}" else null
-                }
-            }
-        assertEquals("hardcoded Color(0x...) must live only in OxeTokens.kt / Theme.kt", emptyList<String>(), offenders)
+        val offenders = sources().filterNot(::isThemeTokenFile).flatMap { file ->
+            val source = stripComments(file)
+            hexColorLiteral.findAll(source).map { match ->
+                val line = source.take(match.range.first).count { it == '\n' } + 1
+                "${file.relativeTo(mainSources).invariantSeparatorsPath}:$line"
+            }.toList()
+        }
+        assertEquals("Use generated color tokens outside ui/theme", emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun hexColorGuardCoversWrappedCallsAndLookalikeFileNames() {
+        assertTrue(hexColorLiteral.containsMatchIn("Color(0xFF123456)"))
+        assertTrue(hexColorLiteral.containsMatchIn("Color (\n  0XFF123456)"))
+        assertTrue(isThemeTokenFile(mainSources.resolve("ui/theme/OxeTokens.kt")))
+        assertTrue(!isThemeTokenFile(mainSources.resolve("ui/live/Theme.kt")))
     }
 
     @Test

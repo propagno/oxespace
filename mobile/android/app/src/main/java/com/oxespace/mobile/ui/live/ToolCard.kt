@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -59,6 +62,7 @@ import com.oxespace.mobile.ui.theme.OxeSpace
  */
 
 /** One tool call as a compact card; [indent] when it is drawn inside an opened group of steps. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StepRow(tool: RemoteThreadItem.Tool, indent: Boolean = false) {
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
@@ -66,6 +70,7 @@ internal fun StepRow(tool: RemoteThreadItem.Tool, indent: Boolean = false) {
     // The diff opens with the output, behind the same tap, inside a screen that already blocks screenshots.
     val diff = tool.diff?.takeIf { it.files.isNotEmpty() || !it.patch.isNullOrEmpty() }
     val opens = output != null || diff != null
+    val enlarged = LocalDensity.current.fontScale > 1.3f
     val name = displaySafe(tool.name, NAME_MAX)
     val target = displaySafe(tool.detail, TARGET_MAX)
     val state = toolStateLabel(tool.state)
@@ -111,28 +116,29 @@ internal fun StepRow(tool: RemoteThreadItem.Tool, indent: Boolean = false) {
         ) {
             StepIcon(tool.state)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                FlowRow(
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                ) {
                     Text(
                         name,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = Oxe.colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    Text(state, style = MaterialTheme.typography.labelMedium, color = stateColor(tool.state), maxLines = 1)
+                    Text(state, style = MaterialTheme.typography.labelMedium, color = stateColor(tool.state))
                 }
                 if (target.isNotEmpty()) {
                     Text(
                         target,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = OxeCodeStyle.fontFamily),
                         color = Oxe.colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
+                        maxLines = if (enlarged) Int.MAX_VALUE else 1,
+                        overflow = if (enlarged) TextOverflow.Clip else TextOverflow.MiddleEllipsis,
                     )
                 }
+                if (enlarged && count != null) Text(count, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
             }
-            count?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted) }
+            if (!enlarged && count != null) Text(count, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
             if (opens) Chevron(open)
         }
         tool.redacted?.takeIf { it > 0 }?.let {
