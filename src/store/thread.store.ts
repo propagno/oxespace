@@ -4,7 +4,6 @@ import type { ConversationThread, ThreadAttachment, ThreadProjectSummary, Thread
 import type { PreviewElementRef } from '../../shared/types/design-mode'
 import { MAX_COMPOSER_CONTEXT_ITEMS, type ComposerContextItem } from '../../shared/types/composer-context'
 import { mergeWindowTurns } from './threadWindowTurns'
-import { carryEarlierPages, releaseEarlierPages, rememberEarlierPage } from './threadHistoryRetention'
 import { cacheThreadSnapshot, retainThreadSnapshots } from './threadSnapshotCache'
 import { reconcileCatalog } from './catalogReads'
 import { writeThreadListCache } from './threadListCache'
@@ -174,6 +173,9 @@ function guardRead(start: ThreadState, id: string) {
 // per thread even when a click and the scroll handler fire in the same frame.
 export const EARLIER_EVENT_LIMIT = 50
 const earlierReads = new Map<string, { request: Promise<number>; signal?: AbortSignal }>()
+// Only a paged window can own a retention boundary. Load its helpers on
+// first pagination and keep release/refresh synchronous on subsequent reads.
+let retention: typeof import('./threadHistoryRetention') | undefined
 const refreshVersions = new Map<string, symbol>()
 /** One conversation's metadata changed in the list and, when it is open, in its header. */
 function patchThread(state: ThreadState, id: string, change: Partial<ConversationThread>): Partial<ThreadState> {
@@ -383,8 +385,8 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
   },
   releaseEarlier: id => set(state => {
     const current = state.selectedId === id ? state.snapshot : state.secondaryId === id ? state.snapshotCache[id] : undefined
-    if (current?.thread.id !== id || earlierReads.has(id)) return state
-    const snapshot = releaseEarlierPages(current)
+    if (!retention || current?.thread.id !== id || earlierReads.has(id)) return state
+    const snapshot = retention.releaseEarlierPages(current)
     if (current === snapshot) return state
     const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder, pinned: [state.selectedId, state.secondaryId] }, snapshot)
     return { ...(state.selectedId === id ? { snapshot } : {}), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
@@ -402,7 +404,10 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       : window.oxe.thread.history(id, before, EARLIER_EVENT_LIMIT)).then(async page => {
       // Let navigation and incoming stream updates run before rebuilding the
       // timeline. Re-read the live window after yielding, never before.
-      if (current.turnWindow && !signal?.aborted) await new Promise<void>(resolve => setTimeout(resolve, 0))
+      if (current.turnWindow && !signal?.aborted) {
+        retention ??= await import('./threadHistoryRetention')
+        await new Promise<void>(resolve => setTimeout(resolve, 0))
+      }
       if (signal?.aborted) return 0
       const latest = get()
       const previous = latest.selectedId === id ? latest.snapshot : latest.snapshotCache[id]
@@ -424,7 +429,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
           hasMore: page.hasMore, total: Math.max(previous.page.total, page.total)
         }
       }
-      rememberEarlierPage(previous, snapshot)
+      retention?.rememberEarlierPage(previous, snapshot)
       const cache = cacheThreadSnapshot({ snapshots: latest.snapshotCache, order: latest.snapshotCacheOrder, pinned: [latest.selectedId, latest.secondaryId] }, snapshot)
       set({ ...(latest.selectedId === id ? { snapshot } : {}), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order })
       return page.events.length
@@ -591,7 +596,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
           ...snapshot,
           ...(snapshot.turnWindow && { turns: mergeWindowTurns(snapshot.turns ?? [], previousSnapshot.turns ?? []) }),
           events: [...previousSnapshot.events.slice(0, prefixCount), ...snapshot.events], page: { ...(previousSnapshot.page?.before !== undefined ? { before: previousSnapshot.page.before } : oldStart > 0 ? { before: oldStart } : {}), hasMore: previousSnapshot.page?.hasMore ?? oldStart > 0, total: newTotal, live: snapshot.page?.live } } : snapshot
-        if (prefixCount > 0) carryEarlierPages(previousSnapshot, merged)
+        if (prefixCount > 0) retention?.carryEarlierPages(previousSnapshot, merged)
         const cache = cacheThreadSnapshot({ snapshots: state.snapshotCache, order: state.snapshotCacheOrder, pinned: [state.selectedId, state.secondaryId] }, merged)
         return { threads: nextThreads, snapshot: merged, snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
       })

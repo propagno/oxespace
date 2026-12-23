@@ -830,7 +830,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         ) : <strong>{tc('agentBrowser.manual')}</strong>}
         <span>{agentAutomation ? t('preview.access.on') : t('preview.access.off')}</span>
         <details className="browser-options">
-          <summary>{tc('agentBrowser.options')}{qaProfile && (network==='normal'?' · QA':network==='slow'?' · +500 ms':' · Offline')}</summary>
+          <summary>{tc('agentBrowser.options')}{qaProfile && (network==='normal'?' · QA':' · ' + tc(network === 'slow' ? 'agentBrowser.networkSlow' : 'agentBrowser.networkOffline'))}</summary>
           <div>
         {!savedProfile && <label className="web-preview-external-toggle" title={tc('agentBrowser.profileHint')}>
           <input type="checkbox" disabled={tabs.length!==1 || Boolean(activeTab.url)} checked={qaProfile}
@@ -842,7 +842,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             .then(state=>{if(activeOwnerRef.current===previewKey && state.activeTabId===activeTabId)setNetwork(state.networkMode ?? 'normal')})
             .catch(()=>setCaptureNotice(tc('agentBrowser.controlError')))
         }}>
-          <option value="normal">Normal</option><option value="slow">+500 ms</option><option value="offline">Offline</option>
+          <option value="normal">{tc('agentBrowser.networkNormal')}</option><option value="slow">{tc('agentBrowser.networkSlow')}</option><option value="offline">{tc('agentBrowser.networkOffline')}</option>
         </select>}
         <label className="web-preview-external-toggle" title={tc('agentBrowser.profileHint')}>
           <input type="checkbox" disabled={qaProfile || tabs.length!==1 || Boolean(activeTab.url)} checked={savedProfile}

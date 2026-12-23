@@ -54,7 +54,7 @@ test('a worktree markdown document is rendered without loading remote images', a
 })
 
 test('opens a 32-task CSV from a sibling worktree via a Chat message', async () => {
-  const relativePath = 'docs/plans/browser-automation/tarefas-1.6.26.csv'
+  const relativePath = 'fixtures/browser-automation/tarefas.csv'
   const path = location.rootPath + '/' + relativePath
   const content = ['ID,Task', ...Array.from({ length: 32 }, (_, i) => `${i + 1},Task ${i + 1}`)].join('\n')
   const readFile = vi.fn(async () => ({ content }))

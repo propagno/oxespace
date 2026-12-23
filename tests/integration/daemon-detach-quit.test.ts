@@ -7,7 +7,7 @@ import { defaultPtyDaemonEndpoint, generateDaemonToken } from '../../electron/ma
 
 function fixture() {
   const reconnect = vi.fn(async () => { throw Error('would start a replacement') })
-  const client = new DaemonPtyClient({ endpoint: defaultPtyDaemonEndpoint(tmpdir()), token: generateDaemonToken(), reconnect })
+  const client = new DaemonPtyClient({ endpoint: defaultPtyDaemonEndpoint('detach-quit-test', tmpdir()), token: generateDaemonToken(), reconnect })
   return { client, reconnect }
 }
 

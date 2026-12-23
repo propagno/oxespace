@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 import { MAX_SAVED_SITES, siteOrigin } from '../../../shared/browser-sites'
 import type { SavedSiteInput } from '../../../shared/types/browser-preview'
-import { Button, IconButton } from '../../ui'
+import { Button, FieldError, IconButton } from '../../ui'
 
 interface Props {
   origins: string[]
@@ -40,6 +40,6 @@ export function SavedSites({origins, url, canOpen, change}: Props) {
         onClick={() => void update('forget', origin)} />
     </div>)}
     {origins.some(origin => !canOpen(origin)) && <span>{t('agentBrowser.externalSiteHint')}</span>}
-    {failed && <span role="alert">{t('agentBrowser.savedSiteError')}</span>}
+    {failed && <FieldError>{t('agentBrowser.savedSiteError')}</FieldError>}
   </div>
 }

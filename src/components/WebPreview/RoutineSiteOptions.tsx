@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
-import { Button, IconButton } from '../../ui'
+import { Button, FieldError, IconButton } from '../../ui'
 
 interface Props {
   sites: { origin: string; expiresAt: number }[]
@@ -46,6 +46,6 @@ export function RoutineSiteOptions({ sites, canAdd, url, change }: Props) {
           disabled={busy} onClick={() => void update(origin, false)} />
       </div>
     )}
-    {failed && <span role="alert">{t('agentBrowser.siteError')}</span>}
+    {failed && <FieldError>{t('agentBrowser.siteError')}</FieldError>}
   </div>
 }

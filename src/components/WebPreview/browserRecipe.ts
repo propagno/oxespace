@@ -3,10 +3,7 @@ import type { BrowserPreviewAgentAction } from '../../../shared/types/browser-pr
 export type RecordedAction = BrowserPreviewAgentAction & { succeeded: boolean }
 
 // Never interpolate page text, input values, filenames, URLs or selectors into runnable code.
-const buttons = [
-  'Details', 'Filter', 'Search', 'Expand', 'Collapse', 'Next', 'Previous', 'Help',
-  'Detalhes', 'Filtrar', 'Buscar', 'Expandir', 'Recolher', 'Próximo', 'Anterior', 'Ajuda'
-]
+import buttons from './browserRecipeButtons.json'
 
 export function browserRecipe(steps: readonly RecordedAction[]): string | null {
   const commands: string[] = []

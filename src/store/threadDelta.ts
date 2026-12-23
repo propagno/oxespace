@@ -54,7 +54,7 @@ export function applyThreadDelta(base: ThreadSnapshot, delta: Extract<ThreadDelt
   let events = base.events
   const length = events.length
   let next = live
-  const seen = delta.events.length > 1 ? new Set<number>() : undefined
+  const seen = delta.events.length <= 1 ? undefined : new Set<number>()
   for (const { seq, event } of delta.events) {
     // Imported events are outside this sequence space. A repeated slot in
     // one response is ambiguous, even for an edit before the live tail.
