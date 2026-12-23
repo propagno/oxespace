@@ -517,7 +517,7 @@ private fun PromptBlock(text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
     val notice = if (truncated) stringResource(R.string.thread_truncated) else null
     val spoken = listOfNotNull(stringResource(R.string.thread_you_said, shown), notice).joinToString(". ")
-    val shape = RoundedCornerShape(OxeRadius.xl, OxeRadius.xl, OxeRadius.sm, OxeRadius.xl)
+    val shape = RoundedCornerShape(OxeRadius.xl)
     Box(Modifier.fillMaxWidth().padding(start = OxeSpace.space4), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.widthIn(max = 300.dp)

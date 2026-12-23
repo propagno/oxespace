@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -67,7 +68,7 @@ fun NowBanner(lead: String, text: String, review: String, onReview: () -> Unit, 
             },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.attnFg,
-            maxLines = 2,
+            maxLines = if (LocalDensity.current.fontScale > 1.3f) 3 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
