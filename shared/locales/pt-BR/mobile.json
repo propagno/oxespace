@@ -1,5 +1,11 @@
 {
   "home": {
+    "directConnection": "Este celular se comunica diretamente com o seu computador.",
+    "guideComputer": "No computador",
+    "guideComputerBody": "Em Configurações › Dispositivos, ative a conexão com o celular e abra o QR.",
+    "guidePhone": "No celular",
+    "guidePhoneBody": "Use a mesma Wi-Fi ou uma VPN configurada nos dois aparelhos. Depois, leia o QR e compare os seis caracteres.",
+    "scan": "Ler QR",
     "title": "Seu computador no bolso",
     "body": "Pareie este celular com o OXESpace no seu computador, na mesma Wi-Fi, para acompanhar e responder suas sessões.",
     "pair": "Parear com o computador",
@@ -40,7 +46,7 @@
   },
   "pairing": {
     "title": "Parear com o computador",
-    "instructions": "No computador, abra OXESpace › Configurações › Dispositivos, ligue a conexão com o celular e aponte a câmera para o código que aparece lá.",
+    "instructions": "Aponte a câmera para o QR em Configurações › Dispositivos no computador.",
     "cameraDescription": "Imagem da câmera para ler o código de pareamento",
     "cameraNeeded": "A câmera lê o código de pareamento na tela do computador. Nada do que ela vê sai do celular.",
     "allowCamera": "Permitir câmera",

@@ -1,5 +1,11 @@
 {
   "home": {
+    "directConnection": "This phone talks directly to your computer.",
+    "guideComputer": "On your computer",
+    "guideComputerBody": "In Settings › Devices, turn on the phone connection and open the QR code.",
+    "guidePhone": "On your phone",
+    "guidePhoneBody": "Use the same Wi-Fi or a VPN configured on both devices. Then scan the QR code and compare all six characters.",
+    "scan": "Scan QR code",
     "title": "Your desktop, in your pocket",
     "body": "Pair this phone with OXESpace on your computer, on the same Wi-Fi, to follow and answer your sessions.",
     "pair": "Pair with your computer",
@@ -39,7 +45,7 @@
   },
   "pairing": {
     "title": "Pair with your computer",
-    "instructions": "On your computer, open OXESpace › Settings › Devices, turn on the phone connection, and point the camera at the code shown there.",
+    "instructions": "Point the camera at the QR code in Settings › Devices on your computer.",
     "cameraDescription": "Camera view for scanning the pairing code",
     "cameraNeeded": "The camera reads the pairing code on your computer's screen. Nothing it sees leaves the phone.",
     "allowCamera": "Allow camera",
