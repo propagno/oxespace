@@ -92,6 +92,24 @@ class OxeColorSchemeTest {
     }
 
     @Test
+    fun channelTextAndIconsMeetContrastTargets() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                for (surface in listOf(c.surfaceCanvas, c.surfaceRaised)) {
+                    assertTrue("$mode heading", contrast(c.textPrimary, surface) >= 4.5)
+                    assertTrue("$mode context", contrast(c.textSecondary, surface) >= 4.5)
+                    assertTrue("$mode channel glyph", contrast(c.textAccent, surface) >= 3.0)
+                }
+                assertTrue("$mode author", contrast(c.textAccent, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode failure", contrast(c.intentDangerFg, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode read-only", contrast(c.textPrimary, c.fillSelected) >= 4.5)
+            }
+        }
+    }
+
+    @Test
     fun followsTheDesktopAccentPerMode() {
         assertEquals(LightOxeColors.accent, oxeColorScheme(LightOxeColors, dark = false).primary)
         assertEquals(DarkOxeColors.accent, oxeColorScheme(DarkOxeColors, dark = true).primary)

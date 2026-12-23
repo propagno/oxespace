@@ -4,7 +4,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -13,8 +16,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oxespace.mobile.R
 import com.oxespace.mobile.agents.AgentRequest
 import com.oxespace.mobile.agents.AgentRow
+import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.RemoteFrames
+import com.oxespace.mobile.protocol.live.ChannelLinesStore
 import com.oxespace.mobile.session.LiveRepository
+import com.oxespace.mobile.ui.live.ChannelScreen
 import com.oxespace.mobile.ui.live.LiveHome
 import com.oxespace.mobile.ui.live.LiveTab
 import com.oxespace.mobile.ui.theme.OxeTheme
@@ -27,6 +33,36 @@ import org.junit.runner.RunWith
 class ActivityNavigationOnDeviceTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun anUnavailableChannelClearsTheFeedAndStillAllowsBackNavigation() {
+        val store = ChannelLinesStore()
+        val resources = compose.activity.resources
+        var exits = 0
+        compose.setContent {
+            OxeTheme { ChannelScreen(store, "release", "Studio") { exits++ } }
+        }
+        compose.onNodeWithText(resources.getString(R.string.live_loading)).assertIsDisplayed()
+        compose.runOnIdle {
+            store.onSnapshot(listOf(RemoteFrames.json.parseToJsonElement(
+                """{"channel":{"id":"c-1","name":"release","purpose":"Ship"},"events":[
+                    {"seq":9,"kind":"failed","from":"member","label":"Ana","text":"Build stopped","truncated":true,"createdAt":1}],
+                    "hasMore":true}""",
+            )))
+        }
+        compose.onNodeWithText(resources.getString(R.string.live_channel_older)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.live_channel_truncated), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Build stopped", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { store.onRefused(RemoteErrorCode.NOT_FOUND) }
+        compose.onNodeWithText(resources.getString(R.string.live_channel_gone, "Studio")).assertIsDisplayed()
+        for (text in listOf("Build stopped", "Ship", "release")) {
+            compose.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
+        }
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription(resources.getString(R.string.live_back)).performClick()
+        compose.runOnIdle { assertEquals(1, exits) }
+    }
 
     @Test
     fun filtersPreserveDestinationsWhenAPendingRequestDisappears() {

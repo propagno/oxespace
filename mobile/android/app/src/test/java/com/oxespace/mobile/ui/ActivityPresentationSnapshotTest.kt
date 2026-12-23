@@ -8,6 +8,7 @@ import app.cash.paparazzi.accessibility.AccessibilityRenderExtension
 import com.android.resources.NightMode
 import com.oxespace.mobile.agents.AgentRequest
 import com.oxespace.mobile.agents.AgentRow
+import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.RemoteFrames
 import com.oxespace.mobile.protocol.live.ChannelLinesStore
 import com.oxespace.mobile.ui.live.ChannelScreen
@@ -113,7 +114,7 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
         }
     }
 
-    /** Capture the existing read-only surfaces before the next design review. */
+    /** Keep the same fixtures as the original directory and two-author feed. */
     @Test
     fun channels() {
         shot("index") {
@@ -132,5 +133,27 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
             }
             ChannelScreen(store, knownName = "release", desktopName = "Studio", onBack = {})
         }
+        val waiting = ChannelLinesStore()
+        shot("loading") { ChannelScreen(waiting, "release", "Studio") {} }
+        val gone = ChannelLinesStore().apply { onRefused(RemoteErrorCode.NOT_FOUND) }
+        shot("gone") { ChannelScreen(gone, "release", "Studio") {} }
+        val empty = ChannelLinesStore().apply {
+            onSnapshot(listOf(json("""{"channel":{"id":"c-2","name":"interface","purpose":""},"events":[],"hasMore":false}""")))
+        }
+        shot("empty") { ChannelScreen(empty, null, "Studio") {} }
+        val history = ChannelLinesStore().apply {
+            onSnapshot(listOf(json("""{"channel":{"id":"c-1","name":"release","purpose":""},"events":[
+                {"seq":41,"kind":"failed","from":"member","label":"Ana","text":"Build stopped","createdAt":34680000,"truncated":true},
+                {"seq":42,"kind":"note","from":"system","text":"Retry scheduled","createdAt":34800000}],"hasMore":true}""")))
+        }
+        shot("history") { ChannelScreen(history, "release", "Studio") {} }
+        val team = Samples.live(empty = true).apply {
+            channels.onSnapshot(listOf(json("""{"enabled":true,"channels":[
+                {"id":"c-1","workspaceId":"w-1","name":"android-accessibility-review","purpose":"","members":[
+                {"label":"Ana","provider":"claude","lead":true,"busy":true},{"label":"Marina","provider":"codex","lead":false,"busy":false}],
+                "openTasks":3,"lastSeq":2,"updatedAt":1},
+                {"id":"c-2","workspaceId":"w-1","name":"design","purpose":"","members":[],"openTasks":0,"lastSeq":0,"updatedAt":1}]}""")))
+        }
+        shot("team") { LiveHome("Studio", null, team, {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS) }
     }
 }
