@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +94,9 @@ import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.UnpairDialog
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.Notice
+import com.oxespace.mobile.ui.components.NoticeIntent
+import com.oxespace.mobile.ui.components.OxeListRow
 import com.oxespace.mobile.ui.components.OxeMark
 import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StatusGlyph
@@ -380,7 +385,7 @@ fun LiveHome(
                     SecureScreen()
                     // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
                     if (requests.isEmpty()) {
-                        EmptyState(title = stringResource(R.string.live_empty_title), text = stringResource(R.string.live_empty_requests), modifier = content)
+                        EmptyState(title = stringResource(R.string.live_caught_up), text = stringResource(R.string.live_empty_requests), modifier = content)
                     } else {
                         NeedsYouQueue(
                             requests = requests,
@@ -393,11 +398,28 @@ fun LiveHome(
                         )
                     }
                 }
-                LiveTab.TERMINALS -> ListOrEmpty(workspaces.filter { it.panes.isNotEmpty() }, stringResource(R.string.live_empty_terminals), content) { WorkspacePanes(it, onOpenTerminal) }
+                LiveTab.TERMINALS -> ListOrEmpty(
+                    workspaces.filter { it.panes.isNotEmpty() },
+                    stringResource(R.string.live_empty_terminals),
+                    content,
+                    footer = {
+                        Notice(
+                            NoticeIntent.INFO,
+                            title = stringResource(R.string.terminal_control_title),
+                            text = stringResource(R.string.terminal_control_hint),
+                            icon = OxeIcons.Monitor,
+                            modifier = Modifier.padding(vertical = OxeSpace.space3),
+                        )
+                    },
+                ) { WorkspacePanes(it, onOpenTerminal) }
                 LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
                 LiveTab.AGENTS -> {
                     val agents = remember(live) { AgentsViewModel(live) }
-                    AgentsScreen(agents, desktopName, content) { target ->
+                    AgentsScreen(
+                        agents, desktopName, content,
+                        hasRequest = { id -> requests.any { it.requestId == id } },
+                        hasPane = { id -> workspaces.any { workspace -> workspace.panes.any { it.id == id } } },
+                    ) { target ->
                         when (target) {
                             // A request still pending opens on its own screen; one already gone opens its conversation.
                             is AgentTapTarget.Request -> requests.firstOrNull { it.requestId == target.requestId }?.let(onOpenRequest) ?: onOpenThread(target.threadId)
@@ -625,7 +647,13 @@ private val LiveTab.icon: ImageVector
     }
 
 @Composable
-private fun <T> ListOrEmpty(items: List<T>, empty: String, modifier: Modifier, row: @Composable (T) -> Unit) {
+private fun <T> ListOrEmpty(
+    items: List<T>,
+    empty: String,
+    modifier: Modifier,
+    footer: (@Composable () -> Unit)? = null,
+    row: @Composable (T) -> Unit,
+) {
     if (items.isEmpty()) {
         EmptyState(title = stringResource(R.string.live_empty_title), text = empty, modifier = modifier)
         return
@@ -638,34 +666,30 @@ private fun <T> ListOrEmpty(items: List<T>, empty: String, modifier: Modifier, r
         items(items) { item ->
             row(item)
         }
+        if (footer != null) item { footer() }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, onOpen: (String) -> Unit) {
     val workspace = workspaces.firstOrNull { it.id == thread.workspaceId }
     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
     // 1.5.2 A8 (OXE-102 CA-2): floor 3 says what the conversation asks, only when it needs you.
     val asking = if (state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
-    // CR-A42b-2 (M3): the glyph says the state at a glance, the avatar who runs it, the chip where.
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Row)
-            .clip(RoundedCornerShape(OxeRadius.lg))
-            .background(Oxe.colors.surfaceRaised)
-            .clickable(role = Role.Button) { onOpen(thread.id) }
-            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+    val enlarged = LocalDensity.current.fontScale > 1.3f
+    OxeListRow(
+        onClick = { onOpen(thread.id) },
+        modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
         StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
             Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
                 // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
                 Text(
-                    thread.title,
+                    displaySafe(thread.title, 200),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
+                    maxLines = if (enlarged) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -676,16 +700,19 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                     maxLines = 1,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
-                // Floor 2: who runs it, where, and the brand's word for its state.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 ProviderAvatar(thread.provider, size = 14.dp)
                 if (workspace != null) {
-                    Text(workspace.name, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
-                Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state), maxLines = 1)
+                Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
             }
             if (asking != null) {
-                Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg)
             }
         }
     }
@@ -695,26 +722,26 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
 private fun WorkspacePanes(workspace: RemoteWorkspace, onOpen: (RemotePane) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         // CR-A42b-2 (T-P1.6): Terminals are grouped under their workspace's chip.
-        WorkspaceChip(workspace.name, workspace.color?.toInt(), Modifier.padding(start = OxeSpace.space2, top = OxeSpace.space2, end = OxeSpace.space2))
+        WorkspaceChip(displaySafe(workspace.name, 80), workspace.color?.toInt(), Modifier.padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space2))
         for (pane in workspace.panes) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .clickable(role = Role.Button) { onOpen(pane) }
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-                verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-            ) {
-                Text(pane.title, style = MaterialTheme.typography.titleMedium)
-                val agent = pane.agent
-                val detail = when {
-                    agent != null -> stringResource(R.string.live_pane_agent, providerName(agent), agentStateLabel(pane.agentState ?: "unknown"))
-                    pane.phoneWrite -> stringResource(R.string.live_phone_write)
-                    else -> stringResource(R.string.live_read_only)
+            OxeListRow(onClick = { onOpen(pane) }) {
+                Icon(
+                    OxeIcons.OxeCode,
+                    contentDescription = null,
+                    tint = Oxe.colors.textSecondary,
+                    modifier = Modifier.padding(top = OxeSpace.space0_5).size(20.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+                    Text(displaySafe(pane.title, 200), style = MaterialTheme.typography.titleMedium)
+                    pane.agent?.let { agent ->
+                        Text(
+                            stringResource(R.string.live_pane_agent, providerName(displaySafe(agent, 40)), agentStateLabel(pane.agentState ?: "unknown")),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Oxe.colors.textSecondary,
+                        )
+                    }
+                    TerminalPermission(writable = pane.phoneWrite)
                 }
-                Text(detail, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
             }
         }
     }
@@ -757,36 +784,10 @@ private fun Tasks(
                 Text(members + open, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (jobs.isNotEmpty()) item { Section(stringResource(R.string.live_jobs)) }
-        items(jobs) { job ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            ) {
-                Text(job.label, style = MaterialTheme.typography.titleMedium)
-                val code = job.exitCode
-                val status = jobStatusLabel(job.status) + if (code != null && job.status != "running") " · " + stringResource(R.string.live_exit_code, code.toString()) else ""
-                Text(status, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
-            }
-        }
+        if (jobs.isNotEmpty()) item { JobSummary(jobs) }
+        items(jobs) { JobCard(it) }
         if (delegations.isNotEmpty()) item { Section(stringResource(R.string.live_delegations)) }
-        items(delegations) { delegation ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Row)
-                    .clip(RoundedCornerShape(OxeRadius.lg))
-                    .background(Oxe.colors.surfaceRaised)
-                    .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            ) {
-                Text(delegation.objective, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(stringResource(delegationStateLabel(delegation.state)), delegation.branch, delegation.error).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
-            }
-        }
+        items(delegations) { DelegationCard(it) }
     }
 }
 

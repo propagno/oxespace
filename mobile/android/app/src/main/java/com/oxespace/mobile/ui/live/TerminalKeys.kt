@@ -1,45 +1,30 @@
 package com.oxespace.mobile.ui.live
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
+import com.oxespace.mobile.ui.components.OxeKeyCap
 import com.oxespace.mobile.protocol.showHidden
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 
 /*
@@ -124,7 +109,7 @@ fun lineCheck(text: String): LineCheck {
 
 /**
  * Esc, Tab, ⇧Tab, sticky Ctrl, Ctrl+C, the arrows and Paste: the keys a phone keyboard lacks (M11),
- * rendered as crisp low-border keycaps inside 48 dp touch targets, scrolling sideways with soft edge fades.
+ * rendered as high-contrast keycaps inside 48 dp touch targets, scrolling sideways with soft edge fades.
  */
 @Composable
 internal fun TerminalKeyRow(
@@ -167,7 +152,7 @@ internal fun TerminalKeyRow(
         ) {
             for (key in TerminalKey.entries) {
                 if (key == TerminalKey.CTRL_C) {
-                    TerminalKeyCap(
+                    OxeKeyCap(
                         label = "Ctrl",
                         onClick = onToggleCtrl,
                         enabled = enabled,
@@ -181,7 +166,7 @@ internal fun TerminalKeyRow(
                     if (ctrlActive) {
                         for (chord in CtrlChord.entries) {
                             val chordSpoken = "Ctrl+${chord.letter}"
-                            TerminalKeyCap(
+                            OxeKeyCap(
                                 label = chord.label,
                                 onClick = { onCtrlChord(chord) },
                                 enabled = enabled,
@@ -193,7 +178,7 @@ internal fun TerminalKeyRow(
                     }
                 }
                 val spoken = terminalKeyName(key)?.let { stringResource(it) }
-                TerminalKeyCap(
+                OxeKeyCap(
                     label = key.label,
                     onClick = { onKey(key) },
                     enabled = enabled,
@@ -201,73 +186,11 @@ internal fun TerminalKeyRow(
                     modifier = if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier,
                 )
             }
-            TerminalKeyCap(
+            OxeKeyCap(
                 label = stringResource(R.string.terminal_paste),
                 onClick = onPaste,
                 enabled = enabled,
                 fontFamily = null,
-            )
-        }
-    }
-}
-
-/** Tactile low-border keycap (`OxeRadius.md`) centered inside a 48 dp minimum touch target. */
-@Composable
-private fun TerminalKeyCap(
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    active: Boolean = false,
-    subtleAccent: Boolean = false,
-    fontFamily: FontFamily? = OxeFonts.mono,
-) {
-    val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(OxeRadius.md)
-    val bg = when {
-        active -> Oxe.colors.accentSoft
-        subtleAccent -> Oxe.colors.accentSoft.copy(alpha = 0.65f)
-        else -> Oxe.colors.surfaceRaised
-    }
-    val stroke = when {
-        active -> Oxe.colors.accent
-        subtleAccent -> Oxe.colors.accentBorder.copy(alpha = 0.6f)
-        else -> Oxe.colors.borderSubtle.copy(alpha = 0.45f)
-    }
-    val fg = when {
-        active || subtleAccent -> Oxe.colors.textAccent
-        else -> Oxe.colors.textPrimary
-    }
-    Box(
-        modifier
-            .widthIn(min = 48.dp)
-            .heightIn(min = 48.dp)
-            .semantics(mergeDescendants = true) {}
-            .clickable(enabled = enabled, role = Role.Button, onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            })
-            .alpha(if (enabled) 1f else 0.45f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .widthIn(min = 40.dp)
-                .heightIn(min = 34.dp)
-                .clip(shape)
-                .background(bg, shape)
-                .border(1.dp, stroke, shape)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = fontFamily ?: MaterialTheme.typography.labelLarge.fontFamily,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = fg,
-                maxLines = 1,
             )
         }
     }

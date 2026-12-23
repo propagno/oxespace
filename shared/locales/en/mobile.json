@@ -98,7 +98,8 @@
     "requestsBadge_one": "{{count}} request waiting",
     "requestsBadge_other": "{{count}} requests waiting",
     "emptyThreads": "No conversations on {{desktop}} yet.",
-    "emptyRequests": "Nothing waiting for you.",
+    "caughtUp": "All caught up",
+    "emptyRequests": "Requests from your agents appear here.",
     "emptyTerminals": "No open terminals.",
     "emptyTasks": "No background jobs or delegations.",
     "loading": "Loading…",
@@ -153,7 +154,7 @@
       "unknown": "Not confirmed"
     },
     "readOnly": "Read-only",
-    "phoneWrite": "You can type here",
+    "phoneWrite": "Typing enabled",
     "age": {
       "now": "just now",
       "minutes": "{{minutes}} min ago",
@@ -172,6 +173,11 @@
       "cancelled": "Cancelled",
       "unknown": "Not confirmed"
     },
+    "jobsEnded": "Ended · {{ended}} of {{total}}",
+    "agentOpenChat": "Open chat",
+    "agentOpenTerminal": "Open terminal",
+    "agentReview": "Review request",
+    "agentMarkSeen": "Mark as seen",
     "agentsChip": {
       "all": "All",
       "needsYou": "Needs you",
@@ -299,10 +305,13 @@
     "stepExpanded": "Expanded"
   },
   "terminal": {
+    "controlTitle": "Desktop control",
+    "controlHint": "The computer chooses which panels you can see and where you can type.",
+    "closeOptions": "Close terminal options",
+    "pasteTitle": "Send multiple lines?",
     "redacted_one": "{{count}} secret value hidden by your computer.",
     "redacted_other": "{{count}} secret values hidden by your computer.",
     "empty": "No output yet.",
-    "copy": "Copy",
     "copied": "Copied",
     "copyScreen": "Copy screen",
     "copyLine": "Copy line",
@@ -342,7 +351,7 @@
     "panHint": "{{cols}} cols · swipe to pan",
     "fitWidth": "Fit the width",
     "sizeTakenBack": "The computer took its own size back for this terminal. Open it again to fit this phone.",
-    "typeOnScreen": "Type on the Screen view",
+    "typeOnScreen": "Type on the Screen tab if the computer allows it.",
     "hiddenTitle": "Terminal"
   },
   "approval": {
@@ -382,6 +391,7 @@
     "truncatedQuestion": "Part of this question didn't fit on the phone. Answer it on your computer, where you can read all of it.",
     "notConfirmed": "Not sent: the confirmation on this phone was cancelled.",
     "answered": "Answered.",
+    "closedTitle": "Request closed",
     "gone": "This request is no longer waiting.",
     "refused": {
       "notPending": "It was already answered or no longer waits.",
@@ -415,6 +425,12 @@
     "refused": "Your computer didn't accept it."
   },
   "composer": {
+    "quickActions": "Quick actions",
+    "paste": "Paste from clipboard",
+    "plan": "Plan before editing",
+    "status": "Show session status",
+    "compact": "Compact context",
+    "dismissActions": "Close quick actions",
     "placeholder": "Message the agent",
     "send": "Send",
     "steer": "Send",

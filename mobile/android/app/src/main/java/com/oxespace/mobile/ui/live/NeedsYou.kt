@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -50,6 +52,8 @@ import com.oxespace.mobile.protocol.live.CommandApi
 import com.oxespace.mobile.protocol.live.CommandResult
 import com.oxespace.mobile.protocol.showHidden
 import com.oxespace.mobile.ui.components.OxeButton
+import com.oxespace.mobile.ui.components.Notice
+import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeButtonKind
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
@@ -184,24 +188,37 @@ private fun NeedsYouCard(
     val judgeable = level != null && level != RemoteApprovalRisk.HIGH && level != RemoteApprovalRisk.CRITICAL &&
         request.warnings.isNullOrEmpty() && request.paths.isNullOrEmpty() && !commandCut
     val answersHere = !question && judgeable && request.answerable && (canDeny || canAllow)
-    val borderColor = if (critical) c.intentDangerBorder.copy(alpha = 0.55f) else c.borderDefault.copy(alpha = 0.42f)
+    val desktopOnly = !request.answerable || (question && request.truncated == true)
+    val reply = question && !desktopOnly
+    // At large scales the summary may exceed the viewport. Review only opens the detail.
+    val reviewFirst = !reply && !answersHere && LocalDensity.current.fontScale > 1.3f
     Column(
         Modifier
             .padding(horizontal = OxeSpace.space4)
             .fillMaxWidth()
             .clip(shape)
             .background(c.surfaceRaised)
-            .border(1.dp, borderColor, shape),
+            .border(1.dp, c.borderDefault, shape),
     ) {
         NeedsYouHeader(request, critical, question)
         Column(
             Modifier.fillMaxWidth().padding(OxeSpace.space4),
             verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         ) {
+            if (reviewFirst) ReviewButton(onReview)
             NeedsYouSummary(request, provider, question, onOpen = onReview, onCommandCut = { commandCut = true })
+            if (critical) {
+                Text(riskMeaning(RemoteApprovalRisk.CRITICAL), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+            }
+            if (request.truncated == true) {
+                Notice(
+                    NoticeIntent.WARNING,
+                    title = stringResource(if (question) R.string.request_truncated_question else R.string.request_truncated),
+                )
+            }
             when {
-                question -> OxeButton(stringResource(R.string.needs_you_reply), onClick = onReply, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.PRIMARY)
-                !answersHere -> OxeButton(stringResource(R.string.thread_review), onClick = onReview, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.PRIMARY)
+                reply -> OxeButton(stringResource(R.string.needs_you_reply), onClick = onReply, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.PRIMARY)
+                !answersHere -> if (!reviewFirst) ReviewButton(onReview)
                 else -> {
                     val enabled = online && !busy && (line == null || line in RETRYABLE)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
@@ -280,25 +297,36 @@ private fun NeedsYouHeader(request: RemotePendingRequest, critical: Boolean, que
     Row(
         Modifier
             .fillMaxWidth()
-            .background(bg)
-            .padding(horizontal = OxeSpace.space4, vertical = 10.dp),
+            .padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space4),
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
         val stacked = LocalDensity.current.fontScale > 1.3f
         val age = needsYouTime(request.createdAt)
         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum")
         Column(Modifier.weight(1f)) {
-            Text(
-                kind,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = OxeType.weightSemibold),
-                color = fg,
-            )
-            if (stacked) Text(age, style = timeStyle, color = fg.copy(alpha = 0.85f))
+            Row(
+                Modifier.background(bg, RoundedCornerShape(OxeRadius.xl))
+                    .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+                Text(
+                    kind,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = OxeType.weightSemibold),
+                    color = fg,
+                )
+            }
+            if (stacked) Text(age, style = timeStyle, color = c.textSecondary)
         }
-        if (!stacked) Text(age, style = timeStyle, color = fg.copy(alpha = 0.85f), maxLines = 1)
+        if (!stacked) Text(age, style = timeStyle, color = c.textSecondary, maxLines = 1)
     }
+}
+
+@Composable
+private fun ReviewButton(onReview: () -> Unit) {
+    OxeButton(stringResource(R.string.thread_review), onClick = onReview, modifier = Modifier.fillMaxWidth())
 }
 
 /** "<agente> pede para <ação>", one TalkBack stop before the buttons. */
@@ -312,17 +340,28 @@ private fun NeedsYouSummary(request: RemotePendingRequest, provider: String?, qu
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(OxeRadius.md))
-            .clickable(onClick = onOpen)
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.thread_review), onClick = onOpen)
             .semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
     ) {
+        val action = when {
+            command != null -> R.string.needs_you_asks_run
+            question -> R.string.needs_you_asks_question
+            else -> R.string.needs_you_asks_approval
+        }
+        Text(
+            stringResource(action, agent),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
+            color = c.textPrimary,
+        )
+        Text(
+            displaySafe(request.threadTitle, TEXT_LIMIT),
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.textSecondary,
+        )
         when {
             command != null -> {
-                Text(
-                    stringResource(R.string.needs_you_asks_run, agent),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = OxeType.weightSemibold),
-                    color = c.textPrimary,
-                )
                 Text(
                     showHidden(command),
                     style = OxeCodeStyle,
@@ -337,34 +376,20 @@ private fun NeedsYouSummary(request: RemotePendingRequest, provider: String?, qu
                 )
             }
             question -> {
-                Text(
-                    stringResource(R.string.needs_you_asks_question, agent),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = OxeType.weightSemibold),
-                    color = c.textPrimary,
-                )
                 request.questions?.firstOrNull()?.let {
                     Text(
                         displaySafe(it.question, TEXT_LIMIT),
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.textPrimary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             else -> {
-                Text(
-                    stringResource(R.string.needs_you_asks_approval, agent),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = OxeType.weightSemibold),
-                    color = c.textPrimary,
-                )
                 request.toolName?.let {
                     Text(
                         displaySafe(it, TEXT_LIMIT),
                         style = OxeCodeStyle,
                         color = c.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .background(c.surfaceChrome, RoundedCornerShape(OxeRadius.md))
                             .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space1),
@@ -372,13 +397,6 @@ private fun NeedsYouSummary(request: RemotePendingRequest, provider: String?, qu
                 }
             }
         }
-        Text(
-            displaySafe(request.threadTitle, TEXT_LIMIT),
-            style = MaterialTheme.typography.labelMedium,
-            color = c.textMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
