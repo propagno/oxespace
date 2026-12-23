@@ -141,6 +141,7 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
             onSnapshot(listOf(json("""{"channel":{"id":"c-2","name":"interface","purpose":""},"events":[],"hasMore":false}""")))
         }
         shot("empty") { ChannelScreen(empty, null, "Studio") {} }
+        shot("long-title") { ChannelScreen(waiting, "android-release", "Studio") {} }
         val history = ChannelLinesStore().apply {
             onSnapshot(listOf(json("""{"channel":{"id":"c-1","name":"release","purpose":""},"events":[
                 {"seq":41,"kind":"failed","from":"member","label":"Ana","text":"Build stopped","createdAt":34680000,"truncated":true},
