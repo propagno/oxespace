@@ -1,3 +1,7 @@
+// Additional QA on the same disposable packaged build, keeping all standard HML checks.
+import '../browser-preview-performance.spec'
+process.env.OXE_BROWSER_CYCLES = '30'
+
 import AxeBuilder from '@axe-core/playwright'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
