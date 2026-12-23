@@ -189,6 +189,9 @@ private fun NeedsYouCard(
         request.warnings.isNullOrEmpty() && request.paths.isNullOrEmpty() && !commandCut
     val answersHere = !question && judgeable && request.answerable && (canDeny || canAllow)
     val desktopOnly = !request.answerable || (question && request.truncated == true)
+    val reply = question && !desktopOnly
+    // At large scales the summary may exceed the viewport. Review only opens the detail.
+    val reviewFirst = !reply && !answersHere && LocalDensity.current.fontScale > 1.3f
     Column(
         Modifier
             .padding(horizontal = OxeSpace.space4)
@@ -202,6 +205,7 @@ private fun NeedsYouCard(
             Modifier.fillMaxWidth().padding(OxeSpace.space4),
             verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         ) {
+            if (reviewFirst) ReviewButton(onReview)
             NeedsYouSummary(request, provider, question, onOpen = onReview, onCommandCut = { commandCut = true })
             if (critical) {
                 Text(riskMeaning(RemoteApprovalRisk.CRITICAL), style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
@@ -213,8 +217,8 @@ private fun NeedsYouCard(
                 )
             }
             when {
-                question && !desktopOnly -> OxeButton(stringResource(R.string.needs_you_reply), onClick = onReply, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.PRIMARY)
-                !answersHere -> OxeButton(stringResource(R.string.thread_review), onClick = onReview, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.PRIMARY)
+                reply -> OxeButton(stringResource(R.string.needs_you_reply), onClick = onReply, modifier = Modifier.fillMaxWidth(), kind = OxeButtonKind.PRIMARY)
+                !answersHere -> if (!reviewFirst) ReviewButton(onReview)
                 else -> {
                     val enabled = online && !busy && (line == null || line in RETRYABLE)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
@@ -318,6 +322,11 @@ private fun NeedsYouHeader(request: RemotePendingRequest, critical: Boolean, que
         }
         if (!stacked) Text(age, style = timeStyle, color = c.textSecondary, maxLines = 1)
     }
+}
+
+@Composable
+private fun ReviewButton(onReview: () -> Unit) {
+    OxeButton(stringResource(R.string.thread_review), onClick = onReview, modifier = Modifier.fillMaxWidth())
 }
 
 /** "<agente> pede para <ação>", one TalkBack stop before the buttons. */
