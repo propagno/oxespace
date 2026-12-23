@@ -127,6 +127,24 @@ class OxeColorSchemeTest {
     }
 
     @Test
+    fun settingsChoicesAndPreviewsMeetContrastTargets() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                for (surface in listOf(c.surfaceRaised, c.fillSelected)) {
+                    assertTrue("$mode label", contrast(c.textPrimary, surface) >= 4.5)
+                    assertTrue("$mode check", contrast(c.textAccent, surface) >= 3.0)
+                }
+                assertTrue("$mode control", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+                assertTrue("$mode off", contrast(c.textSecondary, c.surfaceSunken) >= 4.5)
+                assertTrue("$mode on", contrast(c.textOnAccent, c.accent) >= 3.0)
+                assertTrue("$mode preview", contrast(c.termFg, c.termBg) >= 4.5)
+            }
+        }
+    }
+
+    @Test
     fun followsTheDesktopAccentPerMode() {
         assertEquals(LightOxeColors.accent, oxeColorScheme(LightOxeColors, dark = false).primary)
         assertEquals(DarkOxeColors.accent, oxeColorScheme(DarkOxeColors, dark = true).primary)

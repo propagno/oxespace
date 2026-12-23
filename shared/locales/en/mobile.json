@@ -484,6 +484,8 @@
     "next": "Android will show its own prompt next."
   },
   "settings": {
+    "language": "App language",
+    "textPreview": "Terminal text preview",
     "title": "Settings",
     "back": "Back",
     "theme": {

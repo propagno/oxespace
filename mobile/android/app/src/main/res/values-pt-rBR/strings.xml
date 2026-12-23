@@ -308,6 +308,8 @@
     <string name="settings_computer_paired">pareado em %1$s</string>
     <string name="settings_computer_title">Computador</string>
     <string name="settings_computer_unpair">Desparear este celular</string>
+    <string name="settings_language">Idioma do app</string>
+    <string name="settings_text_preview">Prévia do texto no terminal</string>
     <string name="settings_theme_dark">Escuro</string>
     <string name="settings_theme_light">Claro</string>
     <string name="settings_theme_palette_label">Paleta Sergipana</string>

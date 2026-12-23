@@ -304,6 +304,8 @@
     <string name="settings_computer_paired">paired %1$s</string>
     <string name="settings_computer_title">Computer</string>
     <string name="settings_computer_unpair">Unpair this phone</string>
+    <string name="settings_language">App language</string>
+    <string name="settings_text_preview">Terminal text preview</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_palette_label">Sergipe palette</string>
