@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,16 +40,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -70,12 +65,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -110,6 +100,7 @@ import com.oxespace.mobile.approval.BiometricApprovalGate
 import com.oxespace.mobile.approval.Gated
 import com.oxespace.mobile.approval.RequestResponder
 import com.oxespace.mobile.ui.components.GateCard
+import com.oxespace.mobile.ui.components.OxeCard
 import com.oxespace.mobile.ui.components.NowBanner
 import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StepsSummary
@@ -135,10 +126,13 @@ import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
+import com.oxespace.mobile.ui.components.OxeActionSheet
+import com.oxespace.mobile.ui.components.OxeComposerField
+import com.oxespace.mobile.ui.components.OxeConfirmDialog
 import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.OxeIconButtonVariant
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import java.util.UUID
@@ -517,16 +511,18 @@ private fun StateDot(color: Color, pulsing: Boolean) {
 
 // ---- timeline rows ---------------------------------------------------------------------------------------------------
 
-/** The person's prompt: a theme-tinted right-aligned pill; TalkBack hears "Você: …". */
+/** The person's prompt: a right-aligned bubble; TalkBack hears "Você: …". */
 @Composable
 private fun PromptBlock(text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
-    val spoken = stringResource(R.string.thread_you_said, shown)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    val notice = if (truncated) stringResource(R.string.thread_truncated) else null
+    val spoken = listOfNotNull(stringResource(R.string.thread_you_said, shown), notice).joinToString(". ")
+    val shape = RoundedCornerShape(OxeRadius.xl)
+    Box(Modifier.fillMaxWidth().padding(start = OxeSpace.space4), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.widthIn(max = 300.dp)
-                .background(lerp(Oxe.colors.surfaceCanvas, Oxe.colors.accent, PROMPT_ACCENT_TINT), RoundedCornerShape(OxeRadius.xl))
-                .padding(horizontal = OxeSpace.space4, vertical = 10.dp)
+                .background(Oxe.colors.fillSelected, shape)
+                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)
                 .clearAndSetSemantics { contentDescription = spoken },
         ) {
             Text(
@@ -534,17 +530,10 @@ private fun PromptBlock(text: String, truncated: Boolean) {
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
                 color = Oxe.colors.textPrimary,
             )
-            if (truncated) Text(stringResource(R.string.thread_truncated), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textMuted)
+            if (notice != null) Text(notice, style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
         }
     }
 }
-
-/**
- * The prompt's fill: the text colour over the canvas, as the desktop's `.thread-message-user`, so it reads as a sunken
- * block in both themes (the exported dark `surfaceSunken` is almost the canvas itself).
- */
-@Composable
-internal fun promptFill(): Color = lerp(Oxe.colors.surfaceCanvas, Oxe.colors.textPrimary, PROMPT_TINT)
 
 /** 1.5.2 A9 v3 (CR-F3-6): each agent reply under its author line, the provider's 18 dp avatar and its name. */
 @Composable
@@ -575,33 +564,16 @@ private fun AnswerCard(text: String, truncated: Boolean) {
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
     ) {
         SelectionContainer { MarkdownText(shown, truncated = truncated) }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = copyLabel) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("answer", shown))) }
-                        copied = true
-                    }
-                    .clearAndSetSemantics {
-                        role = Role.Button
-                        contentDescription = copyLabel
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (copied) OxeIcons.Check else CopyIcon,
-                    contentDescription = null,
-                    tint = if (copied) Oxe.colors.accent else Oxe.colors.textMuted,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+        OxeIconButton(
+            icon = if (copied) OxeIcons.Check else OxeIcons.Copy,
+            contentDescription = copyLabel,
+            variant = if (copied) OxeIconButtonVariant.Accent else OxeIconButtonVariant.Default,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("answer", shown))) }
+                copied = true
+            },
+        )
     }
 }
 
@@ -632,12 +604,9 @@ private fun StepGroupRow(tools: List<RemoteThreadItem.Tool>) {
 @Composable
 private fun PlanBlock(plan: RemoteThreadItem.Plan) {
     val done = plan.steps.count { it.status == "completed" }
-    Column(
-        Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised, RoundedCornerShape(OxeRadius.lg))
-            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.5f), RoundedCornerShape(OxeRadius.lg)).padding(horizontal = OxeSpace.space3, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-    ) {
+    OxeCard {
         Text(stringResource(R.string.thread_plan_progress, done, plan.steps.size), style = MaterialTheme.typography.titleSmall, color = Oxe.colors.textSecondary, modifier = Modifier.semantics { heading() })
+        HorizontalDivider(color = Oxe.colors.borderSubtle)
         for (step in plan.steps) {
             val label = displaySafe(step.label, TARGET_MAX)
             when (step.status) {
@@ -746,7 +715,7 @@ private fun Composer(
     val context = LocalContext.current
     val mode = composerMode(running, canSteer)
     var text by rememberSaveable(threadId) { mutableStateOf("") }
-    var showQuickActions by remember { mutableStateOf(false) }
+    var showQuickActions by remember(threadId) { mutableStateOf(false) }
     var sentWhileWorking by remember(threadId) { mutableStateOf<SentWhileWorking?>(null) }
     LaunchedEffect(latestItem) { if (sentWhileWorking?.latestItem != latestItem) sentWhileWorking = null }
     var clientId by rememberSaveable(threadId) { mutableStateOf(UUID.randomUUID().toString()) }
@@ -796,31 +765,30 @@ private fun Composer(
             clientId = UUID.randomUUID().toString()
         }
     }
-    fun insertCommand(prefix: String) {
-        val next = if (text.isBlank()) prefix else "$prefix${text.trimStart()}"
-        updateComposerText(next)
-    }
     if (showQuickActions) {
-        ComposerQuickActionsSheet(
-            onDismiss = { showQuickActions = false },
-            onPaste = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                showQuickActions = false
-                scope.launch {
-                    val pasted = clipboard.getClipEntry()?.clipData
-                        ?.takeIf { it.itemCount > 0 }
-                        ?.getItemAt(0)
-                        ?.coerceToText(context)
-                        ?.toString()
-                    if (!pasted.isNullOrEmpty()) updateComposerText(text + pasted)
-                }
-            },
-            onCommand = { command ->
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                insertCommand(command)
-                showQuickActions = false
-            },
-        )
+        val close = { showQuickActions = false }
+        OxeActionSheet(onDismiss = close) {
+            ComposerActions(
+                onDismiss = close,
+                onPaste = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    close()
+                    scope.launch {
+                        val pasted = clipboard.getClipEntry()?.clipData
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                        if (!pasted.isNullOrEmpty()) updateComposerText(text + pasted)
+                    }
+                },
+                onCommand = { shortcut ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    updateComposerText(shortcut.insertInto(text))
+                    close()
+                },
+            )
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -842,41 +810,32 @@ private fun Composer(
                 else -> R.string.composer_placeholder
             },
         )
-        Column(
-            Modifier.fillMaxWidth()
-                .background(Oxe.colors.surfaceRaised, RoundedCornerShape(OxeRadius.xl))
-                .border(BorderStroke(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f)), RoundedCornerShape(OxeRadius.xl))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+        OxeComposerField(
+            value = text,
+            onValueChange = ::updateComposerText,
+            enabled = enabled,
+            maxLines = if (compact) 2 else 6,
+            label = placeholder,
+            hint = if (compact && steer && !mode.queuedPlaceholder) stringResource(R.string.composer_steer_short) else placeholder,
         ) {
-            val hint = if (compact && steer && !mode.queuedPlaceholder) stringResource(R.string.composer_steer_short) else placeholder
-            BasicTextField(
-                value = text,
-                onValueChange = { value -> updateComposerText(value) },
-                enabled = enabled,
-                maxLines = if (compact) 2 else 6,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Oxe.colors.textPrimary),
-                cursorBrush = SolidColor(Oxe.colors.accent),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics { contentDescription = placeholder },
-                decorationBox = { field ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = Oxe.colors.textMuted)
-                        field()
-                    }
-                },
-            )
             Row(
                 Modifier.fillMaxWidth().padding(top = OxeSpace.space1_5),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-                ) {
+                OxeIconButton(
+                    icon = OxeIcons.Plus,
+                    contentDescription = stringResource(R.string.composer_quick_actions),
+                    enabled = enabled && !busy,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showQuickActions = true
+                    },
+                )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (stops && typed) {
-                        // Stop stays accessible while typing steer text, and keeps its confirm dialog.
                         val stopDescription = stringResource(R.string.thread_stop_turn)
-                        val stopLabel = if (enlarged) stringResource(R.string.thread_stop_short) else stopDescription
+                        val stopLabel = if (compact) stringResource(R.string.thread_stop_short) else stopDescription
                         OxeButton(
                             text = stopLabel,
                             kind = OxeButtonKind.DANGER,
@@ -887,11 +846,10 @@ private fun Composer(
                             enabled = connected && enabled,
                             modifier = Modifier.semantics { contentDescription = stopDescription },
                         )
-                    } else if (running) {
+                    } else if (running && !compact) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
-                            modifier = Modifier.padding(horizontal = OxeSpace.space1),
                         ) {
                             StateDot(Oxe.colors.accent, pulsing = true)
                             Text(
@@ -899,38 +857,6 @@ private fun Composer(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Oxe.colors.textMuted,
                             )
-                        }
-                    } else {
-                        val quickActionsLabel = "Ações rápidas"
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable(
-                                    enabled = enabled,
-                                    role = Role.Button,
-                                    onClickLabel = quickActionsLabel,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showQuickActions = true
-                                    },
-                                )
-                                .clearAndSetSemantics {
-                                    role = Role.Button
-                                    contentDescription = quickActionsLabel
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.size(36.dp).background(Oxe.colors.fillHover, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = PlusIcon,
-                                    contentDescription = null,
-                                    tint = if (enabled) Oxe.colors.textPrimary else Oxe.colors.textDisabled,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
                         }
                     }
                 }
@@ -952,48 +878,28 @@ private fun Composer(
                         label = "composer_action",
                     ) { state ->
                         if (state == ComposerTrailingState.STOP) {
-                            val stopDesc = stringResource(R.string.thread_stop_turn)
-                            FilledIconButton(
+                            OxeIconButton(
+                                icon = OxeIcons.Stop,
+                                contentDescription = stringResource(R.string.thread_stop_turn),
+                                variant = OxeIconButtonVariant.Inverse,
+                                enabled = connected && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onStop()
                                 },
-                                enabled = connected && enabled,
-                                shape = CircleShape,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = Oxe.colors.surfaceInverse,
-                                    contentColor = Oxe.colors.surfaceCanvas,
-                                    disabledContainerColor = Oxe.colors.fillHover,
-                                    disabledContentColor = Oxe.colors.textDisabled,
-                                ),
-                                modifier = Modifier.size(38.dp).semantics { contentDescription = stopDesc },
-                            ) {
-                                Box(
-                                    Modifier.size(12.dp).background(
-                                        if (connected && enabled) Oxe.colors.surfaceCanvas else Oxe.colors.textDisabled,
-                                        RoundedCornerShape(OxeRadius.sm),
-                                    ),
-                                )
-                            }
+                            )
                         } else {
-                            val desc = stringResource(if (state == ComposerTrailingState.STEER) R.string.composer_steer else R.string.composer_send)
-                            FilledIconButton(
+                            val desc = if (state == ComposerTrailingState.STEER) R.string.composer_steer else R.string.composer_send
+                            OxeIconButton(
+                                icon = ImageVector.vectorResource(R.drawable.ic_send),
+                                contentDescription = stringResource(desc),
+                                variant = OxeIconButtonVariant.Primary,
+                                enabled = !busy && typed && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     scope.launch { send(outgoingFor(unsent, text, steer)) }
                                 },
-                                enabled = !busy && typed && enabled,
-                                shape = CircleShape,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = Oxe.colors.accent,
-                                    contentColor = Oxe.colors.textOnAccent,
-                                    disabledContainerColor = Oxe.colors.fillHover,
-                                    disabledContentColor = Oxe.colors.textDisabled,
-                                ),
-                                modifier = Modifier.size(38.dp),
-                            ) {
-                                Icon(ImageVector.vectorResource(R.drawable.ic_send), contentDescription = desc, modifier = Modifier.size(18.dp))
-                            }
+                            )
                         }
                     }
                 }
@@ -1005,121 +911,18 @@ private fun Composer(
 /** Trailing composer action state for smooth circular button transitions. */
 private enum class ComposerTrailingState { IDLE, SEND, STEER, STOP }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ComposerQuickActionsSheet(
-    onDismiss: () -> Unit,
-    onPaste: () -> Unit,
-    onCommand: (String) -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Oxe.colors.surfaceOverlay,
-        contentColor = Oxe.colors.textPrimary,
-        shape = RoundedCornerShape(OxeRadius.xl),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-        ) {
-            QuickActionRow(
-                title = "Colar da área de transferência",
-                subtitle = null,
-                isCommand = false,
-                onClick = onPaste,
-            )
-            QuickActionRow(
-                title = "/plan",
-                subtitle = "Planejar antes de editar",
-                isCommand = true,
-                onClick = { onCommand("/plan ") },
-            )
-            QuickActionRow(
-                title = "/status",
-                subtitle = "Ver estado da sessão",
-                isCommand = true,
-                onClick = { onCommand("/status ") },
-            )
-            QuickActionRow(
-                title = "/compact",
-                subtitle = "Compactar contexto",
-                isCommand = true,
-                onClick = { onCommand("/compact ") },
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickActionRow(
-    title: String,
-    subtitle: String?,
-    isCommand: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(OxeRadius.lg))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-    ) {
-        if (!isCommand) {
-            Icon(
-                imageVector = CopyIcon,
-                contentDescription = null,
-                tint = Oxe.colors.textSecondary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
-        ) {
-            Text(
-                text = title,
-                style = if (isCommand) {
-                    MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = OxeFonts.mono,
-                        fontWeight = FontWeight.Medium,
-                    )
-                } else {
-                    MaterialTheme.typography.bodyLarge
-                },
-                color = if (isCommand) Oxe.colors.textAccent else Oxe.colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Oxe.colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 /** A message sent while the agent worked, with its line, until [latestItem] changes. */
 private data class SentWhileWorking(val text: String, val line: Int, val latestItem: Any?)
 
 @Composable
 private fun StopTurnDialog(title: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.thread_stop_title)) },
-        text = { Text(stringResource(R.string.thread_stop_body, title)) },
-        confirmButton = { OxeButton(stringResource(R.string.thread_stop_confirm), onClick = onConfirm, kind = OxeButtonKind.DANGER) },
-        dismissButton = { OxeButton(stringResource(R.string.thread_stop_keep), onClick = onDismiss, kind = OxeButtonKind.GHOST) },
+    OxeConfirmDialog(
+        title = stringResource(R.string.thread_stop_title),
+        message = stringResource(R.string.thread_stop_body, title),
+        confirm = stringResource(R.string.thread_stop_confirm),
+        dismiss = stringResource(R.string.thread_stop_keep),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
     )
 }
 
@@ -1163,61 +966,9 @@ private fun groupRes(kind: StepKind) = when (kind) {
     else -> R.plurals.thread_group_other
 }
 
-private val CopyIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "Copy",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        addPath(
-            pathData = addPathNodes("M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2H9a2 2 0 0 1 -2 -2V11a2 2 0 0 1 2 -2z"),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-        addPath(
-            pathData = addPathNodes("M5 15H4a2 2 0 0 1 -2 -2V4a2 2 0 0 1 2 -2h9a2 2 0 0 1 2 2v1"),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }.build()
-}
-
-private val PlusIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "Plus",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        addPath(
-            pathData = addPathNodes("M12 5v14"),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-        addPath(
-            pathData = addPathNodes("M5 12h14"),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }.build()
-}
-
 private const val TITLE_MAX = 200
 private const val TARGET_MAX = 160
 private const val SKELETON_DELAY_MS = 300L
 private const val TIMER_TICK_MS = 1_000L
 private const val COPIED_MS = 1_500L
-private const val PROMPT_TINT = 0.06f
-private const val PROMPT_ACCENT_TINT = 0.22f
 private const val PROVIDER_MAX = 40

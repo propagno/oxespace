@@ -1,14 +1,12 @@
 package com.oxespace.mobile.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -22,9 +20,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.icons.OxeIcons
@@ -92,18 +89,13 @@ fun Skeleton(modifier: Modifier = Modifier, lines: Int = 3) {
 @Composable
 fun ComputerCard(name: String, status: String, modifier: Modifier = Modifier, connecting: Boolean = false) {
     val colors = Oxe.colors
-    val shape = RoundedCornerShape(OxeRadius.xl)
-    Column(
-        modifier.fillMaxWidth().background(colors.surfaceRaised, shape).border(1.dp, colors.borderSubtle, shape).padding(OxeSpace.space4)
-            .semantics(mergeDescendants = true) { contentDescription = "$name, $status" },
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-    ) {
+    OxeCard(modifier.semantics(mergeDescendants = true) {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(colors.surfaceSunken, RoundedCornerShape(OxeRadius.lg)), contentAlignment = Alignment.Center) {
                 Icon(OxeIcons.Monitor, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(22.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.semantics { heading() })
                 Text(status, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
             }
         }
