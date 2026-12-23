@@ -284,7 +284,9 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
     }
     g.applyThreadState = (state: { status: string; title: string; provider?: string; extra?: Record<string, unknown>; events: unknown[]; turns?: unknown[]; turnFiles?: Record<string, unknown[]> }) => {
       const thread = snapshot!.thread as Record<string, unknown>
-      Object.assign(thread, { status: state.status, title: state.title, ...(state.provider ? { provider: state.provider } : {}), ...(state.extra ?? {}) })
+      // This update is newer than the parallel chat created at now + 1. A cold open
+      // must select the conversation whose events the fixture serves on thread:read.
+      Object.assign(thread, { updatedAt: now + 2, status: state.status, title: state.title, ...(state.provider ? { provider: state.provider } : {}), ...(state.extra ?? {}) })
       snapshot!.events = state.events
       ;(snapshot as Record<string, unknown>).turns = state.turns
       g.e2eTurnFiles = state.turnFiles ?? {}
