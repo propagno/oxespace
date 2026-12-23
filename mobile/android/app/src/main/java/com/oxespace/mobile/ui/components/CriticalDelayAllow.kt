@@ -21,7 +21,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -154,13 +153,13 @@ fun CriticalDelayAllow(
                 scaleY = holdScale
             }
             .clip(shape)
-            .background(if (enabled) colors.surfaceRaised else colors.surfaceSunken)
+            .background(if (enabled) colors.surfaceRaised else colors.fillHover)
             .drawBehind {
                 if (visualFill > 0f) {
                     drawRect(color = fillTint, size = Size(size.width * visualFill.coerceIn(0f, 1f), size.height))
                 }
             }
-            .border(1.dp, if (rawHoldProgress > 0f) colors.accentBorder else if (enabled) colors.borderDefault else colors.borderSubtle, shape)
+            .border(1.dp, if (rawHoldProgress > 0f) colors.accent else colors.borderControl, shape)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 stateDescription = holdHint
@@ -183,9 +182,13 @@ fun CriticalDelayAllow(
                             }
                         }
                     }
-                    tryAwaitRelease()
-                    if (!done) fill.cancel()
-                    pressedMs = 0L
+                    // A scroll, removal or new request must also end the in-progress hold.
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        fill.cancel()
+                        pressedMs = 0L
+                    }
                 })
             }
             .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2),
@@ -204,14 +207,12 @@ fun CriticalDelayAllow(
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = OxeType.weightSemibold),
-            color = if (enabled) colors.textPrimary else colors.textDisabled,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            color = if (enabled) colors.textPrimary else colors.textSecondary,
             modifier = Modifier.weight(1f, fill = false),
         )
         if (!enabled && left > 0) {
             Spacer(Modifier.width(OxeSpace.space1))
-            Text(countdown(left), style = MaterialTheme.typography.labelLarge, color = colors.textMuted, maxLines = 1)
+            Text(countdown(left), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
         }
     }
 }

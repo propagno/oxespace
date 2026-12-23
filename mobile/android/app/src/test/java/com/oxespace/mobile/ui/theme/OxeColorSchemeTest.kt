@@ -39,6 +39,112 @@ class OxeColorSchemeTest {
     }
 
     @Test
+    fun conversationSurfacesMeetContrastTargetsAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                fun checkPair(name: String, foreground: Color, background: Color, minimum: Double = 4.5) {
+                    val ratio = contrast(foreground, background)
+                    assertTrue("$scheme dark=$dark $name is $ratio:1", ratio >= minimum)
+                }
+                checkPair("queue", c.textPrimary, c.surfaceRaised)
+                checkPair("file path", c.textPrimary, c.surfaceCanvas)
+                checkPair("prompt", c.textPrimary, c.fillSelected)
+                checkPair("shortened prompt", c.textSecondary, c.fillSelected)
+                checkPair("shortcut", c.textAccent, c.surfaceOverlay)
+                checkPair("shortcut description", c.textSecondary, c.surfaceOverlay)
+                checkPair("editor", c.borderControl, c.surfaceRaised, 3.0)
+            }
+        }
+    }
+
+    @Test
+    fun terminalControlsMeetContrastTargetsAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                assertTrue("$mode permission", contrast(c.textPrimary, c.fillSelected) >= 4.5)
+                assertTrue("$mode key label", contrast(c.textPrimary, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode Ctrl chord", contrast(c.textAccent, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode Ctrl active", contrast(c.surfaceCanvas, c.surfaceInverse) >= 4.5)
+                assertTrue("$mode key and input outlines", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+            }
+        }
+    }
+
+    @Test
+    fun activityControlsMeetContrastTargetsAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                assertTrue("$mode progress", contrast(c.textAccent, c.fillSelected) >= 3.0)
+                assertTrue("$mode action", contrast(c.textAccent, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode filter border", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+                for (surface in listOf(c.surfaceRaised, c.fillSelected)) {
+                    assertTrue("$mode label", contrast(c.textPrimary, surface) >= 4.5)
+                    assertTrue("$mode count", contrast(c.textSecondary, surface) >= 4.5)
+                    assertTrue("$mode pending count", contrast(c.attnFg, surface) >= 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun channelTextAndIconsMeetContrastTargets() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                for (surface in listOf(c.surfaceCanvas, c.surfaceRaised)) {
+                    assertTrue("$mode heading", contrast(c.textPrimary, surface) >= 4.5)
+                    assertTrue("$mode context", contrast(c.textSecondary, surface) >= 4.5)
+                    assertTrue("$mode channel glyph", contrast(c.textAccent, surface) >= 3.0)
+                }
+                assertTrue("$mode author", contrast(c.textAccent, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode failure", contrast(c.intentDangerFg, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode read-only", contrast(c.textPrimary, c.fillSelected) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun pairingLabelsAndVerificationTilesHaveContrastAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                assertTrue("$mode code", contrast(c.textPrimary, c.fillSelected) >= 4.5)
+                assertTrue("$mode border", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+                assertTrue("$mode steps", contrast(c.textSecondary, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode current", contrast(c.textPrimary, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode error", contrast(c.intentDangerFg, c.intentDangerBg) >= 4.5)
+                assertTrue("$mode done", contrast(c.textOnAccent, c.accent) >= 3.0)
+                assertTrue("$mode connection", contrast(c.textSecondary, c.surfaceCanvas) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun settingsChoicesAndPreviewsMeetContrastTargets() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                for (surface in listOf(c.surfaceRaised, c.fillSelected)) {
+                    assertTrue("$mode label", contrast(c.textPrimary, surface) >= 4.5)
+                    assertTrue("$mode check", contrast(c.textAccent, surface) >= 3.0)
+                }
+                assertTrue("$mode control", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+                assertTrue("$mode off", contrast(c.textSecondary, c.surfaceSunken) >= 4.5)
+                assertTrue("$mode on", contrast(c.textOnAccent, c.accent) >= 3.0)
+                assertTrue("$mode preview", contrast(c.termFg, c.termBg) >= 4.5)
+            }
+        }
+    }
+
+    @Test
     fun followsTheDesktopAccentPerMode() {
         assertEquals(LightOxeColors.accent, oxeColorScheme(LightOxeColors, dark = false).primary)
         assertEquals(DarkOxeColors.accent, oxeColorScheme(DarkOxeColors, dark = true).primary)

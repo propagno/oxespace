@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -34,13 +32,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,6 +53,7 @@ import androidx.core.content.ContextCompat
 import com.oxespace.mobile.R
 import com.oxespace.mobile.pairing.PairingFailure
 import com.oxespace.mobile.pairing.PairingState
+import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.protocol.pairing.PairingQrProblem
 import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.components.CodeBoxes
@@ -63,6 +62,7 @@ import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
+import com.oxespace.mobile.ui.components.OxeCard
 import com.oxespace.mobile.ui.components.OxeIconButton
 import com.oxespace.mobile.ui.components.PairingStepper
 import com.oxespace.mobile.ui.components.Viewfinder
@@ -70,7 +70,6 @@ import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.live.LocalClock
 import com.oxespace.mobile.ui.theme.LocalOxeColors
 import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeTheme
 import com.oxespace.mobile.ui.theme.oxeColorsFor
@@ -135,24 +134,17 @@ fun PairingScreen(state: PairingState, onScanAgain: () -> Unit, onDone: () -> Un
     // A14: Back and Cancel do what the phone's Back does, so MainActivity's BackHandler leaves pairing.
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val onBack: () -> Unit = { dispatcher?.onBackPressed() }
-    val stepperShape = RoundedCornerShape(OxeRadius.xl)
     Surface(modifier = Modifier.fillMaxSize(), color = colors.surfaceCanvas) {
         Column(
             modifier = Modifier
                 .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = OxeSpace.space6, vertical = OxeSpace.space5),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space5),
+                .verticalScroll(key(state::class) { rememberScrollState() })
+                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
         ) {
             TopBar(onBack)
             // CR-A42b-2 (M2): the four steps above every state; a failure marks the step it happened at.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surfaceRaised, stepperShape)
-                    .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), stepperShape)
-                    .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space4),
-            ) {
+            OxeCard {
                 PairingStepper(
                     labels = listOf(
                         stringResource(R.string.pairing_step_scan),
@@ -171,7 +163,7 @@ fun PairingScreen(state: PairingState, onScanAgain: () -> Unit, onDone: () -> Un
                 is PairingState.Waiting -> Waiting(state, onScanAgain = onScanAgain, onCancel = onBack)
                 is PairingState.Paired -> Result(
                     title = stringResource(R.string.pairing_paired_title),
-                    body = stringResource(R.string.pairing_paired_body, state.desktop.desktopName ?: stringResource(R.string.home_unknown_desktop)),
+                    body = stringResource(R.string.pairing_paired_body, state.desktop.desktopName?.let { displaySafe(it) } ?: stringResource(R.string.home_unknown_desktop)),
                     action = stringResource(R.string.pairing_done),
                     onAction = onDone,
                 )
@@ -202,49 +194,30 @@ private fun Scanning(badCode: PairingState.BadCode?, camera: @Composable (Modifi
         color = Oxe.colors.textSecondary,
     )
     // CR-A42b-2 (M2): the camera in the viewfinder; its guides turn to warning when the last code was wrong.
-    Viewfinder(warning = badCode != null, modifier = Modifier.fillMaxWidth().aspectRatio(1f)) { inside -> camera(inside) }
     if (badCode != null) {
         // A code that isn't a pairing code is a problem, so it's a Notice (MG5).
         Notice(NoticeIntent.WARNING, title = stringResource(badCodeText(badCode.problem)), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
+    Viewfinder(warning = badCode != null, modifier = Modifier.fillMaxWidth()) { inside -> camera(inside) }
 }
 
 /**
- * A15 (MOB-1): step 2 (Conectar), before the phone first talks to the computer. The camera's dark area holds the
- * slot, where MainActivity puts the local network prompt instead of the camera.
+ * Step two replaces the camera with the network prompt, which owns its surface and can grow with text scale.
  */
 @Composable
 private fun AskingLocalNetwork(camera: @Composable (Modifier) -> Unit) {
-    val frameShape = RoundedCornerShape(OxeRadius.xl)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(frameShape)
-            .background(Oxe.colors.termBg)
-            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.42f), frameShape)
-            .padding(OxeSpace.space5),
-    ) {
-        camera(Modifier.fillMaxWidth())
-    }
+    camera(Modifier.fillMaxWidth())
 }
 
 /** Reaching the desktop: no code yet, because the computer can't be asking before it has the request. */
 @Composable
 private fun Contacting(state: PairingState.Contacting) {
     val colors = Oxe.colors
-    val desktop = state.desktopName ?: stringResource(R.string.home_unknown_desktop)
-    val cardShape = RoundedCornerShape(OxeRadius.xl)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceRaised, cardShape)
-            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
-            .padding(OxeSpace.space6),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
-    ) {
+    val desktop = state.desktopName?.let { displaySafe(it) } ?: stringResource(R.string.home_unknown_desktop)
+    OxeCard {
         Box(
             modifier = Modifier
+                .align(Alignment.CenterHorizontally)
                 .size(56.dp)
                 .background(colors.accentSoft, CircleShape),
             contentAlignment = Alignment.Center,
@@ -286,8 +259,7 @@ private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCanc
         OxeButton(stringResource(R.string.pairing_scan_again), onClick = onScanAgain, modifier = Modifier.fillMaxWidth())
         return
     }
-    val desktop = state.desktopName ?: stringResource(R.string.home_unknown_desktop)
-    val cardShape = RoundedCornerShape(OxeRadius.xl)
+    val desktop = state.desktopName?.let { displaySafe(it) } ?: stringResource(R.string.home_unknown_desktop)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
@@ -299,15 +271,7 @@ private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCanc
             color = colors.textSecondary,
         )
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceRaised, cardShape)
-            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
-            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space6),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
-    ) {
+    OxeCard {
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
@@ -337,7 +301,7 @@ private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCanc
                 Text(
                     stringResource(R.string.pairing_code_expires_in, minutesSeconds(left)),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -350,18 +314,10 @@ private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCanc
 @Composable
 private fun Result(title: String?, body: String, action: String, onAction: () -> Unit) {
     val colors = Oxe.colors
-    val cardShape = RoundedCornerShape(OxeRadius.xl)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceRaised, cardShape)
-            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
-            .padding(OxeSpace.space6),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-    ) {
+    OxeCard {
         Box(
             modifier = Modifier
+                .align(Alignment.CenterHorizontally)
                 .size(56.dp)
                 .background(colors.intentSuccessBg, CircleShape),
             contentAlignment = Alignment.Center,
