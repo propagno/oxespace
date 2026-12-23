@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
@@ -29,7 +28,7 @@ fun OxeStatusPill(
 ) {
     val c = Oxe.colors
     Row(
-        modifier.semantics(mergeDescendants = true) {}
+        modifier
             .background(c.fillSelected, RoundedCornerShape(OxeRadius.lg))
             .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space0_5),
         verticalAlignment = Alignment.CenterVertically,
