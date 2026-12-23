@@ -4,10 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +26,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
 import com.oxespace.mobile.protocol.RemoteQueuePreview
@@ -79,14 +82,20 @@ fun QueuedPreview(preview: List<RemoteQueuedPreview>?, queued: Long, modifier: M
     val (shown, more) = shownQueue(preview, queued)
     if (queued <= 0) return
     Column(
-        modifier.fillMaxWidth().padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2)
+        // Leave room for the input even when the system font doubles and several drafts are waiting.
+        modifier.fillMaxWidth().heightIn(max = 120.dp)
             .background(Oxe.colors.surfaceRaised, RoundedCornerShape(OxeRadius.md))
-            .border(1.dp, Oxe.colors.borderSubtle, RoundedCornerShape(OxeRadius.md)).padding(OxeSpace.space3),
+            .border(1.dp, Oxe.colors.borderDefault, RoundedCornerShape(OxeRadius.md))
+            .verticalScroll(rememberScrollState())
+            .padding(OxeSpace.space3),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
     ) {
         Text(stringResource(R.string.thread_extras_queued, queued.toString()), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, modifier = Modifier.semantics { heading() })
         for (message in shown) {
-            Text(displaySafe(message.text, RemoteQueuePreview.TEXT) + if (message.truncated == true) "…" else "", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(displaySafe(message.text, RemoteQueuePreview.TEXT), style = MaterialTheme.typography.bodyMedium)
+            if (message.truncated == true) {
+                Text(stringResource(R.string.thread_truncated), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
+            }
         }
         if (more > 0) Text(stringResource(R.string.thread_extras_queued_more, more.toString()), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
     }
@@ -97,13 +106,14 @@ fun QueuedPreview(preview: List<RemoteQueuedPreview>?, queued: Long, modifier: M
  * file that way, and a rename looks the same. Then comes the patch with hidden characters written out, and a note when
  * the rest is only on the computer.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolDiffView(diff: RemoteToolDiff, modifier: Modifier = Modifier) {
     val shown = shownDiff(diff)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
         for (file in shown.files) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                Text(showHidden(file.path), style = OxeCodeStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                Text(showHidden(file.path), style = OxeCodeStyle)
                 if (file.additions == 0L && file.deletions == 0L) {
                     Text(stringResource(R.string.thread_extras_no_lines), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textMuted)
                 } else {

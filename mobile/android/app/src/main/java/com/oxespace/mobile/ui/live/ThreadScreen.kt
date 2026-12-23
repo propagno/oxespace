@@ -44,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -64,7 +65,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
@@ -100,6 +100,7 @@ import com.oxespace.mobile.approval.BiometricApprovalGate
 import com.oxespace.mobile.approval.Gated
 import com.oxespace.mobile.approval.RequestResponder
 import com.oxespace.mobile.ui.components.GateCard
+import com.oxespace.mobile.ui.components.OxeCard
 import com.oxespace.mobile.ui.components.NowBanner
 import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StepsSummary
@@ -510,16 +511,18 @@ private fun StateDot(color: Color, pulsing: Boolean) {
 
 // ---- timeline rows ---------------------------------------------------------------------------------------------------
 
-/** The person's prompt: a theme-tinted right-aligned pill; TalkBack hears "Você: …". */
+/** The person's prompt: a right-aligned bubble; TalkBack hears "Você: …". */
 @Composable
 private fun PromptBlock(text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
-    val spoken = stringResource(R.string.thread_you_said, shown)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    val notice = if (truncated) stringResource(R.string.thread_truncated) else null
+    val spoken = listOfNotNull(stringResource(R.string.thread_you_said, shown), notice).joinToString(". ")
+    val shape = RoundedCornerShape(OxeRadius.xl, OxeRadius.xl, OxeRadius.sm, OxeRadius.xl)
+    Box(Modifier.fillMaxWidth().padding(start = OxeSpace.space4), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.widthIn(max = 300.dp)
-                .background(lerp(Oxe.colors.surfaceCanvas, Oxe.colors.accent, PROMPT_ACCENT_TINT), RoundedCornerShape(OxeRadius.xl))
-                .padding(horizontal = OxeSpace.space4, vertical = 10.dp)
+                .background(Oxe.colors.fillSelected, shape)
+                .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)
                 .clearAndSetSemantics { contentDescription = spoken },
         ) {
             Text(
@@ -527,17 +530,10 @@ private fun PromptBlock(text: String, truncated: Boolean) {
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
                 color = Oxe.colors.textPrimary,
             )
-            if (truncated) Text(stringResource(R.string.thread_truncated), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textMuted)
+            if (notice != null) Text(notice, style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
         }
     }
 }
-
-/**
- * The prompt's fill: the text colour over the canvas, as the desktop's `.thread-message-user`, so it reads as a sunken
- * block in both themes (the exported dark `surfaceSunken` is almost the canvas itself).
- */
-@Composable
-internal fun promptFill(): Color = lerp(Oxe.colors.surfaceCanvas, Oxe.colors.textPrimary, PROMPT_TINT)
 
 /** 1.5.2 A9 v3 (CR-F3-6): each agent reply under its author line, the provider's 18 dp avatar and its name. */
 @Composable
@@ -608,12 +604,9 @@ private fun StepGroupRow(tools: List<RemoteThreadItem.Tool>) {
 @Composable
 private fun PlanBlock(plan: RemoteThreadItem.Plan) {
     val done = plan.steps.count { it.status == "completed" }
-    Column(
-        Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised, RoundedCornerShape(OxeRadius.lg))
-            .border(1.dp, Oxe.colors.borderSubtle.copy(alpha = 0.5f), RoundedCornerShape(OxeRadius.lg)).padding(horizontal = OxeSpace.space3, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-    ) {
+    OxeCard {
         Text(stringResource(R.string.thread_plan_progress, done, plan.steps.size), style = MaterialTheme.typography.titleSmall, color = Oxe.colors.textSecondary, modifier = Modifier.semantics { heading() })
+        HorizontalDivider(color = Oxe.colors.borderSubtle)
         for (step in plan.steps) {
             val label = displaySafe(step.label, TARGET_MAX)
             when (step.status) {
@@ -978,6 +971,4 @@ private const val TARGET_MAX = 160
 private const val SKELETON_DELAY_MS = 300L
 private const val TIMER_TICK_MS = 1_000L
 private const val COPIED_MS = 1_500L
-private const val PROMPT_TINT = 0.06f
-private const val PROMPT_ACCENT_TINT = 0.22f
 private const val PROVIDER_MAX = 40

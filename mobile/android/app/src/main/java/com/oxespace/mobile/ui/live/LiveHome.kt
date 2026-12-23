@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +94,7 @@ import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.UnpairDialog
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.OxeListRow
 import com.oxespace.mobile.ui.components.OxeMark
 import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StatusGlyph
@@ -641,31 +644,26 @@ private fun <T> ListOrEmpty(items: List<T>, empty: String, modifier: Modifier, r
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, onOpen: (String) -> Unit) {
     val workspace = workspaces.firstOrNull { it.id == thread.workspaceId }
     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
     // 1.5.2 A8 (OXE-102 CA-2): floor 3 says what the conversation asks, only when it needs you.
     val asking = if (state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
-    // CR-A42b-2 (M3): the glyph says the state at a glance, the avatar who runs it, the chip where.
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Row)
-            .clip(RoundedCornerShape(OxeRadius.lg))
-            .background(Oxe.colors.surfaceRaised)
-            .clickable(role = Role.Button) { onOpen(thread.id) }
-            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+    val enlarged = LocalDensity.current.fontScale > 1.3f
+    OxeListRow(
+        onClick = { onOpen(thread.id) },
+        modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
         StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
             Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
                 // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
                 Text(
-                    thread.title,
+                    displaySafe(thread.title, 200),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
+                    maxLines = if (enlarged) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -676,16 +674,19 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                     maxLines = 1,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
-                // Floor 2: who runs it, where, and the brand's word for its state.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 ProviderAvatar(thread.provider, size = 14.dp)
                 if (workspace != null) {
-                    Text(workspace.name, style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
-                Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state), maxLines = 1)
+                Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
             }
             if (asking != null) {
-                Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg)
             }
         }
     }
