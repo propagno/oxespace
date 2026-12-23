@@ -498,6 +498,8 @@
     "next": "O Android mostra o próprio aviso em seguida."
   },
   "settings": {
+    "language": "Idioma do app",
+    "textPreview": "Prévia do texto no terminal",
     "title": "Configurações",
     "back": "Voltar",
     "theme": {
