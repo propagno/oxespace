@@ -77,9 +77,9 @@ class ScreensSnapshotTest(private val night: Boolean, private val locale: String
         shot("timed-out") { PairingScreen(PairingState.Failed(PairingFailure.TIMED_OUT), {}, {}, camera) }
         shot("refused-by-computer") { PairingScreen(PairingState.Failed(PairingFailure.REFUSED_BY_COMPUTER), {}, {}, camera) }
         shot("local-network-blocked") { PairingScreen(PairingState.Failed(PairingFailure.LOCAL_NETWORK_BLOCKED), {}, {}, camera) }
-        // Android 17: the scan waits for local network access, then for the camera.
-        shot("local-network-ask") { PairingScreen(PairingState.Scanning, {}, {}) { modifier -> LocalNetworkPrompt(LocalNetworkAsk.NOT_ASKED, {}, {}, modifier) } }
-        shot("local-network-denied") { PairingScreen(PairingState.Scanning, {}, {}) { modifier -> LocalNetworkPrompt(LocalNetworkAsk.DENIED, {}, {}, modifier) } }
+        // Android 17 asks for local network access after scanning, before contacting the desktop.
+        shot("local-network-ask") { PairingScreen(PairingState.AskingLocalNetwork("Studio"), {}, {}) { modifier -> LocalNetworkPrompt(LocalNetworkAsk.NOT_ASKED, {}, {}, modifier) } }
+        shot("local-network-denied") { PairingScreen(PairingState.AskingLocalNetwork("Studio"), {}, {}) { modifier -> LocalNetworkPrompt(LocalNetworkAsk.DENIED, {}, {}, modifier) } }
     }
 
     @Test

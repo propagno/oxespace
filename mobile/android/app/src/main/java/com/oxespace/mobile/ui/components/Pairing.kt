@@ -5,8 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,12 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
@@ -47,7 +51,7 @@ import com.oxespace.mobile.ui.theme.oxeColorsFor
 /*
  * 1.5.0 F10 CR-A42b-2 (M2). Tests: ScreensMatchHandoffTest, the Pairing goldens.
  * Design: #627 HANDOFF-MOBILE.md: PairingStepper (four steps; done, now and failed), CodeBoxes (6 mono boxes,
- * 44 × 60 dp, 3 + 3), Viewfinder (a dark square with corner guides, accent or warning when the code is wrong, and the
+ * two groups of three), Viewfinder (a dark square with corner guides, accent or warning when the code is wrong, and the
  * scan line).
  */
 
@@ -61,13 +65,18 @@ fun PairingStepper(labels: List<String>, current: Int, modifier: Modifier = Modi
     // OXE-363 (A6): once paired (current = labels.size, every step done) the row still speaks its last step.
     val step = if (current >= labels.size) labels.lastIndex else current
     val spoken = labels.getOrNull(step)?.let { "${step + 1}/${labels.size}: $it" }.orEmpty()
-    val circleSize = 30.dp
-    Box(
+    val type = MaterialTheme.typography
+    val measure = rememberTextMeasurer()
+    val circleSize = with(LocalDensity.current) { maxOf(30.dp, type.labelMedium.lineHeight.toDp() + 6.dp) }
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clearAndSetSemantics { contentDescription = spoken },
     ) {
-        // Whisper-quiet connecting track behind the step circles.
+        val labelStyle = type.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+        val slot = (constraints.maxWidth - with(LocalDensity.current) { OxeSpace.space1.roundToPx() } * (labels.size - 1)) / labels.size.coerceAtLeast(1)
+        val fits = labels.all { measure.measure(it, style = labelStyle, softWrap = false).size.width <= slot }
+        // The same four markers stay visible even when only the current label fits.
         if (labels.size > 1) {
             Canvas(
                 modifier = Modifier
@@ -86,9 +95,9 @@ fun PairingStepper(labels: List<String>, current: Int, modifier: Modifier = Modi
                     if (endX > startX) {
                         val completed = i < current
                         val trackColor = if (completed) {
-                            colors.accent.copy(alpha = 0.72f)
+                            colors.textAccent
                         } else {
-                            colors.borderSubtle.copy(alpha = 0.6f)
+                            colors.borderControl
                         }
                         drawLine(
                             color = trackColor,
@@ -109,21 +118,22 @@ fun PairingStepper(labels: List<String>, current: Int, modifier: Modifier = Modi
                 val done = i < current
                 val now = i == current
                 val fill = when {
-                    now && failed -> colors.intentDangerSolid
+                    now && failed -> colors.intentDangerBg
                     done -> colors.accent
-                    now -> colors.accentSoft
+                    now -> colors.fillSelected
                     else -> colors.surfaceRaised
                 }
                 val ring = when {
-                    now && failed -> colors.intentDangerSolid
-                    done || now -> colors.accent
-                    else -> colors.borderSubtle.copy(alpha = 0.7f)
+                    now && failed -> colors.intentDangerFg
+                    done || now -> colors.textAccent
+                    else -> colors.borderControl
                 }
                 val ringWidth = if (now && !failed) 1.5.dp else 1.dp
                 val mark = when {
-                    (now && failed) || done -> colors.textOnAccent
-                    now -> colors.textAccent
-                    else -> colors.textMuted
+                    now && failed -> colors.intentDangerFg
+                    done -> colors.textOnAccent
+                    now -> colors.textPrimary
+                    else -> colors.textSecondary
                 }
                 Column(
                     Modifier.weight(1f),
@@ -150,7 +160,7 @@ fun PairingStepper(labels: List<String>, current: Int, modifier: Modifier = Modi
                             )
                         }
                     }
-                    Text(
+                    if (fits) Text(
                         label,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (now) FontWeight.SemiBold else FontWeight.Normal,
@@ -159,13 +169,21 @@ fun PairingStepper(labels: List<String>, current: Int, modifier: Modifier = Modi
                             now && failed -> colors.intentDangerFg
                             now -> colors.textPrimary
                             done -> colors.textSecondary
-                            else -> colors.textMuted
+                            else -> colors.textSecondary
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
+        }
+        if (!fits && step in labels.indices) {
+            Text(
+                labels[step],
+                Modifier.fillMaxWidth().padding(top = circleSize + OxeSpace.space2),
+                style = type.labelMedium,
+                color = if (failed) colors.intentDangerFg else colors.textPrimary,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -173,44 +191,49 @@ fun PairingStepper(labels: List<String>, current: Int, modifier: Modifier = Modi
 /** The verification code in six mono boxes, grouped 3 + 3, as the desktop shows it. */
 @Composable
 fun CodeBoxes(code: String, spoken: String, modifier: Modifier = Modifier) {
-    val colors = Oxe.colors
-    val tileShape = RoundedCornerShape(OxeRadius.lg)
-    Row(
-        modifier.clearAndSetSemantics { contentDescription = spoken },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val style = MaterialTheme.typography.headlineMedium.copy(
+        fontFamily = OxeFonts.mono,
+        fontSize = OxeType.textDisplay,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    )
+    val measure = rememberTextMeasurer()
+    val groups = code.take(6).chunked(3)
+    BoxWithConstraints(
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+        contentAlignment = Alignment.Center,
     ) {
-        code.take(6).forEachIndexed { i, char ->
-            if (i == 3) {
-                Box(
-                    modifier = Modifier.width(12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+        val glyph = code.take(6).maxOfOrNull { measure.measure(it.toString(), style = style).size.width } ?: 0
+        val minTile = with(LocalDensity.current) { glyph.toDp() + OxeSpace.space3 }
+        val gap = OxeSpace.space1
+        val between = OxeSpace.space4
+        val split = maxWidth < minTile * 6 + gap * 4 + between
+        val available = if (split) maxWidth else (maxWidth - between) / 2
+        val tile = minOf(maxOf(44.dp, minTile), (available - gap * 2) / 3).coerceAtLeast(0.dp)
+        @Composable
+        fun Group(value: String) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                value.forEach { char ->
+                    val shape = RoundedCornerShape(OxeRadius.lg)
                     Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .background(colors.textMuted.copy(alpha = 0.45f), CircleShape),
-                    )
+                        Modifier.width(tile).heightIn(min = 60.dp)
+                            .background(Oxe.colors.fillSelected, shape)
+                            .border(1.dp, Oxe.colors.borderControl, shape)
+                            .padding(vertical = OxeSpace.space2),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(char.toString(), style = style, color = Oxe.colors.textPrimary)
+                    }
                 }
             }
-            Box(
-                Modifier
-                    .size(width = 44.dp, height = 60.dp)
-                    .background(colors.surfaceCanvas, tileShape)
-                    .border(1.dp, colors.borderSubtle.copy(alpha = 0.72f), tileShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = char.toString(),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = OxeFonts.mono,
-                        fontSize = OxeType.textDisplay,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center,
-                )
+        }
+        if (split) {
+            Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+                groups.forEach { Group(it) }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(between)) {
+                groups.forEach { Group(it) }
             }
         }
     }
@@ -236,12 +259,13 @@ fun Viewfinder(warning: Boolean, modifier: Modifier = Modifier, camera: @Composa
     val frameShape = RoundedCornerShape(OxeRadius.xl)
     Box(
         modifier
+            .then(if (guides) Modifier.aspectRatio(1f) else Modifier)
             .clip(frameShape)
             .background(colors.termBg)
             .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), frameShape),
     ) {
         CompositionLocalProvider(LocalViewfinderGuides provides setGuides) {
-            camera(Modifier.fillMaxSize())
+            camera(if (guides) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
         }
         if (guides) Canvas(Modifier.fillMaxSize().padding(20.dp).semantics { }) {
             val len = size.minDimension * 0.16f

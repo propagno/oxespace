@@ -110,6 +110,23 @@ class OxeColorSchemeTest {
     }
 
     @Test
+    fun pairingLabelsAndVerificationTilesHaveContrastAcrossPalettes() {
+        for (scheme in OxeColorSchemeId.entries) {
+            for (dark in listOf(false, true)) {
+                val c = oxeColorsFor(scheme, dark)
+                val mode = "$scheme dark=$dark"
+                assertTrue("$mode code", contrast(c.textPrimary, c.fillSelected) >= 4.5)
+                assertTrue("$mode border", contrast(c.borderControl, c.surfaceRaised) >= 3.0)
+                assertTrue("$mode steps", contrast(c.textSecondary, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode current", contrast(c.textPrimary, c.surfaceRaised) >= 4.5)
+                assertTrue("$mode error", contrast(c.intentDangerFg, c.intentDangerBg) >= 4.5)
+                assertTrue("$mode done", contrast(c.textOnAccent, c.accent) >= 3.0)
+                assertTrue("$mode connection", contrast(c.textSecondary, c.surfaceCanvas) >= 4.5)
+            }
+        }
+    }
+
+    @Test
     fun followsTheDesktopAccentPerMode() {
         assertEquals(LightOxeColors.accent, oxeColorScheme(LightOxeColors, dark = false).primary)
         assertEquals(DarkOxeColors.accent, oxeColorScheme(DarkOxeColors, dark = true).primary)

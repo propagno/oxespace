@@ -33,7 +33,12 @@
     <string name="home_body">Pareie este celular com o OXESpace no seu computador, na mesma Wi-Fi, para acompanhar e responder suas sessões.</string>
     <string name="home_cancel">Cancelar</string>
     <string name="home_card_problem">Sem conexão</string>
+    <string name="home_direct_connection">Este celular se comunica diretamente com o seu computador.</string>
     <string name="home_enter_address">Informar o endereço do computador</string>
+    <string name="home_guide_computer">No computador</string>
+    <string name="home_guide_computer_body">Em Configurações › Dispositivos, ative a conexão com o celular e abra o QR.</string>
+    <string name="home_guide_phone">No celular</string>
+    <string name="home_guide_phone_body">Use a mesma Wi-Fi ou uma VPN configurada nos dois aparelhos. Depois, leia o QR e compare os seis caracteres.</string>
     <string name="home_lapsed">Este pareamento expirou antes de o celular se conectar. Pareie de novo.</string>
     <string name="home_open_wifi">Abrir configurações de Wi-Fi</string>
     <string name="home_pair">Parear com o computador</string>
@@ -42,6 +47,7 @@
     <string name="home_retry">Tentar de novo</string>
     <string name="home_revoked">%1$s removeu este celular. Pareie de novo para reconectar.</string>
     <string name="home_save">Salvar</string>
+    <string name="home_scan">Ler QR</string>
     <string name="home_status_connected">Conectado a %1$s</string>
     <string name="home_status_connecting">Conectando a %1$s…</string>
     <string name="home_status_incompatible">%1$s usa outra versão do OXESpace. Atualize o app ou o OXESpace no computador.</string>
@@ -214,7 +220,7 @@
     <string name="pairing_failed_too_many_devices">Seu computador já tem 5 aparelhos pareados. Remova um em Configurações › Dispositivos antes.</string>
     <string name="pairing_failed_unreachable">Este celular não tem caminho até o computador. Confira se ele está na mesma Wi-Fi do computador, sem dados móveis, e sem VPN ligada.</string>
     <string name="pairing_failed_wrong_certificate">Outro aparelho respondeu nesse endereço, não o seu computador. Nada foi enviado. Confira se você está na sua Wi-Fi.</string>
-    <string name="pairing_instructions">No computador, abra OXESpace › Configurações › Dispositivos, ligue a conexão com o celular e aponte a câmera para o código que aparece lá.</string>
+    <string name="pairing_instructions">Aponte a câmera para o QR em Configurações › Dispositivos no computador.</string>
     <string name="pairing_open_settings">Abrir configurações</string>
     <string name="pairing_paired_body">Este celular agora está pareado com %1$s.</string>
     <string name="pairing_paired_title">Pareado</string>
