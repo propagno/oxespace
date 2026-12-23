@@ -75,6 +75,19 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
             }
             LiveHome("Studio", null, live, {}, {}, {}, {}, {}, initialTab = LiveTab.AGENTS)
         }
+        shot("desktop") {
+            val live = Samples.live().apply {
+                agents.store.onSnapshot(
+                    listOf(
+                        AgentRow("pane", "p-1", "needs-you", "claude", "Build the Android app", 1, 1,
+                            AgentRequest("r-2", "Confirm the build", null, answerable = false)),
+                        AgentRow("work", "w-2", "idle", "codex", "Wait for the next build", 2, 2),
+                    ),
+                    emptyList(),
+                )
+            }
+            LiveHome("Studio", null, live, {}, {}, {}, {}, {}, initialTab = LiveTab.AGENTS)
+        }
         shot("empty") {
             val live = Samples.live(empty = true).apply { agents.store.onSnapshot(emptyList(), emptyList()) }
             LiveHome("Studio", null, live, {}, {}, {}, {}, {}, initialTab = LiveTab.AGENTS)

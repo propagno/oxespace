@@ -3,6 +3,7 @@ package com.oxespace.mobile.agents
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -210,7 +212,8 @@ private fun AgentDetails(row: AgentRow) {
                 horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ProviderAvatar(provider)
+                // The adjacent text already names the provider for TalkBack.
+                Box(Modifier.clearAndSetSemantics {}) { ProviderAvatar(provider) }
                 Text(providerName(provider), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
             }
             AgentStatusPill(stateOf(row))
