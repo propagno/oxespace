@@ -10,11 +10,17 @@
     <string name="approval_prompt_answer">Enviar estas respostas</string>
     <string name="approval_prompt_cancel">Cancelar este pedido</string>
     <string name="approval_prompt_decline">Negar este pedido</string>
+    <string name="composer_compact">Compactar contexto</string>
+    <string name="composer_dismiss_actions">Fechar ações rápidas</string>
+    <string name="composer_paste">Colar da área de transferência</string>
     <string name="composer_placeholder">Mensagem para o agente</string>
+    <string name="composer_plan">Planejar antes de editar</string>
     <string name="composer_queued_line">na fila</string>
     <string name="composer_queued_placeholder">Na fila até o passo atual terminar</string>
+    <string name="composer_quick_actions">Ações rápidas</string>
     <string name="composer_read_after_step">lida depois do passo atual</string>
     <string name="composer_send">Enviar</string>
+    <string name="composer_status">Ver estado da sessão</string>
     <string name="composer_steer">Enviar</string>
     <string name="composer_steer_finished_before">O agente terminou antes de a sua instrução chegar. Nada foi enviado.</string>
     <string name="composer_steer_placeholder">Orientar: lida depois do passo atual</string>
@@ -74,6 +80,7 @@
     <string name="live_agent_state_unknown">Não confirmado</string>
     <string name="live_agent_state_working">Trabalhando</string>
     <string name="live_back">Voltar</string>
+    <string name="live_caught_up">Tudo em dia</string>
     <string name="live_channel_busy">trabalhando</string>
     <string name="live_channel_empty">Nenhuma mensagem ainda.</string>
     <string name="live_channel_gone">Este canal não está mais disponível em %1$s.</string>
@@ -108,7 +115,7 @@
     <string name="live_delegation_state_review">Em revisão</string>
     <string name="live_delegation_state_starting">Iniciando</string>
     <string name="live_delegation_state_unknown">Não confirmado</string>
-    <string name="live_empty_requests">Nada esperando por você.</string>
+    <string name="live_empty_requests">Os pedidos dos seus agentes aparecem aqui.</string>
     <string name="live_empty_tasks">Nenhuma tarefa em segundo plano nem delegação.</string>
     <string name="live_empty_terminals">Nenhum terminal aberto.</string>
     <string name="live_empty_threads">Ainda não há conversas em %1$s.</string>
@@ -124,7 +131,7 @@
     <string name="live_menu">Mais opções</string>
     <string name="live_menu_settings">Configurações</string>
     <string name="live_pane_agent">%1$s · %2$s</string>
-    <string name="live_phone_write">Você pode digitar daqui</string>
+    <string name="live_phone_write">Escrita liberada</string>
     <string name="live_read_only">Só leitura</string>
     <plurals name="live_requests_badge">
         <item quantity="one">%1$d pedido esperando</item>
@@ -227,6 +234,7 @@
     <string name="request_allow_in">em %1$s s</string>
     <string name="request_answered">Respondido.</string>
     <string name="request_by">Pedido por</string>
+    <string name="request_closed_title">Pedido encerrado</string>
     <string name="request_decision_accept">Permitir uma vez</string>
     <string name="request_decision_cancel">Cancelar pedido</string>
     <string name="request_decision_decline">Negar</string>
@@ -306,6 +314,9 @@
     <string name="settings_title">Configurações</string>
     <string name="settings_typing_title">Digitação nos terminais</string>
     <string name="terminal_cancel">Cancelar</string>
+    <string name="terminal_close_options">Fechar opções do terminal</string>
+    <string name="terminal_control_hint">O computador define quais painéis você vê e onde pode digitar.</string>
+    <string name="terminal_control_title">Controle no computador</string>
     <string name="terminal_conversation_caption">Conversa do %1$s · somente leitura</string>
     <string name="terminal_conversation_conversation">Conversa</string>
     <string name="terminal_conversation_empty">Nenhuma mensagem ainda.</string>
@@ -320,7 +331,6 @@
     <string name="terminal_conversation_show_screen">Mostrar a tela</string>
     <string name="terminal_conversation_unavailable">A conversa deste terminal não está mais disponível. A tela continua ao vivo.</string>
     <string name="terminal_copied">Copiado</string>
-    <string name="terminal_copy">Copiar</string>
     <string name="terminal_copy_line">Copiar linha</string>
     <string name="terminal_copy_screen">Copiar tela</string>
     <string name="terminal_empty">Ainda sem saída.</string>
@@ -342,6 +352,7 @@
         <item quantity="other">Este texto tem %1$d linhas, e cada uma roda como digitada. Enviar todas?</item>
         <item quantity="many">Este texto tem %1$d linhas, e cada uma roda como digitada. Enviar todas?</item>
     </plurals>
+    <string name="terminal_paste_title">Enviar várias linhas?</string>
     <plurals name="terminal_redacted">
         <item quantity="one">%1$d valor secreto escondido pelo seu computador.</item>
         <item quantity="other">%1$d valores secretos escondidos pelo seu computador.</item>
@@ -352,7 +363,7 @@
     <string name="terminal_size_small">Pequeno</string>
     <string name="terminal_size_taken_back">O computador retomou o tamanho dele para este terminal. Abra de novo para ajustar a este telefone.</string>
     <string name="terminal_text_size">Tamanho do texto</string>
-    <string name="terminal_type_on_screen">Digite na visão Tela</string>
+    <string name="terminal_type_on_screen">Digite na aba Tela se o computador permitir.</string>
     <string name="terminal_input_not_shared">A digitação pelo celular está desligada neste terminal. No computador, ligue “Permitir digitar pelo celular” no menu ⋯ do terminal.</string>
     <string name="terminal_input_placeholder">Digite neste terminal</string>
     <string name="terminal_input_send">Enviar</string>

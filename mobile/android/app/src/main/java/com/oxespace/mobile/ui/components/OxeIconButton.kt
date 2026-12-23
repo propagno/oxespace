@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
 
-enum class OxeIconButtonVariant { Default, Danger, Accent }
+enum class OxeIconButtonVariant { Default, Danger, Accent, Primary, Inverse }
 
 /**
  * Standardized Obsidian Minimal icon button with a minimum 48 dp touch target, theme-aware colors from [Oxe.colors],
@@ -30,14 +30,24 @@ fun OxeIconButton(
         OxeIconButtonVariant.Default -> c.textPrimary
         OxeIconButtonVariant.Danger -> c.intentDangerFg
         OxeIconButtonVariant.Accent -> c.textAccent
+        OxeIconButtonVariant.Primary -> c.textOnAccent
+        OxeIconButtonVariant.Inverse -> c.surfaceCanvas
+    }
+    val filled = variant == OxeIconButtonVariant.Primary || variant == OxeIconButtonVariant.Inverse
+    val background = when (variant) {
+        OxeIconButtonVariant.Primary -> c.accent
+        OxeIconButtonVariant.Inverse -> c.surfaceInverse
+        else -> c.surfaceRaised.copy(alpha = 0f)
     }
     IconButton(
         onClick = onClick,
         modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
+            containerColor = background,
             contentColor = contentColor,
-            disabledContentColor = c.textDisabled,
+            disabledContainerColor = if (filled) c.fillHover else background,
+            disabledContentColor = if (filled) c.textSecondary else c.textDisabled,
         ),
     ) {
         Icon(imageVector = icon, contentDescription = contentDescription)

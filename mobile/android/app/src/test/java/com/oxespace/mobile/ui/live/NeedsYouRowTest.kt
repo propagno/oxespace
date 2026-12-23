@@ -294,6 +294,25 @@ class NeedsYouRowTest {
     }
 
     @Test
+    fun aTruncatedQuestionOffersReviewWithoutAnAnswer() {
+        val json = F3Live.QUESTION.replace("\"answerable\":true", "\"answerable\":true,\"truncated\":true")
+        val screen = queue(json)
+        assertTrue(screen.button(screen.string("needs_you_reply")).isEmpty())
+        assertTrue(screen.allow().isEmpty() && screen.deny().isEmpty())
+        assertTrue(screen.leavesWithText(screen.string("request_truncated_question")).isNotEmpty())
+        assertEquals(1, screen.button(screen.string("thread_review")).size)
+    }
+
+    @Test
+    fun aTruncatedApprovalNeverOffersAllowOnTheQueue() {
+        val json = F3Live.APPROVAL.replace("\"answerable\":true", "\"answerable\":true,\"truncated\":true")
+        val screen = queue(json)
+        assertTrue(screen.allow().isEmpty())
+        assertTrue(screen.leavesWithText(screen.string("request_truncated")).isNotEmpty())
+        assertEquals(1, screen.deny().size)
+    }
+
+    @Test
     fun theRowWordsAreTheSpecsInBothLocales() {
         fun xml(dir: String, name: String) = Regex("""<string name="$name">([^<]*)</string>""").find(File("src/main/res/$dir/strings.xml").readText())?.groupValues?.get(1)
         assertEquals("Precisa de você", xml("values-pt-rBR", "needs_you_title"))
