@@ -118,6 +118,46 @@
 .thread-code-block .tk-removed { color: var(--intent-danger-fg); }
 .thread-code-block .tk-meta { color: var(--syn-cm); }
 .thread-markdown-reference { color: var(--tx-secondary); }
+.thread-markdown p.thread-media-bundle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: fit-content;
+  min-width: min(100%, 23rem);
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--bd-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.thread-media-bundle > span {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.thread-media-bundle > span + span { border-top: 1px solid var(--bd-subtle); }
+.thread-media-bundle .thread-media-preview {
+  display: grid;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-2);
+}
+.thread-markdown .thread-media-bundle .thread-media-preview > button[data-preview] {
+  margin: 0;
+  border: 0;
+  gap: var(--space-2);
+}
+.thread-media-preview > button[data-preview] > span {
+  white-space: normal;
+  line-height: 1.4;
+}
+.thread-media-attachment { font-size: var(--fs-sm); }
+.thread-media-attachment .thread-path-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.thread-media-attachment .path-link { min-width: 0; white-space: normal; }
+.thread-media-attachment .thread-link-actions { flex: none; }
 /* An image the answer carries, or one of the project: it fits the reading column and never pushes it wider. */
 .thread-markdown-image { display: block; max-width: 100%; max-height: 480px; height: auto; margin: 12px 0; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-raised); object-fit: contain; }
 /* A formula of the answer. Inline it sits on the line of text; displayed, it is centred and scrolls sideways when it is wider than the column. */
@@ -170,6 +210,10 @@
 }
 
 .thread-markdown .thread-path-link .path-link[data-file-label] { font-family: var(--font-ui); color: var(--tx-accent); text-decoration: underline; text-underline-offset: 3px; }
+.thread-markdown .path-link[data-file-label] > svg { margin-inline-end: var(--space-1); vertical-align: -2px; }
+.thread-markdown .thread-link-filename { display: inline-block; max-width: min(32ch, 100%); margin-inline-start: var(--space-2); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-xs) var(--font-mono); color: var(--tx-secondary); }
+.thread-markdown .thread-link-actions { display: inline-flex; vertical-align: middle; margin-inline-start: var(--space-1); }
+.thread-markdown .path-link[data-file-label]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Adjacent video and artwork wrap naturally when the message column narrows. */
 .thread-markdown p:has(> video:first-child + [data-media-kind='video']:last-child):has(+ p > [data-media-kind='image'][data-preview]:only-child),

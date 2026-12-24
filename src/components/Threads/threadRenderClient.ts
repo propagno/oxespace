@@ -1,6 +1,7 @@
+import { threadTiming } from '../../lib/threadTiming'
 import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
 import { estimateThreadBytes } from '../../lib/threadCacheBudget'
-import { parseMarkdownHast } from './threadMarkdownParse'
+import { parseMarkdownHast, parseShortTable } from './threadMarkdownParse'
 import type { ThreadHastRoot } from './threadRenderCore'
 
 const LRU_MAX_ENTRIES = 300
@@ -17,6 +18,9 @@ interface PendingEntry {
   listeners: Set<Listener>
   /** False for an answer asked for while the worker warms, before it exists (it is posted when the worker starts). */
   posted: boolean
+  heavy: boolean
+  queuedAt?: number
+  postedAt?: number
 }
 
 interface WorkerConstructorWithRegistry {
@@ -56,10 +60,9 @@ function flushBooting(): void {
   if (workerHasReplied) return
   for (const [id, entry] of Array.from(pendingById)) {
     // An answer no row waits for any more (it unmounted) is left to the worker.
-    if (!entry.listeners.size || entry.text.length > bootBudget) continue
+    if (!entry.listeners.size || entry.heavy || entry.text.length > bootBudget) continue
     bootBudget -= entry.text.length
-    pendingById.delete(id)
-    if (inflightIdByText.get(entry.text) === id) inflightIdByText.delete(entry.text)
+    forgetPending(id, entry)
     const tree = parseThreadMarkdownSync(entry.text)
     cacheSet(entry.text, tree)
     for (const listener of entry.listeners) listener(tree)
@@ -80,7 +83,8 @@ function scheduleBootFlush(): void {
 }
 
 export function markdownCacheMetrics() {
-  return { entries: cache.size, estimatedBytes, hits, misses, evictions, rejected }
+  return { entries: cache.size, estimatedBytes, hits, misses, evictions, rejected,
+    pending: pendingById.size, queueSlots: queuedWorkerIds.length + queuedHeavy.size }
 }
 
 function trimCache(budget: number): void {
@@ -126,19 +130,95 @@ export function hasRenderWorker(): boolean {
   return typeof globalThis.Worker === 'function'
 }
 
-/** Synchronous main-thread parser used while an answer streams or when no Web Worker exists (tests/jsdom). */
+/**
+ * GFM tables can exceed a frame even within the cold-start character budget.
+ * This only routes work. The same parser still decides whether it's a table.
+ * Match a delimiter cell with or without outer pipes, also in quotes/lists.
+ */
+export function deferTableParse(text: string): boolean {
+  if (text.length < 512 || !/^[ \t>]*(?:\|[ \t]*:?-+:?[ \t]*(?:\||\r?$)|:?-+:?[ \t]*\|)/m.test(text)) return false
+  // A cold worker costs more than rendering a short table. Bound both text
+  // and density so compact rows and very wide tables still leave the UI.
+  if (text.length >= 8192) return true
+  let lines = 1, pipes = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n' && ++lines > 120) return true
+    if (text[i] === '|' && ++pipes > 512) return true
+  }
+  return false
+}
+
+// Avoid tokenizing a growing code block on every frame. Only route ordinary
+// top-level fences. Formulas and diagrams have their own live previews.
+export function deferRichParse(text: string): boolean {
+  return deferTableParse(text) || (text.length >= 8192 && hasRenderWorker() &&
+    /^ {0,3}(?:```+|~~~+)[ \t]*(?!math\b|mermaid\b)[a-zA-Z0-9_+#-]+(?:[ \t\r\n]|$)/i.test(text))
+}
+
+let mainParserUsed = false
+
 export function parseThreadMarkdownSync(text: string): ThreadHastRoot {
-  return parseMarkdownHast(text)
+  // No worker (including a hidden view or a worker crash). Never retry a
+  // heavy parse on the UI thread or cache degraded text as rich Markdown.
+  if (deferTableParse(text)) {
+    return { type: 'root', children: [{
+      type: 'element', tagName: 'p', properties: { className: ['thread-markdown-pending'] },
+      children: [{ type: 'text', value: text }]
+    }] }
+  }
+  const start = threadTiming && performance.now()
+  const tree = parseShortTable(text) ?? parseMarkdownHast(text)
+  mainParserUsed = true
+  if (start !== undefined) threadTiming?.elapsed('parse', start)
+  return tree
 }
 
 const MAX_INFLIGHT_WORKER = 2
-let inFlightWorkerCount = 0
+const postedIds = new Set<number>()
+let heavyId: number | undefined
 const queuedWorkerIds: number[] = []
+const queuedHeavy = new Set<number>()
+
+function clearQueue(): void {
+  postedIds.clear()
+  heavyId = undefined
+  queuedWorkerIds.length = 0
+  queuedHeavy.clear()
+}
+
+function enqueue(id: number, entry: PendingEntry): void {
+  if (entry.heavy) queuedHeavy.add(id)
+  else queuedWorkerIds.push(id)
+}
+
+// Preserve newest-first scheduling without retaining every superseded revision
+// behind a busy worker. Pop the common case immediately and compact interior
+// holes only when they dominate the queue (amortized linear across a burst).
+function forgetPending(id: number, entry: PendingEntry): void {
+  if (pendingById.get(id) !== entry) return
+  pendingById.delete(id)
+  if (inflightIdByText.get(entry.text) === id) inflightIdByText.delete(entry.text)
+  if (entry.heavy) queuedHeavy.delete(id)
+  while (queuedWorkerIds.length && !pendingById.has(queuedWorkerIds[queuedWorkerIds.length - 1])) queuedWorkerIds.pop()
+  if (queuedWorkerIds.length <= 2 * pendingById.size + 32) return
+  let live = 0
+  for (const queued of queuedWorkerIds) if (pendingById.has(queued)) queuedWorkerIds[live++] = queued
+  queuedWorkerIds.length = live
+}
+
+function unsubscribe(id: number, entry: PendingEntry, listener: Listener): void {
+  entry.listeners.delete(listener)
+  if (!entry.posted && !entry.listeners.size) forgetPending(id, entry)
+}
 
 function pumpWorkerQueue(): void {
-  if (!worker) return
-  while (inFlightWorkerCount < MAX_INFLIGHT_WORKER && queuedWorkerIds.length > 0) {
-    const id = queuedWorkerIds.pop()!
+  while (worker && postedIds.size < MAX_INFLIGHT_WORKER) {
+    // One expensive parse at a time. Keep a slot for ordinary blocks and
+    // leave the next table revision cancellable until the worker is ready.
+    const nextHeavy = heavyId === undefined ? queuedHeavy.values().next().value : undefined
+    const id = postedIds.size && nextHeavy !== undefined ? nextHeavy : queuedWorkerIds.pop() ?? nextHeavy
+    if (id === undefined) break
+    queuedHeavy.delete(id)
     const entry = pendingById.get(id)
     if (!entry || entry.posted) continue
     if (entry.listeners.size === 0) {
@@ -147,8 +227,20 @@ function pumpWorkerQueue(): void {
       continue
     }
     entry.posted = true
-    inFlightWorkerCount += 1
-    worker.postMessage({ id, text: entry.text })
+    postedIds.add(id)
+    if (entry.heavy) heavyId = id
+    if (entry.queuedAt !== undefined) {
+      threadTiming?.elapsed('queue', entry.queuedAt)
+      entry.postedAt = performance.now()
+    }
+    const current = worker
+    try {
+      current.postMessage({ id, text: entry.text })
+    } catch {
+      // A synchronous clone/transport error never produces a reply to free this slot.
+      failRenderWorker(current)
+      return
+    }
     workParsedChars += entry.text.length
   }
 }
@@ -157,11 +249,11 @@ function clearPendingWithSyncFallback(): void {
   const entries = Array.from(pendingById.values())
   pendingById.clear()
   inflightIdByText.clear()
-  inFlightWorkerCount = 0
-  queuedWorkerIds.length = 0
+  clearQueue()
   for (const entry of entries) {
+    if (!entry.listeners.size) continue
     const fallback = parseThreadMarkdownSync(entry.text)
-    cacheSet(entry.text, fallback)
+    if (!entry.heavy) cacheSet(entry.text, fallback)
     for (const listener of entry.listeners) listener(fallback)
   }
 }
@@ -169,17 +261,20 @@ function clearPendingWithSyncFallback(): void {
 function handleMessage(event: MessageEvent<WorkerReply>): void {
   const payload = event.data
   if (!payload || typeof payload.id !== 'number') return
+  if (!postedIds.delete(payload.id)) return
+  if (heavyId === payload.id) heavyId = undefined
   workerHasReplied = true
-  inFlightWorkerCount = Math.max(0, inFlightWorkerCount - 1)
   const entry = pendingById.get(payload.id)
   if (!entry) {
     pumpWorkerQueue()
+    afterReply()
     return
   }
   pendingById.delete(payload.id)
   if (inflightIdByText.get(entry.text) === payload.id) inflightIdByText.delete(entry.text)
   const tree = payload.tree as ThreadHastRoot
-  cacheSet(entry.text, tree)
+  if (entry.postedAt !== undefined) threadTiming?.elapsed('worker', entry.postedAt)
+  if (!entry.heavy || entry.listeners.size) cacheSet(entry.text, tree)
   for (const listener of entry.listeners) listener(tree)
   pumpWorkerQueue()
   afterReply()
@@ -194,17 +289,21 @@ function spawnRenderWorker(): Worker {
   return new Worker(new URL('../../workers/threadRender.worker.ts', import.meta.url), { type: 'module' })
 }
 
-function watchWorkerErrors(instance: Worker, ctor: WorkerConstructorWithRegistry): void {
-  instance.addEventListener?.('error', () => {
-    if (worker !== instance) return
-    const failedBeforeReply = !workerHasReplied
-    worker = null
-    workerCtor = null
-    workerHasReplied = false
-    if (failedBeforeReply) workerDisabledForCtor = ctor
-    try { instance.terminate() } catch { /* ignore */ }
-    clearPendingWithSyncFallback()
-  })
+function failRenderWorker(instance: Worker): void {
+  if (worker !== instance) return
+  if (!workerHasReplied) workerDisabledForCtor = workerCtor
+  worker = null
+  workerCtor = null
+  workerHasReplied = false
+  cancelRecycle()
+  try { instance.terminate() } catch { /* already ended */ }
+  clearPendingWithSyncFallback()
+}
+
+function watchWorkerErrors(instance: Worker): void {
+  const failed = () => failRenderWorker(instance)
+  instance.addEventListener?.('error', failed)
+  instance.addEventListener?.('messageerror', failed)
 }
 
 function ensureWorker(): Worker | null {
@@ -234,8 +333,7 @@ function ensureWorker(): Worker | null {
     workerHasReplied = false
     pendingById.clear()
     inflightIdByText.clear()
-    inFlightWorkerCount = 0
-    queuedWorkerIds.length = 0
+    clearQueue()
   }
   if (worker) return worker
   try {
@@ -243,8 +341,11 @@ function ensureWorker(): Worker | null {
     workerHasReplied = false
     bootBudget = BOOT_SYNC_BUDGET
     instance.onmessage = handleMessage
-    watchWorkerErrors(instance, CurrentCtor)
+    watchWorkerErrors(instance)
     worker = instance
+    // A large table can start the worker before the warm-up frame. Enqueue
+    // the earlier requests too, even if its first reply beats that frame.
+    for (const [id, entry] of pendingById) if (!entry.posted) enqueue(id, entry)
     workerCtor = CurrentCtor
     workParsedChars = 0
     return instance
@@ -259,7 +360,7 @@ function ensureWorker(): Worker | null {
 
 /**
  * Requests a parsed hast tree for a settled answer from the single dedicated render worker (with a 300-entry LRU
- * cache and in-flight deduplication). Falls back to synchronous parsing if the worker cannot start.
+ * cache and in-flight deduplication). A worker failure falls back to plain text for heavy tables.
  * Returns a cancellation callback that detaches this caller's listener.
  */
 export function requestThreadTree(text: string, onResult: Listener): () => void {
@@ -271,60 +372,46 @@ export function requestThreadTree(text: string, onResult: Listener): () => void 
 
   // While the worker warms and does not exist yet (warmThreadRenderWorker), the answer waits one frame and is drawn
   // from the main thread with the others (the boot flush); the worker is not started for it.
-  if (warming && !worker && !workerHasReplied && text.length <= bootBudget) {
+  const heavy = deferRichParse(text)
+  if (warming && !worker && !workerHasReplied && text.length <= bootBudget && !heavy) {
     const waiting = inflightIdByText.get(text)
     const existing = waiting === undefined ? undefined : pendingById.get(waiting)
-    if (existing) {
+    if (existing && waiting !== undefined) {
       existing.listeners.add(onResult)
-      return () => { existing.listeners.delete(onResult) }
+      return () => unsubscribe(waiting, existing, onResult)
     }
     const id = nextRequestId++
-    const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: false }
+    const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: false, heavy }
     pendingById.set(id, entry)
     inflightIdByText.set(text, id)
     scheduleBootFlush()
-    return () => { entry.listeners.delete(onResult) }
+    return () => unsubscribe(id, entry, onResult)
   }
 
   const activeWorker = threadViewHidden && !worker ? null : ensureWorker()
   if (!activeWorker) {
     const syncTree = parseThreadMarkdownSync(text)
-    cacheSet(text, syncTree)
+    if (!heavy) cacheSet(text, syncTree)
     onResult(syncTree)
     return () => undefined
   }
 
   const existingId = inflightIdByText.get(text)
-  if (existingId !== undefined) {
-    const existing = pendingById.get(existingId)
-    if (existing) {
-      existing.listeners.add(onResult)
-      return () => { existing.listeners.delete(onResult) }
-    }
+  const id = existingId ?? nextRequestId++
+  const entry: PendingEntry = pendingById.get(id) ?? {
+    text, listeners: new Set<Listener>(), posted: false, heavy, queuedAt: threadTiming && performance.now()
   }
-
-  const id = nextRequestId++
-  const entry: PendingEntry = { text, listeners: new Set([onResult]), posted: false }
-  pendingById.set(id, entry)
-  inflightIdByText.set(text, id)
-  if (inFlightWorkerCount < MAX_INFLIGHT_WORKER) {
-    entry.posted = true
-    inFlightWorkerCount += 1
-    activeWorker.postMessage({ id, text })
-    workParsedChars += text.length
-  } else {
-    queuedWorkerIds.push(id)
+  entry.listeners.add(onResult)
+  if (existingId === undefined) {
+    pendingById.set(id, entry)
+    inflightIdByText.set(text, id)
+    enqueue(id, entry)
   }
+  pumpWorkerQueue()
   // A worker that failed on this post already answered from the main thread (clearPendingWithSyncFallback).
   if (worker === activeWorker && !workerHasReplied) scheduleBootFlush()
 
-  return () => {
-    entry.listeners.delete(onResult)
-    if (!entry.posted && entry.listeners.size === 0) {
-      pendingById.delete(id)
-      if (inflightIdByText.get(text) === id) inflightIdByText.delete(text)
-    }
-  }
+  return () => unsubscribe(id, entry, onResult)
 }
 
 /**
@@ -361,12 +448,7 @@ function startWorkerForWaiting(): void {
   if (!waiting) return
   const instance = ensureWorker()
   if (!instance) { clearPendingWithSyncFallback(); return }
-  for (const [id, entry] of Array.from(pendingById)) {
-    if (entry.posted) continue
-    entry.posted = true
-    instance.postMessage({ id, text: entry.text })
-    workParsedChars += entry.text.length
-  }
+  pumpWorkerQueue()
   // While it boots, the next frame draws them from the main thread (its own budget), as for any booting worker.
   scheduleBootFlush()
 }
@@ -382,7 +464,7 @@ export function warmThreadRenderWorker(): void {
  * hits the cache.
  */
 export function parseWhileWarming(text: string): ThreadHastRoot | undefined {
-  if (!warming || worker || workerHasReplied || !hasRenderWorker() || text.length > bootBudget) return undefined
+  if (!warming || worker || workerHasReplied || !hasRenderWorker() || text.length > bootBudget || deferRichParse(text)) return undefined
   bootBudget -= text.length
   const tree = parseThreadMarkdownSync(text)
   cacheSet(text, tree)
@@ -409,6 +491,7 @@ const PARSER_WARM_SAMPLE = [
   '```'
 ].join('\n')
 function warmMainThreadParser(): void {
+  if (mainParserUsed) return
   try { parseThreadMarkdownSync(PARSER_WARM_SAMPLE) } catch { /* the first real answer pays it instead */ }
 }
 const parserWarmScope = globalThis as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }
@@ -445,8 +528,7 @@ let nextWorker: Worker | null = null
 let nextReady = false
 
 function postedInFlight(): boolean {
-  for (const entry of pendingById.values()) if (entry.posted) return true
-  return false
+  return postedIds.size > 0
 }
 
 function cancelRecycle(): void {
@@ -476,8 +558,10 @@ function startRecycle(): void {
     if (fresh !== nextWorker) return
     if (event.data?.id === 0) { nextReady = true; trySwapWorker() }
   }
-  fresh.addEventListener?.('error', () => { if (fresh === nextWorker) cancelRecycle() })
-  fresh.postMessage({ id: 0, text: '' })
+  const failed = () => { if (fresh === nextWorker) cancelRecycle() }
+  fresh.addEventListener?.('error', failed)
+  fresh.addEventListener?.('messageerror', failed)
+  try { fresh.postMessage({ id: 0, text: '' }) } catch { failed() }
 }
 
 function trySwapWorker(): void {
@@ -487,7 +571,7 @@ function trySwapWorker(): void {
   nextWorker = null
   nextReady = false
   fresh.onmessage = handleMessage
-  watchWorkerErrors(fresh, (workerCtor ?? globalThis.Worker) as unknown as WorkerConstructorWithRegistry)
+  watchWorkerErrors(fresh)
   worker = fresh
   workParsedChars = 0
   lastRecycleAt = Date.now()
@@ -548,8 +632,7 @@ export function resetThreadRenderClientForTest(): void {
   nextRequestId = 1
   pendingById.clear()
   inflightIdByText.clear()
-  inFlightWorkerCount = 0
-  queuedWorkerIds.length = 0
+  clearQueue()
   cache.clear()
   estimatedBytes = hits = misses = evictions = rejected = 0
 }

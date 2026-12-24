@@ -80,11 +80,15 @@ function endBackend() {
 function reply(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
 }
-function rejectPending() {
-  if (stopping) return
+function invalidateDiscovery() {
   if (cached) {
     try { fs.unlinkSync(file) } catch { /* cold next time */ }
+    cached = undefined
   }
+}
+function rejectPending() {
+  if (stopping) return
+  invalidateDiscovery()
   for (const id of pending.keys()) {
     if (typeof id === 'symbol') continue
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'MCP discovery changed or activation failed. Reconnect to refresh tools.' } }) + '\n')
@@ -150,6 +154,9 @@ function start() {
 }
 
 function fromServer(msg, raw) {
+  // Even a server that declared a static catalog can invalidate it. Never
+  // replay that snapshot to the next client after a list-change notification.
+  if (msg?.method === 'notifications/tools/list_changed') invalidateDiscovery()
   if (state === 'retiring') return close(1)
   if (state === 'observing') {
     if (msg?.method || !active.delete(msg?.id) || msg.result?.task || msg.result?._meta) passthrough()
@@ -210,6 +217,10 @@ function fromClient(msg, raw) {
     return reply(msg.id, cached.hello)
   }
   if (state === 'observing') {
+    // Answer plain transport keepalives just as we do while waiting. They
+    // neither consume a tool nor turn a stateless session into a pinned one.
+    if (msg?.jsonrpc === '2.0' && msg.method === 'ping' && ['number', 'string'].includes(typeof msg.id) &&
+        !active.has(msg.id) && !Object.keys(msg.params || {}).length) return reply(msg.id, {})
     observeCall(msg)
     if (!child.stdin.write(raw)) {
       process.stdin.pause()

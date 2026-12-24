@@ -50,6 +50,7 @@ import { probeHttpServer } from './mcp-http-probe'
 import { recordIncident } from './diagnostics/incident-sink'
 import { checkConfig, parseGuard, summarizeGuard, trustState, configHash, type GuardState, type GuardVerdict } from './mcp-pin'
 import { shellSafeInvocation } from '../utils/windows-command-line'
+import { McpStartBusy, McpStartQueue } from './mcp-start-queue'
 
 interface McpServerRow {
   id: string
@@ -74,16 +75,13 @@ interface RuntimeServer {
   requestSeq: number
   initialized: boolean
   reloading?: boolean
+  refresh?: Promise<McpToolDescriptor[]>
   dirty?: boolean
   /** Browser sign-in page announced by an OAuth bridge such as mcp-remote. */
   authUrl?: string
   browserOpened?: boolean
-  // Ring of last stderr lines. When the server dies before responding to
-  // `initialize`, this is the only honest signal about WHY it died — npm
-  // packages like @modelcontextprotocol/server-github abort with "X env var
-  // required" on stderr and exit with code null on Windows (the wrapper
-  // shell loses the original code). Surfacing it in healthMessage gives
-  // the user something actionable instead of "exited (null)".
+  // A bounded stderr tail explains pre-handshake failures even when a
+  // Windows wrapper drops the exit code (e.g. missing environment variables).
   stderr: string[]
   sleepTimer?: NodeJS.Timeout
 }
@@ -127,6 +125,7 @@ const MAX_STDOUT_BUFFER_BYTES = 5 * 1024 * 1024
  * handshake (initialize → notifications/initialized → tools/list).
  */
 export class McpManager {
+  private readonly starts = new McpStartQueue()
   private readonly runtimes = new Map<string, RuntimeServer>()
   /** Starts in flight, so a second click joins the first instead of killing a sign-in half way. */
   private readonly starting = new Map<string, { promise: Promise<McpToolDescriptor[]>; probe: boolean; controller: AbortController }>()
@@ -280,13 +279,18 @@ export class McpManager {
     this.verify(server, checkConfig(this.guardOf(id), server.config, Date.now()))
     const inFlight = this.starting.get(id)
     if (inFlight) {
-      if (!probe) inFlight.probe = false
+      if (!probe && inFlight.probe) {
+        inFlight.probe = false
+        this.starts.promote(inFlight.controller.signal)
+      }
       return inFlight.promise
     }
     const existing = this.runtimes.get(id)
     // A health check must never restart an active session or interrupt a tool call.
     if (probe && existing?.initialized) {
       this.touchRuntime(existing)
+      // Only this live stdio connection and catalog generation. The refresh includes pin verification.
+      if (existing.refresh && !existing.dirty) return existing.refresh
       const tools = await this.listTools(existing)
       await this.verifyTools(existing, tools)
       if (this.runtimes.get(id) !== existing) throw new Error('MCP server stopped')
@@ -296,8 +300,7 @@ export class McpManager {
     if (existing) this.stopRuntime(id)
     const controller = new AbortController()
     const signal = controller.signal
-    const promise = Promise.resolve().then(async () => {
-      signal.throwIfAborted()
+    const promise = this.starts.run(signal, probe, async () => {
       const tools = await (server.transport === 'stdio' ? this.startStdio(server, signal) : this.startHttp(server, signal))
       signal.throwIfAborted()
       return tools
@@ -355,7 +358,7 @@ export class McpManager {
           return record('needs-auth', 'Answers and asks for a sign-in. Connect OAuth or sign in on first use.')
         }
         // Fallback probe for legacy SSE endpoints that only expose stream reachability without MCP endpoint handshake.
-        if (server.transport === 'sse' && current() && this.get(id)?.trusted) {
+        if (!(err instanceof McpStartBusy) && server.transport === 'sse' && current() && this.get(id)?.trusted) {
           try {
             const authHeader = await this.authHeaderFor(server.id)
             if (!current() || !this.get(id)?.trusted) return stopped()
@@ -591,15 +594,8 @@ export class McpManager {
       getAuthHeader: () => this.authHeaderFor(server.id)
     })
     const runtime: RuntimeServer = {
-      server,
-      process: null,
-      httpClient: client,
-      buffer: '',
-      pending: new Map(),
-      activeRequests: 0,
-      requestSeq: 0,
-      initialized: false,
-      stderr: []
+      server, process: null, httpClient: client, buffer: '', pending: new Map(),
+      activeRequests: 0, requestSeq: 0, initialized: false, stderr: []
     }
     this.runtimes.set(server.id, runtime)
     this.touchRuntime(runtime)
@@ -848,21 +844,25 @@ export class McpManager {
 
   /** Coalesce legacy stdio list-change bursts, and run every snapshot through the same trust pin. */
   private refreshTools(runtime: RuntimeServer): void {
+    const id = runtime.server.id
+    const current = () => this.runtimes.get(id) === runtime
+    if (!current()) return
+    // A second notification supersedes a probe joined to this snapshot.
+    if (runtime.refresh && !runtime.dirty) this.probes.delete(id)
     runtime.dirty = true
     if (runtime.reloading || !runtime.initialized) return
     runtime.reloading = true
-    const id = runtime.server.id
-    const current = () => this.runtimes.get(id) === runtime
-    const refresh = async () => {
-      runtime.dirty = false
-      const tools = await this.listTools(runtime)
-      if (!current()) return
+    runtime.dirty = false
+    runtime.refresh = this.listTools(runtime).then(async tools => {
       await this.verifyTools(runtime, tools)
-      if (!current()) return
-      runtime.server = { ...runtime.server, tools }
+      if (!current()) throw new Error('MCP server stopped')
+      if (!runtime.dirty) runtime.server = { ...runtime.server, tools }
+      return tools
+    }).finally(() => { runtime.refresh = undefined })
+    void runtime.refresh.then(tools => {
+      if (!current() || runtime.dirty) return
       this.emitHealth({ serverId: id, status: 'healthy', message: `${tools.length} tool(s)` })
-    }
-    void refresh().catch(() => {
+    }).catch(() => {
       if (!current()) return
       this.stopRuntime(id, true)
       this.emitHealth({ serverId: id, status: 'unhealthy', message: 'MCP tool refresh failed.' })

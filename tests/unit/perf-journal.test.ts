@@ -63,6 +63,13 @@ describe('journal', () => {
     expect(JSON.stringify(line)).not.toContain('path')
   })
 
+  it('accepts only named Markdown durations without renderer-provided suffixes', () => {
+    const journal = new PerfJournal(directory)
+    const keys = ['split', 'parse', 'queue', 'worker', 'tree', 'tree:secret', 'other']
+    expect(journal.addBatch({ stats: Object.fromEntries(keys.map(key => ['stream:' + key, stat(1)])) })).toBe(5)
+    expect(journal.export()).not.toContain('secret')
+  })
+
   it('keeps from the window only known names with counts that add up', () => {
     const journal = new PerfJournal(directory)
     const good = stat(60, 80)
@@ -163,7 +170,8 @@ describe('Git phase timing', () => {
       vi.stubEnv('OXESPACE_NATIVE_GIT_SUMMARY', '1')
       setActivePtyDaemonClient(client)
       const fallback = new GitService()
-      vi.spyOn(fallback, 'getMergeBaseSummary' as never).mockRejectedValue(new Error('private failure'))
+      const cli = fallback as unknown as { getMergeBaseSummary: typeof fallback['getMergeBaseSummary'] }
+      vi.spyOn(cli, 'getMergeBaseSummary').mockRejectedValue(new Error('private failure'))
       await expect(fallback.getDiffSummary(root, 'HEAD', true)).rejects.toThrow('private failure')
       const lines = journal.export()
       const stats = JSON.parse(lines.trim().split('\n').pop()!).stats

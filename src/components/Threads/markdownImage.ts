@@ -14,14 +14,20 @@ const VISUAL_FILE = /\.(?:png|jpe?g|gif|webp|mp4|webm|mov|mkv|m4v)$/i
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp)$/i
 
 /** Windows drive paths would otherwise be stripped as unknown URL schemes. */
-export function windowsVisualPath(raw?: string): string | null {
+export function windowsFileLink(raw?: string): string | null {
   if (!raw || raw.length > 4096 || !/^[a-z]:(?:[\\/]|%5c)/i.test(raw)) return null
   try {
     const path = decodeURIComponent(raw).replace(/\\/g, '/')
-    if (!VISUAL_FILE.test(path) || /[:?#\0]/.test(path.slice(2)) ||
-        path.slice(3).split('/').some(part => !part || part === '.' || part === '..')) return null
+    const file = path.replace(/:[1-9]\d{0,8}(?::[1-9]\d{0,8})?$/, '')
+    if (!/\.[a-z0-9]{1,16}$/i.test(file) || /[:?#<>"|*]|\p{Cc}/u.test(file.slice(2)) ||
+        file.slice(3).split('/').some(part => !part || /[. ]$/.test(part))) return null
     return path
   } catch { return null }
+}
+
+export function windowsVisualPath(raw?: string): string | null {
+  const file = windowsFileLink(raw)
+  return file && VISUAL_FILE.test(file) ? file : null
 }
 
 /** The `data:` address as written, when it is a raster image of a size worth drawing; null otherwise. */

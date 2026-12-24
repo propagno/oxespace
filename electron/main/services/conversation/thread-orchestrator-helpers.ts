@@ -43,9 +43,9 @@ export const workingRootOf = (thread: ConversationThread): string =>
 export const THREADS_NEEDING_RECOVERY = `SELECT id FROM conversation_threads t WHERE
   json_extract(data_json, '$.status') IN ('running', 'approval')
   OR json_extract(data_json, '$.cliActive') = 1
+  OR json_type(data_json, '$.background') = 'object'
   OR coalesce(json_extract(data_json, '$.connection.state'), 'closed') != 'closed'
   OR json_extract(data_json, '$.connection.suspendedAt') IS NOT NULL
-  OR EXISTS (SELECT 1 FROM json_each(t.data_json, '$.queue') q WHERE json_extract(q.value, '$.state') = 'sending')
   OR EXISTS (SELECT 1 FROM conversation_turns v WHERE v.thread_id = t.id AND json_extract(v.data_json, '$.status') = 'running')
   OR EXISTS (SELECT 1 FROM conversation_events e WHERE e.thread_id = t.id
     AND ((json_extract(e.data_json, '$.type') IN ('subagent', 'tool') AND json_extract(e.data_json, '$.state') = 'running')
@@ -84,10 +84,29 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
     save: snapshot => history.write(snapshot, { eventsFrom: snapshot.events.length }),
     deleteCheckpoint: (id, checkpointId) => checkpoints.delete(id, checkpointId)
   })
+  // A stale 'queued' flag alone must not authorize a second provider call.
+  // Probe only referenced operations, never load a full journal for idle queues.
+  // Legacy local entries have no operation ID and keep their previous semantics.
+  const uncertain = new Map<string, Set<string>>()
+  const claims = db.prepare(`SELECT t.id AS threadId, json_extract(q.value, '$.id') AS itemId
+    FROM conversation_threads t, json_each(t.data_json, '$.queue') q
+    WHERE json_extract(q.value, '$.state') = 'sending'
+      OR (json_extract(q.value, '$.state') = 'queued' AND (
+        json_extract(q.value, '$.nativeId') IS NOT NULL OR
+        (json_extract(q.value, '$.operationId') IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM conversation_operations op WHERE op.id = json_extract(q.value, '$.operationId')
+            AND op.thread_id = t.id AND op.kind = 'queue' AND op.state = 'created'
+            AND op.generation = coalesce(json_extract(t.data_json, '$.generation'), 1)
+        ))))`).all() as { threadId: string; itemId: string }[]
+  for (const { threadId, itemId } of claims) {
+    const ids = uncertain.get(threadId) ?? new Set<string>()
+    ids.add(itemId)
+    uncertain.set(threadId, ids)
+  }
   // A second crash must leave either the old snapshot and operation journal or both recovered.
   const recover = db.transaction((row: { id: string }) => {
     const snapshot = history.read(row.id)
-    let recovered: boolean
+    let recovered = settleUnconfirmedSends(snapshot, 'restart', uncertain.get(row.id))
     let eventsFrom = snapshot.events.length
     if (snapshot.thread.status === 'running' || snapshot.thread.status === 'approval' || snapshot.thread.cliActive
       || snapshot.turns?.some(turn => turn.status === 'running')
@@ -96,7 +115,9 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
       settleVolatileThreadSnapshot(snapshot, 'restart')
       recovered = true; eventsFrom = 0
     } else {
-      recovered = settleUnconfirmedSends(snapshot, 'restart')
+      // An interrupted write can leave only the old sidebar summary. The
+      // journal has no running subagent here. Keep the confirmed turn intact.
+      if (snapshot.thread.background) { delete snapshot.thread.background; recovered = true }
       if (settleUnfinishedTools(snapshot)) { recovered = true; eventsFrom = 0 }
     }
     history.settleOpenOperations(row.id, 'unknown', 'OXESpace restarted before the provider result was confirmed.')
@@ -105,8 +126,10 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
     }
     if (recovered) save(snapshot, { eventsFrom }, true)
   })
-  for (const row of db.prepare(THREADS_NEEDING_RECOVERY).all() as { id: string }[]) {
-    try { recover(row) } finally { clearCached(row.id) }
+  const candidates = new Set(uncertain.keys())
+  for (const row of db.prepare(THREADS_NEEDING_RECOVERY).all() as { id: string }[]) candidates.add(row.id)
+  for (const id of candidates) {
+    try { recover({ id }) } finally { clearCached(id) }
   }
   // An operation may have been journaled before any snapshot change. Avoid loading its history.
   for (const row of db.prepare(`SELECT DISTINCT thread_id FROM conversation_operations

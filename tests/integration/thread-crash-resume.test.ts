@@ -52,6 +52,22 @@ describe('restart with an idle conversation and unfinished work', () => {
     return { snapshot, history, recover, path: join(dir, 'x.db') }
   }
 
+  it('repairs a stale background summary atomically without replaying a confirmed turn', () => {
+    const { snapshot, history, recover } = fixture()
+    snapshot.events = [{ type: 'completed', status: 'completed' }]
+    snapshot.thread.background = { running: 1, since: Date.now() }
+    history.write(snapshot)
+    expect(() => recover(true)).toThrow('injected failure')
+    expect(history.read('thread').thread.background).toEqual(snapshot.thread.background)
+    recover()
+    // A second boot must no longer select this row for a recovery write.
+    recover(true)
+    const after = history.read('thread')
+    expect(after.thread.background).toBeUndefined()
+    expect(after.thread.status).toBe('idle')
+    expect(after.events).toEqual(snapshot.events)
+  })
+
   it('expires orphan approvals on an idle parent exactly once across SQLite recovery', () => {
     const { snapshot, history, recover, path } = fixture()
     snapshot.events = [{ type: 'request', id: 'r', request: {
@@ -163,6 +179,37 @@ describe('restart with an idle conversation and unfinished work', () => {
     recover()
     expect(history.read('thread').thread).toMatchObject({ status: 'idle', queue: [{ id: 'q', state: 'unknown', text: 'next' }] })
     recover(true)
+  })
+
+  it.each(['idle', 'running'] as const)('preserves only an undispatched local queue claim on %s restart', status => {
+    const { snapshot, history, recover, path } = fixture()
+    snapshot.thread.status = status
+    snapshot.thread.generation = 3
+    snapshot.events.pop()
+    const entry = (id: string) => ({ id, operationId: id, text: id, createdAt: 2, state: 'queued' as const })
+    snapshot.thread.queue = [
+      entry('local'), entry('stale'), entry('dispatched'), entry('missing'), { ...entry('native'), nativeId: 'provider' },
+      { ...entry('sending'), state: 'sending' }, { id: 'legacy', text: 'legacy', createdAt: 2, state: 'queued' }
+    ]
+    history.write(snapshot)
+    for (const id of ['local', 'stale', 'dispatched', 'native', 'sending', 'orphan']) {
+      history.beginOperation({ id, threadId: 'thread', generation: id === 'stale' ? 2 : 3, kind: 'queue',
+        state: id === 'dispatched' ? 'sent' : 'created' })
+    }
+    recover()
+    recover(true)
+    const db = openDatabase(path)
+    open.push(db)
+    const reopened = new ThreadHistory(db)
+    expect(Object.fromEntries(reopened.operations('thread').map(op => [op.id, op.state]))).toEqual({
+      local: 'created', stale: 'unknown', dispatched: 'unknown', native: 'unknown', sending: 'unknown', orphan: 'unknown'
+    })
+    const queue = reopened.read('thread').thread.queue!
+    expect(queue.filter(item => item.state === 'queued').map(item => item.id)).toEqual(['local', 'legacy'])
+    expect(queue.filter(item => item.state === 'unknown').map(item => item.id)).toEqual(['stale', 'dispatched', 'missing', 'native', 'sending'])
+    expect(queue[0]).toEqual(entry('local'))
+    expect(reopened.transitionOperation('thread', 'local', 'sent')?.state).toBe('sent')
+    expect(reopened.transitionOperation('thread', 'local', 'completed')?.state).toBe('completed')
   })
 
   it('settles an orphan operation without rewriting the conversation', () => {

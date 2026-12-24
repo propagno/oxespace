@@ -1,5 +1,7 @@
+import { routineContext } from './preview-dom'
+import { isWindowPresented } from './guest-lifetime'
 import { previewOperations as ops } from './preview-operations'
-import { runExtended } from './preview-extended'
+import { runExtended, verifyExpected } from './preview-extended'
 import { enabledActions, isExtension, type ExtensionInput, type PreviewAction } from './preview-contract'
 import { BrowserWindow, type WebContents } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
@@ -17,7 +19,7 @@ import { mainMessage } from '../../../../shared/messages'
 import { MainMessageError } from '../../ipc/main-message-error'
 import { brokerForGuest, type DebuggerLease } from './debugger-broker'
 import { consoleRow, NetworkLog, previewStep } from './preview-observe'
-import { judgePreviewUrl, previewGrants } from './preview-grants'
+import { judgePreviewUrl, previewApprovalFailure, previewGrants } from './preview-grants'
 import type { ApprovalRequester } from '../../../../shared/types/approvals'
 import { readConsoleMessage } from '../../utils/console-message'
 
@@ -107,13 +109,13 @@ const clickTarget = (allowFieldFocus: boolean) => `element => {
   const control = element?.closest('button,a,input,textarea,[role="button"],[role="tab"],summary')
   if (!control) return { label: '', routine: false }
   const label = (control.getAttribute('aria-label') || control.getAttribute('title') || control.textContent || '').trim().slice(0, 120)
-  const submit = control.form && ['submit','reset','image'].includes(control.type)
+  const safeType = (${routineContext})(control) &&
+    !control.matches('[aria-haspopup=dialog],[aria-disabled=true],:disabled') &&
+    (!control.href || !new URL(control.href,location.href).search)
   const textField = ${allowFieldFocus} && (control.localName === 'textarea' || (control.localName === 'input' && ['text','search'].includes(control.type))) &&
     !control.readOnly && !control.disabled && !control.hasAttribute('role') &&
     !/password|senha|token|otp|one-time-code|cc-|cardnumber|cvv|cvc|secret|pin/i.test([control.autocomplete, control.id, control.name, label].join(' '))
-  const routine = !submit && !control.closest('[data-sensitive],[data-private],[data-destructive]') &&
-    !/delete|remove|destroy|erase|purchase|payment|transfer|logout|excluir|apagar|remover|comprar|pagar|transferir|sair/i.test(
-      [control.id, control.name, control.textContent, control.title, control.href].join(' ')) &&
+  const routine = safeType &&
     !control.hasAttribute('download') && (!control.href || new URL(control.href,location.href).origin === location.origin) &&
     (textField || /^(?:next|previous|back|search|filter|sort|menu|more|details|expand|collapse|show more|home|help|próximo|anterior|voltar|buscar|pesquisar|filtrar|ordenar|mais|detalhes|expandir|recolher|mostrar mais|início|ajuda)$/i.test(label))
   return { label, routine }
@@ -195,20 +197,23 @@ export class PreviewAutomation {
   }
   private async panel(workspaceId: string, owner?: ExecutionOwner): Promise<BrowserWindow> {
     const key = owner?.kind === 'thread' ? `thread:${owner.id}` : workspaceId
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (window.isDestroyed()) continue
+    const eligible = (window: BrowserWindow) => isWindowPresented(window) &&
+      browserPreviewService.hasAgentAccess(window, key) && !browserPreviewService.isPaused(window,key)
+    const matches: BrowserWindow[] = []
+    for (const window of BrowserWindow.getAllWindows().filter(eligible)) {
       const found = await bounded(window.webContents.executeJavaScript(`(() => {
         const panels = [...document.querySelectorAll('.web-preview-panel[data-browser-owner]')].filter(e => {
           if (e.dataset.browserOwner !== ${JSON.stringify(key)} || e.dataset.agentAutomation !== 'true') return false
           const r = e.getBoundingClientRect()
-          if (r.width > 0 && r.height > 0) return true
-          return Boolean(e.closest('.workspace-host-hidden, .thread-host-hidden'))
+          return r.width > 0 && r.height > 0 && !e.closest('.workspace-host-hidden, .thread-host-hidden, [hidden]')
         })
         return panels.length === 1
       })()`)).catch(() => false)
       // Main is the authority (T43): the window's flag shows the panel, main's grant lets the agent in.
-      if (found && browserPreviewService.hasAgentAccess(window, key) && !browserPreviewService.isPaused?.(window,key)) return window
+      if (found) matches.push(window)
     }
+    if (matches.length > 1) throw new Error('Preview window is ambiguous')
+    if (matches.length === 1 && eligible(matches[0])) return matches[0]
     throw new Error('Open this workspace Web Preview and enable Agent documentation access first')
   }
   private async manageTabs(workspaceId: string, input: PreviewRequest, verify: PreviewVerify, owner?: ExecutionOwner): Promise<unknown> {
@@ -217,6 +222,16 @@ export class PreviewAutomation {
     const key = owner?.kind === 'thread' ? `thread:${owner.id}` : workspaceId
     const tabs = browserPreviewService.tabsFor(window,key)
     if (tabs.filter(tab => tab.active).length !== 1) throw new Error('Preview active tab changed; retry after selecting one tab')
+    const selected = tabs.find(tab => tab.active)!
+    const checkPanel = () => {
+      const current = browserPreviewService.tabsFor(window,key).find(tab => tab.active)
+      const active = browserPreviewService.activeFor(workspaceId,owner)
+      if (!isWindowPresented(window) || !browserPreviewService.hasAgentAccess(window,key) ||
+          browserPreviewService.isPaused(window,key) || current?.id !== selected.id ||
+          (current.url && (!active?.visible || active.window !== window || active.tabId !== selected.id)))
+        throw Error('Preview tab changed or hidden')
+    }
+    checkPanel()
     const verifiedTabs = tabs.map(tab => ({id:tab.id,active:tab.active,label:tab.title || (tab.url ? new URL(tab.url).hostname : 'New tab')}))
     verify(true)
     if (input.action === 'tabs') return { sessionId:this.sessionId(workspaceId, owner), tabs:verifiedTabs }
@@ -228,11 +243,13 @@ export class PreviewAutomation {
     if (input.action === 'closeTab') {
       // B10: the app's approval modal; the tab title comes from the page, so it is the untrusted text.
       const confirmation = await approvalCenter.ask(previewDraft({ requester: previewRequester(owner, workspaceId), action: 'closeTab', page: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '', text: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '' }), executionSignal(owner))
-      if (confirmation.intent !== 'allow') throw new Error('User declined browser action')
+      if (confirmation.intent !== 'allow') throw new Error(previewApprovalFailure(confirmation.by))
     }
     if (input.action === 'closeTab') {
+      if (selected.url) await this.uncovered(workspaceId,owner)
       if (await this.panel(workspaceId, owner) !== window) throw new Error('Preview window changed')
       verify(true)
+      checkPanel()
     }
     const currentTab = browserPreviewService.tabsFor(window,key).find(tab => tab.id === input.tabId)
     if (!currentTab || (input.action === 'closeTab' && currentTab.title !== tabs.find(tab => tab.id === input.tabId)?.title)) throw new Error('Preview tab changed while awaiting approval; list tabs again')
@@ -252,6 +269,8 @@ export class PreviewAutomation {
   private async target(workspaceId: string, owner?: ExecutionOwner): Promise<{ guest: WebContents; window: BrowserWindow; external: boolean; tabId: string; ownerKey: string }> {
     const native = browserPreviewService.activeFor(workspaceId, owner)
     if (native) {
+      if (native.visible === false && !browserPreviewService.allowsBackground(native.window,native.ownerKey))
+        throw Error('Preview background observation requires explicit access in Browser permissions')
       const guest = native.guest
       if (!this.observedGuests.has(guest.id)) {
         this.observedGuests.add(guest.id)
@@ -271,10 +290,11 @@ export class PreviewAutomation {
     }
     throw new Error('Open this workspace Web Preview and enable Agent documentation access first')
   }
-  private async exclusive<T>(workspaceId: string, verify: PreviewVerify, fn: (guest: WebContents, window: BrowserWindow, external: boolean, tabId: string, ownerKey: string) => Promise<T>, owner?: ExecutionOwner, allowNavigation=false): Promise<T> {
+  private async exclusive<T>(workspaceId: string, verify: PreviewVerify, fn: (guest: WebContents, window: BrowserWindow, external: boolean, tabId: string, ownerKey: string) => Promise<T>, owner?: ExecutionOwner, allowNavigation=false, operation = "capture"): Promise<T> {
     verify()
     await this.uncovered(workspaceId, owner)
     const target = await this.target(workspaceId, owner)
+    if (browserPreviewService.activeFor(workspaceId, owner)?.visible === false && !['inspect','status','console','network','downloads'].includes(operation)) throw Error('Preview is in the background')
     if (this.locks.has(target.guest.id) || ops.busy(target.guest)) throw new Error('Preview is busy; retry after the current operation')
     this.locks.add(target.guest.id)
     const generation = ops.signal(target.guest)
@@ -301,10 +321,15 @@ export class PreviewAutomation {
     if (!res.__oxeOk) throw new Error(res.error || 'Preview action failed')
     return res.value
   }
-  async run(workspaceId: string, input: PreviewRequest, verify: PreviewVerify, owner?: ExecutionOwner): Promise<unknown> {
+  async run(workspaceId: string, input: PreviewRequest, verify: PreviewVerify, owner?: ExecutionOwner, timing?: {approvalMs:number; armed:boolean}): Promise<unknown> {
     if (input.action === 'status' && owner && enabledActions().length) {
       verify(true)
       const availability = browserPreviewService.automationAvailability(workspaceId, owner)
+      if (availability==='background') {
+        const active=browserPreviewService.activeFor(workspaceId,owner)
+        if(!active || !browserPreviewService.allowsBackground(active.window,active.ownerKey))
+          return {contractVersion:2, availability:'background',tabId:null,next:'Wait for the user to return or enable background reading.'}
+      }
       if (availability !== 'ready' && availability !== 'background') {
         const next = {
           closed: 'Use oxespace_open_web_preview with the requested URL, then check status.',
@@ -316,6 +341,42 @@ export class PreviewAutomation {
         return { contractVersion: 2, availability, tabId: null, next }
       }
     }
+    if (owner && input.operationId && !isExtension(input.action)) {
+      verify(true)
+      const {guest,window,tabId}=await this.target(workspaceId,owner)
+      const scope={guest,execution:owner,windowId:window.id,tabId,sessionId:this.sessionId(workspaceId,owner)}
+      const current = () => {
+        verify(true)
+        ops.check(scope,input.targetToken)
+        if (browserPreviewService.activeFor(workspaceId,owner)?.guest!==guest) throw Error('Preview stale_target')
+      }
+      return ops.once(scope,input,async()=>{
+        current()
+        const started=performance.now()
+        const counts={...this.counters.get(guest)!}
+        const meter={approvalMs:0,armed:false}
+        let state='interrupted'
+        try {
+          const result=await this.run(workspaceId,{...input,operationId:undefined},verify,owner,meter)
+          state='dispatched'
+          current()
+          const observed=input.expectRole ? await verifyExpected(guest,input,current,owner) : undefined
+          current()
+          if(observed) state=observed.matched?'verified':observed.reason??'not_found'
+          const end=this.counters.get(guest)!
+          return { ...(result as object),operationId:input.operationId,state,verificationRequired:state!=='verified',
+            ...(observed?{observed,next:observed.matched?'Expected condition observed.':'Inspect again before deciding how to continue.'}:{}),
+            delta:{consoleErrors:end.consoleErrors-counts.consoleErrors,networkFailures:end.networkFailures-counts.networkFailures} }
+        } catch(error) {
+          if(state==='interrupted'&&!meter.armed)throw error
+          state='unknown_outcome'
+          return {operationId:input.operationId,state,dispatched:true,verificationRequired:true}
+        } finally {
+          const elapsedMs=Math.round(performance.now()-started)
+          ops.record(owner,{state,action:input.action,elapsedMs,executionMs:Math.max(0,elapsedMs-meter.approvalMs),approvalMs:meter.approvalMs})
+        }
+      })
+    }
     if (isExtension(input.action)) {
       if (!owner) throw Error('Live workspace execution required')
       const authority = verify(true)
@@ -326,15 +387,20 @@ export class PreviewAutomation {
       const policy=activeHostDecision(authority.rootPath,host)
       if(policy==='deny') throw Error('Preview site is blocked by policy')
       const sessionId=this.sessionId(workspaceId,owner)
+      const sitePreference = () => authority.access === 'workspace-write' &&
+        ['focus','check','uncheck','selectOption'].includes(input.action) &&
+        browserPreviewService.prefersRoutine?.(window,ownerKey,new URL(guest.getURL()).origin)
+      const preferred = sitePreference()
       return runExtended(input,{
         guest,window,tabId,sessionId,execution:owner,policy:policy==='ask'?'ask':'allow',
         counters:()=>({...this.counters.get(guest)!}),
         assisted:browserPreviewService.isAssisted?.(window,ownerKey),
-        full:authority.access==='full-access',safeUrl:safePageUrl(guest.getURL()),
+        full:authority.access==='full-access' || preferred,safeUrl:safePageUrl(guest.getURL()),
         uncovered:()=>this.uncovered(workspaceId,owner),
         emit:event=>browserPreviewService.emitToTab(window,ownerKey,tabId,event),
         recheck:()=>{
-          verify(true)
+          const current = verify(true)
+          if (!current || current.access !== authority.access || (preferred && !sitePreference())) throw Error('Preview authorization changed')
           const active=browserPreviewService.activeFor(workspaceId,owner)
           if (!active || active.guest!==guest || active.external!==external || active.tabId!==tabId || active.visible!==true ||
             activeHostDecision(authority.rootPath,host)!==policy) throw Error('Preview stale_target. Inspect again.')
@@ -345,8 +411,10 @@ export class PreviewAutomation {
     if (['tabs','newTab','selectTab','closeTab'].includes(input.action)) return this.manageTabs(workspaceId, input, verify, owner)
     return this.exclusive(workspaceId, verify, async (guest, window, external, tabId, ownerKey) => {
       const initialUrl = guest.getURL()
+      if (input.action === 'inspect' && input.expectedUrl && input.expectedUrl !== safePageUrl(initialUrl) && input.expectedUrl !== initialUrl) throw Error('Preview stale_target')
       const generation=ops.signal(guest)
       const authority = verify()
+      if(input.targetToken && owner)ops.check({guest,execution:owner,windowId:window.id,tabId,sessionId:this.sessionId(workspaceId,owner)},input.targetToken)
       const hostPolicy = () => {
         if (!authority) return 'allow'
         const urls = [initialUrl, input.frameUrl, input.action === 'navigate' ? input.url : undefined]
@@ -386,10 +454,12 @@ export class PreviewAutomation {
       if (input.action === 'inspect') {
         const token = owner && enabledActions().length ? ops.bind({guest,tabId,windowId:window.id,sessionId:this.sessionId(workspaceId,owner),execution:owner}) : undefined
         const snapshot = await this.script<{
+          nextOffset?:number
           title: string
           ready: string
           viewport: { width: number; height: number }
           elements: Array<{
+            index: number
             ref: string
             selector: string
             tag: string
@@ -414,7 +484,7 @@ export class PreviewAutomation {
           const seen = new Set()
           const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight)
           const visibleOk = e => {
-            if (seen.has(e)) return false
+            if (seen.has(e) || e.closest('[data-private],[data-sensitive],input[type=password],[autocomplete*=password],[autocomplete=one-time-code],[autocomplete^=cc-]')) return false
             const r = e.getBoundingClientRect()
             if (!r.width || !r.height) return false
             if (e.closest('[data-private], [data-sensitive],input[type=password],[autocomplete=one-time-code]')) return false
@@ -422,28 +492,33 @@ export class PreviewAutomation {
             if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return false
             return true
           }
-          const primary = [...document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="textbox"],[role="option"],[role="menuitem"],[role="tab"],[role="gridcell"],[contenteditable="true"],[contenteditable=""],[tabindex]:not([tabindex="-1"]),[onclick],h1,h2,h3')]
-            .filter(e => { if (!visibleOk(e)) return false; seen.add(e); return true })
-          const cards = [...document.querySelectorAll('img,video,div,li,article,figure')]
-            .filter(e => {
-              if (!visibleOk(e)) return false
-              const r = e.getBoundingClientRect()
-              if (r.width < 24 || r.height < 24) return false
-              if (r.width * r.height > vw * vh * 0.7) return false
-              const isMedia = e.localName === 'img' || e.localName === 'video'
-              const pointer = getComputedStyle(e).cursor === 'pointer'
-              if (!pointer && !(isMedia && r.width >= 48 && r.height >= 48)) return false
-              if (!isMedia && e.querySelector('a,button,[role="button"]')) return false
-              let p = e.parentElement
-              while (p) { if (seen.has(p)) return false; p = p.parentElement }
-              seen.add(e)
-              return true
-            })
           const nonce = ${JSON.stringify(token ?? null)}
-          const media = nonce ? Array.from(document.querySelectorAll('video,audio')).filter(e=>!e.closest('[data-private],[data-sensitive]')) : []
-          const raw = nonce ? [...new Set([...media,...primary,...cards])].slice(0,100) : [...primary,...cards].slice(0,180)
+          const start = ${JSON.stringify(input.offset ?? 0)}
+          const primary = [...document.querySelectorAll('summary,dialog,[role="dialog"],[role="grid"],[role="row"],[role="alert"],table,a,button,input,select,textarea,[role="button"],[role="textbox"],[role="option"],[role="menuitem"],[role="tab"],[role="gridcell"],[contenteditable="true"],[contenteditable=""],[tabindex]:not([tabindex="-1"]),[onclick],h1,h2,h3')]
+          const cards = [...document.querySelectorAll('img,video,div,li,article,figure')]
+          const media = nonce ? Array.from(document.querySelectorAll('video,audio')) : []
+          const candidates=[...new Set([...media,...primary,...cards])]
+          const priority=new Set([...primary,...media])
+          const raw=[], indices=[]
+          let cursor=start
+          while(cursor<candidates.length && cursor<start+400 && raw.length<(nonce?100:180)){
+            const index=cursor++,e=candidates[index]
+            if(!visibleOk(e)) continue
+            if(!priority.has(e)){
+              const r=e.getBoundingClientRect()
+              if(r.width<24 || r.height<24 || r.width*r.height>vw*vh*0.7) continue
+              const image=e.localName==='img' || e.localName==='video'
+              if(getComputedStyle(e).cursor!=='pointer' && !(image && r.width>=48 && r.height>=48)) continue
+              if(!image && e.querySelector('a,button,[role="button"]')) continue
+              if(e.parentElement?.closest('button,a,[role=button]')) continue
+            }
+            seen.add(e)
+            raw.push(e)
+            indices.push(index)
+          }
           if(nonce) globalThis.__oxeBound = {nonce,items:raw.map(el=>new WeakRef(el))}
           return {
+            ...(cursor<candidates.length ? {truncated:true,nextOffset:cursor<=50000?cursor:undefined}:{}),
             title: document.title.slice(0, 200),
             ready: document.readyState,
             viewport: { width: innerWidth, height: innerHeight },
@@ -451,9 +526,11 @@ export class PreviewAutomation {
               const r = e.getBoundingClientRect()
               const label = (
                 e.getAttribute('aria-label') ||
+                e.labels?.[0]?.innerText ||
                 e.getAttribute('title') ||
                 e.getAttribute('alt') ||
-                (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : (e.isContentEditable ? (e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder')) : e.textContent)) ||
+                (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : (e.isContentEditable ? (e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder')) :
+                   e.querySelector('[data-private],[data-sensitive],textarea,[contenteditable]') || e.matches('table,dialog,[role=grid]') ? '' : e.textContent)) ||
                 ''
               ).trim().replace(/\\s+/g, ' ').slice(0, 120)
               const disabled = Boolean(e.disabled || e.getAttribute('aria-disabled') === 'true')
@@ -463,8 +540,11 @@ export class PreviewAutomation {
                 ref: 'e' + (index + 1),
                 selector: selector(e),
                 tag: e.localName,
+                index:indices[index],
                 type: e.getAttribute('type'),
-                role: e.getAttribute('role'),
+                role: e.getAttribute('role') || ({button:'button',textarea:'textbox',a:'link',select:'combobox',summary:'button',h1:'heading',h2:'heading',h3:'heading'}[e.localName] || (e.localName==='input'?({checkbox:'checkbox',radio:'radio',submit:'button',search:'searchbox'}[e.type]||'textbox'):null)),
+                checked: ['checkbox','radio'].includes(e.type)?e.checked:undefined,
+                expanded:e.getAttribute('aria-expanded')??undefined,
                 label,
                 disabled,
                 contentEditable,
@@ -476,7 +556,7 @@ export class PreviewAutomation {
         })()`)
         if(token) {
           while(snapshot.elements.length && Buffer.byteLength(JSON.stringify(snapshot))>30000) {
-            snapshot.elements.pop()
+            snapshot.nextOffset=snapshot.elements.pop()?.index
             Object.assign(snapshot,{truncated:true})
           }
         }
@@ -522,6 +602,10 @@ export class PreviewAutomation {
             ? `${input.shift ? 'Shift+' : ''}${input.key ?? ''}${resolvedSelector ? ` (${resolvedSelector})` : ''}`
             : resolvedSelector ?? (hasCoords ? `(${Math.round(input.x!)}, ${Math.round(input.y!)})` : '')
       if (input.action === 'navigate' && !external && judgePreviewUrl(input.url ?? '').kind !== 'loopback') throw Error('Enable External preview before navigating outside localhost')
+      const sitePreference = () => authority?.access === 'workspace-write' && !input.frameUrl &&
+        ['click','hover','scroll'].includes(input.action) &&
+        browserPreviewService.prefersRoutine?.(window,ownerKey,new URL(initialUrl).origin)
+      const preferred = sitePreference()
       const classifyClick = clickTarget(authority?.access === 'full-access' && !input.frameUrl && judgePreviewUrl(initialUrl).kind === 'loopback')
       const click = input.action === 'click' && resolvedSelector && resolvedSelector.length <= 1000
         ? await this.checkedScript<{ label: string; routine: boolean }>(guest, `
@@ -536,46 +620,55 @@ export class PreviewAutomation {
       const label = click?.label ? `${click.label} (${approvalText})` : approvalText
       const previewSessionId = this.sessionId(workspaceId, owner)
       let prompted = false
+      let refusal = previewApprovalFailure()
       const allowed = await previewGrants.authorize({
         previewSessionId, url: initialUrl, action: input.action,
-        principal: owner ? ops.principal(owner)+'/'+window.id+'/legacy' : undefined,
-        routineFullAccess: authority?.access === 'full-access', confirmOnce,
+        principal: owner ? ops.principal(owner)+'/'+window.id+'/control' : undefined,
+        routineFullAccess: authority?.access === 'full-access' || preferred, confirmOnce,
         ...(input.action === 'navigate' ? { target: input.url ?? '' } : {}),
         ...(input.frameUrl ? { frameUrl: input.frameUrl } : {}),
         ...(approvalText ? { label: approvalText.slice(0, 200) } : {}),
         ask: async request => {
           prompted = true
-          const allowOriginSession = !confirmOnce && request.scope === 'action' && input.action !== 'navigate' && input.action !== 'uploadFile'
-            ? new URL(request.origin).host
+          const allowOriginSession = owner && authority && !confirmOnce && input.frameUrl === undefined &&
+            input.action !== 'navigate' && input.action !== 'uploadFile'
+            ? request.origin
             : undefined
+          const requestedAt = performance.now()
           const confirmation = await approvalCenter.ask(previewDraft({
             requester: previewRequester(owner, workspaceId),
             action: input.action,
             page: safePageUrl(initialUrl),
             text: input.action === 'navigate' ? safePageUrl(request.url) : label,
             ...(allowOriginSession ? { allowOriginSession } : {})
-          }), executionSignal(owner))
-          if (confirmation.intent !== 'allow') return false
+          }), AbortSignal.any([generation, ...(executionSignal(owner) ? [executionSignal(owner)!] : [])]))
+          if(timing) timing.approvalMs=Math.round(performance.now()-requestedAt)
+          if (confirmation.intent !== 'allow') {
+            refusal = previewApprovalFailure(confirmation.by)
+            return false
+          }
           verify(true)
           if (generation.aborted || guest.isDestroyed() || guest.getURL() !== initialUrl || hostPolicy() !== policy) return false
           if (confirmation.optionId === 'allow-origin-session' && allowOriginSession) return 'session'
-          return true
+          return 'once'
         }
       })
       if (!allowed) {
         browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'agent-action', phase: 'after', action: { id: randomUUID(), kind: input.action as 'click' | 'hover' | 'fill' | 'navigate' | 'scroll' | 'pressKey' | 'uploadFile', label: approvalText.slice(0, 120), at: Date.now() }, result: 'denied' })
-        throw new Error('User declined browser action')
+        throw new Error(refusal)
       }
       browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'grant', grant: previewGrants.list(previewSessionId).find(grant => grant.origin === new URL(initialUrl).origin) ?? null })
       verify()
       if (prompted) await this.uncovered(workspaceId, owner)
       const beforeDispatch = async () => {
         const current = await this.target(workspaceId, owner)
-        verify(true)
-        if (generation.aborted || current.guest.id !== guest.id || current.tabId !== tabId || current.external !== external ||
+        const refreshed = verify(true)
+        if (authority && (!refreshed || refreshed.access !== authority.access || (preferred && !sitePreference()))) throw Error('Preview authorization changed')
+        if (browserPreviewService.activeFor(workspaceId,owner)?.visible===false || generation.aborted || current.guest.id !== guest.id || current.tabId !== tabId || current.external !== external ||
             guest.getURL() !== initialUrl || hostPolicy() !== policy) throw new Error('Preview changed while awaiting approval; inspect again')
       }
       await beforeDispatch()
+      if(timing) timing.armed=true
       if (input.action === 'navigate') {
         const url = new URL(input.url ?? '')
         safePageUrl(url.href)
@@ -727,7 +820,7 @@ export class PreviewAutomation {
             if (e.closest('[data-private], [data-sensitive]')) throw new Error('Unsupported sensitive or disabled input; complete it manually');
             const ac = (e.getAttribute('autocomplete') || '').toLowerCase();
             const fieldHint = ((e.getAttribute('name') || '') + ' ' + (e.id || '')).toLowerCase();
-            const isSensitive = e.type === 'password' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
+            const isSensitive = e.type === 'password' || ac.includes('one-time-code') || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
             if (${input.action === 'click' ? 'true' : 'false'} && (e.disabled || e.getAttribute('aria-disabled') === 'true' || isSensitive)) throw new Error('Unsupported sensitive or disabled input; complete it manually');
             const label = (e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('alt') || e.textContent || e.localName || '').trim().slice(0, 120);
             const host = document.createElement('div'); host.dataset.oxeActionOutline = ${JSON.stringify(outlineId)};
@@ -741,21 +834,20 @@ export class PreviewAutomation {
           : await this.checkedScript<{x:number;y:number;label:string;type:string|null}>(guest, `
             const matches=document.querySelectorAll(${JSON.stringify(resolvedSelector)}); if(matches.length!==1) throw new Error('Selector must identify exactly one element')
             const e=matches[0];
-            if (e.closest('[data-private],[data-sensitive]')) throw new Error('Unsupported sensitive or disabled input; complete it manually')
+            const token = ${JSON.stringify(input.targetToken ?? null)}, ref = ${JSON.stringify(input.ref ?? null)}
+            if(token && ref && (globalThis.__oxeBound?.nonce!==token || globalThis.__oxeBound.items[Number(ref.slice(1))-1]?.deref()!==e)) throw Error('Element changed; inspect again')
+            if (e.matches(':disabled') || e.closest('[data-private],[data-sensitive],[inert],[aria-disabled=true]')) throw new Error('Unsupported sensitive or disabled input; complete it manually')
             const ac=(e.getAttribute('autocomplete')||'').toLowerCase();
             const fieldHint=((e.getAttribute('name')||'')+' '+(e.id||'')).toLowerCase();
-            const isSensitive = e.type==='password' || e.type==='file' || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
+            const isSensitive = e.type==='password' || e.type==='file' || ac.includes('one-time-code') || /(?:^|\\s)(?:current-password|new-password|cc-)/.test(ac) || /\\b(?:password|passwd|cardnumber|cvv|cvc)\\b/.test(fieldHint);
             if(${input.action === 'hover' ? 'false' : 'true'} && (e.disabled || e.getAttribute('aria-disabled')==='true' || isSensitive)) throw new Error('Unsupported sensitive or disabled input; complete it manually')
             e.scrollIntoView({block:'center',inline:'center'}); const r=e.getBoundingClientRect();
-            if(!r.width || !r.height) throw new Error('Element is not visible')
+            if(!r.width || !r.height || !e.checkVisibility({opacityProperty:true,visibilityProperty:true})) throw new Error('Element is not visible')
             const x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2)
             const hit=document.elementFromPoint(x,y)
             ${click ? `const actual = (${classifyClick})(hit)
               if (actual.label !== ${JSON.stringify(click.label)} || actual.routine !== ${Boolean(click.routine)}) throw new Error('Element changed during approval; inspect again')` : ''}
-            const cardSel='a,button,[role="button"],[tabindex],article,figure,li,[data-card]'
-            const eCard=e.closest(cardSel), hitCard=hit?.closest?.(cardSel)
-            const sameMediaCard=Boolean(hit && (e.contains(hit) || hit.contains(e) || (eCard && eCard===hitCard) || (e.parentElement && e.parentElement.contains(hit) && !hit.closest('[role="dialog"],dialog,[aria-modal="true"]'))))
-            if(${input.action === 'hover' ? 'false' : 'true'} && !sameMediaCard) throw new Error('Element is obscured')
+            if(!hit || !e.contains(hit)) throw new Error('Element is obscured')
             ${input.action === 'fill' ? `if(['INPUT','TEXTAREA'].includes(e.tagName)) { e.focus(); e.select(); } else if (e.isContentEditable || e.getAttribute('contenteditable') === 'true' || e.getAttribute('contenteditable') === '') { e.focus(); const sel = window.getSelection(); if (sel) { const range = document.createRange(); range.selectNodeContents(e); sel.removeAllRanges(); sel.addRange(range); } } else { throw new Error('Only text inputs or contenteditable elements are supported'); }` : ''}
             const label=(e.getAttribute('aria-label') || e.getAttribute('title') || (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : e.textContent) || e.getAttribute('name') || e.id || '').trim().slice(0,120)
             const host=document.createElement('div'); host.dataset.oxeActionOutline=${JSON.stringify(outlineId)};
@@ -800,7 +892,7 @@ export class PreviewAutomation {
         }
       }
       return { sessionId: this.sessionId(workspaceId, owner), tabId, dispatched: true, url: safePageUrl(guest.getURL()), verificationRequired: true, next: 'Inspect or wait for the expected element; dispatch does not prove business success.' }
-    }, owner, ['navigate','click','pressKey'].includes(input.action))
+    }, owner, ['navigate','click','pressKey'].includes(input.action), input.action)
   }
   async capture(workspaceId: string, options: ScreenshotOptions, verify: PreviewVerify, owner?: ExecutionOwner): Promise<CapturedPage> {
     // One budget for the whole capture, including the fallback, within the bridge's 10 s window.
@@ -840,6 +932,8 @@ export class PreviewAutomation {
             if(label)d.textContent=label;document.documentElement.appendChild(d);return true}
           let count=0
           for(const e of document.querySelectorAll('input:not([type="hidden"]),textarea,iframe,[contenteditable]:not([contenteditable="false"]),[data-private],[data-sensitive]')) if(overlay(e,true,''))count++
+          // Mask the host of open shadow controls instead of disclosing nested input values.
+          for(const node of document.querySelectorAll('*')) if(node.shadowRoot && overlay(node,true,'')) count++
           for(const selector of o.redact||[]) {const es=document.querySelectorAll(selector);if(!es.length)throw new Error('Redaction target missing');for(const e of es)if(overlay(e,true,''))count++}
           for(const [i,selector] of (o.highlight||[]).entries()){const es=document.querySelectorAll(selector);if(es.length!==1)throw new Error('Annotation target ambiguous');overlay(es[0],false,String(i+1))}
           let rect={x:scrollX,y:scrollY,width:innerWidth,height:innerHeight}

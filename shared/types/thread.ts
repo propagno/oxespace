@@ -706,6 +706,8 @@ export interface ThreadSnapshot {
   /** Actionable requests remain available independently of paginated history. */
   pendingRequests?: ThreadRequest[]
   turns?: ThreadTurn[]
+  /** v1 carries recent turns plus owners referenced by the loaded events. Match patches by ID. */
+  turnWindow?: 1
   /** Delivery state by user-message id (turn or queued item id). Absent for imported history. */
   deliveries?: Record<string, ThreadDelivery>
   page?: { before?: number; hasMore: boolean; total: number; /** Persisted live events; the window's tail maps to seq live-n..live-1. */ live?: number }
@@ -716,7 +718,7 @@ export interface ThreadSnapshot {
 export interface ThreadSyncCursor {
   epoch: string
   revision: number
-  /** Renderer opts in only when holding a complete vector of turns for this revision. */
+  /** Renderer holds a complete vector or a negotiated ID-based window at this revision. */
   turnPatches?: true
 }
 
@@ -724,7 +726,7 @@ export type ThreadDelta =
   | { ok: true; epoch: string; revision: number; live: number; thread: ConversationThread; events: { seq: number; event: ThreadEvent }[]; turns: ThreadTurn[]; turnsFromRevision?: number; deliveries: Record<string, ThreadDelivery>; pendingRequests: ThreadRequest[] }
   | { ok: false; reset: 'epoch' | 'unknown' | 'limit' }
 
-export interface ThreadHistoryPage { events: ThreadEvent[]; before?: number; hasMore: boolean; total: number }
+export interface ThreadHistoryPage { events: ThreadEvent[]; turns?: ThreadTurn[]; epoch?: string; before?: number; hasMore: boolean; total: number }
 
 export interface ThreadProjectSummary {
   projectId: string
@@ -859,8 +861,8 @@ export interface ThreadApi {
    * starts there. Refusals carry a cause the dialog can show (branch exists, invalid base…).
    */
   create(input: { projectId: string; rootPath?: string; provider: ThreadProvider; access?: ThreadConfiguration['access']; accountId?: string | null; worktree?: ThreadWorktreeRequestInput }): Promise<ThreadSnapshot>
-  read(id: string): Promise<ThreadSnapshot>
-  history?(id: string, before?: number, limit?: number): Promise<ThreadHistoryPage>
+  read(id: string, turnWindow?: 1): Promise<ThreadSnapshot>
+  history?(id: string, before?: number, limit?: number, turnWindow?: 1): Promise<ThreadHistoryPage>
   attach?(id: string, input: { name: string; mimeType: ThreadAttachment['mimeType']; data: ArrayBuffer }): Promise<ThreadAttachment>
   removeAttachment?(id: string, attachmentId: string): Promise<void>
   /** Text nobody vouches for (a resend, a retry, a programmatic send): it never runs as a desktop command. */

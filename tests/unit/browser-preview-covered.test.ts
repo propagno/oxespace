@@ -11,10 +11,10 @@ type FakeTab = { tabId: string; visible: boolean; agentAccess: boolean; destroye
 const window = { id: 1 }
 function service(tabs: FakeTab[], activeTabId = tabs[0]?.tabId) {
   const s = new BrowserPreviewService()
-  const inner = s as unknown as { tabs: Map<string, unknown>; tabSessions: Map<string, { activeTabId?: string }> }
+  const inner = s as unknown as { tabs: Map<string, unknown>; tabSessions: Map<string, { activeTabId?: string; tabs: {id:string}[] }> }
   for (const tab of tabs) inner.tabs.set(`1:ws:${tab.tabId}`, { window, ownerKey: 'ws', workspaceId: 'ws', tabId: tab.tabId, allowExternal: false, agentAccess: tab.agentAccess, visible: tab.visible, lease: 'l',
     view: { webContents: { isDestroyed: () => tab.destroyed === true, id: tab.tabId } } })
-  inner.tabSessions.set('1:ws', { activeTabId })
+  inner.tabSessions.set('1:ws', { activeTabId, tabs:tabs.map(tab=>({id:tab.tabId})) })
   return { s, tab: (id: string) => inner.tabs.get(`1:ws:${id}`) as { agentAccess: boolean; visible: boolean } }
 }
 
@@ -85,7 +85,7 @@ describe('WebPreview bounds zoom scaling and benign ERR_CACHE_MISS filtering', (
       const box={x:0,y:0,width:400,height:400}
       data.tabs.set('1:'+ownerKey+':t',{window:win,ownerKey,tabId:'t',visible:false,
         view:{webContents:{isFocused:()=>true,isDestroyed:()=>false},setBounds:(value:typeof box)=>Object.assign(box,value),getBounds:()=>box,setVisible}})
-      data.tabSessions.set('1:'+ownerKey,{activeTabId:'t'})
+      data.tabSessions.set('1:'+ownerKey,{activeTabId:'t',tabs:[{id:'t'}]})
       return setVisible
     }
     const a=register('a'), b=register('b')
@@ -111,7 +111,7 @@ describe('WebPreview bounds zoom scaling and benign ERR_CACHE_MISS filtering', (
       getContentBounds: () => ({ x: 0, y: 0, width: 1600, height: 900 }),
       webContents: { getZoomFactor: () => 1.1, send: vi.fn() }
     }
-    const inner = s as unknown as { tabs: Map<string, unknown>; tabSessions: Map<string, { activeTabId?: string }> }
+    const inner = s as unknown as { tabs: Map<string, unknown>; tabSessions: Map<string, { activeTabId?: string; tabs: {id:string}[] }> }
     inner.tabs.set('7:ws:tab-1', {
       window: fakeWindow, ownerKey: 'ws', workspaceId: 'ws', tabId: 'tab-1',
       allowExternal: false, agentAccess: false, visible: false, lease: 'l',
@@ -121,7 +121,7 @@ describe('WebPreview bounds zoom scaling and benign ERR_CACHE_MISS filtering', (
         webContents: { isDestroyed: () => false, id: 99 }
       }
     })
-    inner.tabSessions.set('7:ws', { activeTabId: 'tab-1' })
+    inner.tabSessions.set('7:ws', { activeTabId: 'tab-1', tabs:[{id:'tab-1'}] })
 
     // Renderer measures 900x100..400x600 in CSS pixels under 1.1x zoom -> DIP must be 990x110..440x660.
     s.bounds(fakeWindow as never, { ownerKey: 'ws', tabId: 'tab-1', x: 900, y: 100, width: 400, height: 600, visible: true })

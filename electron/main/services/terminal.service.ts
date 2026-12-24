@@ -719,7 +719,7 @@ export class TerminalManager {
     }
     this.sessions.clear()
     if (this.daemon) {
-      await raceWithTimeout(this.daemon.detachClient(), timeoutMs, () => this.daemon?.dispose())
+      await raceWithTimeout(this.daemon.detachClient('quit'), timeoutMs, () => this.daemon?.dispose())
     }
   }
 

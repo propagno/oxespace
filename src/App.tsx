@@ -106,7 +106,9 @@ export function App(): ReactElement {
   const rawSelectMode = viewSwitch.select
   const selectMode = useCallback((mode: AppView) => {
     if (mode !== 'thread') useUIStore.getState().closeOxeAgents()
-    if (mode === 'thread' && !hasOpenedThread) requestAnimationFrame(() => { setTimeout(warmThreadList, 0) })
+    // Overlap the first list IPC with the button paint and lazy imports.
+    // Only a committed switch consumes it and selects a conversation.
+    if (mode === 'thread' && !hasOpenedThread) warmThreadList()
     // Choosing the view on screen while another is still on its way cancels that switch: the latest choice wins. Returning
     // early here dropped the click, and the pending switch then committed (OxeChat then OxeCode within ~300 ms landed in
     // OxeChat; OXE-103, the e2e that kept failing on thread-view.spec.ts:310).

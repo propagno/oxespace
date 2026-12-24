@@ -3,8 +3,7 @@ package com.oxespace.mobile.ui
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -57,13 +55,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
 import com.oxespace.mobile.pairing.PairedDesktop
+import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.session.DesktopStatus
 import com.oxespace.mobile.ui.components.ComputerCard
 import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
+import com.oxespace.mobile.ui.components.OxeCard
+import com.oxespace.mobile.ui.components.OxeConfirmDialog
 import com.oxespace.mobile.ui.components.OxeIconButton
+import com.oxespace.mobile.ui.components.OxeStatusPill
+import com.oxespace.mobile.ui.components.PairingIllustration
 import com.oxespace.mobile.ui.components.OxeMark
 import com.oxespace.mobile.ui.components.OxeTextField
 import com.oxespace.mobile.ui.components.SergipeHorizonBackdrop
@@ -85,15 +88,23 @@ fun HomeScreen(
     onSettings: () -> Unit = {},
 ) {
     if (status is DesktopStatus.Unpaired) {
+        var guide by rememberSaveable(status) { mutableStateOf(false) }
+        BackHandler(enabled = guide) { guide = false }
         Surface(modifier = Modifier.fillMaxSize(), color = Oxe.colors.surfaceCanvas) {
+            val introScroll = rememberScrollState()
+            val guideScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .safeDrawingPadding()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(if (guide) guideScroll else introScroll)
                     .padding(horizontal = OxeSpace.space6, vertical = OxeSpace.space5),
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space5),
             ) {
-                Unpaired(status, onPair, onSettings)
+                if (guide) {
+                    PairingGuide(onBack = { guide = false }, onScan = { guide = false; onPair() }, onSettings = onSettings)
+                } else {
+                    Unpaired(status, onPair = { guide = true }, onSettings = onSettings)
+                }
             }
         }
         return
@@ -114,150 +125,89 @@ fun HomeScreen(
 @Composable
 private fun Unpaired(status: DesktopStatus.Unpaired, onPair: () -> Unit, onSettings: () -> Unit) {
     val colors = Oxe.colors
-    // A8 (OXE-381): Settings (theme, text size, the can't-connect help) before any desktop is reached.
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        OxeIconButton(
-            icon = OxeIcons.Settings,
-            contentDescription = stringResource(R.string.live_menu_settings),
-            onClick = onSettings,
-            modifier = Modifier.size(48.dp),
-        )
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+    ) {
+        OxeMark(size = 30.dp)
+        Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+        OxeIconButton(icon = OxeIcons.Settings, contentDescription = stringResource(R.string.live_menu_settings), onClick = onSettings)
     }
     if (status.revoked) {
-        // T96: a pairing that lapsed unused isn't "removed": a warning Notice, while a revoked one is the danger one (#688).
+        val desktop = status.revokedFrom?.let { displaySafe(it) } ?: stringResource(R.string.home_unknown_desktop)
         Notice(
             intent = if (status.lapsed) NoticeIntent.WARNING else NoticeIntent.DANGER,
-            title = if (status.lapsed) stringResource(R.string.home_lapsed) else stringResource(R.string.home_revoked, status.revokedFrom ?: stringResource(R.string.home_unknown_desktop)),
+            title = if (status.lapsed) stringResource(R.string.home_lapsed) else stringResource(R.string.home_revoked, desktop),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
-    // CR-A42b-2 (M1): calm centered hero with refined OxeMark medallion + Wave 3 subtle Sergipe Horizon silhouette.
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = OxeSpace.space2),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space4),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(92.dp)
-                .background(colors.accentSoft.copy(alpha = 0.45f), CircleShape)
-                .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(76.dp)
-                    .background(colors.surfaceRaised, CircleShape)
-                    .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                OxeMark(size = 56.dp)
-            }
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-        ) {
-            Text(
-                stringResource(R.string.home_title),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                stringResource(R.string.home_body),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = OxeSpace.space2),
-            )
-        }
-        SergipeHorizonBackdrop(scheme = Oxe.scheme)
-    }
-    // What pairing gives, before the person decides: calm tonal surface with icon badges.
-    val benefits = listOf(
-        OxeIcons.OxeChat to R.string.home_benefit_follow,
-        OxeIcons.Bell to R.string.home_benefit_answer,
-        OxeIcons.OxeCode to R.string.home_benefit_terminal,
-    )
-    val cardShape = RoundedCornerShape(OxeRadius.xl)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surfaceRaised, cardShape)
-            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
-            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-    ) {
-        benefits.forEachIndexed { index, (icon, benefit) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = OxeSpace.space2),
-                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .background(colors.accentSoft, RoundedCornerShape(OxeRadius.lg)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = colors.textAccent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    stringResource(benefit),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            if (index < benefits.lastIndex) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = colors.borderSubtle.copy(alpha = 0.42f),
-                )
-            }
-        }
-    }
+    PairingIllustration()
     Column(
         modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
-        OxeButton(stringResource(R.string.home_pair), onClick = onPair, modifier = Modifier.fillMaxWidth())
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = OxeIcons.Wifi,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                stringResource(R.string.home_direct_connection),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted,
-                textAlign = TextAlign.Center,
-            )
+        Text(
+            stringResource(R.string.home_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            stringResource(R.string.home_body),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+    }
+    OxeButton(stringResource(R.string.home_pair), onClick = onPair, modifier = Modifier.fillMaxWidth())
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(OxeIcons.Lock, null, Modifier.size(16.dp), tint = colors.textSecondary)
+        Text(stringResource(R.string.home_direct_connection), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+    }
+    SergipeHorizonBackdrop(scheme = Oxe.scheme)
+}
+
+/** Instructions only. Neither Android permission is requested from this screen. */
+@Composable
+internal fun PairingGuide(onBack: () -> Unit, onScan: () -> Unit, onSettings: () -> Unit) {
+    val c = Oxe.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+        OxeIconButton(icon = OxeIcons.ArrowLeft, contentDescription = stringResource(R.string.pairing_back), onClick = onBack)
+        Text(
+            stringResource(R.string.pairing_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = c.textPrimary,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+    }
+    PairingIllustration()
+    OxeCard {
+        GuideStep(OxeIcons.Monitor, stringResource(R.string.home_guide_computer), stringResource(R.string.home_guide_computer_body))
+        HorizontalDivider(color = c.borderDefault)
+        GuideStep(OxeIcons.Qr, stringResource(R.string.home_guide_phone), stringResource(R.string.home_guide_phone_body))
+    }
+    OxeButton(stringResource(R.string.home_scan), onScan, Modifier.fillMaxWidth())
+    OxeButton(stringResource(R.string.live_menu_settings), onSettings, Modifier.fillMaxWidth(), OxeButtonKind.GHOST)
+}
+
+@Composable
+private fun GuideStep(icon: ImageVector, title: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            Icon(icon, null, Modifier.size(20.dp), tint = Oxe.colors.textAccent)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Oxe.colors.textPrimary, modifier = Modifier.semantics { heading() })
         }
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
     }
 }
 
-/**
- * A paired desktop's page. The app bar keeps its name and the menu (type the address, unpair) on every state; a
- * problem offers the way back first (try again, the phone's Wi-Fi), never only "Desparear", which always asks first.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Paired(
@@ -275,7 +225,7 @@ private fun Paired(
     unpairOnPage: Boolean = false,
 ) {
     val colors = Oxe.colors
-    val name = liveName ?: desktop.desktopName ?: stringResource(R.string.home_unknown_desktop)
+    val name = (liveName ?: desktop.desktopName)?.let { displaySafe(it) } ?: stringResource(R.string.home_unknown_desktop)
     var askingAddress by rememberSaveable { mutableStateOf(false) }
     var confirmingUnpair by rememberSaveable { mutableStateOf(false) }
     var menu by rememberSaveable { mutableStateOf(false) }
@@ -292,7 +242,7 @@ private fun Paired(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
                         OxeMark(size = 30.dp)
                         Text(
-                            name,
+                            stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -355,39 +305,21 @@ private fun PairedBody(
     onUnpair: () -> Unit,
 ) {
     val colors = Oxe.colors
-    Text(
-        stringResource(R.string.home_paired_title, name),
-        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = colors.textPrimary,
-        modifier = Modifier.semantics { heading() },
-    )
-    val line = when {
-        problem != null -> stringResource(problem, name)
+    if (!connecting) PairingIllustration()
+    val title = when {
+        problem != null -> stringResource(R.string.home_paired_title, name)
         connecting -> stringResource(connectingText, name)
         else -> stringResource(R.string.home_status_connected, name)
     }
-    // CR-A42b-2 (M1): the computer card says how the phone stands with it; a skeleton while connecting.
-    val state = when {
-        problem != null -> stringResource(R.string.home_card_problem)
-        connecting -> stringResource(connectingText, name)
-        else -> stringResource(R.string.home_status_connected, name)
-    }
-    ComputerCard(name, state, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    if (connecting) {
-        val cardShape = RoundedCornerShape(OxeRadius.xl)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surfaceRaised, cardShape)
-                .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), cardShape)
-                .padding(OxeSpace.space4),
-        ) {
-            Skeleton(lines = 2)
-        }
-    }
+    val detail = if (problem != null) stringResource(R.string.home_card_problem) else stringResource(R.string.home_direct_connection)
+    ComputerCard(title, detail, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (connecting) OxeCard { Skeleton(lines = 2) }
     if (problem != null) {
-        // Every problem is a Notice (MG5).
-        Notice(NoticeIntent.WARNING, title = line, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Notice(
+            NoticeIntent.WARNING,
+            title = stringResource(problem, name),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
     if (problem == null && !connecting) {
         Text(
@@ -398,26 +330,7 @@ private fun PairedBody(
     }
     retryInMs?.let {
         val seconds = ((it + 999) / 1_000).toInt()
-        Row(
-            modifier = Modifier
-                .background(colors.surfaceRaised, RoundedCornerShape(OxeRadius.full))
-                .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), RoundedCornerShape(OxeRadius.full))
-                .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space1_5),
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = OxeIcons.Clock,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                pluralStringResource(R.plurals.home_status_retry_in, seconds, seconds),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = colors.textSecondary,
-            )
-        }
+        OxeStatusPill(pluralStringResource(R.plurals.home_status_retry_in, seconds, seconds), OxeIcons.Clock)
     }
     if (problem != null && !unpairOnPage) {
         Spacer(Modifier.height(OxeSpace.space1))
@@ -447,29 +360,13 @@ private fun wifiSettings(): Intent =
 /** Unpairing forgets the desktop and this phone's key for it; pairing again needs a new QR, so it asks first. */
 @Composable
 fun UnpairDialog(desktopName: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val colors = Oxe.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surfaceOverlay,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textSecondary,
-        shape = RoundedCornerShape(OxeRadius.xl),
-        title = { Text(stringResource(R.string.home_unpair_confirm_title, desktopName)) },
-        text = { Text(stringResource(R.string.home_unpair_confirm_body, desktopName), style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = {
-            OxeButton(
-                text = stringResource(R.string.home_unpair),
-                onClick = onConfirm,
-                kind = OxeButtonKind.DANGER,
-            )
-        },
-        dismissButton = {
-            OxeButton(
-                text = stringResource(R.string.home_cancel),
-                onClick = onDismiss,
-                kind = OxeButtonKind.GHOST,
-            )
-        },
+    OxeConfirmDialog(
+        title = stringResource(R.string.home_unpair_confirm_title, desktopName),
+        message = stringResource(R.string.home_unpair_confirm_body, desktopName),
+        confirm = stringResource(R.string.home_unpair),
+        dismiss = stringResource(R.string.home_cancel),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
     )
 }
 

@@ -1,5 +1,7 @@
 # Browser do OXESpace · Arquitetura de automação
 
+**Em desenvolvimento sobre a versão 1.6.26** · [Implementação e validação local](validacao-1.6.26.md) · [Plano original](plano-1.6.26.md) · [32 tarefas e critérios de aceite](tarefas-1.6.26.csv)
+
 Base do piloto para desktop em 18/12/2026, tag `v1.6.24-beta.3`, commit `b3bc3a816`. Consulte a [implementação e os limites da validação no Windows](ondas-vscode.md) para distinguir as entregas dos critérios de promoção.
 
 [Comparativo T3 e VS Code](comparativo.md) · [Piloto e evidências](resultado.md) · [Plano de implementação](implementacao.md) · [Matriz de validação](validacao.md) · [Histórico do Web Preview](../web-preview-browser-mcp.md)

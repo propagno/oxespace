@@ -1,4 +1,5 @@
-type Metric = 'ipc' | 'commit' | 'frame' | 'first'
+type RenderPhase = 'split' | 'parse' | 'queue' | 'worker' | 'tree'
+type Metric = 'ipc' | 'commit' | 'frame' | 'first' | RenderPhase
 type Sample = { at: number; length: number; first: boolean }
 type Track = { owner: string; messages: Map<string, Sample>; first?: string }
 
@@ -16,6 +17,19 @@ export class ThreadTiming {
   rowCommits(): Readonly<typeof this.commits> { return { ...this.commits } }
 
   constructor(private readonly add: (name: Metric, ms: number) => void) {}
+
+  // Worker time includes scheduling and both structured clones. These are
+  // aggregate local durations, never text, message IDs or provider timings.
+  measure<T>(phase: RenderPhase, fn: () => T): T {
+    const start = performance.now()
+    const result = fn()
+    this.elapsed(phase, start)
+    return result
+  }
+
+  elapsed(phase: RenderPhase, start: number): void {
+    this.add(phase, performance.now() - start)
+  }
 
   receive(id: string, owner: string, message: string, offset: number, length: number, sent?: number): void {
     let track = this.tracks.get(id)

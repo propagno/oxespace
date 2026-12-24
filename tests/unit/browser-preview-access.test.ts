@@ -1,4 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WebContentsView } from 'electron'
 
 // T43: main is the authority for agent access to the preview. The window re-sends its state on every tab change, and
 // that must never give back what main took away.
@@ -28,7 +32,7 @@ vi.mock('electron', () => {
     setVisible(): void {}
     setBounds(): void {}
   }
-  return { ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() }, app: { getAppPath: () => '/app', isPackaged: false }, BrowserWindow: { getAllWindows: () => [win], fromWebContents: () => win }, WebContentsView, clipboard: {}, ClipboardItem: class {} }
+  return { ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() }, app: { getPath: () => '/app', getAppPath: () => '/app', isPackaged: false }, BrowserWindow: { getAllWindows: () => [win], fromWebContents: () => win }, WebContentsView, clipboard: {}, ClipboardItem: class {} }
 })
 vi.mock('../../electron/main/services/browser-preview-security', () => ({ guestProbeWebPreferences: () => ({}), previewSessionFor: () => ({}), securePreviewGuest: () => undefined }))
 vi.mock('../../electron/main/ipc/ipc-sender-guard', () => ({ trustPreviewGuest: () => undefined }))
@@ -37,6 +41,7 @@ vi.mock('../../electron/main/services/approvals', () => ({ approvalCenter: { ask
 
 const { BrowserPreviewService, browserPreviewService } = await import('../../electron/main/services/browser-preview.service')
 const { PreviewAutomation } = await import('../../electron/main/services/browser-preview/preview-automation')
+const { previewOperations } = await import('../../electron/main/services/browser-preview/preview-operations')
 
 const window = win as never
 const OWNER = 'w1'
@@ -56,6 +61,329 @@ function rendererResync(service: InstanceType<typeof BrowserPreviewService>, age
 
 describe('T43 · agent access to the preview: main decides, the window asks or reflects', () => {
   beforeEach(() => { sent.length = 0; rendererSaysOn = true })
+
+  it('isolates native visibility, background consent and stale operations across two windows', async () => {
+    const { BrowserWindow } = await import('electron')
+    const ownerKey = 'native-window-test'
+    const service = browserPreviewService
+    const automation = new PreviewAutomation()
+    const create = async (id: number) => {
+      let minimized = false
+      const events = new Map<string, () => void>()
+      const target = {...win,id,isMinimized:()=>minimized,isVisible:()=>true,
+        on:(name:string,fn:()=>void)=>events.set(name,fn),
+        once:(name:string,fn:()=>void)=>events.set(name,fn)} as never
+      const tabId = service.session(target,{ownerKey,action:'open'},'panel').activeTabId
+      const input = {ownerKey,tabId,agentAccess:true,allowExternal:false}
+      await service.mount(target,{...input,workspaceId:ownerKey,url:URL})
+      service.bounds(target,{ownerKey,tabId,x:0,y:0,width:400,height:300,visible:true})
+      return {target,tabId,input,close:()=>events.get('closed')!(),minimize:(value:boolean)=>{
+        minimized = value
+        events.get(value?'minimize':'restore')!()
+      }}
+    }
+    const first = await create(41)
+    const second = await create(42)
+    const windows = vi.spyOn(BrowserWindow,'getAllWindows').mockReturnValue([first.target,second.target])
+    const run = (action:string) => automation.run(ownerKey,{action} as never,()=>undefined)
+    try {
+      expect(service.activeFor(ownerKey)).toBeNull()
+      await expect(run('newTab')).rejects.toThrow(/ambiguous/)
+      first.minimize(true)
+      const active = service.activeFor(ownerKey)!
+      expect(active.tabId).toBe(second.tabId)
+      await expect(run('tabs')).resolves.toMatchObject({tabs:[{id:second.tabId}]})
+      const signal = previewOperations.signal(active.guest)
+      second.minimize(true)
+      expect(signal.aborted).toBe(true)
+      expect(service.activeFor(ownerKey)).toBeNull()
+      await expect(run('newTab')).rejects.toThrow()
+      await expect(service.captureClipboard(second.target,second.input)).rejects.toThrow(/visible/)
+      expect(()=>service.setAccess(first.target,{...first.input,observeBackground:true})).toThrow()
+      second.minimize(false)
+      service.setAccess(second.target,{...second.input,observeBackground:true})
+      first.close()
+      second.minimize(true)
+      expect(service.activeFor(ownerKey)).toMatchObject({visible:false,tabId:second.tabId})
+      await expect(automation.assertAccess(ownerKey,()=>undefined)).resolves.toBeUndefined()
+      await expect(run('newTab')).rejects.toThrow()
+      const read = previewOperations.signal(active.guest)
+      second.minimize(false)
+      expect(read.aborted).toBe(true)
+      expect(service.activeFor(ownerKey)?.visible).toBe(true)
+      second.minimize(true)
+      service.setAccess(second.target,{...second.input,observeBackground:false})
+      await expect(automation.assertAccess(ownerKey,()=>undefined)).rejects.toThrow(/background/)
+      expect(service.tabsFor(second.target,ownerKey)).toHaveLength(1)
+    } finally {
+      windows.mockRestore()
+      first.close()
+      second.close()
+    }
+  })
+
+  it('ends pending work and closes all native pages owned by a closed window only', async () => {
+    const service = new BrowserPreviewService()
+    const guests: WebContentsView['webContents'][] = []
+    const closed: Array<() => void> = []
+    const makeWindow = (id: number) => ({
+      ...win, id, once: (_: string, cb: () => void) => closed.push(cb),
+      contentView: { addChildView: (view: WebContentsView) => guests.push(view.webContents) }
+    }) as never
+    const first = makeWindow(20)
+    const second = makeWindow(21)
+    for (const target of [first, first, second]) {
+      const tabId = service.session(target, { ownerKey: OWNER, action: 'new' }).activeTabId
+      await service.mount(target, { ownerKey: OWNER, workspaceId: OWNER, tabId, url: URL, allowExternal: false, agentAccess: false })
+    }
+    const signals = guests.map(guest => previewOperations.signal(guest))
+    const calls = guests.map(guest => vi.spyOn(guest, 'close'))
+    closed[0]()
+    expect(calls.map(fn => fn.mock.calls.length)).toEqual([1, 1, 0])
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, false])
+    closed[1]()
+    expect(calls.map(fn => fn.mock.calls.length)).toEqual([1, 1, 1])
+  })
+
+  it('closes the orphaned guest on a shell renderer crash and requires explicit recovery', async () => {
+    const service = new BrowserPreviewService()
+    const closeGuest = vi.fn()
+    const listeners = new Map<string, () => void>()
+    const target = {
+      ...win, webContents: { ...win.webContents, on: (name: string, cb: () => void) => listeners.set(name, cb) },
+      contentView: { ...win.contentView, addChildView(view: WebContentsView) { view.webContents.close = closeGuest } }
+    } as never
+    const open = () => service.session(target, { ownerKey: OWNER, action: 'open' }, 'panel')
+    const tabId = open().activeTabId
+    const input = { ownerKey: OWNER, workspaceId: OWNER, tabId, url: URL + 'reset/private?code=secret#access', allowExternal: false, agentAccess: true }
+    await service.mount(target, input)
+    expect(open().agentAccess).toBe(true)
+    listeners.get('render-process-gone')?.()
+    expect(closeGuest).toHaveBeenCalledTimes(1)
+    expect(open()).toMatchObject({ agentAccess: false, tabs: [{ id: tabId, error: 'renderer_gone', loading: false,
+      title: 'localhost:5173', url: URL, canGoBack: false, canGoForward: false }] })
+    expect(JSON.stringify(open())).not.toContain('secret')
+    await expect(service.mount(target, input)).rejects.toThrow(/explicit navigation/)
+    const next = service.session(target, { ownerKey: OWNER, action: 'navigate', tabId, url: URL }, 'panel')
+    expect(next.activeTabId).not.toBe(tabId)
+    await service.mount(target, { ...input, url: URL, tabId: next.activeTabId })
+    expect(open().agentAccess).toBe(false)
+  })
+
+  it('a late position update cannot reveal a crashed document or its callback URL', async () => {
+    const service = new BrowserPreviewService()
+    const events = new Map<string, (...args: unknown[]) => void>()
+    const visible = vi.fn()
+    const target = { ...win, contentView: { ...win.contentView, addChildView(view: WebContentsView) {
+      view.setVisible = visible
+      Object.assign(view.webContents, { on: (name: string, callback: () => void) => events.set(name,callback) })
+    } } } as never
+    const tabId = service.session(target, { ownerKey: OWNER, action: 'open' }, 'panel').activeTabId
+    await service.mount(target, { ownerKey: OWNER, workspaceId: OWNER, tabId,
+      url: URL + 'callback/private?code=secret#token', agentAccess: true, allowExternal: false })
+    const bounds = { ownerKey: OWNER, tabId, x: 0, y: 0, width: 400, height: 300, visible: true }
+    service.bounds(target, { ...bounds, sequence: 1 })
+    expect(visible).toHaveBeenLastCalledWith(true)
+    events.get('page-title-updated')!({}, 'Private title')
+    events.get('render-process-gone')!()
+    service.bounds(target, { ...bounds, sequence: 2 })
+    events.get('page-title-updated')!({}, 'Late title')
+    expect(visible).toHaveBeenLastCalledWith(false)
+    expect(service.hasAgentAccess(target,OWNER)).toBe(false)
+    expect(service.tabsFor(target,OWNER)).toMatchObject([{ url: URL, title: 'localhost:5173', loading: false }])
+  })
+
+  it('returns the mount lease before navigation finishes and ignores late failures after disposal', async () => {
+    const service = new BrowserPreviewService()
+    let fail!: (error: Error) => void
+    const loading = new Promise<void>((_, reject) => { fail = reject })
+    const closeGuest = vi.fn()
+    const target = { ...win, contentView: { ...win.contentView, addChildView(view: WebContentsView) {
+      view.webContents.loadURL = () => loading
+      view.webContents.close = closeGuest
+    } } } as never
+    const tabId = service.session(target, { ownerKey: OWNER, action: 'open' }).activeTabId
+    const mount = service.mount(target, { ownerKey: OWNER, workspaceId: OWNER, tabId, url: URL + 'slow', allowExternal: false, agentAccess: false })
+    const result = await Promise.race([mount, new Promise<null>(resolve => setTimeout(() => resolve(null), 50))])
+    if (result) service.close(target, { ownerKey: OWNER, tabId, lease: result.lease })
+    const count = sent.length
+    fail(new Error('aborted'))
+    await mount
+    expect(closeGuest).toHaveBeenCalledTimes(1)
+    expect(sent).toHaveLength(count)
+  })
+
+  it('keeps one close listener per window and releases only sessions no other window owns', () => {
+    const service = new BrowserPreviewService()
+    const callbacks: Array<() => void> = []
+    const makeWindow = (id: number) => ({
+      ...win, id, once: (name: string, callback: () => void) => {
+        if (name === 'closed') callbacks.push(callback)
+      }
+    }) as never
+    const first = makeWindow(10)
+    const second = makeWindow(11)
+    const open = (target: typeof window, ownerKey: string) => service.session(target, { ownerKey, action: 'open' })
+    const initial = Array.from({length: 24}, (_, index) => open(first, 'thread:' + index))
+    const shared = open(second, 'thread:0')
+    expect(callbacks).toHaveLength(2)
+    callbacks[0]()
+    expect(open(second, 'thread:0').activeTabId).toBe(shared.activeTabId)
+    expect(service.sessionId('thread:0')).toBe(initial[0].sessionId)
+    expect(service.sessionId('thread:1')).not.toBe(initial[1].sessionId)
+    callbacks[1]()
+    expect(service.sessionId('thread:0')).not.toBe(shared.sessionId)
+  })
+
+  it('scopes a dev server hint to the originating tab and drops it after manual navigation', () => {
+    const service=new BrowserPreviewService()
+    const ownerKey='thread:alpha'
+    const tabId=service.session(window,{ownerKey,action:'open'},'panel').activeTabId
+    const nav = {ownerKey,action:'navigate' as const,tabId,url:URL,fromDevServer:true}
+    service.session(window,nav,'panel')
+    expect(service.isServerTab(window,ownerKey,tabId,URL+'route')).toBe(true)
+    expect(service.isServerTab(window,ownerKey,tabId,'http://localhost:5200')).toBe(false)
+    expect(service.isServerTab(window,'thread:beta',tabId,URL)).toBe(false)
+    service.session(window,{ownerKey,action:'new'},'panel')
+    expect(service.isServerTab(window,ownerKey,tabId,URL)).toBe(false)
+    service.session(window,{ownerKey,action:'select',tabId},'panel')
+    service.session(window,{...nav,fromDevServer:undefined},'panel')
+    expect(service.isServerTab(window,ownerKey,tabId,URL)).toBe(false)
+  })
+
+  it('reopens only saved origins after restart, without restoring agent access or replacing a page', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oxe-site-restart-'))
+    const {app} = await import('electron')
+    const getPath = vi.spyOn(app,'getPath').mockReturnValue(dir)
+    try {
+      const ownerKey = OWNER
+      const workspaceId = OWNER
+      const first = new BrowserPreviewService()
+      const tabId = first.session(window,{ownerKey,action:'open'},'panel').activeTabId
+      const input = {ownerKey,tabId,origin:URL.slice(0,-1),action:'savedSite' as const,operation:'save' as const}
+      await expect(first.savedSite(window,input)).rejects.toThrow()
+      await first.profile(window,{ownerKey,workspaceId,tabId,choice:'saved'})
+      await first.mount(window,{ownerKey,workspaceId,tabId,url:URL,allowExternal:false,agentAccess:false})
+      await expect(first.savedSite(window,{...input,origin:'https://other.test'})).rejects.toThrow()
+      await expect(first.savedSite(window,{...input,ownerKey:'other'})).rejects.toThrow()
+      await expect(first.savedSite(window,{...input,tabId:'stale'})).rejects.toThrow()
+      expect((await first.savedSite(window,input)).savedOrigins).toEqual([input.origin])
+      const { RoutineSites } = await import('../../electron/main/services/browser-preview/routine-sites')
+      const prefs = new RoutineSites(dir,workspaceId,ownerKey)
+      await prefs.load()
+      const external = 'https://example.test'
+      await prefs.saveOrigin(external,true)
+      const next = new BrowserPreviewService()
+      const blank = next.session(window,{ownerKey,action:'open'},'panel')
+      expect(blank.savedOrigins).toBeUndefined()
+      const reopen = {...input,tabId:blank.activeTabId,operation:'reopen' as const}
+      const saved = await next.profile(window,{ownerKey,workspaceId,tabId:reopen.tabId,choice:'saved'})
+      expect(saved.tabs[0].url).toBeNull()
+      expect(saved.savedOrigins).toEqual([input.origin,external])
+      await expect(next.savedSite(window,{...reopen,origin:'https://other.test'})).rejects.toThrow()
+      next.setAccess(window,{ownerKey,tabId:reopen.tabId,agentAccess:true,grant:true,allowExternal:false})
+      expect(next.hasAgentAccess(window,ownerKey)).toBe(true)
+      await expect(next.savedSite(window,{...reopen,origin:external})).rejects.toThrow(/External/)
+      expect(next.hasAgentAccess(window,ownerKey)).toBe(true)
+      const opened = await next.savedSite(window,reopen)
+      expect(opened).toMatchObject({agentAccess:false,tabs:[{id:reopen.tabId,url:URL}]})
+      const second = await next.savedSite(window,reopen)
+      expect(second.tabs).toHaveLength(2)
+      expect(second.activeTabId).not.toBe(reopen.tabId)
+      const active = {...reopen,tabId:second.activeTabId}
+      await next.savedSite(window,{...active,operation:'forget'})
+      await expect(next.savedSite(window,active)).rejects.toThrow()
+    } finally {
+      getPath.mockRestore()
+      await rm(dir,{recursive:true,force:true})
+    }
+  })
+
+  it('requires a clean panel for saved profiles and never carries authorization over', async()=>{
+    const service=new BrowserPreviewService()
+    const ownerKey=OWNER
+    const tabId=service.session(window,{ownerKey,action:'open'},'panel').activeTabId
+    const option={ownerKey,workspaceId:ownerKey,tabId,choice:'saved' as const}
+    await expect(service.profile(window,{...option,workspaceId:'other'})).rejects.toThrow()
+    expect(await service.profile(window,option)).toMatchObject({savedProfile:true,agentAccess:false})
+    expect(service.hasAgentAccess(window,ownerKey)).toBe(false)
+    await service.profile(window,{...option,choice:'temporary'})
+    expect(service.session(window,{ownerKey,action:'open'}).savedProfile).toBeUndefined()
+    service.session(window,{ownerKey,action:'new'})
+    await expect(service.profile(window,option)).rejects.toThrow()
+  })
+
+  it('requires manual access after a delayed login and drops stale observations across tab switches', async () => {
+    const service = new BrowserPreviewService()
+    const events = new Map<string, () => void>()
+    const pending: Array<(login: boolean) => void> = []
+    let guest!: WebContentsView['webContents']
+    const target = { ...win, contentView: { ...win.contentView, addChildView(view: WebContentsView) {
+      guest = view.webContents
+      Object.assign(guest, {
+        on: (name: string, cb: () => void) => events.set(name, cb),
+        executeJavaScriptInIsolatedWorld: async (_id: number, [{ code }]: Array<{code:string}>) =>
+          code.includes('MutationObserver') ? new Promise<boolean>(resolve => pending.push(resolve)) : undefined
+      })
+    } } } as never
+    const open = () => service.session(target, { ownerKey: OWNER, action: 'open' }, 'panel')
+    const tabId = open().activeTabId
+    const access = { ownerKey: OWNER, tabId, agentAccess: true, allowExternal: false }
+    await service.mount(target, { ...access, workspaceId: OWNER, url: URL })
+    events.get('dom-ready')!()
+    service.session(target,{ ownerKey: OWNER, action: 'new' })
+    service.session(target,{ ownerKey: OWNER, action: 'select', tabId })
+    expect(pending).toHaveLength(2)
+    pending[0](true)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(open().agentAccess).toBe(true)
+    service.bounds(target, { ownerKey: OWNER, tabId, x: 0, y: 0, width: 400, height: 300, visible: true })
+    service.setAccess(target, { ...access, observeBackground: true })
+    const signal = previewOperations.signal(guest)
+    pending[1](true)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(signal.aborted).toBe(true)
+    expect(service.allowsBackground(target,OWNER)).toBe(false)
+    expect(service.activeFor(OWNER)).toBeNull()
+    expect(sent).toContainEqual(['browser-preview:event', expect.objectContaining({ type: 'login', tabId })])
+    expect(service.setAccess(target,access).agentAccess).toBe(false)
+    expect(service.setAccess(target,{ ...access, grant: true }).agentAccess).toBe(true)
+    expect(pending).toHaveLength(3)
+    pending[2](false)
+  })
+
+  it('keeps the same operation across an approval sheet but cancels it when switching workspaces', async () => {
+    const service = new BrowserPreviewService()
+    const tabId = await openTab(service,'open',false)
+    service.setAccess(window,{ownerKey:OWNER,tabId,agentAccess:true,allowExternal:false,grant:true})
+    const guest = service.activeFor(OWNER)!.guest
+    const pending = previewOperations.signal(guest)
+    const box = {ownerKey:OWNER,tabId,x:0,y:0,width:400,height:300}
+    service.bounds(window,{...box,visible:false})
+    expect(service.activeFor(OWNER)).toBeNull()
+    service.bounds(window,{...box,visible:true})
+    expect(service.activeFor(OWNER)?.guest).toBe(guest)
+    expect(pending.aborted).toBe(false)
+    service.bounds(window,{...box,visible:false,backgroundActive:true})
+    expect(pending.aborted).toBe(true)
+    const hidden = previewOperations.signal(guest)
+    service.bounds(window,{...box,visible:true})
+    expect(hidden.aborted).toBe(true)
+  })
+
+  it('requires explicit background consent and removes it at End',async()=>{
+    const service=new BrowserPreviewService()
+    const tabId=await openTab(service,'open',false)
+    const input={ownerKey:OWNER,tabId,agentAccess:true,allowExternal:false}
+    expect(()=>service.setAccess(window,{...input,observeBackground:true})).toThrow()
+    service.setAccess(window,{...input,grant:true})
+    expect(service.allowsBackground(window,OWNER)).toBe(false)
+    service.setAccess(window,{...input,observeBackground:true})
+    expect(service.allowsBackground(window,OWNER)).toBe(true)
+    service.setAccess(window,{...input,agentAccess:false})
+    service.setAccess(window,{...input,grant:true})
+    expect(service.allowsBackground(window,OWNER)).toBe(false)
+  })
 
   it('changes the mode only with an active grant and keeps manual control after revocation', async()=>{
     const service=new BrowserPreviewService()
@@ -80,6 +408,10 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     const channels = IPC_CHANNELS.browserPreview
     const invoke = (channel: string, input: unknown) => handlers.get(channel)!({ sender: win.webContents }, input)
     const ownerKey = 'thread:outputs'
+    const saved = {ownerKey,tabId:'a',action:'savedSite',operation:'save',origin:'https://example.test'}
+    for (const invalid of [{origin:URL+'?token=x'},{origin:'file:///tmp'},{operation:'grant'},{tabId:null}]) {
+      await expect(async () => invoke(channels.session,{...saved,...invalid})).rejects.toThrow()
+    }
     const active = () => browserPreviewService.activeFor('ws-outputs', { kind: 'thread', id: 'outputs' })
     const read = () => invoke(channels.listTabs, { ownerKey })
     const open = () => invoke(channels.session, { ownerKey, action: 'open' })

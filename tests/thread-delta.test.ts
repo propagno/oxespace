@@ -45,6 +45,18 @@ describe('applyThreadDelta', () => {
     expect(merged?.page?.total).toBe(4)
   })
 
+  it('rejects cross-host, cross-thread and ambiguous edits before publication', () => {
+    const held = base([message('a')], 1)
+    const patch = delta(1, [{ seq: 0, event: message('next') }])
+    for (const invalid of [
+      { ...patch, epoch: 'restarted' }, { ...patch, revision: 3 },
+      { ...patch, thread: { ...thread, id: 'another' } },
+      { ...patch, events: [...patch.events, ...patch.events] },
+      ...[-1, 0.5, NaN].map(seq => ({ ...patch, events: [{ seq, event: message('invalid') }] }))
+    ]) expect(applyThreadDelta(held, invalid)).toBeNull()
+    expect(held.events).toEqual([message('a')])
+  })
+
   it('refuses a delta with a gap so the caller rereads', () => {
     expect(applyThreadDelta(base([message('a')], 1), delta(3, [{ seq: 2, event: message('c') }]))).toBeNull()
     expect(applyThreadDelta(base([message('a')], 1), delta(2, []))).toBeNull()

@@ -30,6 +30,7 @@ import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
 import { endRunningHelpers } from './utils/process-tree'
+import { quitMark } from './quit-marks'
 import { closeApprovedWindow, installCloseGuard } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
@@ -51,6 +52,13 @@ log.transports.console.level = false // the file already keeps the diagnostic; n
 app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+
+// Short-lived DOM wrappers from tab churn otherwise accumulate until a late major GC.
+// Reduce the renderer nursery and collect sooner without capping the old generation.
+// Keep explicit runtime settings (e.g. a developer's profiling flags) intact.
+if (!app.commandLine.hasSwitch('js-flags')) {
+  app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=4 --heap-growing-percent=30')
+}
 
 // Local crash capture: minidumps in <userData>/Crashpad on a renderer/GPU/main crash; uploadToServer:false keeps
 // them on-device (privacy). Must be called before `app` is ready.
@@ -370,6 +378,7 @@ async function registerIpcHandlers(): Promise<() => void> {
     event.preventDefault()
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
+    quitMark('accepted')
     // Overlap normal renderer unload with the drain only after F26 accepted quit.
     if (process.platform === 'win32') setImmediate(closeApprovedWindow)
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'

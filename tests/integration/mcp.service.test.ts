@@ -102,6 +102,51 @@ describe('McpManager trust gates', () => {
     db.close()
   }, SPAWN_TIMEOUT_MS)
 
+  test.each([false, true])('a health check joins only the current live stdio refresh, never a tool call (invalidated=%s)', async invalidated => {
+    const dir = await mkdtemp(join(tmpdir(), 'oxe-mcp-list-'))
+    const db = openInMemoryDatabase()
+    const manager = new McpManager(db)
+    try {
+      const script = join(dir, 'server.cjs')
+      await writeFile(script, [
+        "const send = msg => process.stdout.write(JSON.stringify({ jsonrpc:'2.0', ...msg })+'\\n')",
+        "let lists=0, calls=0, held=[]",
+        "const list = id => send({id, result:{ tools:[{name:'echo', description:'Echo', inputSchema:{}}] }})",
+        "require('node:readline').createInterface({input:process.stdin}).on('line', line=>{",
+        " const {id,method,params}=JSON.parse(line)",
+        " if(method==='initialize') send({id,result:{protocolVersion:'2025-06-18'}})",
+        " if(method==='tools/list') { if(++lists===2) held.push(id); else list(id) }",
+        " if(method==='tools/call'){",
+        "  if(++calls===1 || params.arguments.invalidate) send({method:'notifications/tools/list_changed'})",
+        "  if(params.arguments.release) held.splice(0).forEach(list)",
+        "  send({id,result:{content:[{type:'text',text:lists+'/'+calls}]}})",
+        " }",
+        "})"
+      ].join('\n'))
+      const server = manager.create({ workspaceId: null, name: 'catalog', transport: 'stdio', config: {
+        transport: 'stdio', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' }
+      }, enabled: true, trusted: true })
+      const call = (release = false, invalidate = false) => manager.callTool({ serverId: server.id, toolName: 'echo', arguments: { release, invalidate } })
+      await manager.start(server.id)
+      await call()
+      if (invalidated) await call(false, true)
+      const check = manager.test(server.id)
+      // An independent call releases the pending refresh. The probe has
+      // already entered connect() before its request is delivered on stdin.
+      const released = await call(true)
+      await expect(check).resolves.toMatchObject({ health: 'healthy', tools: [{ name: 'echo' }] })
+      expect(released).toMatchObject({ content: [{ text: invalidated ? '3/3' : '2/2' }] })
+      if (!invalidated) {
+        await manager.test(server.id)
+        expect(await call()).toMatchObject({ content: [{ text: '3/3' }] })
+      }
+    } finally {
+      manager.stopAll()
+      db.close()
+      removeTempDir(dir)
+    }
+  }, SPAWN_TIMEOUT_MS)
+
   test('a test lists the tools, lets the server go and is remembered on the row', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'oxe-mcp-test-'))
     const db = openInMemoryDatabase()

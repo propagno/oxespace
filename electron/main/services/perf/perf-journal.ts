@@ -26,7 +26,7 @@ const WRITE_FLOOR_MS = 16
 const MAX_KEYS = 400
 const IPC_KEY = /^ipc:[a-z0-9][a-z0-9:._-]{0,79}$/i
 const VIEW = '(?:code|thread|data|settings)(?::dialog)?'
-const RENDERER_KEY = new RegExp(`^(?:(?:frame|block|input:[a-z]{1,16}):${VIEW}|stream:(?:ipc|commit|frame|first))$`)
+const RENDERER_KEY = new RegExp(`^(?:(?:frame|block|input:[a-z]{1,16}):${VIEW}|stream:(?:ipc|commit|frame|first|split|parse|queue|worker|tree))$`)
 
 export interface PerfStat { n: number; sum: number; max: number; b: number[] }
 

@@ -18,9 +18,10 @@ function fixture() {
     adapters.push(adapter); return adapter
   })
   const models = { list: vi.fn(async () => ({ defaultModel: 'native-model', models: [{ id: 'native-model', label: 'Native model', description: '', efforts: ['low'], defaultEffort: 'low' }] })), stop: vi.fn(async () => {}) }
-  const manager = new ThreadManager(db, factory, vi.fn(), undefined, undefined, undefined, models)
+  const reopen = () => new ThreadManager(db, factory, vi.fn(), undefined, undefined, undefined, models)
+  const manager = reopen()
   const create = () => manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'codex' }).thread.id
-  return { manager, adapters, callbacks, create }
+  return { manager, adapters, callbacks, create, reopen, db }
 }
 
 const sent = (adapter: AgentConversationAdapter) => vi.mocked(adapter.send).mock.calls.map(call => call[0])
@@ -95,6 +96,33 @@ describe('thread queue pause', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     await f.manager.stop()
     expect(f.manager.read(id).thread).toMatchObject({ queuePause: { reason: 'failed' }, queue: [{ state: 'queued' }] })
+  })
+
+  it.each(['resume', 'delete'])('keeps the original local operation actionable after reopening a paused queue (%s)', async action => {
+    const f = fixture(), id = f.create()
+    await f.manager.send(id, 'First')
+    await f.manager.send(id, 'Second')
+    f.callbacks[0]({ type: 'completed', status: 'failed' })
+    await vi.waitFor(() => expect(f.manager.read(id).thread.queuePause?.reason).toBe('failed'))
+    const item = f.manager.read(id).thread.queue![0]
+    await f.manager.stop()
+    const operation = () => f.db.prepare('SELECT state FROM conversation_operations WHERE thread_id = ? AND id = ?').get(id, item.operationId)
+    const reopened = f.reopen()
+    try {
+      expect(operation()).toEqual({ state: 'created' })
+      expect(reopened.read(id).thread.queue?.map(value => value.id)).toEqual([item.id])
+      expect(f.adapters.flatMap(sent)).toEqual(['First'])
+      if (action === 'delete') {
+        await reopened.deleteQueued(id, item.id)
+        expect(operation()).toEqual({ state: 'cancelled' })
+        expect(f.adapters.flatMap(sent)).toEqual(['First'])
+      } else {
+        await reopened.resumeQueue(id)
+        await vi.waitFor(() => expect(f.adapters.flatMap(sent)).toEqual(['First', 'Second']))
+        expect(operation()).toEqual({ state: 'completed' })
+      }
+      expect(reopened.read(id).thread.queue ?? []).toEqual([])
+    } finally { await reopened.stop() }
   })
 
   it('sends a queued message now by stopping the running turn, without pausing the rest of the queue', async () => {

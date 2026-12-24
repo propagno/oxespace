@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-LABELS = ("app", "nested", "daemon", "terminal", "chat", "claude", "azure", "playwright", "oxe-mcp", "other")
+LABELS = ("app", "nested", "daemon", "terminal", "chat", "claude", "codex", "opencode", "antigravity", "azure", "playwright", "oxe-mcp", "other")
 METRICS = ("Rss", "Pss", "SwapPss", "Private")
 LIMIT = 512
 
@@ -100,9 +100,62 @@ def snapshot(proc, roots, uid):
             "rows": rows}
 
 
+def inventory(report, roots, consumers, components):
+    """Annotate explicit roots only. Parentage cannot establish which client uses a server."""
+    if len(consumers) > LIMIT or len(components) > LIMIT:
+        raise ValueError("Too many MCP bindings")
+    clients = {}
+    for item in consumers:
+        key, _, provider = item.partition("=")
+        pid = int(key) if key.isdecimal() else -1
+        if (pid in clients or provider not in ("claude", "codex", "opencode", "antigravity", "app", "other")
+                or roots.get(pid) not in ("terminal", "chat", provider) or roots.get(pid) == "other"):
+            raise ValueError("Expected unique consumer root PID=provider")
+        clients[pid] = {"pid": pid, "kind": roots[pid], "provider": provider, "components": []}
+
+    seen, roles = set(), {}
+    groups = []
+    by_pid, by_owner = {}, {}
+    for row in report["rows"]:
+        by_pid[row["pid"]] = row
+        by_owner.setdefault(row["owner"], []).append(row)
+    for pid, client in clients.items():
+        client["parent"] = by_pid[pid]["parent"]
+        client["usage"] = totals(by_owner[pid])
+    for item in components:
+        key, _, fields = item.partition("=")
+        pid = int(key) if key.isdecimal() else -1
+        if (roots.get(pid) not in ("azure", "playwright", "oxe-mcp", "other") or pid in seen
+                or len(fields) > 4096 or fields.count(":") != 3):
+            raise ValueError("Expected unique MCP root PID=role:source:transport:consumerPids")
+        role, source, transport, linked = fields.split(":")
+        if (role not in ("relay", "backend", "launcher") or source not in ("managed", "native", "unknown")
+                or transport not in ("stdio", "http", "sse", "unknown")):
+            raise ValueError("Unsupported MCP binding")
+        refs = linked.split(",") if linked != "-" else []
+        ids = [int(ref) for ref in refs if ref.isdecimal()]
+        if len(set(ids)) != len(refs) or not set(ids) <= clients.keys():
+            raise ValueError("Use distinct declared consumers or '-' for unknown ownership")
+        for owner in ids:
+            clients[owner]["components"].append(pid)
+        seen.add(pid)
+        rows = by_owner[pid]
+        roles.setdefault(role, []).extend(rows)
+        groups.append({"pid": pid, "parent": by_pid[pid]["parent"], "server": roots[pid],
+                       "role": role, "source": source, "transport": transport, "consumers": ids,
+                       "usage": totals(rows)})
+    unassigned = [row for row in report["rows"] if row["owner"] not in seen]
+    return {"components": groups, "consumers": list(clients.values()),
+            "byRole": {role: totals(rows) for role, rows in roles.items()},
+            "attributed": totals([row for row in report["rows"] if row["owner"] in seen]),
+            "outsideBindings": totals(unassigned)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("roots", nargs="+", metavar="label=PID", help=", ".join(LABELS))
+    parser.add_argument("--consumer", action="append", default=[], metavar="PID=provider")
+    parser.add_argument("--component", action="append", default=[], metavar="PID=role:source:transport:consumerPids")
     args = parser.parse_args()
     if sys.platform != "linux" or os.getuid() == 0:
         parser.error("Run on Linux as the application user, without sudo")
@@ -114,6 +167,8 @@ def main():
         roots[int(pid)] = label
     try:
         report = snapshot(Path("/proc"), roots, os.getuid())
+        if args.consumer or args.component:
+            report["mcp"] = inventory(report, roots, args.consumer, args.component)
     except (ValueError, OSError, IndexError) as exc:
         parser.error(str(exc))
     print(json.dumps(report, indent=2))

@@ -38,6 +38,96 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('Browser public contracts', () => {
+  it.each(['revoke', 'endSession'] as const)('isolates pending prompts after %s on the same origin', async end => {
+    const grants = new PreviewGrants()
+    const answers: Array<(answer: boolean) => void> = []
+    const ask = vi.fn(() => new Promise<boolean>(resolve => { answers.push(resolve) }))
+    const input = { previewSessionId: 'one', principal: 'agent', action: 'click', url, ask }
+    const first = grants.authorize(input)
+    const joined = grants.authorize(input)
+    grants[end]('one')
+    const fresh = grants.authorize(input)
+    expect(ask).toHaveBeenCalledTimes(2)
+    answers[0](true)
+    expect(await Promise.all([first, joined])).toEqual([false, false])
+    const stillFresh = grants.authorize(input)
+    expect(ask).toHaveBeenCalledTimes(2)
+    answers[1](true)
+    expect(await Promise.all([fresh, stillFresh])).toEqual([true, true])
+  })
+
+  it('does not follow a redirect approved after revocation', async () => {
+    const grants = new PreviewGrants()
+    let answer!: (value: boolean) => void
+    const result = grants.checkNavigation({
+      previewSessionId: 'one', from: url, to: 'https://example.org/', cause: 'redirect',
+      ask: () => new Promise<boolean>(resolve => { answer = resolve })
+    })
+    grants.revoke('one')
+    answer(true)
+    await expect(result).resolves.toBe(false)
+  })
+
+  it('shares concurrent session requests, never one-time decisions',async()=>{
+    const grants=new PreviewGrants()
+    const ask=vi.fn(async()=>true)
+    const input={previewSessionId:'a',principal:'t1',action:'click',url,ask}
+    expect(await Promise.all([grants.authorize(input),grants.authorize(input)])).toEqual([true,true])
+    expect(ask).toHaveBeenCalledTimes(1)
+    await Promise.all([1,2].map(()=>grants.authorize({...input,confirmOnce:true})))
+    expect(ask).toHaveBeenCalledTimes(3)
+    await grants.authorize({...input,principal:'t2'})
+    expect(ask).toHaveBeenCalledTimes(4)
+  })
+
+  it('coalesces only an explicit external session for the same execution and origin', async () => {
+    const grants = new PreviewGrants()
+    const ask = vi.fn(async () => 'session' as const)
+    const input = { previewSessionId: 'a', principal: 't1', action: 'hover', url: 'https://example.org/', routineFullAccess: true, ask }
+    expect(await Promise.all([grants.authorize(input), grants.authorize({ ...input, action: 'scroll' })])).toEqual([true, true])
+    expect(ask).toHaveBeenCalledOnce()
+    await grants.authorize({ ...input, principal: 't2' })
+    await grants.authorize({ ...input, url: 'https://example.org:8443/' })
+    await grants.authorize({ ...input, confirmOnce: true })
+    expect(ask).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not propagate a one-off approval to the next concurrent action', async () => {
+    const grants = new PreviewGrants()
+    const ask = vi.fn(async () => false as boolean | 'once').mockResolvedValueOnce('once')
+    const input = { previewSessionId: 'a', principal: 't1', action: 'hover', url, ask }
+    expect(await Promise.all([grants.authorize(input), grants.authorize({ ...input, action: 'scroll' })])).toEqual([true, false])
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(grants.list('a')).toEqual([])
+  })
+
+  it('shares a session across routine actions only, and ignores delayed answers after a refusal', async () => {
+    const grants = new PreviewGrants()
+    let decide!: (allowed: boolean) => void
+    const ask = vi.fn(() => new Promise<boolean>(resolve => { decide = resolve }))
+    const input = { previewSessionId:'owner', principal:'agent', action:'hover', url, ask }
+    const hover = grants.authorize(input)
+    const scroll = grants.authorize({...input,action:'scroll'})
+    expect(ask).toHaveBeenCalledOnce()
+    expect(await grants.authorize({...input,confirmOnce:true,ask:async()=>false})).toBe(false)
+    decide(true)
+    expect(await Promise.all([hover,scroll])).toEqual([false,false])
+    expect(grants.list('owner')).toEqual([])
+  })
+
+  it('validates additive selectors, writes and their receipts',()=>{
+    const {input}=setup()
+    const common={targetToken:input.targetToken,expectedUrl:url,operationId:'submit'}
+    const click={...common,action:'click',ref:'e1',expectRole:'heading',expectName:'OK',expectCondition:'visible'}
+    expect(()=>validatePreview(click)).not.toThrow()
+    expect(()=>validatePreview({...click,expectRole:undefined})).toThrow()
+    expect(()=>validatePreview({...click,operationId:''})).toThrow()
+    expect(()=>validatePreview({...common,action:'typeText',ref:'e2',text:'x'.repeat(129)})).toThrow()
+    expect(()=>validatePreview({...common,action:'locate',by:'label',name:'Pesquisar'})).not.toThrow()
+    expect(()=>validatePreview({...common,action:'locate',by:'label',name:'Email',role:'button'})).toThrow()
+    expect(()=>validatePreview({...common,action:'diagnostics',text:'extra'})).toThrow()
+  })
+
   it.each([1, 4, 8, 16])('bounds dispatch across %i logical clients without cross-talk', async (clients) => {
     for (const shared of [false, true]) {
       const ops = new PreviewOperations()
@@ -88,7 +178,7 @@ describe('Browser public contracts', () => {
     }
   })
 
-  it('isolates 16 concurrent owners including duplicate requests and cancellation', async () => {
+  it.each(['before', 'during'])('isolates 16 concurrent owners with duplicates and cancellation %s dispatch', async phase => {
     const ops = new PreviewOperations()
     const contexts = Array.from({ length: 16 }, (_, i) => {
       const { scope, input } = setup()
@@ -101,13 +191,14 @@ describe('Browser public contracts', () => {
       contexts.map(async ({ scope, input }, i) => {
         const tasks = Array.from({ length: 10 }, () =>
           ops.once(scope, input, async () => {
-            run()
+            run(i)
             await Promise.resolve()
             ops.check(scope, input.targetToken)
             return i
           })
         )
         expect(() => ops.check(scope, contexts[(i + 1) % 16].input.targetToken)).toThrow(/stale_target/)
+        if (phase === 'during') await Promise.resolve()
         if (i % 2 === 0) ops.invalidate(scope.guest)
         for (const task of tasks) {
           if (i % 2 === 0) await expect(task).rejects.toThrow(/stale_target/)
@@ -115,12 +206,14 @@ describe('Browser public contracts', () => {
         }
       })
     )
-    expect(run).toHaveBeenCalledTimes(16)
+    const dispatched = contexts.map((_, i) => i).filter(i => phase === 'during' || i % 2 !== 0)
+    expect(run.mock.calls).toEqual(dispatched.map(i => [i]))
   })
   it('polls a pending result without replay and rejects an old receipt on a new target', async () => {
     const { ops, scope, input } = setup()
-    const finish = Promise.withResolvers<string>()
-    const run = vi.fn(() => finish.promise)
+    let finish!: (value: string) => void
+    const pending = new Promise<string>(resolve => { finish = resolve })
+    const run = vi.fn(() => pending)
     const task = ops.once(scope, input, run)
     const poll: PreviewRequest = {
       action: 'operationResult',
@@ -130,7 +223,7 @@ describe('Browser public contracts', () => {
     }
     await expect(ops.poll(scope, poll)).resolves.toMatchObject({ state: 'pending' })
     await expect(ops.poll({ ...scope, execution: { ...scope.execution } }, poll)).rejects.toThrow(/stale_target/)
-    finish.resolve('verified')
+    finish('verified')
     await task
     await expect(ops.poll(scope, poll)).resolves.toBe('verified')
     await expect(ops.poll(scope, { ...poll, targetToken: ops.bind(scope) })).rejects.toThrow(/stale_target/)
@@ -159,7 +252,7 @@ describe('Browser public contracts', () => {
     const actions = previewSchema().action.enum
     expect(actions).toEqual([
       ...legacyActions, 'mediaState', 'mediaPlay', 'mediaPause', 'mediaSeek',
-      'operationResult', 'locate', 'waitFor', 'selectOption', 'scrollElement', 'drag'
+      'operationResult', 'locate', 'waitFor', 'selectOption', 'scrollElement', 'drag', 'focus', 'doubleClick', 'check', 'uncheck', 'typeText', 'diagnostics'
     ])
     expect(previewSchema()).toHaveProperty('operationId')
     for (const action of legacyActions) validatePreview({ action })
@@ -230,6 +323,56 @@ describe('Browser operation leases', () => {
     ops.invalidate(scope.guest)
     expect(() => ops.once(scope, input, dispatch)).toThrow('stale_target')
   })
+  it('drops a queued operation invalidated before its first dispatch', async () => {
+    const { ops, scope, input } = setup()
+    const run = vi.fn(async () => true)
+    const pending = ops.once(scope, input, run)
+    ops.invalidate(scope.guest)
+    await expect(pending).rejects.toThrow('stale_target')
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it.each(['pause', 'execution'])('releases the caller immediately on %s cancellation without replay', async source => {
+    vi.useFakeTimers()
+    const { ops, scope: { guest } } = setup()
+    const life = new AbortController()
+    let finish!: () => void
+    const pending = ops.dispatch(guest, () => new Promise<void>(resolve => { finish = resolve }), 8000, life.signal)
+    if (source === 'pause') ops.invalidate(guest)
+    else life.abort()
+    const outcome = pending.catch((error: Error) => error.message)
+    await vi.advanceTimersByTimeAsync(1)
+    const result = await Promise.race([outcome, Promise.resolve('still waiting')])
+    expect(ops.busy(guest)).toBe(true)
+    finish()
+    await outcome
+    await Promise.resolve()
+    expect(result).toMatch(/cancelled/)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(ops.busy(guest)).toBe(false)
+  })
+
+  it('a late completion from a discarded document cannot unlock a new operation', async () => {
+    vi.useFakeTimers()
+    const { ops, scope: { guest } } = setup()
+    let finishOld!: () => void
+    let finishNew!: () => void
+    const run = () => ops.dispatch(guest, () => new Promise<void>(resolve => { finishOld = resolve }), 10)
+    const old = run().catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(11)
+    await old
+    ops.invalidate(guest, true)
+    const next = ops.dispatch(guest, () => new Promise<void>(resolve => { finishNew = resolve }), 10).catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(11)
+    await next
+    finishOld()
+    await Promise.resolve()
+    expect(ops.busy(guest)).toBe(true)
+    finishNew()
+    await Promise.resolve()
+    expect(ops.busy(guest)).toBe(false)
+  })
+
   it('keeps a timed-out guest isolated until its pending operation actually settles', async () => {
     vi.useFakeTimers()
     const {

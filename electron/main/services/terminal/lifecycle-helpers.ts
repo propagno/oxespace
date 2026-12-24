@@ -1,3 +1,4 @@
+import { quitMark } from '../../quit-marks'
 import { QUIT_DRAIN_DEADLINE_MS, QUIT_DRAIN_GRACE_MS, QUIT_TREE_GRACE_MS, type PtyExitDrain, type QuitDrainOptions, type QuitDrainResult } from './quit-drain'
 import { basename } from 'node:path'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
@@ -199,21 +200,36 @@ export async function drainTerminalProcesses(
   // The daemon's normal 1.5 s RPC timeout exceeds the entire 1.2 s quit
   // budget. Bound the reply wait to the same deadline as the shell drain
   // so a lost reply cannot starve the final MCP stop.
+  quitMark('terminal-start')
+  // Only proxies owned by this daemon can lose their exit notification
+  // with the pipe. Local node-pty still owes JS its native callback.
+  const exitedProxy = (pty: StartedProcess['ptyProcess']) =>
+    platform === 'win32' && daemon?.owns?.(pty) === true && daemonPtyExited(pty)
   let daemonTimeout = false
+  let daemonError = false
   const deadline = Math.max(options.graceMs ?? QUIT_DRAIN_GRACE_MS, options.deadlineMs ?? QUIT_DRAIN_DEADLINE_MS)
-  const shutdown = daemon && raceWithTimeout(daemon.shutdown(), deadline, () => {
+  const shutdown = daemon && raceWithTimeout(daemon.shutdown().catch(() => {
+    // Disposal after a timeout can also reject the pending request.
+    if (!daemonTimeout) daemonError = true
+  }), deadline, () => {
+    quitMark('daemon-timeout')
     daemonTimeout = true
     daemon.dispose()
   }).then(() => {
-    if (platform === 'win32') exitDrain.settleWhere(daemonPtyExited)
+    exitDrain.settleWhere(exitedProxy)
   })
   const forceKill = options.forceKill ?? (pty => forceKillPty(pty, platform, QUIT_TREE_GRACE_MS))
   const [drained] = await Promise.all([
     exitDrain.drain({ ...options, forceKill: pty => {
-      if (daemon && platform === 'win32' && daemonPtyExited(pty)) exitDrain.settle(pty)
+      if (exitedProxy(pty)) exitDrain.settle(pty)
       else forceKill(pty)
-    } }),
+    } }).then(result => {
+      quitMark('shell-drain')
+      return result
+    }),
     shutdown
   ])
-  return daemonTimeout ? { ...drained, daemonTimeout } : drained
+  quitMark('terminal-end')
+  if (daemonTimeout) return { ...drained, daemonTimeout }
+  return daemonError ? { ...drained, daemonError } : drained
 }

@@ -3,6 +3,19 @@ import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { createOxeApi, type PreloadIpc } from '../../electron/preload/api'
 
 describe('preload api', () => {
+  test('only requests turn metadata windows when explicitly negotiated', async () => {
+    const ipc = createFakeIpc(), api = createOxeApi(ipc)
+    await api.thread!.read('thread-A')
+    await api.thread!.read('thread-A', 1)
+    await api.thread!.history!('thread-A', 123, 50)
+    await api.thread!.history!('thread-A', 123, 50, 1)
+    expect(vi.mocked(ipc.invoke).mock.calls).toEqual([
+      [IPC_CHANNELS.thread.read, 'thread-A'],
+      [IPC_CHANNELS.thread.read, 'thread-A', 1],
+      [IPC_CHANNELS.thread.history, 'thread-A', 123, 50],
+      [IPC_CHANNELS.thread.history, 'thread-A', 123, 50, 1]
+    ])
+  })
   test('checks provider state through a dedicated read-only IPC method', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
     await api.thread!.observe!('thread-A')

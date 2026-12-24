@@ -1,3 +1,6 @@
+import { guestCanGoBack, guestCanGoForward, guestGoBack, guestGoForward } from './browser-preview/guest-history'
+import { BrowserProfiles } from './browser-preview/browser-profiles'
+import { LoginWatch, loginChallenge, markGuestLost } from './browser-preview/session-login'
 import { previewOperations as ops } from './browser-preview/preview-operations'
 import { app, BrowserWindow, clipboard, ClipboardItem, WebContentsView, type Session, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -10,40 +13,20 @@ import { redactSecrets } from '../../../shared/secrets'
 import { isInternalElectronConsoleMessage, maskPreviewUrl } from './browser-preview/preview-observe'
 import { setPreviewNoteSource } from './conversation/preview-note'
 import { DESIGN_MODE_CHANNELS, type DesignGrabPayload } from '../../../shared/types/design-mode'
-import type { BrowserPreviewBounds, BrowserPreviewDownload, BrowserPreviewEvent, BrowserPreviewMount, BrowserPreviewMountResult, BrowserPreviewSessionArtifact, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
+import type { SavedSiteInput, BrowserPreviewBounds, BrowserPreviewDownload, BrowserPreviewEvent, BrowserPreviewMount, BrowserPreviewMountResult, BrowserPreviewSessionArtifact, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
 import type { ExecutionOwner } from './execution-registry'
-import { guestProbeWebPreferences, previewSessionFor, securePreviewGuest } from './browser-preview-security'
+import { guestProbeWebPreferences, previewSessionFor, securePreviewGuest, onPreviewPopup } from './browser-preview-security'
 import { setPreviewDownloadObserver } from './browser-preview/preview-downloads'
 import { trustPreviewGuest } from '../ipc/ipc-sender-guard'
 import { mainMessage } from '../../../shared/messages'
 import { approvalCenter } from './approvals'
 import { previewDraft } from './approvals/drafts'
 import { requesterFor } from './approvals/requester'
-import { brokerForGuest, type DebuggerLease } from './browser-preview/debugger-broker'
+import { brokerForGuest } from './browser-preview/debugger-broker'
+import { disposeGuest, isPresented, watchPresentation, type BrowserTab } from './browser-preview/guest-lifetime'
 import { judgePreviewUrl, previewGrants, type PreviewNavigationCause } from './browser-preview/preview-grants'
 import { emulationFor, PREVIEW_DEVICES } from '../../../shared/preview-devices'
 import { readConsoleMessage } from '../utils/console-message'
-
-interface BrowserTab {
-  window: BrowserWindow
-  view: WebContentsView
-  ownerKey: string
-  workspaceId: string
-  threadId?: string
-  tabId: string
-  allowExternal: boolean
-  agentAccess: boolean
-  /** With agent access on: the agent is told to check this page after it edits (the Browser's "Auto-verify"). */
-  autoVerify: boolean
-  visible: boolean
-  /** True when hidden only because another workspace/view is active in parallel (not covered by a dialog). */
-  backgroundActive?: boolean
-  requestedUrl?: string
-  sequence?: number
-  lease: string
-  defaultUserAgent?: string
-  emulationLease?: DebuggerLease
-}
 
 interface BrowserOwnerSettings {
   mode?: 'assisted' | 'autonomous'
@@ -55,31 +38,6 @@ interface BrowserOwnerSettings {
 }
 
 const MAX_BOUNDS_COORD = 32_768
-
-function guestCanGoBack(guest: WebContents): boolean {
-  const history = guest.navigationHistory
-  if (history && typeof history.canGoBack === 'function') return history.canGoBack()
-  return typeof guest.canGoBack === 'function' ? guest.canGoBack() : false
-}
-
-function guestCanGoForward(guest: WebContents): boolean {
-  const history = guest.navigationHistory
-  if (history && typeof history.canGoForward === 'function') return history.canGoForward()
-  return typeof guest.canGoForward === 'function' ? guest.canGoForward() : false
-}
-
-function guestGoBack(guest: WebContents): void {
-  const history = guest.navigationHistory
-  if (history && typeof history.goBack === 'function') { history.goBack(); return }
-  guest.goBack?.()
-}
-
-function guestGoForward(guest: WebContents): void {
-  const history = guest.navigationHistory
-  if (history && typeof history.goForward === 'function') { history.goForward(); return }
-  guest.goForward?.()
-}
-
 function checkedUrl(raw: string, allowExternal: boolean): string {
   const url = new URL(raw)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Preview accepts HTTP(S) URLs without embedded credentials')
@@ -91,7 +49,55 @@ function checkedUrl(raw: string, allowExternal: boolean): string {
 export class BrowserPreviewService {
   private tabs = new Map<string, BrowserTab>()
   private sessions = new Map<string, string>()
+  private readonly profiles = new BrowserProfiles()
+  // Tab-scoped hint for a dynamic port printed by the integrated dev server.
+  // It confers no permissions. Only an already visible and authorized guest can be reused.
+  private serverOrigins = new WeakMap<object, string>()
+  isServerTab(window: BrowserWindow, ownerKey: string, tabId: string, href: string): boolean {
+    const state = this.tabSessions.get(this.ownerKey(window, ownerKey))
+    const tab = state?.tabs.find(item => item.id === tabId)
+    return !!tab && state?.activeTabId === tabId && this.serverOrigins.has(tab) &&
+      this.serverOrigins.get(tab) === URL.parse(href)?.origin
+  }
   private tabSessions = new Map<string, BrowserPreviewSessionState>()
+  private readonly watchedWindows = new WeakSet<BrowserWindow>()
+  private watchWindow(window: BrowserWindow): void {
+    if (this.watchedWindows.has(window)) return
+    this.watchedWindows.add(window)
+    watchPresentation(window, this.tabs)
+    const prefix = this.ownerKey(window, '')
+    const release = (closed: boolean): void => {
+      // A WebContentsView can outlive its window. No renderer cleanup or
+      // contentView access is possible once the native window is gone.
+      for (const [key, tab] of this.tabs) {
+        if (tab.window !== window) continue
+        this.tabs.delete(key)
+        try { disposeGuest(tab, closed) } catch { /* Continue teardown of the remaining guests. */ }
+      }
+      const remaining = new Set<string>()
+      for (const [key, state] of this.tabSessions) if (!key.startsWith(prefix)) remaining.add(state.ownerKey)
+      for (const [key, state] of this.tabSessions) {
+        if (!key.startsWith(prefix)) continue
+        this.agentGrants.delete(key)
+        previewGrants.endSession(state.sessionId)
+        try { this.resetNetwork(state) } catch { /* The session may already be destroyed. */ }
+        if (!closed) {
+          // Preserve the tab list for explicit recovery, never replay the URL or restore a grant.
+          delete state.observeBackground
+          for (const meta of state.tabs) if (meta.url) markGuestLost(meta)
+          continue
+        }
+        this.tabSessions.delete(key)
+        this.ownerSettings.delete(key)
+        if (!remaining.has(state.ownerKey)) {
+          this.sessions.delete(state.ownerKey)
+          this.downloadsByOwner.delete(state.ownerKey)
+        }
+      }
+    }
+    window.webContents.on?.('render-process-gone', () => release(window.isDestroyed()))
+    window.once('closed', () => release(true))
+  }
   private watchedSessions = new WeakSet<Session>()
   /** The agent access main lets each owner have (T43); a tab follows its owner. */
   private agentGrants = new Map<string, {granted: boolean; ownerKey: string; workspaceId?: string}>()
@@ -138,7 +144,12 @@ export class BrowserPreviewService {
     }
     return undefined
   }
-  /** Reports HTTP >= 400 and connection failures for every preview tab, even without an agent debugger attached (OXE-10). */
+  private requireLogin(tab: BrowserTab): void {
+    if (!tab.agentAccess || this.tabSessions.get(this.ownerKey(tab.window,tab.ownerKey))?.activeTabId !== tab.tabId) return
+    this.applyAgentAccess(tab.window,tab.ownerKey,false,false,tab.workspaceId)
+    this.emit(tab,{type:'access',agentAccess:false})
+    this.emit(tab,{type:'login'})
+  }
   private watchSessionNetwork(previewSession: Session | undefined): void {
     // The view's own partition session. Electron's always has webRequest; test doubles of it may not.
     const web = previewSession?.webRequest
@@ -149,6 +160,8 @@ export class BrowserPreviewService {
       if (details.statusCode < 400) return
       const tab = this.findByWebContentsId(details.webContentsId)
       if (!tab) return
+      if (tab.agentAccess && tab.view.webContents.session === previewSession &&
+          loginChallenge(details, tab.view.webContents, this.tabSessions.get(this.ownerKey(tab.window,tab.ownerKey))?.savedProfile)) this.requireLogin(tab)
       this.emit(tab, {
         type: 'network',
         row: { method: details.method || 'GET', url: maskPreviewUrl(details.url), status: details.statusCode, type: details.resourceType || 'other', ms: null },
@@ -174,7 +187,99 @@ export class BrowserPreviewService {
     if (!id) { id = randomUUID(); this.sessions.set(ownerKey, id) }
     return id
   }
-  session(window: BrowserWindow, input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;allowExternal?:boolean}, source: 'panel' | 'internal' = 'internal'): BrowserPreviewSessionState {
+  prefersRoutine(window: BrowserWindow, ownerKey: string, origin: string): boolean {
+    const state = this.tabSessions.get(this.ownerKey(window,ownerKey))
+    return !!state?.savedProfile && !!this.profiles.get(state)?.sites?.allows(origin)
+  }
+  async routineSite(window: BrowserWindow, input: {ownerKey:string;tabId:string;origin:string;enabled:boolean}) {
+    const {ownerKey, tabId, origin, enabled} = input
+    const state = this.tabSessions.get(this.ownerKey(window, ownerKey))
+    const sites = state && this.profiles.get(state)?.sites
+    const tab = this.tabs.get(this.key(window,ownerKey,tabId))
+    if (!state?.savedProfile || !sites || state.activeTabId !== tabId || this.profiles.busy.has(ownerKey) ||
+        typeof enabled !== 'boolean' || typeof origin !== 'string' || (enabled && (!tab?.agentAccess ||
+        tab.view.webContents.isDestroyed() || tab.view.webContents.isLoading() || state.paused ||
+        this.isAssisted(window,ownerKey) || new URL(tab.view.webContents.getURL()).origin !== origin)))
+      throw Error('Invalid Browser site')
+    if (!enabled) this.revokeGrant(window, input)
+    this.profiles.busy.add(ownerKey)
+    try { await sites.update(origin,enabled) } finally { this.profiles.busy.delete(ownerKey) }
+    return this.snapshot(window,state)
+  }
+  /** Network simulation belongs to one disposable guest and is never available over MCP. */
+  network(window:BrowserWindow,input:{ownerKey:string;tabId:string;mode:'normal'|'slow'|'offline'}) {
+    const state=this.tabSessions.get(this.ownerKey(window,input.ownerKey))
+    const tab=this.tabs.get(this.key(window,input.ownerKey,input.tabId))
+    if (!state?.qaProfile || state.savedProfile || state.activeTabId!==input.tabId || !tab ||
+        !['normal','slow','offline'].includes(input.mode)) throw Error('Disposable Browser required')
+    const guest=tab.view.webContents
+    if (guest.isDestroyed() || guest.session.isPersistent()) throw Error('Invalid disposable Browser')
+    this.resetNetwork(state)
+    if(input.mode!=='normal') {
+      // Session emulation alone can still let loopback fetches through. This partition
+      // is unique to the disposable tab. Leave the security header hook in place.
+      const requests = guest.session.webRequest
+      const waiting = new Map<NodeJS.Timeout, () => void>()
+      requests.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_, done) => {
+        if (input.mode === 'offline' || waiting.size >= 128) return done({ cancel: true })
+        const timer = setTimeout(() => {
+          waiting.delete(timer)
+          done({ cancel: false })
+        }, 500)
+        waiting.set(timer, () => done({ cancel: true }))
+      })
+      state.networkMode = input.mode
+      this.simulations.set(state, () => {
+        for (const [timer, cancel] of waiting) {
+          clearTimeout(timer)
+          cancel()
+        }
+        waiting.clear()
+        requests.onBeforeRequest(null)
+      })
+    }
+    return this.snapshot(window,state)
+  }
+  private readonly simulations = new WeakMap<BrowserPreviewSessionState,() => void>()
+  private resetNetwork(state?: BrowserPreviewSessionState) {
+    if(!state || !this.simulations.has(state))return
+    this.simulations.get(state)?.()
+    this.simulations.delete(state)
+    delete state.networkMode
+  }
+  /** Panel only. A profile never restores a URL or an agent grant. Switching requires one empty tab. */
+  async profile(window:BrowserWindow,input:{ownerKey:string;workspaceId:string;tabId:string;choice:'saved'|'temporary'|'clear'|'qa'}):Promise<BrowserPreviewSessionState> {
+    const {ownerKey,workspaceId,tabId,choice}=input
+    const state=this.tabSessions.get(this.ownerKey(window,ownerKey))
+    if (!state || state.tabs.length!==1 || state.activeTabId!==tabId || state.tabs[0].url ||
+        this.tabs.has(this.key(window,ownerKey,tabId)) || !workspaceId || (!ownerKey.startsWith('thread:') && workspaceId!==ownerKey) ||
+        !['temporary','saved','clear','qa'].includes(choice) || this.profiles.busy.has(ownerKey)) throw Error('Profile requires one empty tab')
+    if ([...this.tabSessions.values()].some(other=>other!==state && other.ownerKey===ownerKey && other.savedProfile))
+      throw Error('Profile already in use')
+    this.applyAgentAccess(window,ownerKey,false,false,workspaceId)
+    await this.profiles.change(state, workspaceId, choice)
+    return this.snapshot(window,state)
+  }
+  async savedSite(window: BrowserWindow, input: SavedSiteInput) {
+    const { ownerKey, tabId, operation, origin } = input
+    const state = this.tabSessions.get(this.ownerKey(window,ownerKey))
+    if (!state) throw Error('Browser session closed')
+    const guest = this.tabs.get(this.key(window,ownerKey,tabId))?.view.webContents
+    const { sites, workspaceId } = this.profiles.validate(state, input, guest)
+    if (operation === 'reopen') {
+      const { allowExternal } = this.settingsFor(window,ownerKey)
+      const url = checkedUrl(origin, allowExternal)
+      this.applyAgentAccess(window,ownerKey,false,false,workspaceId)
+      const target = state.tabs.find(tab => tab.id === tabId)?.url
+        ? this.session(window, {ownerKey,action:'new'}, 'panel').activeTabId : tabId
+      return this.session(window, {ownerKey,action:'navigate',tabId:target,url,allowExternal}, 'panel')
+    }
+    this.profiles.busy.add(ownerKey)
+    try { await sites.saveOrigin(origin, operation === 'save') }
+    finally { this.profiles.busy.delete(ownerKey) }
+    return this.snapshot(window,state)
+  }
+  session(window: BrowserWindow, input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;fromDevServer?:boolean;allowExternal?:boolean}, source: 'panel' | 'internal' = 'internal'): BrowserPreviewSessionState {
     if (!input || typeof input.ownerKey !== 'string' || !input.ownerKey || !['open','new','select','close','navigate'].includes(input.action)) throw new Error('Invalid browser session action')
     const key = this.ownerKey(window,input.ownerKey)
     let state = this.tabSessions.get(key)
@@ -193,7 +298,7 @@ export class BrowserPreviewService {
         }
       }
       this.tabSessions.set(key,state)
-      window.once('closed',() => { this.tabSessions.delete(key); this.agentGrants.delete(key); this.ownerSettings.delete(key); previewGrants.endSession(this.sessionId(input.ownerKey)) })
+      this.watchWindow(window)
     }
     const previous = state.activeTabId
     if (input.action === 'new') {
@@ -207,6 +312,9 @@ export class BrowserPreviewService {
       if (typeof input.allowExternal === 'boolean') this.settingsFor(window, input.ownerKey).allowExternal = input.allowExternal
       // A failed guest can have queued failure events even after close. Give
       // the replacement a new tab ID so those events cannot affect its state.
+      if (source === 'panel' && input.fromDevServer === true && judgePreviewUrl(nextUrl).kind === 'loopback') {
+        this.serverOrigins.set(meta, new URL(nextUrl).origin)
+      } else this.serverOrigins.delete(meta)
       if (meta.error) {
         this.close(window,{ownerKey:input.ownerKey,tabId:meta.id})
         meta.id = randomUUID()
@@ -227,10 +335,12 @@ export class BrowserPreviewService {
         if (!state.tabs.some(tab => tab.id === state.activeTabId)) state.activeTabId = state.tabs[Math.min(index,state.tabs.length-1)].id
       }
     }
+    if(previous!==state.activeTabId)this.resetNetwork(state)
     for (const tab of this.tabs.values()) {
       if (tab.window === window && tab.ownerKey === input.ownerKey && previous !== state.activeTabId) {
         ops.invalidate(tab.view.webContents)
         tab.backgroundActive = false
+        tab.loginWatch?.enable(tab.agentAccess && tab.tabId === state.activeTabId)
       }
       if (tab.window === window && tab.ownerKey === input.ownerKey && tab.tabId !== state.activeTabId && tab.visible) {
         tab.visible = false
@@ -245,6 +355,7 @@ export class BrowserPreviewService {
     const settings = this.ownerSettings.get(this.ownerKey(window, state.ownerKey))
     return {
       ...state,
+      ...(state.savedProfile ? { routineSites: this.profiles.get(state)?.sites.list() ?? [], savedOrigins: this.profiles.get(state)?.sites.saved() ?? [] } : {}),
       agentAccess: this.hasAgentAccess(window, state.ownerKey),
       ...(settings?.mode ? {mode:settings.mode} : {}),
       allowExternal: settings?.allowExternal ?? false,
@@ -274,6 +385,8 @@ export class BrowserPreviewService {
     const state = this.tabSessions.get(this.ownerKey(window,input.ownerKey))
     const meta = state?.tabs.find(tab => tab.id === input.tabId)
     if (!meta || !state) throw new Error('Browser tab is no longer open')
+    if (this.profiles.busy.has(input.ownerKey) || (state.savedProfile && this.profiles.get(state)?.workspaceId!==input.workspaceId))
+      throw Error('Browser profile unavailable')
     // A late access or zoom update must never restart a crashed document.
     if (meta.error === 'renderer_gone') throw Error('Browser recovery requires an explicit navigation')
     const existing = this.tabs.get(key)
@@ -286,7 +399,7 @@ export class BrowserPreviewService {
     settings.allowExternal = input.allowExternal === true
     let tab = this.tabs.get(key)
     if (!tab) {
-      const view = new WebContentsView({webPreferences:{session:previewSessionFor(input.ownerKey),preload:join(app.getAppPath(),'out','preload','design-guest.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,defaultEncoding:'UTF-8',...guestProbeWebPreferences()}})
+      const view = new WebContentsView({webPreferences:{session:state.qaProfile ? previewSessionFor('qa:'+randomUUID()) : previewSessionFor(input.ownerKey,this.profiles.get(state)?.workspaceId),preload:join(app.getAppPath(),'out','preload','design-guest.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,defaultEncoding:'UTF-8',...guestProbeWebPreferences()}})
       this.watchSessionNetwork(view.webContents.session)
       view.setBackgroundColor('#07080e')
       if (settings.zoom !== undefined && typeof view.webContents.setZoomFactor === 'function') view.webContents.setZoomFactor(settings.zoom / 100)
@@ -298,6 +411,13 @@ export class BrowserPreviewService {
       trustPreviewGuest(view.webContents) // its design-guest preload may send the Design Mode channels, and only those
       const current = tab
       const isCurrent = (): boolean => meta.error !== 'renderer_gone' && this.tabs.get(key) === current && !view.webContents.isDestroyed()
+      current.loginWatch = new LoginWatch(view.webContents, () => { if (isCurrent()) this.requireLogin(current) })
+      let lastPopup=0
+      if (typeof view.webContents.setWindowOpenHandler === 'function') onPreviewPopup(view.webContents, url=>{
+        if(!isCurrent() || !isPresented(current) || state.activeTabId!==current.tabId || Date.now()-lastPopup<2000) return
+        lastPopup=Date.now()
+        this.emit(current,{type:'popup',url,at:lastPopup})
+      })
       const guardPageMove = (event: { preventDefault(): void }, next: string, cause: PreviewNavigationCause): void => {
         try { checkedUrl(next, current.allowExternal) } catch { event.preventDefault(); return }
         const prev = view.webContents.getURL()
@@ -305,10 +425,14 @@ export class BrowserPreviewService {
         if (!current.agentAccess || !previewGrants.navigationNeedsAsk({ previewSessionId: sid, from: prev, to: next })) return
         event.preventDefault()
         const requester = current.threadId ? requesterFor({ kind: 'thread', id: current.threadId }) : { kind: 'agent' as const, id: `workspace:${current.workspaceId}`, label: mainMessage('approvals.requester.preview', {}) }
+        const generation = ops.signal(view.webContents)
         void previewGrants.checkNavigation({
           previewSessionId: sid, from: prev, to: next, cause,
-          ask: async req => (await approvalCenter.ask(previewDraft({ requester, action: 'navigate', page: prev, text: req.url }))).intent === 'allow'
-        }).then(allowed => { if (allowed && isCurrent()) void view.webContents.loadURL(next).catch(() => {}) })
+          ask: async req => (await approvalCenter.ask(previewDraft({ requester, action: 'navigate', page: prev, text: req.url }), generation)).intent === 'allow'
+        }).then(allowed => {
+          if (allowed && !generation.aborted && isCurrent() && current.agentAccess && view.webContents.getURL() === prev)
+            void view.webContents.loadURL(next).catch(() => {})
+        })
       }
       view.webContents.on('will-navigate', (event, next) => guardPageMove(event, next, 'script'))
       view.webContents.on('will-redirect', (event, next) => guardPageMove(event, next, 'redirect'))
@@ -335,15 +459,17 @@ export class BrowserPreviewService {
         current.backgroundActive = false
         current.view.setVisible(false)
         this.applyAgentAccess(window,current.ownerKey,false,false,current.workspaceId)
-        meta.loading = false
-        meta.error = 'renderer_gone'
+        markGuestLost(meta)
         // Publish access and failure together so a React remount cannot replay the URL.
         this.emit(current,{type:'session',session:this.snapshot(window,state)})
       })
       let inPage = false
       view.webContents.on('did-navigate', (_event,next) => {
+        if (!isCurrent()) return
         inPage = false
+        current.loginWatch?.navigation()
         ops.invalidate(view.webContents,true)
+        if (this.serverOrigins.get(meta) !== URL.parse(next)?.origin) this.serverOrigins.delete(meta)
         if (meta.url && URL.parse(next)?.origin !== URL.parse(meta.url)?.origin) previewGrants.endSession(this.sessionId(current.ownerKey))
         emitNavigation(next)
         if (isCurrent()) {
@@ -395,7 +521,11 @@ export class BrowserPreviewService {
           this.emit(current, { type: 'failed', message: meta.error })
         }
       })
-      view.webContents.on('dom-ready', () => { if (isCurrent()) this.emit(current,{type:'ready'}) })
+      view.webContents.on('dom-ready', () => {
+        if (!isCurrent()) return
+        this.emit(current,{type:'ready'})
+        current.loginWatch?.documentReady(current.agentAccess && state.activeTabId === current.tabId)
+      })
       if (view.webContents.debugger) {
         const broker = brokerForGuest(view.webContents)
         const emitBroker = (): void => { if (isCurrent()) { const s = broker.state(); this.emit(current,{type:'broker',attached:s.attached,devToolsOpen:s.devToolsOpen}) } }
@@ -413,32 +543,38 @@ export class BrowserPreviewService {
     tab.lease = lease
     tab.requestedUrl = undefined
     if (navigate && (tab.view.webContents.getURL() !== url || meta.error)) {
-      try { await tab.view.webContents.loadURL(url) }
-      catch (error) {
-        if (tab.lease !== lease) return {lease}
-        if (!meta.error) {
-          meta.loading = false
-          meta.error = error instanceof Error ? error.message.slice(0,200) : 'The page could not be loaded.'
-          this.emit(tab,{type:'failed',message:meta.error})
-        }
+      // The renderer needs its lease to close even a page that never finishes
+      // loading. Readiness is reported separately by the navigation events.
+      const target = tab
+      const failed = (error: unknown): void => {
+        if (this.tabs.get(key) !== target || target.lease !== lease || meta.error) return
+        meta.loading = false
+        meta.error = error instanceof Error ? error.message.slice(0,200) : 'The page could not be loaded.'
+        this.emit(target,{type:'failed',message:meta.error})
       }
+      try { void target.view.webContents.loadURL(url).catch(failed) } catch (error) { failed(error) }
     }
     return {lease}
   }
   bounds(window: BrowserWindow, input: BrowserPreviewBounds): void {
     const tab = this.find(window, input.ownerKey, input.tabId)
+    const state = this.tabSessions.get(this.ownerKey(window, input.ownerKey))
+    if (state?.activeTabId !== tab.tabId || state.tabs.find(item => item.id === tab.tabId)?.error === 'renderer_gone') return
     if (input.sequence !== undefined) {
       if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) throw Error('Invalid preview bounds sequence')
       if (tab.sequence !== undefined && tab.sequence >= input.sequence) return
       tab.sequence = input.sequence
     }
     if (input.visible === false) {
+      // A temporary approval sheet covers the page without switching workspaces.
+      if (!!tab.backgroundActive !== !!input.backgroundActive) ops.invalidate(tab.view.webContents)
       tab.visible = false
       tab.backgroundActive = input.backgroundActive === true
       if (tab.view.webContents.isFocused?.()) window.webContents.focus?.()
       tab.view.setVisible(false)
       return
     }
+    if (tab.backgroundActive) ops.invalidate(tab.view.webContents)
     tab.backgroundActive = false
     const { width: windowWidth, height: windowHeight } = window.getContentBounds()
     const rawZoom = typeof window.webContents?.getZoomFactor === 'function' ? window.webContents.getZoomFactor() : 1
@@ -464,8 +600,7 @@ export class BrowserPreviewService {
     const clampedY = Math.min(dipY, safeWindowHeight)
     const clampedWidth = Math.min(dipWidth, Math.max(0, safeWindowWidth - clampedX))
     const clampedHeight = Math.min(dipHeight, Math.max(0, safeWindowHeight - clampedY))
-    const state = this.tabSessions.get(this.ownerKey(window, input.ownerKey))
-    tab.visible = input.visible === true && state?.activeTabId === input.tabId && clampedWidth >= 1 && clampedHeight >= 1
+    tab.visible = input.visible === true && clampedWidth >= 1 && clampedHeight >= 1
     if (tab.visible) {
       // An older IPC must not cover a newer guest from a different conversation.
       // Non-overlapping split views remain independent.
@@ -483,6 +618,7 @@ export class BrowserPreviewService {
         return
       }
       for (const other of visible) {
+        ops.invalidate(other.view.webContents)
         other.visible = false
         other.view.setVisible(false)
       }
@@ -501,15 +637,26 @@ export class BrowserPreviewService {
    * the consent dialog; the window's re-sends on every tab change carry no grant, so they can keep access or lower it
    * but never give back what main revoked. Returns what applies.
    */
-  setAccess(window: BrowserWindow, input: {mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): {agentAccess:boolean} {
+  setAccess(window: BrowserWindow, input: {observeBackground?:boolean;mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): {agentAccess:boolean} {
     if (!input || typeof input.ownerKey !== 'string' || typeof input.tabId !== 'string') throw new Error('Invalid browser access')
     const ownerSession = this.tabSessions.get(this.ownerKey(window, input.ownerKey))
     const tab = this.tabs.get(this.key(window,input.ownerKey,input.tabId))
+    if (input.observeBackground !== undefined) {
+      if (typeof input.observeBackground !== 'boolean' || !ownerSession || !tab || ownerSession.activeTabId !== input.tabId ||
+          !this.hasAgentAccess(window,input.ownerKey) || !input.agentAccess || input.grant || input.mode || input.paused !== undefined ||
+          ((!isPresented(tab) || ownerSession.paused) && input.observeBackground)) throw Error('Invalid background observation')
+      ownerSession.observeBackground = input.observeBackground
+      ops.invalidate(tab.view.webContents)
+      this.emit(tab,{type:'session',session:this.snapshot(window,ownerSession)})
+      return {agentAccess:true}
+    }
+    if (ownerSession && !input.agentAccess) delete ownerSession.observeBackground
     if (input.mode !== undefined && (!['assisted','autonomous'].includes(input.mode) || !input.agentAccess ||
         input.paused !== undefined || (!input.grant && (!this.hasAgentAccess(window,input.ownerKey) || ownerSession?.activeTabId!==input.tabId)))) throw Error('Invalid browser mode')
     if (input.paused !== undefined) {
       if (!ownerSession || !tab || typeof input.paused !== 'boolean' || ownerSession.activeTabId!==input.tabId ||
           !this.hasAgentAccess(window,input.ownerKey) || input.grant) throw Error('Invalid browser pause')
+      if(input.paused)this.resetNetwork(ownerSession)
       ownerSession.paused = input.paused
       for (const candidate of this.tabs.values()) {
         if(candidate.window===window && candidate.ownerKey===input.ownerKey) ops.invalidate(candidate.view.webContents)
@@ -562,6 +709,9 @@ export class BrowserPreviewService {
     return found
   }
   /** Whether main lets agents drive this owner's preview in this window (T43). */
+  allowsBackground(window: BrowserWindow, ownerKey:string): boolean {
+    return this.tabSessions.get(this.ownerKey(window,ownerKey))?.observeBackground === true && this.hasAgentAccess(window,ownerKey)
+  }
   isPaused(window: BrowserWindow,ownerKey:string):boolean { return this.tabSessions.get(this.ownerKey(window,ownerKey))?.paused === true }
   isAssisted(window: BrowserWindow, ownerKey: string): boolean {
     return this.ownerSettings.get(this.ownerKey(window,ownerKey))?.mode === 'assisted'
@@ -577,12 +727,15 @@ export class BrowserPreviewService {
     for (const grant of this.agentGrants.values()) {
       if (match.ownerKey !== undefined && grant.ownerKey !== match.ownerKey) continue
       if (match.workspaceId !== undefined && grant.workspaceId !== undefined && grant.workspaceId !== match.workspaceId) continue
-      if (grant.granted) { grant.granted = false; revoked += 1; previewGrants.endSession(this.sessionId(grant.ownerKey)) }
+      if (grant.granted) {
+        for (const state of this.tabSessions.values()) if (state.ownerKey === grant.ownerKey) delete state.observeBackground
+        grant.granted = false; revoked += 1; previewGrants.endSession(this.sessionId(grant.ownerKey)) }
     }
     for (const tab of this.tabs.values()) {
       if (!tab.agentAccess || this.hasAgentAccess(tab.window,tab.ownerKey)) continue
       ops.invalidate(tab.view.webContents)
       tab.agentAccess = false
+      tab.loginWatch?.enable(false)
       this.emit(tab,{type:'access',agentAccess:false})
     }
     return revoked
@@ -595,11 +748,13 @@ export class BrowserPreviewService {
     this.agentGrants.set(key,{granted:next,ownerKey,workspaceId:resolvedWorkspaceId})
     for (const tab of this.tabs.values()) if (tab.window === window && tab.ownerKey === ownerKey) {
       if(!next) ops.invalidate(tab.view.webContents)
+      if (tab.agentAccess !== next) tab.loginWatch?.enable(next && this.tabSessions.get(key)?.activeTabId === tab.tabId)
       tab.agentAccess = next
     }
     if (!next) {
       const session = this.tabSessions.get(key)
-      if(session) session.paused=false
+      this.resetNetwork(session)
+      if(session) {session.paused=false; delete session.observeBackground}
       previewGrants.endSession(this.sessionId(ownerKey))
     }
     return next
@@ -669,14 +824,14 @@ export class BrowserPreviewService {
   }
   private readonly capturing = new WeakSet<BrowserTab>()
   private async captureVisible(tab: BrowserTab, rect?: Electron.Rectangle) {
-    if (!tab.visible || this.capturing.has(tab)) throw Error('Preview unavailable or busy')
+    if (!isPresented(tab) || this.capturing.has(tab)) throw Error('Preview unavailable or busy')
     const guest = tab.view.webContents
     const generation = ops.signal(guest)
     const url = guest.getURL()
     this.capturing.add(tab)
     try {
       const image = await guest.capturePage(rect)
-      if (generation.aborted || !tab.visible || guest.isDestroyed() || guest.getURL() !== url ||
+      if (generation.aborted || !isPresented(tab) || guest.isDestroyed() || guest.getURL() !== url ||
           this.tabs.get(this.key(tab.window,tab.ownerKey,tab.tabId)) !== tab) {
         throw Error('Preview changed during capture')
       }
@@ -704,14 +859,14 @@ export class BrowserPreviewService {
   }
   async captureClipboard(window: BrowserWindow, input: {ownerKey:string;tabId:string}): Promise<void> {
     const tab = this.find(window,input.ownerKey,input.tabId)
-    if (!tab.visible) throw new Error('Open a visible browser tab before capturing it')
+    if (!isPresented(tab)) throw new Error('Open a visible browser tab before capturing it')
     const image = await this.captureVisible(tab)
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) })])
   }
   /** Captures the active visible preview page via WebContentsView.capturePage() and persists it as a PNG + JSON session artifact. */
   async captureSessionArtifact(window: BrowserWindow, input: {ownerKey:string;tabId:string}): Promise<BrowserPreviewSessionArtifact> {
     const tab = this.find(window, input.ownerKey, input.tabId)
-    if (!tab.visible) throw new Error('Open a visible browser tab before capturing it')
+    if (!isPresented(tab)) throw new Error('Open a visible browser tab before capturing it')
     const image = await this.captureVisible(tab)
     if (image.isEmpty()) throw new Error('Preview capture returned an empty image')
     const png = image.toPNG()
@@ -746,14 +901,13 @@ export class BrowserPreviewService {
   close(window: BrowserWindow, input: {ownerKey:string;tabId:string;lease?:string}): void {
     const key = this.key(window,input.ownerKey,input.tabId)
     const tab = this.tabs.get(key)
-    if (!tab || tab.view.webContents.isDestroyed()) return
+    if (!tab) return
     if (input.lease && input.lease !== tab.lease) return
     this.tabs.delete(key)
-    tab.emulationLease?.release()
-    tab.emulationLease = undefined
-    tab.window.contentView.removeChildView(tab.view)
-    tab.view.webContents.close()
+    const owner=this.tabSessions.get(this.ownerKey(window,input.ownerKey))
     if (![...this.tabs.values()].some(other => other.ownerKey === tab.ownerKey)) previewGrants.endSession(this.sessionId(tab.ownerKey))
+    try { if (owner?.activeTabId === tab.tabId) this.resetNetwork(owner) }
+    finally { disposeGuest(tab, window.isDestroyed()) }
   }
   /**
    * The owner's preview has agent access but is not reported visible right now: something covers it for a moment, such
@@ -787,7 +941,7 @@ export class BrowserPreviewService {
   }
   activeFor(workspaceId: string, owner?: ExecutionOwner): {visible:boolean;guest:WebContents;window:BrowserWindow;external:boolean;tabId:string;sessionId:string;ownerKey:string} | null {
     const { ownerKey, tabs } = this.agentTabs(workspaceId, owner)
-    const visibleMatches = tabs.filter(tab => tab.visible)
+    const visibleMatches = tabs.filter(isPresented)
     if (visibleMatches.length === 1) {
       const tab = visibleMatches[0]
       return {visible:tab.visible,guest:tab.view.webContents,window:tab.window,external:tab.allowExternal,tabId:tab.tabId,sessionId:this.sessionId(ownerKey),ownerKey}
@@ -796,11 +950,11 @@ export class BrowserPreviewService {
     // Parallel workspace execution: when the user switched to another workspace (not covered by a dialog),
     // keep the opted-in active tab reachable so agents can finish work in parallel.
     const backgroundMatches = tabs.filter(
-      tab => tab.backgroundActive === true && this.tabSessions.get(this.ownerKey(tab.window, tab.ownerKey))?.activeTabId === tab.tabId
+      tab => (tab.backgroundActive === true || tab.visible) && !tab.window.isDestroyed?.() && this.tabSessions.get(this.ownerKey(tab.window, tab.ownerKey))?.activeTabId === tab.tabId
     )
     if (backgroundMatches.length !== 1) return null
     const tab = backgroundMatches[0]
-    return {visible:tab.visible,guest:tab.view.webContents,window:tab.window,external:tab.allowExternal,tabId:tab.tabId,sessionId:this.sessionId(ownerKey),ownerKey}
+    return {visible:false,guest:tab.view.webContents,window:tab.window,external:tab.allowExternal,tabId:tab.tabId,sessionId:this.sessionId(ownerKey),ownerKey}
   }
 
   /**
@@ -810,13 +964,13 @@ export class BrowserPreviewService {
    */
   autoVerifyNote(threadId: string): string | null {
     const ownerKey = `thread:${threadId}`
-    const tab = [...this.tabs.values()].find(item => item.ownerKey === ownerKey && item.threadId === threadId && item.agentAccess && !this.isPaused(item.window, ownerKey) && item.autoVerify && item.visible && !item.view.webContents.isDestroyed() && this.hasAgentAccess(item.window, ownerKey))
+    const tab = [...this.tabs.values()].find(item => item.ownerKey === ownerKey && item.threadId === threadId && item.agentAccess && !this.isPaused(item.window, ownerKey) && item.autoVerify && isPresented(item) && !item.view.webContents.isDestroyed() && this.hasAgentAccess(item.window, ownerKey))
     if (!tab) return null
     try { return previewVerifyNote(checkedUrl(tab.view.webContents.getURL(), false)) } catch { return null }
   }
   handleDesignMessage(sender: WebContents, type: 'grab'|'cancel', payload?: DesignGrabPayload): void {
     const tab = [...this.tabs.values()].find(item => item.view.webContents === sender)
-    if (!tab || !tab.visible) return
+    if (!tab || !isPresented(tab)) return
     if (type !== 'grab' || !payload) { this.emit(tab,{type:'cancel'}); return }
     // Where the element is written is asked in the page's own world (the guest preload cannot see what the frameworks
     // hang on elements). The page is not trusted: only bounded strings and numbers come back, and the window keeps a
@@ -827,7 +981,7 @@ export class BrowserPreviewService {
     const asked = point && Number.isFinite(point.x) && Number.isFinite(point.y)
       ? Promise.race([sender.executeJavaScript(designSourceProbeScript(point.x, point.y)).then(sanitizeDesignProbe, () => null), new Promise<null>(resolve => setTimeout(() => resolve(null), DESIGN_PROBE_TIMEOUT_MS))])
       : Promise.resolve(null)
-    void asked.then(probe => { if (this.tabs.get(this.key(tab.window, tab.ownerKey, tab.tabId)) === tab && tab.visible) this.emit(tab,{type:'grab',payload:{...grab,probe}}) })
+    void asked.then(probe => { if (this.tabs.get(this.key(tab.window, tab.ownerKey, tab.tabId)) === tab && isPresented(tab)) this.emit(tab,{type:'grab',payload:{...grab,probe}}) })
   }
 }
 

@@ -1,0 +1,62 @@
+import { expect, it, vi } from 'vitest'
+import { openInMemoryDatabase } from '../../electron/main/db/index'
+import { McpManager } from '../../electron/main/services/mcp.service'
+
+it('bounds cold probes, promotes a joined call and never starts a revoked or stopped server', async () => {
+  const db = openInMemoryDatabase()
+  const starts: string[] = []
+  const release: (() => void)[] = []
+  const requests: string[] = []
+  const closed: string[] = []
+  const manager = new McpManager(db, {
+    fetchImpl: async (url, init) => {
+      const name = new URL(url).pathname.slice(1)
+      if (init.method === 'DELETE') {
+        closed.push(name)
+        return new Response(null, { status: 204 })
+      }
+      const { method, id } = JSON.parse(String(init.body))
+      if (method === 'initialize') {
+        starts.push(name)
+        await new Promise<void>(resolve => release.push(resolve))
+        return Response.json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18' } },
+          { headers: { 'Mcp-Session-Id': name } })
+      }
+      if (method === 'notifications/initialized') return new Response(null, { status: 202 })
+      requests.push(name + ':' + method)
+      return Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [] } : {} })
+    }
+  })
+  const create = (name: string) => manager.create({
+    workspaceId: null, name, transport: 'http', trusted: true, enabled: true,
+    config: { transport: 'http', url: 'https://fixture.example/' + name, headers: {} }
+  }).id
+  try {
+    const ids = ['a', 'b', 'revoked', 'joined', 'next', 'stopped'].map(create)
+    const probes = ids.map(id => manager.test(id))
+    await vi.waitFor(() => expect(starts).toEqual(['a', 'b']))
+    const call = () => manager.callTool({ serverId: ids[3], toolName: 'read', arguments: {} })
+    const joined = Promise.all([call(), call()])
+    await vi.waitFor(() => expect(starts).toEqual(['a', 'b', 'joined']))
+    manager.update({ id: ids[2], trusted: false })
+    manager.stopRuntime(ids[5])
+    release[2]()
+    await joined
+    expect(requests).toEqual(['joined:tools/list', 'joined:tools/call', 'joined:tools/call'])
+    expect(closed).toEqual([])
+    release[0]()
+    await vi.waitFor(() => expect(starts).toEqual(['a', 'b', 'joined', 'next']))
+    release[1]()
+    release[3]()
+    const results = await Promise.all(probes)
+    expect(results.map(item => item.health)).toEqual(['healthy', 'healthy', 'unhealthy', 'healthy', 'healthy', 'unhealthy'])
+    expect(closed.sort()).toEqual(['a', 'b', 'next'])
+    expect(starts).toHaveLength(4)
+    manager.stopAll()
+    await vi.waitFor(() => expect(closed.at(-1)).toBe('joined'))
+  } finally {
+    manager.stopAll()
+    for (const resolve of release) resolve()
+    db.close()
+  }
+})

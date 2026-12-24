@@ -13,14 +13,14 @@ import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
-import { inlineImageSource, projectImagePath, windowsVisualPath } from './markdownImage'
+import { inlineImageSource, projectImagePath, windowsFileLink, windowsVisualPath } from './markdownImage'
 import { mathOf } from './mathSource'
 import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
 import { ThreadCodePages } from './ThreadCodePages'
 import type { MediaResolveResult } from '../../../shared/types/media'
 import { MEDIA_MENTION_RE, sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
-import { getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
+import { deferRichParse, deferTableParse, getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
 import { createStreamingMarkdownSplitter } from './streamingMarkdownBlocks'
 import { chunk, lazyFrom } from '../../lib/chunk'
 import { detectMediaKind, extractLocalFilePath } from '../Media/mediaTypes'
@@ -443,20 +443,53 @@ function MarkdownAlert({ kind, children }: { kind: AlertKind; children?: ReactNo
 /** The parser drops every address that is not a web or mail one; inline `data:` images and `file://` local links (handled safely by MediaCard/PathLink via oxe-media://, never emitted as raw file://) are kept. */
 function keepInlineImages(url: string, key: string): string {
   if (key === 'src' && inlineImageSource(url)) return url
-  if ((key === 'href' || key === 'src') && /^file:\/\//i.test(url.trim())) return url
-  if ((key === 'src' || key === 'href') && windowsVisualPath(url)) return url
+  if ((key === 'href' || key === 'src') && /^file:\/\//i.test(url.trim())) {
+    // Network shares must not become local paths when the file URL is decoded.
+    return /^file:\/\/(?:localhost)?\/(?![\\/]|%2f|%5c)/i.test(url) ? url : ''
+  }
+  if (key === 'href' ? windowsFileLink(url) : key === 'src' && windowsVisualPath(url)) return url
   return defaultUrlTransform(url)
 }
 
 const sanitizedTreeCache = new WeakMap<ThreadHastRoot, ThreadHastRoot>()
 
+/** Only link-only paragraphs with a local preview become a card. Keep the original link
+ * nodes and order, so path resolution, authorization and keyboard navigation stay intact. */
+function groupMediaLinks(paragraph: ThreadHastElement): void {
+  if (paragraph.children.length < 2) return
+  const rows: ThreadHastElement[] = []
+  let hasPreview = false
+  for (const child of paragraph.children) {
+    if (child.type === 'text') {
+      if (!rows.length || !/^\s*[·•|]?\s*$/u.test(child.value)) return
+      continue
+    }
+    if (child.tagName !== 'a' && child.tagName !== 'img') return
+    const url = child.tagName === 'img' ? child.properties.src : child.properties.href
+    if (typeof url !== 'string' || !url) return
+    const kind = detectMediaKind(url)
+    const preview = (kind === 'image' || kind === 'video') && !parseExternalUrl(url)
+    hasPreview ||= preview
+    rows.push({ type: 'element', tagName: 'span', properties: {
+      className: preview ? 'thread-media-preview' : 'thread-media-attachment'
+    }, children: [child] })
+  }
+  if (!hasPreview || rows.length < 2 || paragraph.children.at(-1)?.type === 'text') return
+  paragraph.properties.className = 'thread-media-bundle'
+  paragraph.children = rows
+}
+
 function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode {
+  const start = threadTiming && performance.now()
   let safeTree = sanitizedTreeCache.get(tree)
   if (!safeTree) {
     safeTree = sanitizeThreadHast(tree, keepInlineImages)
+    for (const block of safeTree.children) {
+      if (block.type === 'element' && block.tagName === 'p') groupMediaLinks(block)
+    }
     sanitizedTreeCache.set(tree, safeTree)
   }
-  return toJsxRuntime(safeTree as unknown as Parameters<typeof toJsxRuntime>[0], {
+  const content = toJsxRuntime(safeTree as unknown as Parameters<typeof toJsxRuntime>[0], {
     Fragment,
     components: components as unknown as Parameters<typeof toJsxRuntime>[1]['components'],
     development: false,
@@ -466,6 +499,8 @@ function renderHastTree(tree: ThreadHastRoot, components: Components): ReactNode
     passKeys: true,
     passNode: true
   })
+  if (start !== undefined) threadTiming?.elapsed('tree', start)
+  return content
 }
 
 /**
@@ -488,8 +523,12 @@ function SettledMarkdownContent({ text, components, provisional, settled }: { te
     return () => { live = false; cancel() }
   }, [useWorker, cachedTree, text])
 
+  // Keep a completed prefix while the worker catches up with appends.
+  // Replacements never reuse the previous message's result.
+  const prefix = workerResult && text.startsWith(workerResult.text) && deferRichParse(text)
+    ? workerResult.tree : null
   const activeTree = useWorker
-    ? (cachedTree ?? (workerResult && workerResult.text === text ? workerResult.tree : null) ?? provisional ?? null)
+    ? (cachedTree ?? (workerResult && workerResult.text === text ? workerResult.tree : null) ?? prefix ?? provisional)
     : syncTree
 
   const content = useMemo(
@@ -530,11 +569,30 @@ function useThrottledStreamingTail(tail: string): string {
   return effective
 }
 
+// A single table keeps the same mounted tree through completion, including
+// when it is too large for the LRU. No second worker pass or pagination reset.
+function SingleTable({ text, streaming, components }: { text: string; streaming: boolean; components: Components }) {
+  const visible = useThrottledStreamingTail(streaming ? text : '')
+  const current = streaming ? visible : text
+  // Keep the small table that was already visible when an append crosses
+  // the worker threshold. Never label a partial tree as the final answer.
+  const inline = streaming && hasRenderWorker() && !deferTableParse(current)
+  const [lastInline, setLastInline] = useState('')
+  const prefix = inline ? current : lastInline && current.startsWith(lastInline) ? lastInline : ''
+  if (prefix !== lastInline) setLastInline(prefix)
+  const preview = useMemo(() => prefix ? parseThreadMarkdownSync(prefix) : undefined, [prefix])
+  return <StableMarkdownBlock text={current} components={components}
+    settled={inline ? preview : undefined} provisional={preview} />
+}
+
 function StreamingMarkdownContent({ text, components }: { text: string; components: Components }): ReactElement {
   const [split] = useState(createStreamingMarkdownSplitter)
-  const { stableBlocks, activeTail } = useMemo(() => split(text), [split, text])
+  const { stableBlocks, activeTail } = useMemo(
+    () => threadTiming ? threadTiming.measure('split', () => split(text)) : split(text), [split, text]
+  )
   const parsedTail = useThrottledStreamingTail(activeTail)
-  const tailTree = useMemo(() => (parsedTail ? parseThreadMarkdownSync(parsedTail) : null), [parsedTail])
+  const deferred = useMemo(() => deferRichParse(parsedTail), [parsedTail])
+  const tailTree = useMemo(() => (parsedTail && !deferred ? parseThreadMarkdownSync(parsedTail) : null), [parsedTail, deferred])
   const tailContent = useMemo(() => (tailTree ? renderHastTree(tailTree, components) : null), [tailTree, components])
 
   // OXE-511: a block that closes while the answer streams goes to the worker; until its tree arrives it is drawn with
@@ -556,7 +614,7 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
       if (worker && !getCachedThreadTree(block)) {
         tree = retained.get(block) ?? drawn.current.get(block)
         if (!tree && lastTail.current && lastTail.current.text.trimEnd() === block.trimEnd()) tree = lastTail.current.tree
-        if (!tree && (rendered.current || CLOSED_MATH_BLOCK_RE.test(block))) tree = parseThreadMarkdownSync(block)
+        if (!tree && !deferRichParse(block) && (rendered.current || CLOSED_MATH_BLOCK_RE.test(block))) tree = parseThreadMarkdownSync(block)
         if (tree) retained.set(block, tree)
       }
       return <StableMarkdownBlock key={index} text={block} components={components} provisional={tree} />
@@ -566,15 +624,17 @@ function StreamingMarkdownContent({ text, components }: { text: string; componen
   useEffect(() => {
     drawn.current = closed.retained
     rendered.current = true
-    lastTail.current = tailTree ? { text: activeTail, tree: tailTree } : null
-  }, [activeTail, tailTree, closed])
+    lastTail.current = tailTree ? { text: parsedTail, tree: tailTree } : null
+  }, [parsedTail, tailTree, closed])
 
   return <>
     {closed.children}
     {/* Keyed by the tail's block index (OXE-511): when the tail closes, its DOM goes with it and the next tail is new.
         Unkeyed, React gave the next tail the old tail's paragraph, which moved down by the block it had held (a
         layout shift of 0.007–0.013 per turn although nothing on screen jumped). */}
-    <Fragment key={`tail-${stableBlocks.length}`}>{tailContent}</Fragment>
+    {deferred
+      ? <StableMarkdownBlock key={stableBlocks.length} text={parsedTail} components={components} />
+      : <Fragment key={`tail-${stableBlocks.length}`}>{tailContent}</Fragment>}
   </>
 }
 
@@ -594,7 +654,7 @@ function useSettledTree(text: string, ask: boolean): ThreadHastRoot | undefined 
 /**
  * Settled answers parse Markdown, syntax highlight, diffs and KaTeX inside the dedicated render Web Worker and render
  * the sanitized hast tree through React (`hast-util-to-jsx-runtime`). Streaming answers split completed top-level
- * blocks into memoized worker/LRU blocks and parse only the active tail synchronously on the main thread.
+ * blocks into memoized worker/LRU blocks and defer large tables even in the active tail.
  */
 export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, turnId, streaming = false, className }: { text: string; threadId?: string; turnId?: string; streaming?: boolean; className?: string }) {
   const { t } = useTranslation('thread')
@@ -605,7 +665,8 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
   // cannot change the next committed answer's fallback.
   const [streamed, setStreamed] = useState(streaming)
   if (streaming && !streamed) setStreamed(true)
-  const settledReady = useSettledTree(text, !streaming && streamed)
+  const singleTable = useMemo(() => text.startsWith('|') && text.includes('\n|') && !/\n[ \t\r]*\n/.test(text), [text])
+  const settledReady = useSettledTree(text, !singleTable && !streaming && streamed)
   // Just finished streaming: the streamed blocks stay until the whole answer's tree is ready (no plain-text frame).
   const asStream = streaming || (streamed && hasRenderWorker() && !settledReady)
   const hasMathSyntax = text.includes('$$') || text.includes('\\[') || text.includes('\\(') || text.includes('```math') || /\$[^\s$]/.test(text)
@@ -680,7 +741,7 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
           </Suspense>
         )
       }
-      const windowsFile = windowsVisualPath(href)
+      const windowsFile = windowsFileLink(href)
       const localPath = href ? windowsFile ?? extractLocalFilePath(href) : null
       const mediaKind = localPath ? detectMediaKind(localPath) : null
       if (localPath && mediaKind) {
@@ -710,9 +771,11 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
   return <StreamingContext.Provider value={streaming}>
     <MediaMentionsContext.Provider value={resolvedMentions}>
       <div className={className ? `thread-markdown ${className}` : 'thread-markdown'}>
-        {asStream
-          ? <StreamingMarkdownContent text={text} components={components} />
-          : <StableMarkdownBlock text={text} components={components} settled={settledReady} />}
+        {singleTable
+          ? <SingleTable text={text} streaming={streaming} components={components} />
+          : asStream
+            ? <StreamingMarkdownContent text={text} components={components} />
+            : <StableMarkdownBlock text={text} components={components} settled={settledReady} />}
       </div>
     </MediaMentionsContext.Provider>
   </StreamingContext.Provider>

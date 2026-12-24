@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { PreviewAutomation, PreviewRequest, ScreenshotOptions } from '../electron/main/services/browser-preview/preview-automation'
 import { modeButton } from './helpers/modes'
 import { togglePanel } from './helpers/panels'
+import { withoutBrowserApproval } from './helpers/browser-approval'
 
 test('documentation uses the real guest, confirms actions and masks capture inputs', async () => {
   test.setTimeout(90000)
@@ -14,7 +15,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
   const handlersPath=join(root,'handlers.mjs')
   await build({entryPoints:['electron/main/mcp-internal/tool-registry.ts'],outfile:handlersPath,bundle:true,platform:'node',format:'esm',external:['electron']})
   let failPreview = false
-  const server=createServer((req,res)=>{if(failPreview && req.url?.startsWith('/failure')) {res.destroy();return}res.setHeader('Content-Type','text/html');res.end(`<!doctype html><html><body style="margin:20px;background:white"><h1>Customer guide</h1><input id="name" value="PRIVATE" style="width:200px;height:40px;background:red"><button id="details" onclick="document.querySelector('h1').textContent='Details'">Details</button><button id="save" onclick="document.querySelector('h1').textContent='Saved '+document.querySelector('input').value">Save</button><a id="next" href="/next">Next page</a><div id="panel" style="height:1200px">Details</div></body></html>`)})
+  const server=createServer((req,res)=>{if(failPreview && req.url?.startsWith('/failure')) {res.destroy();return}res.setHeader('Content-Type','text/html');res.end(`<!doctype html><html><body style="margin:20px;background:white"><h1>Customer guide</h1><input id="name" value="PRIVATE" style="width:200px;height:40px;background:red"><button id="details">Details</button><script>document.querySelector('#details').addEventListener('click',()=>{document.querySelector('h1').textContent='Details'})</script><button id="save" onclick="document.querySelector('h1').textContent='Saved '+document.querySelector('input').value">Save</button><a id="next" href="/next">Next page</a><div id="panel" style="height:1200px">Details</div></body></html>`)})
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
   const address=server.address();const url=`http://127.0.0.1:${typeof address==='object' && address ? address.port : 0}/`
   const app=await electron.launch({args:[join(process.cwd(),'e2e/electron-main.cjs')],env:{...process.env,OXESPACE_E2E_PREVIEW_HANDLERS:handlersPath,OXESPACE_E2E_PREVIEW_SERVICE:'1',OXESPACE_DISABLE_SINGLE_INSTANCE:'1',OXESPACE_E2E_MOCK_NATIVE:'1',OXESPACE_DB_PATH:join(root,'db.sqlite3')}})
@@ -45,6 +46,18 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     const guestId = () => app.evaluate(({ webContents }, base) => webContents.getAllWebContents().find(guest => guest.getURL() === base)?.id, url)
     const original = await guestId()
     expect(original).toBeDefined()
+    await modeButton(page, 'thread').click()
+    await expect(view).toBeHidden()
+    await expect.poll(async () => (await run({ action: 'inspect' })).error).toContain('background observation requires explicit access')
+    await modeButton(page, 'code').click()
+    await expect(view).toBeVisible()
+    const permissions = page.locator('.browser-options summary')
+    await permissions.click()
+    const background = page.getByLabel('Background reading')
+    await expect(background).not.toBeChecked()
+    await background.click()
+    await expect(background).toBeChecked()
+    await permissions.click()
     await modeButton(page, 'thread').click()
     await expect(view).toBeHidden()
     await expect.poll(async () => JSON.stringify(await run({ action: 'inspect' }))).toContain('Customer guide')
@@ -105,12 +118,16 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     }, { input, workspaceId, repo })
     await app.evaluate(({dialog})=>{ const g = globalThis as unknown as {nativeAsks:number}; g.nativeAsks = 0; dialog.showMessageBox = (async () => { g.nativeAsks++; return {response:0,checkboxChecked:false} }) as typeof dialog.showMessageBox })
     const approval = page.getByTestId('approval-dialog')
+    const routine = (input: PreviewRequest) => withoutBrowserApproval(page, input.action, () => drive(input))
     const exerciseActions = async () => {
-      expect(await drive({ action: 'click', selector: '#name', expectedUrl: url })).toBe('ok')
+      expect(await routine({ action: 'click', selector: '#name', expectedUrl: url })).toBe('ok')
       await expect(approval).toHaveCount(0)
-      expect(await drive({ action: 'fill', selector: '#name', text: 'Example', expectedUrl: url })).toBe('ok')
-      expect(await drive({ action: 'click', selector: '#details', expectedUrl: url })).toBe('ok')
+      expect(await routine({ action: 'fill', selector: '#name', text: 'Example', expectedUrl: url })).toBe('ok')
+      expect(await routine({ action: 'click', selector: '#details', expectedUrl: url })).toBe('ok')
       await expect(approval).toHaveCount(0)
+      await expect.poll(() => app.evaluate(({webContents}, baseUrl) =>
+        webContents.getAllWebContents().find(c => c.getURL() === baseUrl)?.executeJavaScript("document.querySelector('h1').textContent"), url
+      )).toBe('Details')
       const save = drive({ action: 'click', selector: '#save', expectedUrl: url })
       await approval.locator('[data-intent="allow"]').click()
       expect(await save).toBe('ok')
@@ -125,6 +142,10 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     // Back to the exact URL the later steps name.
     await app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.loadURL(baseUrl),url)
     await expect.poll(() => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.getURL(),url)).toBe(url)
+    // The guest can already report its URL while the renderer is still on the old route.
+    await expect(page.locator('.web-preview-address-input')).toHaveValue(url)
+    await expect.poll(async () => (await run({action:'status'})).result).toMatchObject({loading:false,availability:'ready'})
+    await expect.poll(async () => JSON.stringify((await run({action:'inspect'})).result)).toContain('Customer guide')
     // Restore the saved heading after reload before testing main-process revocation.
     await exerciseActions()
     await expect.poll(async()=>JSON.stringify(await run({action:'inspect'}))).toContain('Saved Example')
@@ -171,7 +192,7 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     expect(JSON.stringify(diagnostics)).not.toContain('DO_NOT_EXPOSE')
     await expect.poll(async()=>JSON.stringify((await run({action:'network'})).result)).toContain('/asset?route=')
     expect(JSON.stringify((await run({action:'network'})).result)).not.toContain('DO_NOT_EXPOSE')
-    expect(await drive({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).toBe('ok')
+    expect(await routine({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).toBe('ok')
     await expect.poll(async () => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.executeJavaScript('document.scrollingElement.scrollTop'),url)).toBeGreaterThan(0)
     expect((await run({action:'newTab'})).error).toBeUndefined()
     await app.evaluate(({BrowserWindow},{workspaceId,url}) => BrowserWindow.getAllWindows()[0].webContents.send('mcp-internal:on-web-preview',{workspaceId,url,requestedAt:Date.now()}),{workspaceId,url})

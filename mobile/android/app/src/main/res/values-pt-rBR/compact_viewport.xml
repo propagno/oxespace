@@ -1,6 +1,5 @@
 <resources>
     <string name="composer_steer_short">Lida após este passo</string>
-    <string name="home_direct_connection">Este celular se comunica diretamente com o seu computador.</string>
     <string name="terminal_fit_short">Ajustar</string>
     <string name="terminal_input_short">Comando</string>
     <string name="terminal_keys_toggle">Teclas do terminal</string>

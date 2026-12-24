@@ -69,7 +69,12 @@ it('retracts only confirmed same-command retries and respects manual expansion',
 })
 
 it('mounts table rows progressively and copies the full table from the first page', async () => {
+  const { installStubWorker, renderWorker } = await import('../oxe160/oxe125/render-worker-stub')
+  const { resetThreadRenderClientForTest } = await import('../../src/components/Threads/threadRenderClient')
+  const { parseThreadMarkdown } = await import('../../src/components/Threads/threadRenderCore')
   const { ThreadMarkdown } = await import('../../src/components/Threads/ThreadMarkdown')
+  installStubWorker()
+  resetThreadRenderClientForTest()
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
   const writeText = vi.fn(async (_text: string) => {})
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -77,6 +82,11 @@ it('mounts table rows progressively and copies the full table from the first pag
     const rows = Array.from({ length: 205 }, (_, index) => '| r' + index + ' | 12 |')
     const view = render(<ThreadMarkdown text={['| Item | Count |', '| --- | --- |', ...rows].join('\n')} />)
     const mounted = () => view.container.querySelectorAll('tbody tr').length
+    const worker = renderWorker()!
+    const request = worker.posted[0]
+    expect(mounted()).toBe(0)
+    expect(request.text).toContain('r204')
+    worker.reply({ id: request.id, tree: parseThreadMarkdown(request.text) })
     expect(mounted()).toBe(100)
     fireEvent.click(view.getByRole('button', { name: /Copy|Copiar/ }))
     expect(writeText.mock.calls[0][0].split('\n')).toHaveLength(206)
@@ -87,6 +97,7 @@ it('mounts table rows progressively and copies the full table from the first pag
     expect(mounted()).toBe(205)
     await act(async () => {})
   } finally {
+    resetThreadRenderClientForTest()
     if (original) Object.defineProperty(navigator, 'clipboard', original)
     else Reflect.deleteProperty(navigator, 'clipboard')
   }

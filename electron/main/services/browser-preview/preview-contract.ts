@@ -25,11 +25,16 @@ export const interactionActions = [
   'waitFor',
   'selectOption',
   'scrollElement',
-  'drag'
+  'drag', 'focus', 'doubleClick', 'check', 'uncheck', 'typeText', 'diagnostics'
 ] as const
 export type ExtendedAction = (typeof mediaActions)[number] | (typeof interactionActions)[number]
 export type PreviewAction = (typeof legacyActions)[number] | ExtendedAction
 export interface ExtensionInput {
+  offset?: number
+  expectRole?: string
+  expectName?: string
+  expectCondition?: 'visible' | 'hidden' | 'enabled'
+  by?: 'role' | 'label' | 'text'
   targetToken?: string
   operationId?: string
   defer?: boolean
@@ -50,8 +55,13 @@ export function isExtension(action: string): action is ExtendedAction {
   return [...mediaActions, ...interactionActions].some((key) => key === action)
 }
 export const extensionRead = (action: string): boolean =>
-  ['operationResult', 'mediaState', 'locate', 'waitFor'].includes(action)
+  ['operationResult', 'mediaState', 'locate', 'waitFor', 'diagnostics'].includes(action)
 const extensionFields = {
+  offset: {type:'integer',minimum:0,maximum:50000},
+  by: { enum: ['role', 'label', 'text'] },
+  expectRole: { type: 'string', maxLength: 64 },
+  expectName: { type: 'string', maxLength: 120 },
+  expectCondition: { enum: ['visible','hidden','enabled'] },
   targetToken: { type: 'string', maxLength: 64 },
   operationId: { type: 'string', maxLength: 80 },
   defer: { type: 'boolean' },
@@ -67,10 +77,10 @@ export function previewSchema() {
   return {
     action: { enum: [...legacyActions, ...enabled] },
     expectedUrl: { type: 'string' },
-    selector: { type: 'string', description: 'Unique CSS or ref' },
-    ref: { type: 'string', description: 'Element ref from inspect.' },
-    x: { type: 'number', description: 'Viewport X.' },
-    y: { type: 'number', description: 'Viewport Y.' },
+    selector: { type: 'string' },
+    ref: { type: 'string' },
+    x: { type: 'number' },
+    y: { type: 'number' },
     text: { type: 'string' },
     url: { type: 'string' },
     tabId: { type: 'string' },
@@ -80,12 +90,13 @@ export function previewSchema() {
       enum: ['Escape', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space']
     },
     shift: { type: 'boolean' },
-    filePath: { type: 'string', description: 'Workspace file' },
+    filePath: { type: 'string' },
     ...(enabled.length ? extensionFields : {})
   }
 }
 
 const specific: Record<ExtendedAction, string[]> = {
+  focus: ['ref'], doubleClick: ['ref'], typeText: ['ref','text'], check: ['ref'], uncheck: ['ref'], diagnostics: [],
   operationResult: [],
   mediaState: ['ref'],
   mediaPlay: ['ref'],
@@ -103,7 +114,31 @@ export function validatePreview(input: Record<string, unknown>): void {
   if (typeof action !== 'string' || !props.action.enum.some((key) => key === action))
     throw Error('Invalid preview action')
   if (Object.keys(input).some((key) => !Object.hasOwn(props, key))) throw Error('Invalid preview arguments')
+  const expectFields = ['expectRole','expectName','expectCondition']
+  const post = expectFields.some(k => Object.hasOwn(input,k))
+  if (post && (!enabledActions().includes('waitFor') || typeof input.expectRole !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,63}$/.test(input.expectRole) || typeof input.expectName !== 'string' ||
+    !input.expectName.trim() || input.expectName.length>120 || /[\u0000-\u001f]/.test(input.expectName) ||
+    typeof input.expectCondition !== 'string' || !extensionFields.expectCondition.enum.includes(input.expectCondition)))
+    throw Error('Invalid preview postcondition')
   if (!isExtension(action)) {
+    if (action==='inspect' && input.offset!==undefined) {
+      if(!Number.isSafeInteger(input.offset) || Number(input.offset)<0 || Number(input.offset)>50000) throw Error('Invalid preview offset')
+      const rest={...input}
+      delete rest.offset
+      validatePreview(rest)
+      return
+    }
+    if (post || input.operationId!==undefined || input.targetToken!==undefined) {
+      if (!enabledActions().includes('waitFor') || !['click','hover','fill','navigate','scroll','pressKey','uploadFile'].includes(action) ||
+        typeof input.targetToken!=='string' || !/^[a-f0-9-]{36}$/.test(input.targetToken) ||
+        typeof input.operationId!=='string' || !/^[\w.-]{1,80}$/.test(input.operationId) ||
+        typeof input.expectedUrl!=='string' || !input.expectedUrl || input.expectedUrl.length>4096) throw Error('Invalid preview receipt')
+      const legacy = {...input}
+      for(const key of ['targetToken','operationId',...expectFields]) delete legacy[key]
+      validatePreview(legacy)
+      return
+    }
     if (Object.keys(extensionFields).some((key) => Object.hasOwn(input, key))) throw Error('Invalid preview arguments')
     for (const [key, value] of Object.entries(input)) {
       const type = ['x', 'y', 'deltaY'].includes(key) ? 'number' : key === 'shift' ? 'boolean' : 'string'
@@ -113,11 +148,18 @@ export function validatePreview(input: Record<string, unknown>): void {
     return
   }
   const fields = ['action', 'expectedUrl', 'targetToken', 'operationId', ...specific[action]]
+  if (post && !extensionRead(action)) fields.push(...expectFields)
+  if (input.by!==undefined && (action==='waitFor'||action==='locate')) {
+    if(typeof input.by!=='string'|| !extensionFields.by.enum.includes(input.by)) throw Error('Invalid locator')
+    fields.push('by')
+    if(input.by!=='role') fields.splice(fields.indexOf('role'),1)
+  }
   if (action === 'waitFor' && input.defer !== undefined) fields.push('defer')
   const valid =
     fields.length === Object.keys(input).length &&
     fields.every((key) => {
       const value = input[key]
+      if (key === 'text') return typeof value==='string' && value.length>0 && value.length<=128 && !/[\u0000-\u001f]/.test(value)
       if (key === 'defer') return typeof value === 'boolean'
       if (key === 'seconds') return typeof value === 'number' && Number.isFinite(value) && value >= 0
       if (key === 'deltaY')

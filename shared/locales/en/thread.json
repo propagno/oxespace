@@ -2329,6 +2329,14 @@
     "looked": "Looked in: {{places}}"
   },
   "pathLink": {
+    "searchRows": "Search rows",
+    "clearSearch": "Clear search",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "rows": "{{start}}–{{end}} of {{total}}",
+    "noRows": "No matching rows",
+    "previewLimit": "This document exceeds the interactive preview limit. Showing the source.",
+    "staticHtml": "Static HTML preview with scripts and remote content disabled",
     "which": "Which one?",
     "candidate": "{{place}} · {{path}}",
     "missing": "{{path}} wasn't found. Looked in, in order:",

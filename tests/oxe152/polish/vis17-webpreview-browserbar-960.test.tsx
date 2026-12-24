@@ -80,7 +80,7 @@ function stubPreviewBridge(): {
     configurable: true,
     value: {
       browserPreview: {
-        session: vi.fn(async () => sessionState),
+        session: vi.fn(async ({ ownerKey }: { ownerKey: string }) => ({ ...sessionState, ownerKey })),
         onEvent: vi.fn((cb: (event: Record<string, unknown>) => void) => {
           listeners.push(cb)
           return () => undefined

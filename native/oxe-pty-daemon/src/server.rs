@@ -45,6 +45,7 @@ mod idle;
 mod jobs;
 mod parallel;
 mod registry;
+mod shutdown;
 
 const AUTH_TIMEOUT_MS: u64 = 5_000;
 
@@ -73,6 +74,12 @@ struct DaemonState {
 }
 
 impl DaemonState {
+    fn signal_shutdown(&self) {
+        // There is one accept loop. Keep the permit if an immediately ready
+        // connection won select! before the shutdown future was first polled.
+        self.shutdown_notify.notify_one();
+    }
+
     fn new(config: &ServerConfig) -> Self {
         let (reads, interactive) = jobs::Jobs::read_queues();
         Self {
@@ -94,6 +101,21 @@ impl DaemonState {
     }
 
     fn terminate_all(&self) -> usize {
+        self.stop_sessions(None)
+    }
+
+    fn stop_sessions(&self, trace: Option<&mut shutdown::Timing>) -> usize {
+        let active = self.take_stopped();
+        let count = active.len();
+        if let Some(trace) = trace {
+            trace.before_release();
+        }
+        #[cfg(windows)]
+        shutdown::release(active, 4);
+        count
+    }
+
+    fn take_stopped(&self) -> Vec<Arc<ManagedPtySession>> {
         *self.closing.write().unwrap_or_else(|e| e.into_inner()) = true;
         let active: Vec<Arc<ManagedPtySession>> = {
             let mut map = self.sessions.lock().unwrap();
@@ -119,23 +141,7 @@ impl DaemonState {
                 group.guard.terminate();
             }
         }
-        let count = active.len();
-        // ClosePseudoConsole may block on each console host. Join all releases
-        // before acknowledging shutdown, with at most three helper threads.
-        #[cfg(windows)]
-        if count >= 4 {
-            std::thread::scope(|scope| {
-                let mut remaining = active;
-                let size = count.div_ceil(4);
-                while remaining.len() > size {
-                    let batch = remaining.split_off(remaining.len() - size);
-                    // On spawn failure the closure drops its batch locally.
-                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || drop(batch));
-                }
-                drop(remaining);
-            });
-        }
-        count
+        active
     }
 
     fn has_active_sessions(&self) -> bool {
@@ -412,7 +418,7 @@ where
         if should_shutdown {
             // Allow response frame to flush before triggering global shutdown.
             tokio::time::sleep(Duration::from_millis(25)).await;
-            state.shutdown_notify.notify_waiters();
+            state.signal_shutdown();
             break;
         }
     }
@@ -1147,11 +1153,10 @@ fn handle_authenticated_request(
             }
         }),
         PtyDaemonRequest::Shutdown { .. } => {
-            let terminated = state.terminate_all();
-            send_response(
-                tx,
-                PtyDaemonResponse::ok(id, serde_json::json!({ "terminated": terminated })),
-            );
+            let trace = std::env::var_os("OXESPACE_QUIT_TRACE").as_deref()
+                == Some(std::ffi::OsStr::new("1"));
+            let result = shutdown::response(trace, |timing| state.stop_sessions(timing));
+            send_response(tx, PtyDaemonResponse::ok(id, result));
             return true;
         }
     }

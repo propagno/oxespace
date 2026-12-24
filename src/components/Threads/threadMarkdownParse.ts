@@ -203,7 +203,53 @@ export function parseMarkdownHast(
   renderMath?: (tex: string, display: boolean) => string | null
 ): ThreadHastRoot {
   const source = protectMath(text)
-  const raw = processor.runSync(processor.parse(source)) as { children?: unknown[] }
+  return toThreadTree(processor.parse(source), renderMath)
+}
+
+/**
+ * Optimization for rectangular, literal GFM rows. Let remark
+ * validate the header and alignment. Only skip tokenizing cells whose
+ * alphabet excludes markup, escapes, entities, controls and autolinks.
+ * The normal conversion still handles media mentions and sanitization.
+ */
+export function parseLiteralTable(header: string, rows: readonly string[]): ThreadHastRoot | undefined {
+  const literal = /^[\p{L}\p{M}\p{N} .,/%+()|-]+$/u
+  if (!rows.length || rows.some(row =>
+    !row.startsWith('|') || !row.endsWith('|') || !literal.test(row) || /www\./i.test(row)
+  )) return
+  const root = processor.parse(header)
+  const table = root.children[0]
+  if (root.children.length !== 1 || table?.type !== 'table' || table.children.length !== 1) return
+  const columns = table.children[0].children.length
+  for (const row of rows) {
+    const cells = row.slice(1, -1).split('|')
+    if (cells.length !== columns) return
+    table.children.push({
+      type: 'tableRow',
+      children: cells.map(cell => {
+        const value = cell.trim()
+        return { type: 'tableCell', children: value ? [{ type: 'text', value }] : [] }
+      })
+    })
+  }
+  return toThreadTree(root)
+}
+
+/** Small streaming tables can stay inline. The caller routes dense tables
+ * to the worker before attempting this bounded shortcut. */
+export function parseShortTable(text: string): ThreadHastRoot | undefined {
+  if (text.length < 512 || text.length >= 8192 || !text.startsWith('|') || /[\r$\\[\]]/.test(text)) return
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  if (lines.length < 3 || lines.length > 120 || !lines[1].startsWith('|') || !lines[1].includes('-')) return
+  return parseLiteralTable(lines[0] + '\n' + lines[1] + '\n', lines.slice(2))
+}
+
+function toThreadTree(
+  root: ReturnType<typeof processor.parse>,
+  renderMath?: (tex: string, display: boolean) => string | null
+): ThreadHastRoot {
+  const raw = processor.runSync(root) as { children?: unknown[] }
   const children: ThreadHastChild[] = []
   for (const child of raw.children ?? []) {
     const clean = stripAndEnrich(child, false, false, false, renderMath)
