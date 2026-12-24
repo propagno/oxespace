@@ -51,6 +51,7 @@ log.transports.console.level = false // the file already keeps the diagnostic; n
 // (prevents Windows/Chromium from demoting the renderer process to Priority 4 / Idle / EcoQoS).
 app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
+if (!app.commandLine.hasSwitch('js-flags')) app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=4 --heap-growing-percent=30')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 
 // Local crash capture: minidumps in <userData>/Crashpad on a renderer/GPU/main crash; uploadToServer:false keeps
