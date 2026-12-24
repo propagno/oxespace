@@ -79,7 +79,18 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [hydratedKey, setHydratedKey] = useState<string | null>(null)
   const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId) ?? NO_TAB, [tabs, activeTabId])
   const { draftUrl, url, loading, error: pageError, canGoBack, canGoForward } = activeTab
-  const updateTab = useCallback((id: string, update: (tab: PreviewTab) => PreviewTab): void => setTabs(current => current.map(tab => tab.id === id ? update(tab) : tab)), [])
+  const updateTab = useCallback((id: string, update: (tab: PreviewTab) => PreviewTab): void => setTabs(current => {
+    // Native loading and navigation events can repeat an already-applied session snapshot.
+    const index = current.findIndex(tab => tab.id === id)
+    if (index < 0) return current
+    const previous = current[index]
+    const next = update(previous)
+    if (previous.draftUrl === next.draftUrl && previous.url === next.url && previous.error === next.error &&
+        previous.loading === next.loading && previous.canGoBack === next.canGoBack && previous.canGoForward === next.canGoForward) return current
+    const tabs = current.slice()
+    tabs[index] = next
+    return tabs
+  }), [])
   const [captureNotice, setCaptureNotice] = useState<string | null>(null)
   const [zoom, setZoomState] = useState(() => readKeptSettings(previewKey).zoom)
   const [deviceChoice, setDeviceChoiceState] = useState<PreviewDeviceChoice>(() => readKeptSettings(previewKey).deviceChoice)
@@ -206,8 +217,11 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setQaProfile(session.qaProfile===true)
     setNetwork(session.networkMode ?? 'normal')
     setSavedProfile(session.savedProfile === true)
-    setSavedOrigins(previous => session.savedOrigins ?? (previous.length ? [] : previous))
-    setSites(previous => session.routineSites ?? (previous.length ? [] : previous))
+    const origins = session.savedOrigins ?? []
+    const sites = session.routineSites ?? []
+    setSavedOrigins(previous => previous.length === origins.length && origins.every((origin, i) => origin === previous[i]) ? previous : origins)
+    setSites(previous => previous.length === sites.length && sites.every((site, i) =>
+      site.origin === previous[i].origin && site.expiresAt === previous[i].expiresAt) ? previous : sites)
     setClearRequested(false)
     setObserveBackground(session.observeBackground === true)
     setControlMode(session.mode ?? 'autonomous')
@@ -634,7 +648,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setDeviceChoice({ deviceId: activeDevice.id, rotated: nextRotated })
     void window.oxe?.browserPreview?.setDevice?.({ ownerKey: previewKey, tabId: activeTabId, deviceId: activeDevice.id, rotated: nextRotated })
   }
-  const deviceRadioOptions: MenuRadioOption[] = PREVIEW_DEVICES.map(device =>
+  const deviceRadioOptions = useMemo<MenuRadioOption[]>(() => PREVIEW_DEVICES.map(device =>
     device.id === 'desktop' || device.width === null || device.height === null
       ? { value: 'desktop', label: t('deviceEmulation.desktop') }
       : {
@@ -644,7 +658,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           ? t('deviceEmulation.menuHintTouch', { width: device.width, height: device.height })
           : t('deviceEmulation.menuHintPlain', { width: device.width, height: device.height })
       }
-  )
+  ), [t])
   const overflowItems: MenuEntry[] = [
     { type: 'label', label: t('preview.zoomLevel', { zoom }) },
     { label: t('preview.zoomOut'), icon: <Minus size={14} aria-hidden="true" />, keepOpen: true, onSelect: zoomOut },
