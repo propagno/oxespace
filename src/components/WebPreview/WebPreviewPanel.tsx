@@ -15,6 +15,7 @@ import { useUIStore } from '../../store/ui.store'
 import { useEditorStore } from '../../store/editor.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { DesignGrabSheet, type DesignGrabItem } from './DesignGrabSheet'
+import { NO_TAB, reconcileTabs, updatePreviewTab, type PreviewTab } from './previewTabs'
 import { locateDesignSource } from './designSource'
 import { buildDevServerMenuItems, DevServerMenu, useDevServers } from './DevServerMenu'
 import { readKeptSettings, writeKeptSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
@@ -56,11 +57,8 @@ const NO_CONTEXT: DesignGrabContext = { source: null, candidates: [], components
 const keptGrabs = new Map<string, DesignGrabItem[]>()
 const NO_GRABS: DesignGrabItem[] = []
 
-const DEFAULT_URL = 'http://localhost:3000'
 
 type Viewport = 'desktop' | 'tablet' | 'mobile'
-interface PreviewTab { id: string; draftUrl: string; url: string | null; loading: boolean; error: string | null; canGoBack: boolean; canGoForward: boolean }
-const NO_TAB: PreviewTab = { id: '', draftUrl: DEFAULT_URL, url: null, loading: false, error: null, canGoBack: false, canGoForward: false }
 
 const VIEWPORTS: Record<Viewport, { width: number | null; height: number | null }> = {
   desktop: { width: null, height: null },
@@ -79,18 +77,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [hydratedKey, setHydratedKey] = useState<string | null>(null)
   const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId) ?? NO_TAB, [tabs, activeTabId])
   const { draftUrl, url, loading, error: pageError, canGoBack, canGoForward } = activeTab
-  const updateTab = useCallback((id: string, update: (tab: PreviewTab) => PreviewTab): void => setTabs(current => {
-    // Native loading and navigation events can repeat an already-applied session snapshot.
-    const index = current.findIndex(tab => tab.id === id)
-    if (index < 0) return current
-    const previous = current[index]
-    const next = update(previous)
-    if (previous.draftUrl === next.draftUrl && previous.url === next.url && previous.error === next.error &&
-        previous.loading === next.loading && previous.canGoBack === next.canGoBack && previous.canGoForward === next.canGoForward) return current
-    const tabs = current.slice()
-    tabs[index] = next
-    return tabs
-  }), [])
+  const updateTab = useCallback((id: string, update: (tab: PreviewTab) => PreviewTab): void =>
+    setTabs(current => updatePreviewTab(current, id, update)), [])
   const [captureNotice, setCaptureNotice] = useState<string | null>(null)
   const [zoom, setZoomState] = useState(() => readKeptSettings(previewKey).zoom)
   const [deviceChoice, setDeviceChoiceState] = useState<PreviewDeviceChoice>(() => readKeptSettings(previewKey).deviceChoice)
@@ -199,18 +187,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const applySession = useCallback((session: BrowserPreviewSessionState, hydrateOwner = false): void => {
     if (session.ownerKey !== previewKey) return
     advanceSession()
-    setTabs(current => {
-      const byId = new Map(current.map(tab => [tab.id, tab]))
-      const next = session.tabs.map(tab => {
-        const previous = byId.get(tab.id)
-        if (previous && previous.url === tab.url && previous.error === tab.error && previous.loading === tab.loading &&
-            previous.canGoBack === tab.canGoBack && previous.canGoForward === tab.canGoForward) return previous
-        const draftUrl = tab.error !== 'renderer_gone' && previous && previous.draftUrl !== (previous.url ?? DEFAULT_URL)
-          ? previous.draftUrl : tab.url ?? DEFAULT_URL
-        return { id: tab.id, url: tab.url, draftUrl, loading: tab.loading, error: tab.error, canGoBack: tab.canGoBack, canGoForward: tab.canGoForward }
-      })
-      return next.length === current.length && next.every((tab, index) => tab === current[index]) ? current : next
-    })
+    setTabs(current => reconcileTabs(current, session.tabs))
     setActiveTabId(session.activeTabId ?? '')
     setPauseError(false)
     setAutomationNotice(undefined)
