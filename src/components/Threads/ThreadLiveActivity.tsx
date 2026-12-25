@@ -222,7 +222,8 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
     turn.firstTextAt >= (activity?.at ?? 0) && now - turn.firstTextAt < 15_000) {
     label = t('thread:live.receiving')
     phase = 'working'
-  } else if (activity?.phase === 'connecting' && !activity.summary && turn && (turn.acceptedAt ?? turn.dispatchedAt) !== undefined &&
+  } else if ((!activity || activity.phase === 'connecting' || activity.phase === 'preparing') &&
+    !activity?.summary && turn && (turn.acceptedAt ?? turn.dispatchedAt ?? -1) >= Math.max(turn.startedAt ?? 0, activity?.at ?? 0) &&
     turn.firstTextAt === undefined && !hasTools && !(lastVisibleEvent?.type === 'message' && lastVisibleEvent.role === 'assistant')) {
     label = turn.acceptedAt !== undefined ? t('thread:live.accepted') : t('thread:live.dispatched')
     phase = 'waiting'

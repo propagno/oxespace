@@ -31,6 +31,7 @@ export interface ThreadTimelineTurn {
 }
 
 export interface ThreadTimelineItem extends ThreadTimelineRow {
+  preview?: boolean
   active?: boolean
   turnId: string
   turnEvents: ThreadEvent[]
