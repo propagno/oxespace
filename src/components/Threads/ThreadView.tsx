@@ -12,10 +12,10 @@ import { threadProductName, THREAD_PROVIDERS } from '../../../shared/threadProvi
 import skeletonStyles from '../Navigation/ModeViews.module.css'
 import { useTranslation } from 'react-i18next'
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, ArrowDown, ArrowUp, MessageSquarePlus, TerminalSquare, Image as ImageIcon } from 'lucide-react'
+import { AlertCircle, ArrowDown, ArrowUp, MessageSquarePlus, TerminalSquare } from 'lucide-react'
 import { blocksThreadInput } from '../../../shared/threadHistoryNotice'
 import type { Workspace } from '../../../shared/types/workspace'
-import type { ThreadAttachment, ThreadTurn } from '../../../shared/types/thread'
+import type { ThreadEvent, ThreadTurn } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
 import { useGitBranch } from '../../hooks/useGitBranch'
 import { StandaloneAgentEmptyState, ThreadEmptyState, threadStarters, type StandaloneAgentEmptyInfo } from './ThreadEmptyState'
@@ -51,7 +51,8 @@ import { deriveThreadComposerState } from './threadComposerState'
 import { hasDesktopCommand } from '../../../shared/threadDesktopCommands'
 import { useUIStore } from '../../store/ui.store'
 import { CONVERSATION_MIN_WIDTH, REVIEW_MIN_WIDTH, useThreadWorkbenchStore, type ThreadPanel } from '../../store/thread-workbench.store'
-import { authText, ThreadMessageBody } from './ThreadMessageRow'
+import { useOutgoingPrompt } from './useOutgoingPrompt'
+import { authText } from './ThreadMessageRow'
 import { ThreadHeader } from './ThreadHeader'
 import { useOwnWorktreeFileCount } from './placesModel'
 import { useThreadToolTabs } from './useThreadToolTabs'
@@ -100,7 +101,7 @@ import type { CodeBlockRunRequest } from './codeBlockRun'
 import { openCodeBlockInEditor, ThreadCodeBlockActionsContext, type ThreadCodeBlockActions } from './threadCodeBlockActions'
 import { ThreadMediaGalleryProvider } from '../Media/ThreadMediaGalleryContext'
 import { i18n } from '../../i18n'
-import { formatClock, formatNumber } from '../../utils/formatTime'
+import { formatClock } from '../../utils/formatTime'
 import { openExternalLink } from '../../lib/externalLinks'
 
 export type ThreadStandaloneAgent = StandaloneAgentEmptyInfo
@@ -155,7 +156,6 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const [errorDetail, setErrorDetail] = useState('')
   // OXE-520: streamed text is painted on the next frame from main's thread:stream (threadLiveText.ts).
   useEffect(() => startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [])
-  const [outgoing, setOutgoing] = useState<{ threadId: string; text: string; attachments: ThreadAttachment[]; knownEvents: Set<string> } | null>(null)
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)
   const [openControl, setOpenControl] = useState<'model' | 'effort' | 'permissions' | null>(null)
@@ -327,7 +327,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     }
     return map
   }, [snapshot?.turns, events.length, summary.lastPrompt?.id])
-  const pendingMessage = useMemo(() => outgoing && shownThreadId === outgoing.threadId && !events.some(event => event.type === 'message' && event.role === 'user' && event.text === outgoing.text && !outgoing.knownEvents.has(event.id)) ? outgoing : null, [outgoing, shownThreadId, events])
+  const { begin: previewPrompt, mountAlias, visibleRows, pendingMessage } = useOutgoingPrompt(shownThreadId, timelineRows, pending)
   const { lastResult, lastMessage: lastConversationMessage, lastPrompt } = summary
   const idle = snapshot?.thread.status === 'idle'
   const quickReplies = useMemo(() => lastConversationMessage?.role === 'assistant' && idle && !summary.pendingRequests.length
@@ -350,13 +350,20 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     if (copied) setCopiedMessageId(id)
     else setError(t('view.copyFailed'))
   }
-  const action = async (run: () => Promise<unknown>, onSettled?: (success: boolean) => void): Promise<void> => {
+  const action = async (run: () => Promise<unknown>, onSettled?: (success: boolean) => void, received?: (events: ThreadEvent[]) => boolean): Promise<void> => {
     if (actionInFlight.current) return
     actionInFlight.current = true
     setPending(true); setError(''); setErrorDetail('')
     let success = false
-    try { await run(); if (snapshot) await useThreadStore.getState().refresh(snapshot.thread.id); success = true }
-    catch (error) {
+    try {
+      await run()
+      const store = useThreadStore.getState()
+      // A pushed snapshot may already contain the new prompt before send resolves.
+      if (snapshot && !(store.snapshot?.thread.id === snapshot.thread.id && received?.(store.snapshot.events))) {
+        await store.refresh(snapshot.thread.id)
+      }
+      success = true
+    } catch (error) {
       if (String(error).includes('THREAD_AUTH_REQUIRED')) { await useAccountStore.getState().read(context); onAccounts?.(); setError(t('view.connectFirst')) }
       // T88: no agent found, or its account can't be read: say what to do, keep main's words under Details.
       else if (isAccountUnavailable(error)) { void useAccountStore.getState().read(context); setError(threadError(error)); setErrorDetail(errorText(error)) }
@@ -518,13 +525,13 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
       })
       return
     }
-    setOutgoing({ threadId: id, text: message, attachments, knownEvents: new Set(snapshot.events.map(event => event.type === 'message' ? event.id : '')) })
-    useThreadStore.getState().setDraft(id, '')
-    useThreadStore.getState().clearAttachments(id)
-    useThreadStore.getState().clearPreviewElements(id)
-    useThreadStore.getState().clearContextItems(id)
-    useMcpPickerStore.getState().clearMcpResources(id)
-    requestAnimationFrame(scrollEnd)
+    // A running turn already has its own queue/steering UI.
+    const outgoing = running ? undefined : previewPrompt(id, message, attachments, snapshot.events)
+    if (draft) storeState.setDraft(id, '')
+    if (attachments.length) storeState.clearAttachments(id)
+    if (keptElements.length) storeState.clearPreviewElements(id)
+    if (keptContext.length) storeState.clearContextItems(id)
+    if (keptResources.length) useMcpPickerStore.getState().clearMcpResources(id)
     void action(dispatchSend, sent => {
       if (!sent) {
         const store = useThreadStore.getState()
@@ -534,9 +541,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         for (const item of keptContext) store.addContextItem(id, item)
         for (const resource of keptResources) useMcpPickerStore.getState().addMcpResource(id, resource)
       }
-      setOutgoing(null)
-      if (sent) requestAnimationFrame(scrollEnd)
-    })
+      if (!sent) outgoing?.discard()
+    }, outgoing?.received)
   }
   const composerState = useMemo(() => deriveThreadComposerState(snapshot?.thread, pending), [snapshot?.thread, pending])
   const returnFromCli = async () => {
@@ -737,7 +743,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
         onToggleFold={toggleFold}
       />
     )
-  }, [shownId, effectiveTurnById, viewMode, running, pending, pendingRequests, lastResult, lastConversationMessage?.id, quickReplies, copiedMessageId, stableAction, stableRunCommand, handleCopyMessage, handleOpenPermissions, onAccounts, handleResend, handleQuote, stableAppend, handleQuickReply, toggleFold])
+  }, [shownId, snapshot?.deliveries, effectiveTurnById, viewMode, running, pending, pendingRequests, lastResult, lastConversationMessage?.id, quickReplies, copiedMessageId, stableAction, stableRunCommand, handleCopyMessage, handleOpenPermissions, onAccounts, handleResend, handleQuote, stableAppend, handleQuickReply, toggleFold])
   const handlePrStatus = useCallback((pr: Parameters<typeof onPrStatus>[0]) => {
     const threadId = snapshot?.thread.id
     if (threadId) {
@@ -757,8 +763,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     return undefined
   }, [personalAgentMeta?.face?.color, snapshot?.thread.customAgentId, personalAgents])
   const workingSetNode = useMemo(
-    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running} /> : undefined),
-    [snapshot, running]
+    () => (snapshot ? <ThreadDockChanges snapshot={snapshot} running={running || pendingMessage} /> : undefined),
+    [snapshot, running, pendingMessage]
   )
   // Esc first gives a maximized panel its place back, then closes it; Ctrl+F / Cmd+F opens transcript search.
   return <div ref={workbench} className={`thread-workbench${drawer ? ' is-drawer' : ''}${active ? ' is-active-cell' : ''}${reviewMaximized ? ' is-review-maximized' : ''}`} onPointerDown={onActivate} onKeyDown={event => {
@@ -819,9 +825,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
             {threadStarters().map(starter => <Button key={starter.id} variant="secondary" className="thread-opening-starter" onClick={() => onNewThread(starter.prompt)}><strong>{starter.label}</strong><span>{starter.prompt}</span></Button>)}
           </div>}
         </div>}
-        <ThreadTimelineWindow key={'timeline:' + (snapshot?.thread.id ?? 'empty')} rows={timelineRows} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{renderTimelineRow}</ThreadTimelineWindow>
+        <ThreadTimelineWindow key={'timeline:' + (snapshot?.thread.id ?? 'empty')} rows={visibleRows} mountAlias={mountAlias} scrollRef={timeline} followingRef={timelineFollowing} onViewportUpdateRef={updateTimelineViewport} scrollToRef={scrollToRow} estimateRowSize={estimateTimelineRowSize}>{renderTimelineRow}</ThreadTimelineWindow>
         {debug && snapshot && <ThreadMcpReceipts key={snapshot.thread.id} threadId={snapshot.thread.id} events={snapshot.events} />}
-        {pendingMessage && <article className="thread-message thread-message-user thread-message-outgoing" aria-label={t('view.sendingMessage')}>{pendingMessage.attachments.length > 0 && <ul className="thread-sent-attachments" aria-label={t('view.attachments')}>{pendingMessage.attachments.map(attachment => <li key={attachment.id} title={attachment.name}><ImageIcon size={14} aria-hidden="true" /><span>{attachment.name}</span><small>{t('view.kilobytes', { size: formatNumber(Math.ceil(attachment.bytes / 1024)) })}</small></li>)}</ul>}<ThreadMessageBody text={pendingMessage.text} role="user" /><small className="thread-message-outgoing-status">{t('view.sending')}</small></article>}
         {snapshot && !pendingMessage && !snapshot.page?.hasMore && !lastPrompt && !lastConversationMessage && snapshot.thread.status === 'idle'
           && (NATIVE_SESSION_ID.test(snapshot.thread.nativeSessionId ?? '') ? <p role="status">{t('commandDialog.linkedWithoutHistory')}</p> :
           personalAgentMeta ? (
@@ -837,7 +842,9 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
             <ThreadEmptyState thread={snapshot.thread} branch={branch?.branch} onStarter={prompt => { useThreadStore.getState().setDraft(snapshot.thread.id, prompt); requestAnimationFrame(() => textarea.current?.focus()) }} />
           ))}
         {handoffBar && <ThreadHandoffBar sourceLabel={handoffBar.sourceLabel} handoffs={handoffBar.handoffs} disabled={pending || handoffBusy} onSelect={handoff => void handleHandoff(handoff)} />}
-        {snapshot && <ThreadLiveActivity snapshot={snapshot} />}
+        {pendingMessage && !running
+          ? <section className="thread-live-activity" role="status">{t('view.sending')}</section>
+          : snapshot && <ThreadLiveActivity snapshot={snapshot} />}
       </div>
     </div>
     </RequestNavigation.Provider>

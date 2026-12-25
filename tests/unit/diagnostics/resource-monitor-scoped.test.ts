@@ -13,10 +13,14 @@ vi.mock('../../../electron/main/services/terminal/daemon-pty', () => ({
 vi.mock('../../../electron/main/services/conversation/rust-chat', () => ({
   rustChatEnabled: (operation: string) => operation === 'resources'
 }))
+const registered = vi.hoisted(() => ({
+  current: { rootPid: process.pid + 4, provider: 'codex', contextId: 'thread:test', startedAt: 1000 }
+}))
 vi.mock('../../../electron/main/services/diagnostics/agent-process-registry', () => ({
-  managedAgentProcessRegistry: { listManaged: () => [
-    { rootPid: process.pid + 4, provider: 'codex', contextId: 'thread:test' }
-  ] }
+  managedAgentProcessRegistry: {
+    listManaged: () => [registered.current],
+    get: (pid: number) => pid === registered.current.rootPid ? registered.current : undefined
+  }
 }))
 
 it('sends only roots and gives the same attribution for filtered and legacy samples', async () => {
@@ -49,6 +53,43 @@ it('sends only roots and gives the same attribution for filtered and legacy samp
     read.mockRejectedValueOnce(new Error('offline'))
     expect(await resourceSnapshot(panes)).toMatchObject({ processes: 1, memoryBytes: 9216, partial: true, ioAvailable: false })
   } finally {
+    backgroundRoots.delete(job)
+    vi.useRealTimers()
+  }
+})
+
+it('does not charge a recycled PID to a previous conversation or background job during a read', async () => {
+  vi.useFakeTimers()
+  const app = process.pid
+  const daemonPid = app + 1
+  const job = app + 2
+  const initial = registered.current
+  const sample = (pid: number, ppid: number): Sample => ({
+    pid, ppid, started: 2, cpuPercent: 0, memoryBytes: 512, readBytes: 0, writtenBytes: 0, appInstance: false
+  })
+  const frame = {
+    daemonPid, groups: [],
+    samples: [sample(app, 0), sample(daemonPid, app), sample(initial.rootPid, app), sample(job, app)]
+  }
+  backgroundRoots.set(job, { kind: 'job', rootPid: job, jobId: 'before' })
+  try {
+    vi.advanceTimersByTime(60_000)
+    read.mockImplementationOnce(async () => {
+      registered.current = { ...initial, contextId: 'thread:replacement', startedAt: 2000 }
+      backgroundRoots.set(job, { kind: 'job', rootPid: job, jobId: 'after' })
+      return frame
+    })
+    const changed = await resourceSnapshot([])
+    expect(changed).toMatchObject({ partial: true, processes: 4, memoryBytes: 2048 })
+    expect(changed.groups.some(g => g.threadId || g.jobId)).toBe(false)
+    vi.advanceTimersByTime(5000)
+    read.mockResolvedValueOnce(frame)
+    const next = await resourceSnapshot([])
+    expect(next.partial).toBe(false)
+    expect(next.groups.find(g => g.kind === 'job')?.jobId).toBe('after')
+    expect(next.groups.find(g => g.kind === 'agent')?.threadId).toBe('replacement')
+  } finally {
+    registered.current = initial
     backgroundRoots.delete(job)
     vi.useRealTimers()
   }

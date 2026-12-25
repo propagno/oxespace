@@ -121,3 +121,40 @@ it('separates daemon terminals without a tab and exposes their PID and start tim
   expect(list.querySelector('button')).toBeNull()
   expect(screen.getAllByText('PID 41, 42')).toHaveLength(1)
 })
+
+it('sorts live groups by private RAM, CPU and process count, filtering exact PIDs without polling again', async () => {
+  const mib = 2 ** 20
+  const counters = { readBps: 0, writeBps: 0, processes: 1, cpuPercent: 1 }
+  const resourceUsage = vi.fn(async (): Promise<ResourceSnapshot> => ({
+    ...counters, at: Date.now(), partial: false, warming: false, ioAvailable: false,
+    systemMemory: 4096 * mib, availableMemory: 2048 * mib, memoryBytes: 60 * mib,
+    privateResidentBytes: 20 * mib, processes: 4, cpuPercent: 11, groups: [
+      { ...counters, kind: 'agent', provider: 'Codex', rootPid: 100, pids: [100], cpuPercent: 9,
+        privateResidentBytes: 4 * mib, memoryBytes: 40 * mib },
+      { ...counters, kind: 'agent', provider: 'Claude', rootPid: 23, pids: [23, 24], processes: 2,
+        privateResidentBytes: 6 * mib, memoryBytes: 8 * mib },
+      { ...counters, kind: 'app', rootPid: 101, pids: [101], privateResidentBytes: 10 * mib, memoryBytes: 12 * mib }
+    ]
+  }))
+  vi.stubGlobal('oxe', { app: { platform: 'win32' }, diagnostics: { resourceUsage } })
+  const view = render(<ResourcePanel />)
+  const labels = () => [...view.container.querySelectorAll('summary')].filter(el => el.querySelector('svg'))
+    .map(el => el.querySelector('strong')?.textContent)
+  await waitFor(() => expect(labels()).toEqual(['resources.kinds.app', 'Claude', 'Codex']))
+  const sort = screen.getByLabelText('resources.sort')
+  fireEvent.change(sort, { target: { value: 'cpu' } })
+  expect(labels()[0]).toBe('Codex')
+  fireEvent.change(sort, { target: { value: 'processes' } })
+  expect(labels()[0]).toBe('Claude')
+  const input = screen.getByRole('searchbox')
+  fireEvent.change(input, { target: { value: '24' } })
+  expect(labels()).toEqual(['Claude'])
+  fireEvent.change(input, { target: { value: '10' } })
+  expect(screen.getByText('resources.noMatches')).toBeTruthy()
+  fireEvent.change(input, { target: { value: 'coDEX' } })
+  expect(labels()).toEqual(['Codex'])
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(labels()).toHaveLength(3)
+  expect(resourceUsage).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('20 MiB')).toBeTruthy()
+})

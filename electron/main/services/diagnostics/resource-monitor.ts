@@ -1,3 +1,4 @@
+import { observeBuildMemory } from '../build-admission'
 import { freemem, totalmem } from 'node:os'
 import { app } from 'electron'
 import type { ResourceSnapshot } from '../../../../shared/types/resources'
@@ -56,8 +57,20 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
       const paneId = shell.contextId.startsWith('pane:') ? shell.contextId.slice(5) : undefined
       roots.set(shell.pid, { kind: 'terminal', rootPid: shell.pid, paneId })
     }
-    for (const [pid, root] of scoped?.jobs ?? backgroundRoots) roots.set(pid, root)
+    // The daemon can finish after a job or adapter exited and the OS reused
+    // its PID. Keep the measured bytes, but don't bind them to a stale owner.
+    for (const [pid, root] of scoped?.jobs ?? backgroundRoots) {
+      if (scoped && backgroundRoots.get(pid) !== root) {
+        partial = true
+        continue
+      }
+      roots.set(pid, root)
+    }
     for (const agent of scoped?.agents ?? managedAgentProcessRegistry.listManaged()) {
+      if (scoped && managedAgentProcessRegistry.get(agent.rootPid) !== agent) {
+        partial = true
+        continue
+      }
       const threadId = agent.contextId.startsWith('thread:') ? agent.contextId.slice(7) : undefined
       roots.set(agent.rootPid, { kind: 'agent', rootPid: agent.rootPid, provider: agent.provider, threadId })
     }
@@ -84,6 +97,7 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
   previous = frame
   nativeLast = native
   if (!native) result.ioAvailable = false
+  observeBuildMemory(result)
   return result
 }
 

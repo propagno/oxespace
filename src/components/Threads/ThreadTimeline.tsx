@@ -59,8 +59,9 @@ function createGeometryInputs<T extends { key: string }>() {
   }
 }
 
-export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRef, followingRef, onViewportUpdateRef, scrollToRef, estimateRowSize, children }: {
+export function ThreadTimelineWindow<T extends { key: string }>({ rows, mountAlias, scrollRef, followingRef, onViewportUpdateRef, scrollToRef, estimateRowSize, children }: {
   rows: T[]
+  mountAlias?: { rowKey: string; key: string }
   scrollRef: RefObject<HTMLElement | null>
   followingRef: MutableRefObject<boolean>
   onViewportUpdateRef?: MutableRefObject<(() => void) | null>
@@ -84,6 +85,6 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, scrollRe
     return () => { scrollToRef.current = null }
   }, [scrollToRef, virtual.scrollToIndex])
   return <div ref={virtual.spaceRef} className="thread-virtual-space" style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }} data-mounted-rows={virtual.mountedCount} data-total-rows={rows.length}>
-    {virtual.items.map(item => <MeasuredTimelineRow key={item.key} rowKey={item.key} index={item.index} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
+    {virtual.items.map(item => <MeasuredTimelineRow key={mountAlias?.rowKey === item.key ? mountAlias.key : item.key} rowKey={item.key} index={item.index} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
   </div>
 }

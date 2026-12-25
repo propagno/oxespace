@@ -171,7 +171,7 @@ export class AgentProcessTransport implements ConversationTransport {
     // Opaque per-scope discovery keys, only for explicitly opted-in managed
     // relays. Parent OXESPACE_ variables are stripped by subscriptionEnvironment.
     for (const [name, value] of Object.entries(mcpEnvironment)) {
-      if (/^OXESPACE_LAZY_MCP_[a-f0-9]{24}$/.test(name) && /^[a-f0-9]{64}$/.test(value)) env[name] = value
+      if (/^OXESPACE_LAZY_MCP_(?:STATELESS_)?[a-f0-9]{24}$/.test(name) && /^[a-f0-9]{64}$/.test(value)) env[name] = value
     }
     // Isolated native account directories: merged after subscriptionEnvironment() so API keys stay stripped
     // while isolated CLI config directories reach spawned claude/codex/agy processes.

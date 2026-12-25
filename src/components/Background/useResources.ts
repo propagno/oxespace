@@ -1,10 +1,12 @@
 import { observeAvailableMemory } from '../../lib/memoryPressure'
 import { useSyncExternalStore } from 'react'
 import { IDLE_REASONS, type ResourceSnapshot, type ResourceTotals } from '../../../shared/types/resources'
+import { useBackgroundStore } from '../../store/background.store'
+import { appendMemoryPoint, SAMPLE_MS, type MemoryPoint } from './resourceHistory'
 
 interface Point { at: number; cpu: number; memory: number; partial: boolean }
-interface State { sample?: ResourceSnapshot; history: Point[]; failed?: boolean }
-let state: State = { history: [] }
+interface State { sample?: ResourceSnapshot; history: Point[]; memoryHistory: MemoryPoint[]; failed?: boolean }
+let state: State = { history: [], memoryHistory: [] }
 const listeners = new Set<() => void>()
 let timer: number | undefined
 let reading = false
@@ -56,13 +58,15 @@ export async function refreshResources(): Promise<void> {
     if (!sample.warming) observeAvailableMemory(sample.availableMemory, sample.systemMemory, sample.at)
     const history = state.history.filter(p => p.at > sample.at - 3600000 && p.at < sample.at)
     if (!sample.warming) history.push({ at: sample.at, cpu: sample.cpuPercent, memory: sample.memoryBytes, partial: sample.partial })
-    state = { sample, history }
+    const memoryHistory = appendMemoryPoint(state.memoryHistory, sample, (workspaceId, jobId) =>
+      useBackgroundStore.getState().jobsByWorkspace[workspaceId]?.find(job => job.id === jobId)?.command)
+    state = { sample, history, memoryHistory }
   } catch {
-    state = { failed: true, history: state.history }
+    state = { failed: true, history: state.history, memoryHistory: state.memoryHistory }
   } finally {
     reading = false
     listeners.forEach(listener => listener())
-    if (listeners.size && nativeVisible && !document.hidden) timer = window.setTimeout(() => void refreshResources(), 5000)
+    if (listeners.size && nativeVisible && !document.hidden) timer = window.setTimeout(() => void refreshResources(), SAMPLE_MS)
   }
 }
 

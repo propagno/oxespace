@@ -1,21 +1,51 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import { performance } from 'node:perf_hooks'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
-import { recordRuntime, type STARTUP_PHASES } from './services/runtime-diagnostics'
+import { recordRuntime, type STARTUP_PHASES, type WorkspacePhase } from './services/runtime-diagnostics'
 
 export type StartupPhase = typeof STARTUP_PHASES[number]
 
 /**
  * Startup timeline of the main process. Each phase becomes a `performance.measure` named `oxe:<phase>`
  * (readable from tests through the process-wide performance timeline) and a `startup-phase` runtime
- * diagnostics event carrying only the phase name and its duration.
+ * diagnostics event carrying only the phase name and durations.
  *
  * Offsets measured from process start (performance.timeOrigin) say how long the user waited; the
  * others (ipc-handlers, window-create) say which step that time went to.
  */
-function publish(phase: StartupPhase, start: number, end = performance.now()): void {
+function publish(phase: StartupPhase, start: number, end = performance.now(), loopIdleMs?: number): void {
   try { performance.measure(`oxe:${phase}`, { start, end }) } catch { /* timeline full: the diagnostics event still lands */ }
-  recordRuntime('startup-phase', { phase, durationMs: end - start })
+  try {
+    recordRuntime('startup-phase', { phase, durationMs: end - start, loopIdleMs })
+  } catch { /* diagnostics must not replace a startup error */ }
+}
+
+export type BeginWorkspacePhase = (phase: WorkspacePhase) => void
+
+function loopIdle(): number | undefined {
+  try { return performance.eventLoopUtilization().idle } catch { return undefined }
+}
+
+/**
+ * Partition workspace-services into consecutive intervals without timing each project,
+ * adding awaits between registrations, or double counting concurrent imports.
+ * Idle measures time waiting in the event loop. Activity can include unrelated work.
+ */
+export async function measureWorkspaceStartup<T>(run: (begin: BeginWorkspacePhase) => Promise<T>): Promise<T> {
+  let current: { phase: WorkspacePhase; start: number; idle?: number } | undefined
+  function finish(): void {
+    if (!current) return
+    const end = performance.now()
+    const idle = loopIdle()
+    const elapsedIdle = idle === undefined || current.idle === undefined ? undefined
+      : Math.min(end - current.start, Math.max(0, idle - current.idle))
+    publish(current.phase, current.start, end, elapsedIdle)
+  }
+  const begin: BeginWorkspacePhase = phase => {
+    finish()
+    current = { phase, start: performance.now(), idle: loopIdle() }
+  }
+  try { return await run(begin) } finally { finish() }
 }
 
 /** Times `run`, sync or async, as one startup phase and returns its result untouched. */

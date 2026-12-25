@@ -98,8 +98,16 @@
 .thread-message-assistant > :is(.thread-agent-label, .thread-markdown, .thread-long-prompt, .thread-message-attachments) { max-width: var(--thread-prose-max); }
 .thread-message-assistant > .thread-markdown { color: var(--tx-primary); }
 .thread-message-assistant :not(pre) > code { overflow-wrap: anywhere; }
-.thread-message-outgoing-status { display: block; margin-top: 7px; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-delivery-note { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
+/* Delivery progress occupies the live line already. Keep the accessible
+   status without resizing the prompt when the provider acknowledges it. */
+.thread-view .thread-message-user .thread-delivery-note.is-sending {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  margin: 0;
+  white-space: nowrap;
+}
 .thread-delivery-note.is-rejected { color: var(--intent-danger-solid); }
 /* A long reason wraps in its own column; the button beside it keeps its words on one line. */
 .thread-delivery-text { min-width: 0; overflow-wrap: anywhere; }

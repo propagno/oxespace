@@ -282,13 +282,14 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
         w.webContents.send('thread:tool-tabs-changed', { threadId: 'e2e-thread' })
       }
     }
-    g.applyThreadState = (state: { status: string; title: string; provider?: string; extra?: Record<string, unknown>; events: unknown[]; turns?: unknown[]; turnFiles?: Record<string, unknown[]> }) => {
+    g.applyThreadState = (state: { status: string; title: string; provider?: string; extra?: Record<string, unknown>; events: unknown[]; turns?: unknown[]; deliveries?: Record<string, unknown>; turnFiles?: Record<string, unknown[]> }) => {
       const thread = snapshot!.thread as Record<string, unknown>
       // This update is newer than the parallel chat created at now + 1. A cold open
       // must select the conversation whose events the fixture serves on thread:read.
       Object.assign(thread, { updatedAt: now + 2, status: state.status, title: state.title, ...(state.provider ? { provider: state.provider } : {}), ...(state.extra ?? {}) })
       snapshot!.events = state.events
       ;(snapshot as Record<string, unknown>).turns = state.turns
+      ;(snapshot as Record<string, unknown>).deliveries = state.deliveries
       g.e2eTurnFiles = state.turnFiles ?? {}
       changed()
     }

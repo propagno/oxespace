@@ -188,7 +188,27 @@
     "detachedHint": "The OXESpace terminal service keeps these processes running without a connected tab in this window. They may still be working.",
     "terminalStart": "Started",
     "cpu": "CPU",
-    "ram": "Resident sum",
+    "ram": "Resident sum (RSS)",
+    "short": {
+      "ram": "RSS",
+      "privateRam": "private",
+      "pss": "PSS"
+    },
+    "filter": "Filter by name or PID",
+    "sort": "Sort by",
+    "memory": "Memory",
+    "count": "Processes",
+    "noMatches": "No matching processes.",
+    "rssPeak": "Peak RSS",
+    "partialPeak": "Some readings were unavailable at this peak.",
+    "remaining": "Other groups",
+    "gap": "Part of this period has no readings.",
+    "sampledPeak": "Highest recorded RSS. Spikes between readings may be missed.",
+    "jobType": {
+      "build": "Build",
+      "typecheck": "Type check",
+      "test": "Tests"
+    },
     "missingRoot": "Original process absent from sample",
     "privateRam": "Private RAM",
     "idleSession": "Chat session",
@@ -247,6 +267,11 @@
     }
   },
   "background": {
+    "queueReason": {
+      "checking": "Checking memory",
+      "busy": "Waiting for another job",
+      "memory": "Waiting for free memory"
+    },
     "jobs_zero": "0 jobs",
     "jobs_one": "{{count}} job",
     "jobs_other": "{{count}} jobs",

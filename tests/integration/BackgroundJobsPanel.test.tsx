@@ -22,6 +22,17 @@ describe('Background activity', () => {
     } as never
   })
 
+  test('shows a managed job waiting for memory while keeping the stop action', async () => {
+    vi.mocked(window.oxe.background.list).mockResolvedValueOnce([{
+      id: 'waiting', workspaceId: 'workspace-1', label: 'Check types', command: 'tsc --noEmit',
+      cwd: '/repo', status: 'pending', queueReason: 'memory', startedAtMs: Date.now(), finishedAtMs: null, exitCode: null
+    }])
+    const view = render(<BackgroundJobsPanel workspaceId="workspace-1" />)
+    expect(await screen.findByText('Waiting for free memory')).toBeVisible()
+    expect(screen.getByRole('button', { name: /Stop.*Check types/i })).toBeEnabled()
+    view.unmount()
+  })
+
   test('shows a queued build separately from running jobs and allows keyboard cancellation', async () => {
     const user = userEvent.setup()
     window.oxe.background.stop = vi.fn().mockResolvedValue(undefined)

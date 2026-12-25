@@ -181,6 +181,7 @@ interface MessageProps {
   event: Extract<ThreadEvent, { type: 'message' }>
   /** The turn this message belongs to (the prompt's turn shares its id). */
   turnId?: string
+  preview?: boolean
   turnEvents: ThreadEvent[]
   snapshot: ThreadSnapshot | null
   running: boolean
@@ -198,7 +199,7 @@ interface MessageProps {
 }
 
 /** One user or assistant message of the timeline, with its attachments, delivery state and actions. */
-export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: MessageProps) {
+export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: MessageProps) {
   const { t } = useTranslation('thread')
   const hidden = event.role === 'assistant' && authText(event.text)
   useLayoutEffect(() => {
@@ -232,7 +233,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
   const record = turnOf(snapshot?.turns, turnId ?? event.id)
   const delivery = event.role === 'user' ? snapshot?.deliveries?.[event.id] : undefined
   const messageTimeMs = showFooter ? (turnId ? record?.completedAt ?? record?.startedAt : undefined) ?? snapshot?.thread.updatedAt : undefined
-  return <MessageCard event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider}
+  return <MessageCard preview={preview} event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider}
     messageTimeMs={messageTimeMs} showAvatar={showAvatar} isStreaming={isStreaming} final={final} showFooter={showFooter}
     editable={event.role === 'user' && !running && editablePrompt(snapshot)?.messageId === event.id} edited={Boolean(record?.editedInto)}
     changedFiles={event.role === 'user' && turnEvents.some(value => value.type === 'tool' && Boolean(value.files?.length))}
@@ -244,7 +245,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
 /** Only row-local data crosses the memo boundary. A subsequent answer can
  * replace the snapshot without rebuilding this card or retaining the old snapshot. */
 const MessageCard = memo(function MessageCard({ event, turnId, threadId, provider, messageTimeMs, showAvatar, isStreaming, final, showFooter,
-  editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
+  preview, editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
 }: Omit<MessageProps, 'turnEvents' | 'snapshot' | 'onQuote'> & {
   threadId?: string
   provider: ThreadSnapshot['thread']['provider']
@@ -274,7 +275,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
   const exactDateTime = messageTimeMs
     ? formatDateTime(messageTimeMs, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : ''
-  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} data-streaming={isStreaming ? 'true' : undefined} aria-label={author}>
+  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} data-streaming={isStreaming ? 'true' : undefined} aria-label={preview ? t('view.sendingMessage') : author}>
     {showAvatar && (
       <div className="thread-agent-label">
         <span className="thread-agent-avatar" aria-hidden="true">
@@ -355,7 +356,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
     {answer && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
-    {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} threadId={threadId} changedFiles={changedFiles} editable={editable} edited={edited} undoIncomplete={undoIncomplete} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
+    {event.role === 'user' && !preview && <PromptCardTools event={event} turnId={turnId ?? event.id} threadId={threadId} changedFiles={changedFiles} editable={editable} edited={edited} undoIncomplete={undoIncomplete} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
     {showFooter && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
       <IconButton data-action="copy" size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} strokeWidth={1.65} aria-hidden="true" />} />
       {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<Split size={14} strokeWidth={1.65} className="thread-message-fork-icon" aria-hidden="true" />} />}

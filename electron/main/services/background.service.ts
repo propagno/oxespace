@@ -1,4 +1,7 @@
-import { BackgroundBuildQueue, isBatchBuild } from './background-build-queue'
+import { batchKind, type BatchKind } from '../../../shared/batch-command'
+import { assessBuild, buildBudget, observeBuildStart } from './build-admission'
+import { recordRuntime } from './runtime-diagnostics'
+import { BackgroundBuildQueue } from './background-build-queue'
 import { backgroundRoots } from './diagnostics/resource-accounting'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -31,6 +34,7 @@ interface JobRow {
 
 interface RuntimeJob {
   job: BackgroundJob
+  batch?: BatchKind
   persisted: boolean
   process: ChildProcessWithoutNullStreams | null
   /** Ring buffer of the last N lines of stdout/stderr. */
@@ -73,6 +77,7 @@ export class BackgroundManager {
   private initialized = false
   private readonly jobs = new Map<string, RuntimeJob>()
   private readonly emitOutput: (event: BackgroundJobOutputEvent) => void
+  private readonly emitQueueChange?: BackgroundManagerOptions['emitUpdate']
   private readonly emitUpdate: (event: BackgroundJobUpdateEvent) => void
   private readonly jobListeners = new Set<(job: BackgroundJob) => void>()
 
@@ -85,6 +90,8 @@ export class BackgroundManager {
   constructor(private readonly db: AppDatabase, options: BackgroundManagerOptions = {}) {
     this.builds = options.buildQueue ?? (process.env.OXESPACE_SERIAL_BUILDS === '1' ? new BackgroundBuildQueue() : undefined)
     this.emitOutput = options.emitOutput ?? (() => undefined)
+    // A wait reason is presentation metadata, not a second pending lifecycle event.
+    this.emitQueueChange = options.emitUpdate
     this.emitUpdate = event => {
       for (const listener of this.jobListeners) {
         try { listener(event.job) } catch { /* observation must never interfere with the process */ }
@@ -186,7 +193,12 @@ export class BackgroundManager {
     const rows = this.db
       .prepare(`SELECT * FROM background_jobs WHERE workspace_id IN (${placeholders}) ORDER BY started_at DESC LIMIT 50`)
       .all(...scope.workspaceIds) as JobRow[]
-    const mapped = rows.map(mapJobRow)
+    const mapped = rows.map(row => {
+      const job = mapJobRow(row)
+      const reason = this.jobs.get(row.id)?.job.queueReason
+      if (job.status === 'pending' && reason) job.queueReason = reason
+      return job
+    })
     const seenIds = new Set(mapped.map(job => job.id))
     const scopeSet = new Set(scope.workspaceIds)
     for (const runtime of this.jobs.values()) {
@@ -235,8 +247,11 @@ export class BackgroundManager {
     // An early /bg may beat the deferred init hook. Reconcile before inserting
     // this session's first job so the hook cannot fail a live reservation.
     this.init()
-    const queue = !reviewed && input.allowQueue === true && !input.workspaceId.startsWith('thread:') &&
-      isBatchBuild(input.command) ? this.builds : undefined
+    const batch = !reviewed && input.allowQueue === true && !input.workspaceId.startsWith('thread:')
+      ? batchKind(input.command) : undefined
+    const queue = batch ? this.builds : undefined
+    const pilot = process.env.OXESPACE_BUILD_ADMISSION === 'pilot'
+    const budget = batch && pilot ? buildBudget(batch) : undefined
     if (queue && (resolve(input.workspaceRootPath) !== workspaceRoot || (requestedPaneRoot && requestedPaneRoot !== cwd))) {
       throw new Error('Workspace or working directory changed before queueing.')
     }
@@ -262,6 +277,7 @@ export class BackgroundManager {
 
     const runtime: RuntimeJob = {
       job,
+      batch,
       persisted,
       process: null,
       ringBuffer: [],
@@ -282,6 +298,12 @@ export class BackgroundManager {
       }
       queue.enqueue({
         id, workspaceId: storedWorkspaceId, expire: fail,
+        fits: budget ? () => assessBuild(budget) !== 'wait' : undefined,
+        waiting: !pilot ? undefined : reason => {
+          if (runtime.job.status !== 'pending' || runtime.job.queueReason === reason) return
+          runtime.job = { ...runtime.job, queueReason: reason }
+          this.emitQueueChange?.({ job: runtime.job })
+        },
         launch: () => {
           try {
             if (this.closing || !checkLocation()) throw new Error('Build context changed')
@@ -325,9 +347,18 @@ export class BackgroundManager {
   private launch(runtime: RuntimeJob): void {
     const { job } = runtime
     const { id, cwd } = job
+    const observe = runtime.batch && process.env.OXESPACE_BUILD_ADMISSION === 'observe'
+    const budget = runtime.batch && observe ? buildBudget(runtime.batch) : undefined
+    if (observe) {
+      try {
+        recordRuntime('build-admission', { task: id, kind: runtime.batch, state: assessBuild(budget) })
+      } catch { /* A diagnostic failure must not change execution. */ }
+    }
     const child = spawn(job.command, [], { cwd, shell: true, windowsHide: true })
     runtime.process = child
+    const releaseObservation = budget ? observeBuildStart(id, budget) : undefined
     child.once('close', () => {
+      releaseObservation?.()
       runtime.process = null
       this.builds?.release(id)
     })
@@ -450,6 +481,7 @@ export class BackgroundManager {
     }
     if (runtime) {
       runtime.job = { ...runtime.job, status, exitCode, finishedAtMs: finishedAt }
+      delete runtime.job.queueReason
       this.emitUpdate({ job: runtime.job })
     } else {
       // Fetch fresh from DB to emit

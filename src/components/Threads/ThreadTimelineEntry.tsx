@@ -196,7 +196,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
     if (event.type === 'subagent') return <ThreadSubagentActivity key={key} event={event} roster={snapshot ? indexAgents(snapshot.events) : undefined} compact stopping={pending}
       awaitingYou={event.state === 'running' && Boolean(snapshot?.events.some(value => value.type === 'request' && value.request.state === 'pending' && value.request.taskId !== undefined && event.receiverThreadIds.includes(value.request.taskId)))} stopThreadId={snapshot?.thread.capabilities?.features.subagentLifecycle?.enabled && api?.stopTask ? snapshot.thread.id : undefined} />
     if (event.type === 'tool' && event.files?.length) return <ThreadFileActivity key={key} event={event} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} threadId={snapshot!.thread.id} workspaceId={snapshot?.thread.workspaceId} onOpen={openFile} />
-    if (event.type === 'message') return <PathScopeContext.Provider key={key} value={pathScope}><ThreadMessageRow event={event} turnEvents={turnEvents} snapshot={snapshot} running={running} pending={pending} copied={copiedMessageId === event.id} action={action} onCopy={onCopy} turnId={turnId}
+    if (event.type === 'message') return <PathScopeContext.Provider value={pathScope}><ThreadMessageRow preview={row.preview} event={event} turnEvents={turnEvents} snapshot={snapshot} running={running} pending={pending} copied={copiedMessageId === event.id} action={action} onCopy={onCopy} turnId={turnId}
       quickReplies={event.id === lastMessageId ? quickReplies : EMPTY_QUICK_REPLIES} onQuickReply={onQuickReply} onQuote={onQuote} onFork={snapshot && !running ? fork : undefined} /></PathScopeContext.Provider>
     if (event.type === 'tool' && event.name === 'contextCompaction') return compaction(event, key)
     if (event.type === 'tool') return <details key={key} className="thread-tool"><summary><ChevronDown size={12} />{event.state === 'running' ? <Spinner size="sm" decorative /> : event.state === 'failed' ? <AlertCircle size={12} /> : <Check size={12} />}{event.name}<small>{t(`activity.state.${event.state === 'running' || event.state === 'failed' || event.state === 'unknown' ? event.state : 'completed'}`)}</small></summary>{event.detail && <pre>{event.detail}</pre>}</details>
@@ -270,6 +270,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
   if (prev.pendingRequests !== next.pendingRequests || prev.lastResult !== next.lastResult || prev.lastMessageId !== next.lastMessageId) return false
   const evId = next.row.event.type === 'message' ? next.row.event.id : undefined
   if (prev.copiedMessageId !== next.copiedMessageId && (prev.copiedMessageId === evId || next.copiedMessageId === evId)) return false
+  if (evId && prev.snapshot?.deliveries?.[evId] !== next.snapshot?.deliveries?.[evId]) return false
   if (evId && evId === next.lastMessageId && prev.quickReplies !== next.quickReplies) return false
   if (prev.snapshot?.thread !== next.snapshot?.thread) return false
   // Rows that inspect snapshot.events directly (subagent pending request check, legacy approval, or lastInTurn plan button) re-render on snapshot change.

@@ -1,4 +1,3 @@
-import { ResourceStatus } from '../Background/ResourceStatus'
 import { FolderGit2, GitBranch, Moon, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { Workspace } from '../../../shared/types/workspace'
@@ -10,6 +9,7 @@ import { USAGE_CHUNK } from './usageChunk'
 import { USAGE_PROVIDERS, type UsageProvider } from './usageProviders'
 // Usage reads the provider's quota after first paint; OxeChat's view chunk loads it too (usageChunk.ts).
 const UsageStatus = lazyFrom(USAGE_CHUNK, module => module.UsageStatus)
+const ResourceStatus = lazyFrom(chunk(() => import('../Background/ResourceStatus')), module => module.ResourceStatus)
 const AgentStatusBarContent = lazyFrom(chunk(() => import('./AgentStatusBarContent')), module => module.AgentStatusBarContent)
 import { useConnectivity } from '../../hooks/useConnectivity'
 import { cx } from '../../ui'
@@ -138,7 +138,7 @@ export function AppStatusBar({
         ) : null}
       </div>
       <div className={styles.group}>
-        {settled && <ResourceStatus />}
+        {settled && <Suspense fallback={null}><ResourceStatus /></Suspense>}
         {offline ? <span className={cx(styles.item, styles.offline)} role="status" title={i18n.t('ui.offline.message')} data-testid="offline-indicator"><WifiOff size={12} aria-hidden="true" />{i18n.t('ui.offline.title')}</span> : null}
         {settled ? <Suspense fallback={null}>
           <UsageStatus activeProvider={provider} />
