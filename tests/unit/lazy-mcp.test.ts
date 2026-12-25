@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { PassThrough } from 'node:stream'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectMcpProfile } from '../../electron/main/services/conversation/claude-mcp-profile'
 import { LazyMcpCatalog } from '../../electron/main/services/conversation/lazy-mcp-catalog'
+import { AgentProcessTransport } from '../../electron/main/services/conversation/process-transport'
 import { antigravityMcpServers, threadMcpArguments } from '../../electron/main/services/conversation/thread-mcp'
 import type { ManagedMcp } from '../../electron/main/services/conversation/thread-managed-mcp'
 
@@ -96,15 +98,61 @@ async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dyna
     await exited
     children.delete(child)
   }
-  send({ id: 1, method: 'initialize', params })
-  expect((await read()).result.protocolVersion).toBe(params.protocolVersion)
-  send({ method: 'notifications/initialized' })
-  send({ id: 2, method: 'tools/list' })
-  const name = (await read()).result.tools[0].name
+  const name = await discover(send, read, params)
   return { send, read, end, name }
 }
 
+async function discover(send: (msg: object) => void, read: () => Promise<unknown>, params: { protocolVersion: string; dynamic: boolean }) {
+  send({ id: 1, method: 'initialize', params })
+  expect(await read()).toMatchObject({ result: { protocolVersion: params.protocolVersion } })
+  send({ method: 'notifications/initialized' })
+  send({ id: 2, method: 'tools/list' })
+  const reply = await read() as { result: { tools: { name: string }[] } }
+  return reply.result.tools[0].name
+}
+
+// Run a synthetic provider through the real transport. The provider spawns the relay
+// using only its own environment, without injecting the discovery key a second time.
+async function discoverViaTransport(launch: ManagedMcp) {
+  const client = `
+    const relay = require('node:child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', windowsHide: true })
+    relay.on('close', code => { process.exitCode = code ?? 1 })
+  `
+  const transport = new AgentProcessTransport('node', ['-e', client, ...launch.servers[0].args!], root, launch.env)
+  const stdout = new PassThrough()
+  const lines = createInterface({ input: stdout })[Symbol.asyncIterator]()
+  const closed = new Promise<void>(resolve => transport.onClose(() => { stdout.end(); resolve() }))
+  transport.onData(bytes => stdout.write(bytes))
+  try {
+    const send = (msg: object) => transport.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+    const read = async () => {
+      const next = await lines.next()
+      if (next.done) throw Error('Unexpected provider exit')
+      return JSON.parse(next.value)
+    }
+    expect(await discover(send, read, { protocolVersion: '1', dynamic: false })).toBe('privateFixtureTool')
+    transport.endInput()
+    await closed
+    expect(transport.exitCode).toBe(0)
+  } finally {
+    await transport.close()
+    stdout.destroy()
+  }
+}
+
 describe('opt-in lazy managed MCP discovery', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)('retains cold discovery across %s transport launches in both relay modes', async provider => {
+    const { managed, profile, log } = project()
+    for (const stateless of [false, true]) {
+      const raw = stateless ? JSON.stringify({ ...JSON.parse(profile), statelessServers: ['fixture'] }) : profile
+      const plan = projectMcpProfile(provider, root, managed, [], false, raw)
+      const launch = catalog.prepare(plan, [root, provider], relay)
+      await discoverViaTransport(launch)
+      await discoverViaTransport(launch)
+      expect(log()).toBe('boot\n'.repeat(stateless ? 2 : 1))
+    }
+  }, 20000)
+
   it('defer only exact writable static projects, keep CLI restrictions and segregate keys', () => {
     const { profile, managed, plan, launch } = project()
     const [ref, secret] = Object.entries(launch.env)[0]

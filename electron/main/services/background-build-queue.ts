@@ -1,9 +1,11 @@
+import { batchKind } from '../../../shared/batch-command'
+import type { BackgroundJob } from '../../../shared/types/background'
 import { lowHeadroom } from './resource-pressure'
 
 // Scheduling hint only. Never infer permission from the command. Do not hold
 // interactive shells, dev servers, watchers, or compound commands behind builds.
 export function isBatchBuild(command: string): boolean {
-  return /^(?:(?:npm|pnpm|yarn) run (?:build|typecheck)|cargo (?:build|check)(?: --release)?)$/.test(command.trim())
+  return batchKind(command) !== undefined
 }
 
 interface Entry {
@@ -11,6 +13,8 @@ interface Entry {
   workspaceId: string
   launch: () => void
   expire: () => void
+  fits?: () => boolean
+  waiting?: (reason: NonNullable<BackgroundJob['queueReason']>) => void
   deadline: number
 }
 
@@ -21,7 +25,7 @@ export class BackgroundBuildQueue {
   private timer?: ReturnType<typeof setTimeout>
   private active?: string
   private lastWorkspace?: string
-  private healthy = false
+  private healthy?: string
 
   constructor(private readonly pressure: () => boolean = lowHeadroom) {}
 
@@ -48,7 +52,7 @@ export class BackgroundBuildQueue {
       if (!this.waiting.size) {
         clearTimeout(this.timer)
         this.timer = undefined
-        this.healthy = false
+        this.healthy = undefined
       }
       return
     }
@@ -78,21 +82,34 @@ export class BackgroundBuildQueue {
       if (!jobs.length) this.waiting.delete(key)
     }
     if (!this.waiting.size || this.active || this.pressure()) {
-      this.healthy = false
+      this.healthy = undefined
+      for (const jobs of this.waiting.values()) {
+        for (const job of jobs) job.waiting?.(this.active ? 'busy' : 'memory')
+      }
       return
     }
-    if (!this.healthy) {
-      this.healthy = true
-      return
-    }
-    this.healthy = false
     const previous = this.lastWorkspace && this.waiting.get(this.lastWorkspace)
     if (previous && this.lastWorkspace) {
       this.waiting.delete(this.lastWorkspace)
       this.waiting.set(this.lastWorkspace, previous)
     }
-    const jobs = this.waiting.values().next().value!
-    const next = jobs.shift()!
+    // A large request must not block a different workspace with enough headroom.
+    // Require two consecutive healthy checks for the very same head of line.
+    let next: Entry | undefined
+    for (const jobs of this.waiting.values()) {
+      const first = jobs[0]
+      const fits = first.fits?.() ?? true
+      first.waiting?.(!fits ? 'memory' : next ? 'busy' : 'checking')
+      if (!next && fits) next = first
+      for (let i = 1; i < jobs.length; i++) jobs[i].waiting?.('busy')
+    }
+    if (!next || this.healthy !== next.id) {
+      this.healthy = next?.id
+      return
+    }
+    this.healthy = undefined
+    const jobs = this.waiting.get(next.workspaceId)!
+    jobs.shift()
     if (!jobs.length) this.waiting.delete(next.workspaceId)
     this.lastWorkspace = next.workspaceId
     this.active = next.id

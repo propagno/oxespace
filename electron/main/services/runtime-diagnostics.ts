@@ -12,13 +12,23 @@ const WINDOW_MS = 60_000
 export interface RuntimeDetail {
   pid?: number; parentPid?: number; exitCode?: number; durationMs?: number; generation?: number
   thread?: string; turn?: string; task?: string; pane?: string; executable?: string
-  state?: string; kind?: string; phase?: string
+  state?: string; kind?: string; phase?: string; loopIdleMs?: number
   version?: string
 }
-const states = new Set([...checkpointFailures, 'quiet', 'running', 'started', 'completed', 'failed', 'interrupted', 'closed', 'unknown', 'cancelled', 'pending', 'approval', 'crashed', 'killed', 'oom', 'launch-failed', 'clean-exit', 'abnormal-exit', 'integrity-failure'])
-const kinds = new Set(['checkpoint-begin', 'checkpoint-finalize', 'code', 'thread', 'agent', 'GPU', 'Utility', 'Renderer', 'Browser'])
+const states = new Set([...checkpointFailures, 'fit', 'wait', 'quiet', 'running', 'started', 'completed', 'failed', 'interrupted', 'closed', 'unknown', 'cancelled', 'pending', 'approval', 'crashed', 'killed', 'oom', 'launch-failed', 'clean-exit', 'abnormal-exit', 'integrity-failure'])
+const kinds = new Set(['build', 'typecheck', 'test', 'checkpoint-begin', 'checkpoint-finalize', 'code', 'thread', 'agent', 'GPU', 'Utility', 'Renderer', 'Browser'])
 /** Startup phases timed by startup-timing.ts; anything else is dropped rather than written. */
-export const STARTUP_PHASES = ['app-ready', 'ipc-handlers', 'database', 'core-services', 'pty-host', 'workspace-services', 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'] as const
+const workspacePhases = [
+  'workspace-imports', 'workspace-source-control', 'workspace-background', 'workspace-pod',
+  'workspace-query', 'workspace-thread-import', 'workspace-thread-register', 'workspace-skills-mcp',
+  'workspace-panes', 'workspace-schedules', 'workspace-remote', 'workspace-tools',
+  'workspace-delegation', 'workspace-channels'
+] as const
+export type WorkspacePhase = typeof workspacePhases[number]
+export const STARTUP_PHASES = [
+  'app-ready', 'ipc-handlers', 'database', 'core-services', 'pty-host', 'workspace-services',
+  ...workspacePhases, 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'
+] as const
 const phases = new Set<string>(STARTUP_PHASES)
 export function diagnosticId(value: string): string { return createHash('sha256').update(value).digest('hex').slice(0, 16) }
 function safeDetail(input: RuntimeDetail): Record<string, string | number> {
@@ -39,12 +49,19 @@ function safeDetail(input: RuntimeDetail): Record<string, string | number> {
   }
   if (input.state) result.state = states.has(input.state) ? input.state : 'unknown'
   if (input.kind) result.kind = kinds.has(input.kind) ? input.kind : 'agent'
-  if (input.phase && phases.has(input.phase)) result.phase = input.phase
+  if (input.phase && phases.has(input.phase)) {
+    result.phase = input.phase
+    const idle = input.loopIdleMs
+    if (input.phase.startsWith('workspace-') && typeof input.durationMs === 'number' && Number.isFinite(input.durationMs) &&
+      typeof idle === 'number' && Number.isFinite(idle) && idle >= 0 && idle <= input.durationMs) {
+      result.loopIdleMs = Math.trunc(idle)
+    }
+  }
   if (input.version && /^\d[\da-zA-Z.+-]{0,40}$/.test(input.version)) result.version = input.version
   return result
 }
 
-export type RuntimeEvent = 'turn-progress' | 'app-start' | 'app-stop' | 'process-start' | 'process-exit' | 'process-error' | 'process-stop' | 'child-gone' | 'renderer-gone' | 'turn-submit' | 'event-rejected' | 'turn-accepted' | 'completed' | 'continuation-started' | 'connection-closed' | 'tool' | 'subagent' | 'approval' | 'request' | 'request-resolved' | 'approval-resolved' | 'turn-interrupt' | 'thread-suspend' | 'checkpoint-failed' | 'startup-phase' | 'first-answer' | 'model-switch'
+export type RuntimeEvent = 'build-admission' | 'turn-progress' | 'app-start' | 'app-stop' | 'process-start' | 'process-exit' | 'process-error' | 'process-stop' | 'child-gone' | 'renderer-gone' | 'turn-submit' | 'event-rejected' | 'turn-accepted' | 'completed' | 'continuation-started' | 'connection-closed' | 'tool' | 'subagent' | 'approval' | 'request' | 'request-resolved' | 'approval-resolved' | 'turn-interrupt' | 'thread-suspend' | 'checkpoint-failed' | 'startup-phase' | 'first-answer' | 'model-switch'
 
 /** Small local flight recorder: bounded files, rate, deduplication and memory; no console output. */
 export class RuntimeDiagnostics {

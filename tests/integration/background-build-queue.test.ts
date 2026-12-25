@@ -1,10 +1,11 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { openInMemoryDatabase } from '../../electron/main/db/index'
 import { BackgroundManager } from '../../electron/main/services/background.service'
 import { BackgroundBuildQueue, isBatchBuild } from '../../electron/main/services/background-build-queue'
+import * as diagnostics from '../../electron/main/services/runtime-diagnostics'
 import { startJob } from '../../electron/main/services/job-commands'
 import { WorkspaceService } from '../../electron/main/services/workspace.service'
 
@@ -128,5 +129,81 @@ test('a failing real build drains its output before the next build starts', { ti
   } finally {
     manager.shutdown()
     db.close()
+  }
+})
+
+test('checks each head twice and does not block a smaller job in another workspace', () => {
+  vi.useFakeTimers()
+  const queue = new BackgroundBuildQueue(() => false)
+  const seen: string[] = []
+  let fits = false
+  for (const id of ['a1', 'a2', 'b1']) {
+    queue.enqueue({ id, workspaceId: id[0], fits: () => id !== 'a1' || fits, launch: () => seen.push(id), expire: vi.fn() })
+  }
+  vi.advanceTimersByTime(500)
+  expect(seen).toEqual(['b1'])
+  queue.release('b1')
+  fits = true
+  vi.advanceTimersByTime(250)
+  queue.cancel('a1')
+  vi.advanceTimersByTime(250)
+  expect(seen).toEqual(['b1'])
+  vi.advanceTimersByTime(250)
+  expect(seen).toEqual(['b1', 'a2'])
+  queue.release('a2')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test('the calibrated pilot explains memory waits on reload and honors cancellation before spawn', () => {
+  vi.useFakeTimers()
+  vi.stubEnv('OXESPACE_BUILD_ADMISSION', 'pilot')
+  vi.stubEnv('OXESPACE_TYPECHECK_BUDGET_MIB', '999999')
+  const db = openInMemoryDatabase()
+  const updates: string[] = []
+  const manager = new BackgroundManager(db, { buildQueue: new BackgroundBuildQueue(() => false),
+    emitUpdate: ({ job }) => updates.push(job.queueReason ?? job.status) })
+  try {
+    const rootPath = mkdtempSync(join(tmpdir(), 'oxe-pilot-'))
+    const ws = new WorkspaceService(db).create({ rootPath, layoutPreset: 1 })
+    const job = startJob(manager, { workspaceId: ws.id, workspaceRootPath: rootPath, command: 'tsc --noEmit',
+      confirmed: true, allowQueue: true })
+    vi.advanceTimersByTime(1500)
+    expect(manager.list(ws.id)[0].queueReason).toBe('memory')
+    manager.stop(job.id)
+    vi.advanceTimersByTime(5000)
+    expect(updates).toEqual(['pending', 'memory', 'killed'])
+    expect(manager.list(ws.id)[0].queueReason).toBeUndefined()
+  } finally {
+    manager.shutdown()
+    db.close()
+    vi.unstubAllEnvs()
+  }
+})
+
+test('a shadow wait never delays, duplicates or logs a real command', { timeout: 20_000 }, async () => {
+  vi.stubEnv('OXESPACE_SERIAL_BUILDS', '0')
+  vi.stubEnv('OXESPACE_BUILD_ADMISSION', 'observe')
+  vi.stubEnv('OXESPACE_BUILD_BUDGET_MIB', '999999')
+  const record = vi.spyOn(diagnostics, 'recordRuntime')
+  const db = openInMemoryDatabase()
+  const manager = new BackgroundManager(db)
+  try {
+    const rootPath = mkdtempSync(join(tmpdir(), 'oxe-observe-'))
+    writeFileSync(join(rootPath, 'package.json'), JSON.stringify({ name: 'observe', scripts: { build: 'node once.cjs' } }))
+    writeFileSync(join(rootPath, 'once.cjs'), "require('node:fs').appendFileSync('runs.txt', '1')")
+    const ws = new WorkspaceService(db).create({ rootPath, layoutPreset: 1 })
+    const job = startJob(manager, { workspaceId: ws.id, workspaceRootPath: rootPath, command: 'npm run build',
+      confirmed: true, allowQueue: true })
+    expect(job.status).toBe('running')
+    expect(record.mock.calls.filter(([event]) => event === 'build-admission')).toEqual([
+      ['build-admission', { kind: 'build', state: 'wait', task: job.id }]
+    ])
+    await vi.waitFor(() => expect(manager.list(ws.id)[0].status).toBe('exited'), { timeout: 15_000 })
+    expect(readFileSync(join(rootPath, 'runs.txt'), 'utf8')).toBe('1')
+  } finally {
+    manager.shutdown()
+    db.close()
+    record.mockRestore()
+    vi.unstubAllEnvs()
   }
 })

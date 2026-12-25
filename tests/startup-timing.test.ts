@@ -11,7 +11,7 @@ vi.mock('../electron/main/services/runtime-diagnostics', () => ({
   recordRuntime: (event: string, detail: Record<string, unknown>) => recorded.push({ event, detail })
 }))
 
-const { markAppReady, measureStartup, trackWindowStartup } = await import('../electron/main/startup-timing')
+const { markAppReady, measureStartup, measureWorkspaceStartup, trackWindowStartup } = await import('../electron/main/startup-timing')
 const { IPC_CHANNELS } = await import('../shared/types/ipc')
 
 beforeEach(() => { recorded.length = 0; performance.clearMeasures() })
@@ -28,6 +28,57 @@ it('times sync and async phases without touching their results', async () => {
 it('still records a phase whose async work fails', async () => {
   await expect(measureStartup('ipc-handlers', () => Promise.reject(new Error('boom')))).rejects.toThrow('boom')
   expect(recorded).toEqual([expect.objectContaining({ detail: expect.objectContaining({ phase: 'ipc-handlers' }) })])
+})
+
+it.each([0, 30])('measures consecutive workspace phases once for %i synthetic projects', async count => {
+  const projects = Array.from({ length: count }, (_, i) => 'private/project-' + i)
+  const result = await measureStartup('workspace-services', () => measureWorkspaceStartup(async begin => {
+    begin('workspace-imports')
+    await Promise.all(projects.map(project => Promise.resolve(project)))
+    begin('workspace-panes')
+    return projects
+  }))
+  expect(result).toBe(projects)
+  expect(recorded.map(item => item.detail.phase)).toEqual(['workspace-imports', 'workspace-panes', 'workspace-services'])
+  expect(JSON.stringify(recorded)).not.toContain('private/project')
+  const [imports, panes] = recorded.map(item => item.detail)
+  for (const phase of [imports, panes]) {
+    expect(phase.loopIdleMs).toBeGreaterThanOrEqual(0)
+    expect(phase.loopIdleMs).toBeLessThanOrEqual(Number(phase.durationMs))
+  }
+  const [first, second] = ['workspace-imports', 'workspace-panes'].map(k => performance.getEntriesByName('oxe:' + k, 'measure')[0])
+  expect(first.startTime + first.duration).toBeLessThanOrEqual(second.startTime)
+  expect(first.duration + second.duration).toBeLessThanOrEqual(Number(recorded[2].detail.durationMs))
+})
+
+it('finishes the failing phase and preserves an unavailable workspace error without logging it', async () => {
+  const unavailable = Error('ENOENT private/project')
+  await expect(measureWorkspaceStartup(async begin => {
+    begin('workspace-imports')
+    await Promise.resolve()
+    begin('workspace-thread-register')
+    throw unavailable
+  })).rejects.toBe(unavailable)
+  expect(recorded.map(item => item.detail.phase)).toEqual(['workspace-imports', 'workspace-thread-register'])
+  expect(JSON.stringify(recorded)).not.toContain('private/project')
+})
+
+it('preserves startup failures if the loop counter and diagnostics writer are unavailable', async () => {
+  const unavailable = Error('workspace unavailable')
+  const counter = vi.spyOn(performance, 'eventLoopUtilization').mockImplementation(() => { throw Error('unsupported') })
+  const writer = vi.spyOn(recorded, 'push').mockImplementation(() => { throw Error('storage full') })
+  try {
+    await expect(measureWorkspaceStartup(async begin => {
+      begin('workspace-query')
+      throw unavailable
+    })).rejects.toBe(unavailable)
+    expect(writer).toHaveBeenCalledOnce()
+    expect(writer.mock.calls[0][0].detail.loopIdleMs).toBeUndefined()
+    expect(performance.getEntriesByName('oxe:workspace-query', 'measure')).toHaveLength(1)
+  } finally {
+    writer.mockRestore()
+    counter.mockRestore()
+  }
 })
 
 it('measures ready-to-show and interactive from process start, the first report only', async () => {

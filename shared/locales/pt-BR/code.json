@@ -191,7 +191,27 @@
     "detachedHint": "O serviço de terminais do OXESpace mantém estes processos ativos sem uma aba conectada nesta janela. Eles podem estar executando tarefas.",
     "terminalStart": "Início",
     "cpu": "CPU",
-    "ram": "Soma residente",
+    "ram": "Soma residente (RSS)",
+    "short": {
+      "ram": "RSS",
+      "privateRam": "privada",
+      "pss": "PSS"
+    },
+    "filter": "Filtrar por nome ou PID",
+    "sort": "Ordenar por",
+    "memory": "Memória",
+    "count": "Processos",
+    "noMatches": "Nenhum processo encontrado.",
+    "rssPeak": "Pico de RSS",
+    "partialPeak": "Algumas medições estavam indisponíveis nesse pico.",
+    "remaining": "Demais grupos",
+    "gap": "Parte do período ficou sem medições.",
+    "sampledPeak": "Maior soma residente registrada. Picos entre as leituras podem passar despercebidos.",
+    "jobType": {
+      "build": "Compilação",
+      "typecheck": "Verificação de tipos",
+      "test": "Testes"
+    },
     "missingRoot": "Processo original ausente da amostra",
     "privateRam": "RAM privada",
     "idleSession": "Sessão do chat",
@@ -250,6 +270,11 @@
     }
   },
   "background": {
+    "queueReason": {
+      "checking": "Verificando memória",
+      "busy": "Aguardando outra tarefa",
+      "memory": "Aguardando memória livre"
+    },
     "jobs_zero": "0 tarefas",
     "jobs_one": "{{count}} tarefa",
     "jobs_many": "{{count}} tarefas",
