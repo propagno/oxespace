@@ -22,7 +22,12 @@ export function observeBuildMemory(snapshot: ResourceSnapshot): void {
 }
 
 export function buildBudget(kind: BatchKind, env: NodeJS.ProcessEnv = process.env): number | undefined {
-  const value = env[`OXESPACE_${kind.toUpperCase()}_BUDGET_MIB`]
+  const budgets: Record<BatchKind, string> = {
+    build: 'OXESPACE_BUILD_BUDGET_MIB',
+    typecheck: 'OXESPACE_TYPECHECK_BUDGET_MIB',
+    test: 'OXESPACE_TEST_BUDGET_MIB'
+  }
+  const value = env[budgets[kind]]
   if (value && /^[1-9][0-9]{0,5}$/.test(value)) return Number(value) * MiB
 }
 

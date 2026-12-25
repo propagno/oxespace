@@ -228,7 +228,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
           ;(snapshot!.events as unknown[]).push({ type: 'message', id: 'streaming-output', role: 'assistant', text: 'New streaming output. '.repeat(100) })
           changed(); return
         }
-        if (text === 'Long history fixture') {
+        // Echo the submitted prompt as the last user row so the pending preview reconciles.
+        if (text === 'Review message 3333') {
           snapshot!.events = Array.from({ length: 3334 }, (_, i) => [
             { type: 'message', id: `u-${i}`, role: 'user', text: `Review message ${i}` },
             { type: 'message', id: `a-${i}`, role: 'assistant', text: 'A detailed response to verify the conversation history. '.repeat(5) },
@@ -553,7 +554,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.getByRole('button', { name: 'Show full message' }).click()
     await expect(page.getByText(/Image #1 attached/)).toBeVisible()
     await page.setViewportSize({ width: 900, height: 600 })
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Long history fixture')
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review message 3333')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.getByRole('paragraph').filter({ hasText: /^Review message 3333$/ })).toBeAttached()
     const geometry = await page.evaluate(() => Object.fromEntries(['.app-shell', '.workspace-surface', '.thread-view', '.thread-timeline', '.thread-composer'].map(selector => {
@@ -937,7 +938,7 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await expect(approval.locator('.thread-approval-preview pre')).toContainText('First line\nSecond line')
     await page.screenshot({ path: 'test-results/thread-approval-1440.png' })
     await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Workbench fixture'))
-    await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Long history fixture'))
+    await page.evaluate(() => window.oxe.thread!.send('e2e-thread', 'Review message 3333'))
     await expect(page.locator('.thread-virtual-space')).toHaveAttribute('data-total-rows', '10002')
     await page.reload()
     await modeButton(page, 'thread').click()

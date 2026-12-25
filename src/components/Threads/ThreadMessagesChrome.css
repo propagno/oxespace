@@ -58,12 +58,12 @@
   opacity: 0;
 }
 @media (hover: none) {
-  .thread-view .thread-message-user:has(.thread-prompt-actions) .thread-delivery-note.is-sending {
-    opacity: 0;
-  }
   .thread-view .thread-prompt-actions {
     opacity: 1;
     pointer-events: auto;
+  }
+  .thread-view .thread-message-user:has(.thread-prompt-actions) .thread-delivery-note.is-sending {
+    opacity: 0;
   }
 }
 .thread-view .thread-prompt-edited { margin: 0; color: var(--tx-muted); font-size: var(--fs-xs); }
