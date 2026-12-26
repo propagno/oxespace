@@ -111,8 +111,8 @@ jobs:
             echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
             echo "available=true" >> "$GITHUB_OUTPUT"
             if [[ "${LEVEL%%.*}" -ge 37 ]]; then
-              # Use the current software renderer for the Android 17 system UI on headless runners.
-              { echo "cores=4"; echo "ram=4096M"; echo "boot-timeout=900"; echo "gpu=software"; } >> "$GITHUB_OUTPUT"
+              # Use software GLES on API 37+ to keep headless System UI off the Vulkan path.
+              { echo "cores=4"; echo "ram=4096M"; echo "boot-timeout=900"; echo "gpu=swiftshader -feature -Vulkan"; } >> "$GITHUB_OUTPUT"
             else
               { echo "cores=2"; echo "ram="; echo "boot-timeout=600"; echo "gpu=swiftshader_indirect"; } >> "$GITHUB_OUTPUT"
             fi
