@@ -200,7 +200,7 @@ jobs:
         if: &qa_delivery >-
           inputs.capture_qa && inputs.recipient_der != '' &&
           github.event_name == 'workflow_dispatch' && github.repository == 'propagno/oxespace' &&
-          github.ref == 'refs/heads/ci/android-qa-ccea7c014' &&
+          github.ref == 'refs/heads/ci/android-qa-2f5ce3d5f' &&
           github.actor == 'propagno' && github.triggering_actor == 'propagno'
         shell: bash
         env:
@@ -216,7 +216,7 @@ jobs:
           grep -F "application-debuggable" "$RUNNER_TEMP/qa-info"
           sha256sum "$apk"
           printf '%s' "$RECIPIENT_DER" | base64 --decode > "$RUNNER_TEMP/recipient.der"
-          echo "119fb9ba8a8401c381b5b9040e9c3ef2a1868037b9a4c76de287a04eb298b60a  $RUNNER_TEMP/recipient.der" | sha256sum -c -
+          echo "bacbd15703efeb2a48ad90671ee3b2f8fde6bf4258a3b00d4f744ae678bf8645  $RUNNER_TEMP/recipient.der" | sha256sum -c -
           openssl x509 -inform DER -in "$RUNNER_TEMP/recipient.der" -out "$RUNNER_TEMP/recipient.pem"
           openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$apk" -out "$RUNNER_TEMP/qa.cms" \
             -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256

@@ -4,7 +4,7 @@ For a controlled usability study with a disposable project and synthetic convers
 
 ## Build and verify in CI
 
-Dispatch android.yml with run_emulator and capture_qa set to true for the isolated package. This sets the Gradle project property `-PoxespaceCaptureQa=true` in the instrumented job. The workflow only uploads test reports. The build uses the existing debug toolchain. Check package `com.oxespace.mobile.qa` and the launcher label OXESpace QA. Do not publish this APK as a release or use the production signing key. Check the standard and minified builds separately without the property. Run SecureAndLanguageOnDeviceTest for both debug configurations and keep the minified ReleaseSmokeTest capture check.
+Dispatch android.yml with run_emulator and capture_qa set to true for the isolated package. This sets the Gradle project property `-PoxespaceCaptureQa=true` in the instrumented job. Normal runs only upload test reports. For this rehearsal, a maintainer dispatch on ci/android-qa-2f5ce3d5f with the pinned public certificate also seals the verified debug APK for one recipient. Only encrypted delivery is retained for one day. Keep this temporary delivery workflow out of the release branch. The build uses the existing debug toolchain. Check package `com.oxespace.mobile.qa` and the launcher label OXESpace QA. Do not publish this APK as a release or use the production signing key. Check the standard and minified builds separately without the property. Run SecureAndLanguageOnDeviceTest for both debug configurations and keep the minified ReleaseSmokeTest capture check.
 
 ## Record on a physical phone
 
