@@ -10,6 +10,7 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.SocketAddress
 import java.net.SocketException
+import java.net.SocketImpl
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 import okhttp3.ConnectionPool
@@ -39,7 +40,9 @@ internal class RelaySocketFixture(port: Int) : SocketFactory(), AutoCloseable {
 
     override fun createSocket(): Socket {
         if (!claimed.compareAndSet(false, true) || backend.isClosed) throw SocketException("stream unavailable")
-        return object : Socket() {
+        // This stream has no native socket of its own. Creating a spare platform implementation
+        // can make older TLS providers select native I/O instead of the supplied streams.
+        return object : Socket(null as SocketImpl?) {
             private var attached = false
             private val input = object : InputStream() {
                 private val source = backend.getInputStream()
