@@ -43,7 +43,7 @@ if (( sdk >= 37 )); then wait_for_android_user; fi
 log=$(mktemp)
 trap 'rm -f -- "$log"' EXIT
 for delay in 20 60 0; do
-  if ./gradlew --no-daemon --console=plain connectedDebugAndroidTest 2>&1 | tee "$log"; then
+  if ./gradlew --no-daemon --console=plain -Pandroid.testInstrumentationRunnerArguments.oxeReview=synthetic connectedDebugAndroidTest 2>&1 | tee "$log"; then
     exit 0
   else
     status=$?
