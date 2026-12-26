@@ -1,5 +1,6 @@
 import type { ThreadProvider } from '../../../../shared/types/thread'
 import { channel } from 'node:diagnostics_channel'
+import { AsyncLocalStorage } from 'node:async_hooks'
 
 // Process-local diagnostics only. No prompts, responses, paths or provider credentials.
 const timing = channel('oxespace.chat.timing')
@@ -11,10 +12,30 @@ export type ChatStage = 'received' | 'saved' | 'prepared' | 'persisted' | 'ready
 
 export function markChat(stage: ChatStage): void {
   if (timing.hasSubscribers) timing.publish(stage)
+  if (stage === 'initializing' || stage === 'initialized' || stage === 'session' || stage === 'reused') {
+    markConnection(stage)
+  }
 }
 
 type LaunchStage = Extract<ChatStage, 'prepared' | 'persisted' | 'checked' | 'briefed' | 'baseline' | 'ready' | 'connected'>
 type Outcome = 'acknowledged' | 'failed' | 'cancelled'
+type ConnectionStage = 'factoryStart' | 'factoryEnd' | 'spawnStart' | 'spawnReturn' |
+  'initializing' | 'initialized' | 'session' | 'reused'
+type Stage = LaunchStage | Outcome | ConnectionStage
+type Observer = (stage: Stage, adapter?: object) => void
+
+// A fresh adapter may launch on connect or on send. Only diagnostic sessions need
+// async context to attribute overlapping startups. Retain no adapter or thread here.
+let connection: AsyncLocalStorage<Observer> | undefined
+export function traceConnection<T>(observe: Observer, run: () => T): T {
+  if (!launches.hasSubscribers || observe === legacyMark) return run()
+  connection ??= new AsyncLocalStorage<Observer>()
+  return connection.run(observe, run)
+}
+
+export function markConnection(stage: ConnectionStage): void {
+  connection?.getStore()?.(stage)
+}
 
 // A transport callback may outlive send(). Keep just the current sample per adapter.
 // No thread, workspace, model, account or message identifiers leave the process.
@@ -35,7 +56,7 @@ export function markProvider(adapter: object, stage: 'turnRequest' | 'delta'): v
   }
 }
 
-export function observeLaunch(provider?: ThreadProvider): (stage: LaunchStage | Outcome, adapter?: object) => void {
+export function observeLaunch(provider?: ThreadProvider): Observer {
   if (!launches.hasSubscribers && !turns.hasSubscribers) return legacyMark
   const id = ++trace, started = performance.now()
   let sequence = 0, closed = false
@@ -50,10 +71,11 @@ export function observeLaunch(provider?: ThreadProvider): (stage: LaunchStage | 
   }
 }
 
-function isOutcome(stage: LaunchStage | Outcome): stage is Outcome {
+function isOutcome(stage: Stage): stage is Outcome {
   return stage === 'acknowledged' || stage === 'failed' || stage === 'cancelled'
 }
 
-function legacyMark(stage: LaunchStage | Outcome): void {
-  if (!isOutcome(stage)) markChat(stage)
+function legacyMark(stage: Stage): void {
+  if (timing.hasSubscribers && (stage === 'prepared' || stage === 'persisted' || stage === 'checked' ||
+    stage === 'briefed' || stage === 'baseline' || stage === 'ready' || stage === 'connected')) timing.publish(stage)
 }

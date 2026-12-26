@@ -5,19 +5,66 @@ import { memoryFloor } from './resource-pressure'
 
 const MiB = 1024 ** 2
 const freshMs = 7500
-interface Reservation { bytes: number; start: number; measured?: number; at?: number }
+interface Reservation {
+  bytes: number; start: number; measured?: number; at?: number
+  frames: number; complete: number; peak?: number; minimum?: number; combinedPeak?: number
+}
 const observing = new Map<string, Reservation>()
+let sample: (() => Promise<unknown>) | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+let sampling = false
 
-// Reuse only the native collector's fully attributed private counters. No new polling.
+// A single observer across all calibrated jobs. Reuse the monitor's in-flight
+// request and cache, even when no renderer is subscribed. Never block launch.
+function schedule(delay: number): void {
+  if (!sample || timer || sampling || !observing.size) return
+  timer = setTimeout(async () => {
+    timer = undefined
+    if (!sample || !observing.size) return
+    sampling = true
+    try { await sample() } catch { /* missing evidence cannot grant capacity */ }
+    finally { sampling = false; schedule(2000) }
+  }, delay)
+  timer.unref()
+}
+
+export function installBuildSampler(read: () => Promise<unknown>): () => void {
+  sample = read
+  schedule(250)
+  return () => {
+    if (sample !== read) return
+    sample = undefined
+    clearTimeout(timer)
+    timer = undefined
+  }
+}
+
 export function observeBuildMemory(snapshot: ResourceSnapshot): void {
-  if (!observing.size || snapshot.partial) return
-  for (const group of snapshot.groups) {
-    if (group.kind !== 'job' || !group.jobId || group.privateResidentBytes === undefined) continue
-    const reservation = observing.get(group.jobId)
-    if (reservation && snapshot.at >= reservation.start) {
-      reservation.measured = group.privateResidentBytes
-      reservation.at = snapshot.at
+  if (!observing.size || !Number.isSafeInteger(snapshot.at)) return
+  const jobs = new Map(snapshot.groups.filter(g => g.kind === 'job' && g.jobId).map(g => [g.jobId, g]))
+  let combined = 0
+  let covered = 0
+  for (const [id, reservation] of observing) {
+    if (snapshot.at < reservation.start || (reservation.at !== undefined && snapshot.at <= reservation.at)) continue
+    reservation.frames++
+    reservation.at = snapshot.at
+    reservation.measured = undefined
+    const bytes = jobs.get(id)?.privateResidentBytes
+    if (snapshot.partial || snapshot.warming || bytes === undefined || !Number.isSafeInteger(bytes) || bytes < 0) continue
+    reservation.measured = bytes
+    combined += bytes
+    covered++
+    reservation.peak = Math.max(reservation.peak ?? 0, bytes)
+    reservation.complete++
+    const free = snapshot.availableMemory
+    if (Number.isSafeInteger(free) && free >= 0 && free <= snapshot.systemMemory) {
+      reservation.minimum = Math.min(reservation.minimum ?? free, free)
     }
+  }
+  // Never sum individual peaks from different frames, or silently omit a
+  // reservation whose tree closed while the OS sample was in flight.
+  if (covered === observing.size && Number.isSafeInteger(combined)) {
+    for (const r of observing.values()) r.combinedPeak = Math.max(r.combinedPeak ?? 0, combined)
   }
 }
 
@@ -35,16 +82,38 @@ export function assessBuild(bytes?: number, available = freemem(), total = total
   if (!bytes || !Number.isSafeInteger(available) || !Number.isSafeInteger(total)
     || total <= 0 || available < 0 || available > total) return 'unknown'
   let needed = memoryFloor(total) + bytes
+  let incomplete = false
   for (const active of observing.values()) {
-    if (now < active.start || now - (active.at ?? active.start) > freshMs) return 'unknown'
+    const at = active.at ?? active.start
+    if (now < at || now - at > freshMs) return 'unknown'
+    // A reservation is an estimate, not evidence that a second job can overlap.
+    // A peak above it invalidates calibration until the entire child tree closes.
+    if (active.peak !== undefined && active.peak > active.bytes) return 'wait'
+    if (active.measured === undefined) incomplete = true
     needed += Math.max(0, active.bytes - (active.measured ?? 0))
   }
-  return available < needed ? 'wait' : 'fit'
+  return available < needed ? 'wait' : incomplete ? 'unknown' : 'fit'
 }
 
-// Only the observation mode can overlap eligible jobs. The pilot holds an exclusive
-// slot through child close, so it never subtracts an active job a second time.
-export function observeBuildStart(id: string, bytes: number): () => void {
-  observing.set(id, { start: Date.now(), bytes })
-  return () => { observing.delete(id) }
+// Reserve the full budget synchronously at spawn. Only measured consumption
+// may offset it during a second admission, and only until the sample expires.
+export function observeBuildStart(id: string, bytes: number) {
+  const reservation: Reservation = { start: Date.now(), bytes, frames: 0, complete: 0 }
+  observing.set(id, reservation)
+  schedule(250)
+  return () => {
+    if (observing.get(id) !== reservation) return
+    observing.delete(id)
+    if (!observing.size) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    return {
+      durationMs: Math.max(0, Date.now() - reservation.start),
+      budgetMiB: bytes / MiB, frames: reservation.frames, privateFrames: reservation.complete,
+      peakPrivateMiB: reservation.peak === undefined ? undefined : Math.ceil(reservation.peak / MiB),
+      peakBatchMiB: reservation.combinedPeak === undefined ? undefined : Math.ceil(reservation.combinedPeak / MiB),
+      minFreeMiB: reservation.minimum === undefined ? undefined : Math.floor(reservation.minimum / MiB)
+    }
+  }
 }

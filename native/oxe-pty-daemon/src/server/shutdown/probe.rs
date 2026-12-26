@@ -1,5 +1,5 @@
 //! Bounded, manual component probe. No Electron, user profile or provider.
-use super::release;
+use super::{release, release_lanes};
 use crate::server::{spawn_pty_session, DaemonState, ServerConfig, SpawnParams};
 use std::collections::HashSet;
 use std::sync::{mpsc, Arc};
@@ -20,7 +20,7 @@ impl<T> Drop for Measured<T> {
 
 #[test]
 fn joins_all_releases_including_partial_batches() {
-    for size in [0, 1, 3, 4, 5, 8, 15, 16, 17, 32] {
+    for size in [0, 1, 3, 4, 5, 8, 9, 15, 16, 17, 32] {
         let (tx, rx) = mpsc::channel();
         let items = (0..size)
             .map(|_| Measured {
@@ -28,7 +28,9 @@ fn joins_all_releases_including_partial_batches() {
                 durations: tx.clone(),
             })
             .collect();
-        release(items, 4);
+        let lanes = release_lanes(size);
+        assert_eq!(lanes, if size <= 8 { 4 } else { 8 });
+        release(items, lanes);
         drop(tx);
         assert_eq!(rx.try_iter().count(), size);
         assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));

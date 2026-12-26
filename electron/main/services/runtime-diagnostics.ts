@@ -10,6 +10,8 @@ const RETENTION_MS = 7 * 86400_000
 const WINDOW_MS = 60_000
 // Only these scalar fields can reach disk. Never pass arguments, output or error messages.
 export interface RuntimeDetail {
+  queueMs?: number; budgetMiB?: number; frames?: number; privateFrames?: number
+  peakPrivateMiB?: number; peakBatchMiB?: number; minFreeMiB?: number
   pid?: number; parentPid?: number; exitCode?: number; durationMs?: number; generation?: number
   thread?: string; turn?: string; task?: string; pane?: string; executable?: string
   state?: string; kind?: string; phase?: string; loopIdleMs?: number
@@ -31,8 +33,14 @@ export const STARTUP_PHASES = [
 ] as const
 const phases = new Set<string>(STARTUP_PHASES)
 export function diagnosticId(value: string): string { return createHash('sha256').update(value).digest('hex').slice(0, 16) }
-function safeDetail(input: RuntimeDetail): Record<string, string | number> {
+function safeDetail(input: RuntimeDetail, event: RuntimeEvent): Record<string, string | number> {
   const result: Record<string, string | number> = {}
+  if (event === 'build-admission') {
+    for (const key of ['queueMs', 'budgetMiB', 'frames', 'privateFrames', 'peakPrivateMiB', 'peakBatchMiB', 'minFreeMiB'] as const) {
+      const n = input[key]
+      if (n !== undefined && Number.isSafeInteger(n) && n >= 0) result[key] = n
+    }
+  }
   for (const key of ['pid', 'parentPid', 'exitCode', 'durationMs', 'generation'] as const) {
     const value = input[key]
     if (typeof value === 'number' && Number.isFinite(value)) result[key] = Math.trunc(value)
@@ -79,7 +87,7 @@ export class RuntimeDiagnostics {
   record(event: RuntimeEvent, detail: RuntimeDetail = {}): void {
     if (this.disabled) return
     if (this.now() - this.windowStart >= WINDOW_MS) this.flush()
-    const fields = safeDetail(detail), key = JSON.stringify([event, fields])
+    const fields = safeDetail(detail, event), key = JSON.stringify([event, fields])
     const prior = this.repeated.get(key)
     if (prior) { prior.count++; prior.lastAt = this.now(); return }
     if (this.repeated.size >= 120) { this.dropped++; return }

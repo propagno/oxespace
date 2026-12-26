@@ -2,7 +2,7 @@ import type { IdleActivity } from './thread-idle'
 import { extractLinkedPrsFromEvents, mergeLinkedPrs } from '../pull-request/thread-pr-tracker'
 import type { ThreadSnapshotCache } from './thread-snapshot-cache'
 import { randomUUID } from 'node:crypto'
-import { markChat } from './chat-timing'
+import { markChat, markConnection } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadAttachment, ThreadConfiguration, ThreadEvent, ThreadFailure, ThreadModelCatalog, ThreadQueuedInput, ThreadRequest, ThreadRequestResponse, ThreadSnapshot } from '../../../../shared/types/thread'
 import { sessionBackground, runningTaskTargets, STOP_ACK_RETRY_MS } from '../../../../shared/threadBackground'
@@ -474,7 +474,9 @@ export async function openAndStartAdapter(params: {
   try {
     const grant = hostsProxy?.grant({ conversationId: id })
     if (grant) revoke = () => grant.revoke()
+    markConnection('factoryStart')
     adapter = await factory({ ...thread }, grant?.env)
+    markConnection('factoryEnd')
     if (revoke) {
       const release = revoke, dispose = adapter.dispose.bind(adapter)
       let closing: Promise<void> | undefined

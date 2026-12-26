@@ -4,6 +4,19 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { composeMessageWithContext, createPastedTextItem, parsePastedTextBlocks, stripPastedTextWrappers } from '../../shared/types/composer-context'
 import { ThreadMessageBody } from '../../src/components/Threads/ThreadMessageRow'
 
+describe('assistant text before and after a second batch', () => {
+  it.each([
+    ['Oi!', ' Tudo bem?', 'Oi!', 'Oi! Tudo bem?'],
+    ['   ', 'Resposta', '', 'Resposta'],
+    ['###', ' Resposta', '', 'Resposta']
+  ])('renders the available Markdown for %j without waiting for completion', (first, next, initial, combined) => {
+    const { container, rerender } = render(<ThreadMessageBody text={first} role="assistant" streaming />)
+    expect(container.textContent?.trim()).toBe(initial)
+    rerender(<ThreadMessageBody text={first + next} role="assistant" streaming />)
+    expect(container.textContent?.trim()).toBe(combined)
+  })
+})
+
 describe('pasted-text serialization and rendering in OxeChat', () => {
   it('parses serialized <pasted_text> blocks without leaking XML tags', () => {
     const pasted = '# Tarefa\n\nLinha 1\nLinha 2'

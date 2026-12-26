@@ -12,6 +12,7 @@ export interface ReapedAgentSession {
 export type IdleReapSkipReason =
   | 'disabled'
   | 'active'
+  | 'replaced'
   | 'below-ttl'
   | 'held'
   | 'no-hibernate-hook'
@@ -76,6 +77,11 @@ export class AgentIdleReaper {
       const skipped: Array<{ rootPid: number; reason: IdleReapSkipReason }> = []
 
       for (const entry of entries) {
+        // Earlier closes may yield to exit, replacement or PID reuse.
+        if (this.deps.registry.get(entry.rootPid) !== entry) {
+          skipped.push({ rootPid: entry.rootPid, reason: 'replaced' })
+          continue
+        }
         if (entry.state !== 'idle' || entry.idleSinceMs === null) {
           skipped.push({ rootPid: entry.rootPid, reason: 'active' })
           continue
@@ -85,7 +91,9 @@ export class AgentIdleReaper {
           skipped.push({ rootPid: entry.rootPid, reason: 'below-ttl' })
           continue
         }
-        if (entry.isHeld?.()) {
+        // The thread sweep owns its TTL, pending requests, queues, background
+        // work and resume bookkeeping. Never bypass it with a transport stop.
+        if (entry.idleOwner === 'thread' || entry.isHeld?.()) {
           skipped.push({ rootPid: entry.rootPid, reason: 'held' })
           continue
         }
@@ -106,7 +114,12 @@ export class AgentIdleReaper {
             skipped.push({ rootPid: entry.rootPid, reason: 'failed' })
             continue
           }
-          this.deps.registry.unregister(entry.rootPid)
+          const current = this.deps.registry.get(entry.rootPid)
+          if (current && current !== entry) {
+            skipped.push({ rootPid: entry.rootPid, reason: 'replaced' })
+            continue
+          }
+          if (current) this.deps.registry.unregister(entry.rootPid)
           reaped.push({
             rootPid: entry.rootPid,
             contextId: entry.contextId,

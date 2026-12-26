@@ -240,6 +240,12 @@ export function formatContextDirective(item: ComposerContextItem): string {
  */
 export function composeMessageWithContext(text: string, items: readonly ComposerContextItem[]): string {
   if (items.length === 0) return text
+  return messageSections(text, items).join(SECTION_SEPARATOR)
+}
+
+const SECTION_SEPARATOR = '\n\n'
+
+function messageSections(text: string, items: readonly ComposerContextItem[]): string[] {
   const trimmed = text.trim()
   const directives: string[] = []
   const pastedBlocks: string[] = []
@@ -260,8 +266,8 @@ export function composeMessageWithContext(text: string, items: readonly Composer
   const sections: string[] = []
   if (trimmed) sections.push(trimmed)
   if (directives.length > 0) sections.push(directives.join(' '))
-  if (pastedBlocks.length > 0) sections.push(pastedBlocks.join('\n\n'))
-  return sections.join('\n\n')
+  for (const block of pastedBlocks) sections.push(block)
+  return sections
 }
 
 function containsDirectiveToken(text: string, token: string): boolean {
@@ -272,7 +278,11 @@ function containsDirectiveToken(text: string, token: string): boolean {
 /** Computes the total character count of the outgoing message including pasted-text attachments. */
 export function composerContentLength(draft: string, items: readonly ComposerContextItem[]): number {
   if (items.length === 0) return draft.length
-  return composeMessageWithContext(draft, items).length
+  // While typing, avoid joining large pasted blocks into a new string on every edit.
+  const sections = messageSections(draft, items)
+  let length = Math.max(0, sections.length - 1) * SECTION_SEPARATOR.length
+  for (const section of sections) length += section.length
+  return length
 }
 
 export interface ParsedPastedTextBlock {

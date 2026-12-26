@@ -1,4 +1,5 @@
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
+import { promptPreview } from './promptPreview'
 import { memo, useLayoutEffect, useState } from 'react'
 import { liveTurnKey } from '../../../shared/threadStreaming'
 import { threadTiming } from '../../lib/threadTiming'
@@ -65,8 +66,6 @@ export function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>
 function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
-  const preview = block.content.replace(/\s+/g, ' ').trim()
-  const truncated = preview.length > 240
   return <div className="thread-long-prompt" data-testid="thread-pasted-block">
     <div className="thread-pasted-block-meta" title={t('composer.pastedMeta', { lines: formatNumber(block.lineCount), chars: formatNumber(block.charCount) })}>
       <FileText size={12} aria-hidden="true" />
@@ -74,7 +73,7 @@ function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
     </div>
     {expanded
       ? <ThreadMarkdown text={block.content} streaming={false} />
-      : <p className="thread-long-prompt-preview">{truncated ? `${preview.slice(0, 240).trimEnd()}…` : preview}</p>}
+      : <p className="thread-long-prompt-preview">{promptPreview(block.content, 'paste')}</p>}
     <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
   </div>
 }
@@ -95,7 +94,7 @@ export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, t
     const longBody = bodyText.length > 800 || bodyText.split('\n').length > 12
     return <div className="thread-pasted-message">
       {bodyText ? (longBody ? <div className="thread-long-prompt">
-        {expanded ? <ThreadMarkdown text={bodyText} streaming={streaming} /> : <p className="thread-long-prompt-preview">{bodyText.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
+        {expanded ? <ThreadMarkdown text={bodyText} streaming={streaming} /> : <p className="thread-long-prompt-preview">{promptPreview(bodyText, 'prompt')}</p>}
         <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
       </div> : <ThreadMarkdown text={bodyText} streaming={streaming} />) : null}
       {parsed.pastedBlocks.map((block, index) => <PastedTextBlock key={index} block={block} />)}
@@ -104,7 +103,7 @@ export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, t
   const longPrompt = text.length > 800 || text.split('\n').length > 12
   if (!longPrompt) return <ThreadMarkdown text={text} streaming={streaming} />
   return <div className="thread-long-prompt">
-    {expanded ? <ThreadMarkdown text={text} streaming={streaming} /> : <p className="thread-long-prompt-preview">{text.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
+    {expanded ? <ThreadMarkdown text={text} streaming={streaming} /> : <p className="thread-long-prompt-preview">{promptPreview(text, 'prompt')}</p>}
     <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
   </div>
 })

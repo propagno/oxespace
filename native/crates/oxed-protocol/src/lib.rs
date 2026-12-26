@@ -394,10 +394,30 @@ pub struct ResourceUsageResult {
     pub samples: Vec<ResourceSample>,
 }
 
+/// Optional diagnostic hint. No executable names, paths or arguments on the wire.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentProcessRole {
+    Provider,
+    Shell,
+    ConsoleHost,
+    PackageManager,
+    Node,
+    Compiler,
+    Browser,
+    McpOxeSpace,
+    McpPlaywright,
+    McpAzureDevOps,
+    McpRelay,
+    Unknown,
+}
+
 /// Internal daemon-to-main telemetry. Never forward the OS inventory to a renderer.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceSample {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_role: Option<AgentProcessRole>,
     pub pid: u32,
     pub ppid: u32,
     pub started: u64,

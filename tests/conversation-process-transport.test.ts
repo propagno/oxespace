@@ -128,6 +128,32 @@ it('registers the spawned agent PID immediately and keeps it managed on stdin er
   }
 })
 
+it.each([undefined, 'thread'] as const)('retains the explicit idle owner %s across spawn and clears it on PID reuse', async idleOwner => {
+  const pid = 71946
+  const child = Object.assign(new EventEmitter(), {
+    pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null
+  }) as unknown as ChildProcessWithoutNullStreams
+  vi.mocked(spawn).mockReturnValueOnce(child)
+  try {
+    new AgentProcessTransport(resolve('package.json'), [], process.cwd(), {}, { thread: 'test' }, undefined, idleOwner)
+    const registry = managedAgentProcessRegistry
+    expect(registry.get(pid)?.contextId).toBe('thread:test')
+    expect(registry.get(pid)?.idleOwner).toBe(idleOwner)
+    child.emit('spawn')
+    const record = registry.get(pid)!
+    expect(record.idleOwner).toBe(idleOwner)
+    const next = registry.register({
+      rootPid: pid, provider: 'codex', contextId: 'process:next', label: 'Next', kind: 'chat', startedAt: record.startedAt + 1
+    })
+    expect(next.idleOwner).toBeUndefined()
+    child.emit('close', 0, null)
+    expect(registry.get(pid)).toBe(next)
+  } finally {
+    managedAgentProcessRegistry.unregister(pid)
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+  }
+})
+
 it('a delayed close and exit cannot stop or unregister a replacement with the same PID', async () => {
   const pid = 71947
   const child = Object.assign(new EventEmitter(), {

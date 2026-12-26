@@ -6,23 +6,31 @@
 // back and the app quits again. Each quit must end the process within 2 s, leave neither the PTY host nor a known
 // shell alive, and release the app's stdio within 1 s of the exit (no child holding it).
 import type { ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { freemem, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { launchForPerf, packagedExecutable } from './helpers/perf-launch'
 import { syntheticPerfEnv } from './helpers/perf-profile'
-import { startQuitObserver } from './helpers/quit-exits'
+import { exitSpans, startQuitObserver } from './helpers/quit-exits'
 import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from './helpers/quit-lines'
 import { observeQuitPipes, type QuitPipe } from './helpers/quit-pipes'
 import { ptyHost } from './helpers/pty-host'
+import { modeButton } from './helpers/modes'
 
 const QUIT_MS = 2_000
 const PIPES_AFTER_EXIT_MS = 1_000
 const LAYOUTS = [12, 4]
 const TOTAL = LAYOUTS.reduce((sum, panes) => sum + panes, 0)
 
-const root = mkdtempSync(join(tmpdir(), 'oxe-quit-many-'))
+// Only the create/restore pair shares a profile. Listing tests must not leave temporary directories.
+let root: string | undefined
+function pairProfile(): string {
+  return root ??= realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-quit-many-')))
+}
+test.afterAll(() => {
+  if (root && realpathSync.native(root) === root) rmSync(root, { recursive: true, force: true, maxRetries: 3 })
+})
 
 type Observer = ReturnType<typeof startQuitObserver>
 interface Launched {
@@ -36,7 +44,7 @@ interface Launched {
 const appRoles = (app: ElectronApplication) =>
   app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
 
-async function launch(profile = root): Promise<Launched> {
+async function launch(profile: string): Promise<Launched> {
   // Run the same probe against another locally built worktree without touching its test files.
   const control = process.env.OXE_QUIT_BUILD_ROOT
   const entry = join(control || process.cwd(), 'e2e', 'electron-main.cjs')
@@ -118,8 +126,16 @@ async function terminalOwner(app: ElectronApplication): Promise<number | null> {
 
 interface QuitResult { daemon: DaemonQuit; ackMs: number | null; detachedMs: number | null; pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
-/** app.quit() as a person's Quit does it; times the exit and the release of every stdio pipe, then looks for survivors. */
+/** Measure from the selected quit action through process exit, pipe release and survivor checks. */
 async function quitTimed({ app, page, child, observer, early }: Launched, pids: number[], owner: number | null): Promise<QuitResult> {
+  const source = process.env.OXE_QUIT_SOURCE ?? 'app'
+  if (!['app', 'menu', 'window'].includes(source)) throw Error('Unknown quit action')
+  if (source !== 'app' && process.platform === 'darwin') throw Error('Closing the last window keeps the application open on macOS')
+  const exitItem = page.getByRole('menuitem', { name: 'Exit', exact: true })
+  if (source === 'menu') {
+    await page.locator('.app-menubar-inline').getByRole('button', { name: 'OXESpace', exact: true }).click()
+    await expect(exitItem).toBeVisible()
+  }
   // On Windows Playwright launches via cmd.exe. Keep the original launcher
   // deadline and measure Chromium roles separately in diagnostic runs.
   const setupStarted = observer ? performance.now() : 0
@@ -189,7 +205,7 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
       await wait(50, undefined)
     }
   })()
-  await app.evaluate(({ app: electronApp, webContents }) => {
+  await app.evaluate(({ app: electronApp, webContents, BrowserWindow }, action) => {
     const start = performance.now()
     const mark = (event: string): void => { console.info('[quit] ' + event + ' +' + Math.round(performance.now() - start) + ' ms') }
     if (process.env.OXESPACE_QUIT_TRACE === '1') {
@@ -204,8 +220,17 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
     electronApp.once('will-quit', () => mark('will-quit'))
     electronApp.once('window-all-closed', () => mark('windows closed'))
     process.once('exit', () => mark('process exit'))
-    setTimeout(() => electronApp.quit(), 0)
-  }).catch(() => undefined)
+    if (action === 'app') setTimeout(() => electronApp.quit(), 0)
+    if (action === 'window') {
+      const target = BrowserWindow.getAllWindows().find(window => window.isVisible())
+      if (!target) throw Error('No visible test window')
+      setTimeout(() => target.close(), 0)
+    }
+  }, source)
+  if (source === 'menu') {
+    // A successful click may destroy the page before Playwright receives the reply.
+    await exitItem.click({ timeout: 3000 }).catch(error => { if (!page.isClosed()) throw error })
+  }
   // If the app asks before quitting (F26 close guard), the person goes ahead. Plain shells never ask.
   void page.getByTestId('running-turns-proceed').or(page.getByTestId('unsaved-work-discard')).click({ timeout: 3_000 }).catch(() => undefined)
   const exit = await Promise.race([exited, wait(15_000, null)])
@@ -220,6 +245,7 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
   if (readExits) child.stderr?.off('data', inspector)
   const known = [...observed]
   const atExit = pipes.snapshot()
+  if (process.env.OXE_QUIT_MARKS !== '0') console.log('[quit-main-spans]', JSON.stringify(timing.spans()))
   if (!exit) {
     child.stdout?.off('data', trace)
     pipes.dispose()
@@ -244,7 +270,7 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
   for (let tries = 0; left.length && tries < 10; tries++) { await wait(100, undefined); left = left.filter(alive) }
   if (readExits) {
     const times = await readExits(started)
-    console.log('[quit-windows]', JSON.stringify({ times, scope: early ? 'startup' : 'all', debuggerWaitMs, observerSetupMs, freeAtQuit, launcherEventMs: exit.at - started }))
+    console.log('[quit-windows]', JSON.stringify({ times, ...exitSpans(times), scope: early ? 'startup' : 'all', debuggerWaitMs, observerSetupMs, freeAtQuit, launcherEventMs: exit.at - started }))
   }
   return { daemon, ...timing.result(), pipes: atCheck, closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
 }
@@ -278,6 +304,78 @@ function expectQuick(result: QuitResult, what: string): void {
 
 test.describe.configure({ mode: 'serial' })
 
+if (process.env.OXE_QUIT_CONTROL === '1') {
+  test('Windows inspector control with 12 + 4 restored shells', async () => {
+    test.skip(process.platform !== 'win32')
+    if (packagedExecutable() || process.env.OXE_QUIT_BUILD_ROOT) throw Error('Use the local build for both arms')
+    const { controlRestore } = await import('./helpers/quit-control')
+    test.setTimeout(480_000)
+    expect(freemem()).toBeGreaterThanOrEqual(4 * 2 ** 30)
+    const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-quit-control-')))
+    const arms = process.env.OXE_QUIT_INSPECT_FIRST === '1' ? [true, false, false, true] : [false, true, true, false]
+    try {
+      const seed = await launch(profile)
+      try {
+        for (const count of LAYOUTS) {
+          const dir = join(profile, 'repo-' + count)
+          mkdirSync(dir)
+          await createWorkspace(seed.page, dir, count)
+        }
+        await expect.poll(async () => new Set((await shells(seed.page)).pids.filter(alive)).size, { timeout: 30000 }).toBe(TOTAL)
+      } finally {
+        seed.observer?.dispose()
+        await seed.app.close()
+      }
+      for (const inspected of arms) await controlRestore(profile, inspected)
+    } finally {
+      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+}
+
+if (process.env.OXE_QUIT_OUTPUT === '1') {
+  test('quit during continuous PTY output reclaims the writer, shell and daemon', async () => {
+    const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-quit-output-')))
+    const repo = join(profile, 'repo')
+    mkdirSync(repo)
+    // The writer self-terminates even if setup fails or the harness disappears.
+    writeFileSync(join(repo, 'pulse.cjs'), [
+      "let sequence = 0",
+      "const timer = setInterval(() => console.log('pulse:' + process.pid + ':' + ++sequence + ' ' + 'x'.repeat(256)), 25)",
+      "setTimeout(() => clearInterval(timer), 20000)"
+    ].join('\n'))
+    const launched = await launch(profile)
+    try {
+      const { page, app } = launched
+      await createWorkspace(page, repo, 1)
+      await expect.poll(async () => (await shells(page)).pids.length, { timeout: 30_000 }).toBe(1)
+      const { ids, pids } = await shells(page)
+      const owner = await terminalOwner(app)
+      expect(owner).not.toBeNull()
+      const writer = await page.evaluate(async paneId => {
+        const terminal = window.oxe.terminal
+        return new Promise<number>((resolve, reject) => {
+          let tail = ''
+          const timeout = setTimeout(() => { stop(); reject(Error('No sustained PTY output')) }, 12_000)
+          const stop = terminal.onData(paneId, event => {
+            tail = (tail + event.data).slice(-4096)
+            const match = /pulse:(\d+):10 /.exec(tail)
+            if (match) { clearTimeout(timeout); stop(); resolve(Number(match[1])) }
+          })
+          void terminal.write({ paneId, data: 'node ./pulse.cjs\r' })
+        })
+      }, ids[0])
+      const observed = [owner!, ...pids, writer]
+      expect(new Set(observed.filter(alive)).size).toBe(3)
+      expectQuick(await quitTimed(launched, observed, owner), 'continuous output')
+    } finally {
+      launched.observer?.dispose()
+      await launched.app.close().catch(() => undefined)
+      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+}
+
 async function verifyCreated(profile: string, layouts: number[], full: boolean): Promise<void> {
   const count = layouts.reduce((sum, panes) => sum + panes, 0)
   const repos = layouts.map((_, index) => join(profile, `repo-${index}`))
@@ -309,6 +407,27 @@ async function verifyCreated(profile: string, layouts: number[], full: boolean):
 // Manual qualification only. Serial mode stops escalation on the first failure.
 // The existing immediate-close and restored-profile checks remain mandatory.
 if (process.env.OXE_QUIT_LADDER === '1') {
+  test('quit baseline with no shells after the monitor has opened', async () => {
+    const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-quit-baseline-')))
+    const launched = await launch(profile)
+    try {
+      // The empty Code welcome screen has no resource indicator. Open Chat
+      // without starting any provider, terminal or project task.
+      await modeButton(launched.page, 'thread').click({ timeout: 15_000 })
+      const button = launched.page.getByRole('button', { name: 'OXESpace resources', exact: true })
+      await button.click({ timeout: 30_000 })
+      await expect(launched.page.getByTestId('resource-monitor')).toBeVisible()
+      expect((await shells(launched.page)).ids).toHaveLength(0)
+      const owner = await terminalOwner(launched.app)
+      const result = await quitTimed(launched, owner ? [owner] : [], owner)
+      expectQuick(result, 'monitor open, no shells')
+    } finally {
+      launched.observer?.dispose()
+      await launched.app.close().catch(() => undefined)
+      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
   for (const layouts of [[1], [4], [4, 4], LAYOUTS]) {
     const count = layouts.reduce((sum, panes) => sum + panes, 0)
     test(`quit ladder with ${count} confirmed live shells`, async () => {
@@ -323,16 +442,20 @@ if (process.env.OXE_QUIT_LADDER === '1') {
 
 test('sair com 16 shells criados nesta sessão leva até 2 s e não deixa processo', async () => {
   test.setTimeout(180_000)
-  await verifyCreated(root, LAYOUTS, process.env.OXE_BENCH_QUIT_16 === '1')
+  await verifyCreated(pairProfile(), LAYOUTS, process.env.OXE_BENCH_QUIT_16 === '1')
 })
 
 test('os 16 shells voltam na reabertura e sair de novo leva até 2 s', async () => {
   test.setTimeout(180_000)
-  const launched = await launch()
+  const launched = await launch(pairProfile())
   try {
     // The session was saved: both workspaces and all their panes are back.
     await expect.poll(async () => (await launched.page.evaluate(async () => (await window.oxe.workspace.list()).length)), { timeout: 30_000 }).toBe(LAYOUTS.length)
     await expect.poll(async () => (await shells(launched.page)).ids.length, { timeout: 30_000 }).toBe(TOTAL)
+    // A restored profile can open in Chat, where the terminal host is hidden.
+    // Select Code before validating the actual panes and live shell processes.
+    await modeButton(launched.page, 'code').click()
+    await expect(modeButton(launched.page, 'code')).toHaveAttribute('aria-selected', 'true')
     // Restored shells running, as in the probe's warm boots: at least the visible workspace's, then a settle.
     // The list comes back over IPC before the visible workspace's panes mount: wait for them (count() does not wait).
     const visiblePanes = visibleHost(launched.page).getByTestId('terminal-pane')

@@ -58,9 +58,10 @@ export async function threadGitBaseline(root: string) {
   const parsed = parseBranchStatus(result.stdout)
   if (!parsed) throw new Error('Incomplete Git branch status')
   // A nested checkout disables rename detection. Normal status may also collapse
-  // untracked directories. Only reuse counts where these options agree.
+  // untracked directories. A file directly under the repository root cannot
+  // be collapsed. With -z Git uses raw slash-separated paths even on Windows.
   const reusable = !parsed.changes || (
-    !nested && Buffer.byteLength(result.stdout) <= 1024 * 1024 && !result.stdout.includes('\0? ')
+    !nested && Buffer.byteLength(result.stdout) <= 1024 * 1024 && !/\0\? [^\0]*\//.test(result.stdout)
   )
   return {
     baseCommit: parsed.baseCommit, statusOutput: await relativeStatus(root, nested, parsed.statusOutput),

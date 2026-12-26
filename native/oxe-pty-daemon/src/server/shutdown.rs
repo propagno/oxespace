@@ -31,8 +31,19 @@ pub(super) fn response(trace: bool, stop: impl FnOnce(Option<&mut Timing>) -> us
     reply
 }
 
-// ClosePseudoConsole may block on each console host. Keep the same four
-// lanes by default and join every drop before acknowledging shutdown.
+// ClosePseudoConsole may block on each console host. Keep small shutdowns
+// unchanged. Beyond two consoles per lane, allow up to seven helpers plus
+// the caller, only for the duration of this drain.
+#[cfg(windows)]
+pub(super) fn release_lanes(count: usize) -> usize {
+    if count > 8 {
+        8
+    } else {
+        4
+    }
+}
+
+// Join every drop before acknowledging shutdown.
 #[cfg(windows)]
 pub(super) fn release<T: Send>(mut remaining: Vec<T>, lanes: usize) {
     if remaining.len() < 4 {

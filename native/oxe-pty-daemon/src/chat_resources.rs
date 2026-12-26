@@ -64,6 +64,7 @@ mod tests {
 
     fn sample(pid: u32, ppid: u32, started: u64) -> ResourceSample {
         ResourceSample {
+            agent_role: None,
             pid,
             ppid,
             started,
@@ -97,6 +98,7 @@ mod tests {
     fn linux_memory_is_additive_and_distinguishes_zero_from_absence() {
         let mut row = sample(21, 20, 100);
         let legacy = serde_json::to_value(&row).unwrap();
+        assert!(legacy.get("agentRole").is_none());
         for field in ["pssRequested", "pssBytes", "swapPssBytes", "pssSampledAt"] {
             assert!(legacy.get(field).is_none());
         }

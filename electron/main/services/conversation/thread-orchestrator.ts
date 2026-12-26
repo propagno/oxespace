@@ -1,13 +1,13 @@
 import { acceptsCompletion, compatibleEvent, validThreadEvent } from '../../../../shared/threadExecution'
 import { randomUUID } from 'node:crypto'
-import { observeLaunch } from './chat-timing'
+import { observeLaunch, traceConnection } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ThreadStreamChunk, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
 import type { ThreadModelService } from './thread-models'
 import { assertThreadSend, originAuthor, type ThreadSendOrigin } from './thread-send-origin'
 import { wrapTeammateText } from './teammate-envelope'
-import { idleSuspendMinutes, setIdleSuspendMinutes, suspendIdle, idleDiagnostics, providerActivity, type IdleActivity, type IdleHost } from './thread-idle'
+import { idleSuspendMinutes, setIdleSuspendMinutes, suspendIdle, startIdleSweep, idleDiagnostics, providerActivity, type IdleActivity, type IdleHost } from './thread-idle'
 import { newConversationAccess, setNewConversationAccess } from './thread-defaults'
 import type { ThreadAccess } from '../../../../shared/threadAccess'
 import { failoverMove, returnMove, setBackupModels } from './provider-failover'
@@ -142,7 +142,7 @@ export class ThreadOrchestrator {
       save: (snapshot, options, preserveUpdatedAt) => this.save(snapshot, options, preserveUpdatedAt),
       clearCached: id => this.snapshots.delete(id)
     })
-    this.idleSweep = setInterval(() => { void this.suspendIdle().catch(() => {}) }, IDLE_SWEEP_MS)
+    this.idleSweep = startIdleSweep(() => this.idleHost(), IDLE_SWEEP_MS)
     this.idleSweep.unref?.()
     this.retentionSweep = setInterval(() => { try { pruneThreadData(this.db) } catch { /* best effort */ } }, 24 * 60 * 60 * 1000)
     this.retentionSweep.unref?.()
@@ -435,9 +435,8 @@ export class ThreadOrchestrator {
       this.placeObserver.queuePlaceRead(id)
       // Overlap repository baseline/checkpoint with adapter connection once preflight settles.
       void checking?.then(() => measure('checked'))
-      const connecting = checking
-        ? checking.then(err => err ? undefined : this.connectAdapter(id, snapshot.thread, false))
-        : this.connectAdapter(id, snapshot.thread, false)
+      const connect = () => traceConnection(measure, () => this.connectAdapter(id, snapshot.thread, false))
+      const connecting = checking ? checking.then(err => err ? undefined : connect()) : connect()
       connecting.catch(() => undefined)
       const root = workingRootOf(snapshot.thread)
       const shared = accepted && makeBrief && root === snapshot.thread.rootPath ? threadGitBaseline(root) : undefined
@@ -450,12 +449,12 @@ export class ThreadOrchestrator {
       if (accepted && lateBrief) { input = { ...input, text: input.text + briefBlock(lateBrief) }; const held = this.read(id), at = briefOnPrompt(held.events, turnId, lateBrief); if (at >= 0) this.save(held, { eventsFrom: at }) }
       this.launches.check(id)
       this.event(id, { type: 'activity', id: `activity:${turnId}:connecting`, phase: 'connecting', at: Date.now() })
-      const adapter = (await connecting) ?? await this.connectAdapter(id, snapshot.thread, false)
+      const adapter = (await connecting) ?? await connect()
       measure('connected', adapter)
       this.launches.check(id)
       this.history.transitionOperation(id, operationId, 'sent')
-      if (attachments.length) await adapter.send(input.text, input.skill, attachments)
-      else await adapter.send(input.text, input.skill)
+      await traceConnection(measure, () => attachments.length
+        ? adapter.send(input.text, input.skill, attachments) : adapter.send(input.text, input.skill))
       this.history.transitionOperation(id, operationId, 'acknowledged')
       measure('acknowledged')
       // A Stop the adapter could not act on while its process was starting: the turn is with the agent now.

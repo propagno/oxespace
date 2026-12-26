@@ -3,21 +3,28 @@ import { execFileSync } from 'node:child_process'
 import { freemem } from 'node:os'
 import { join } from 'node:path'
 import { modeButton } from './helpers/modes'
+import { idleWindow, recordIdleWindow } from './helpers/resource-idle-window'
 import { launchApp } from './helpers/launch'
 import { THREAD_PROVIDERS } from '../shared/threadProviders'
 
 type Probe = typeof globalThis & {
   resourceProbe: { start(): void; finish(): {
     providers: Array<{ id: number; localMs: number; firstDeltaMs: number }>
+    launches: Array<{ id: number; sequence: number; stage: string; elapsedMs: number }>
+    mainCpuMs: number
     monitorMs: number[]; mainMaxDelayMs: number | null
   } }
 }
 
-// Explicit opt-in. One synthetic prompt per new thread, no retries.
+// Explicit opt-in. A second synthetic prompt requires a separate resume opt-in.
 for (const provider of THREAD_PROVIDERS) {
   test(`resource live load ${provider}`, async () => {
     test.skip(process.env.OXE_RESOURCE_LOAD !== provider, 'Requires an authorized live account')
-    test.setTimeout(330_000)
+    const idle = idleWindow(process.env.OXE_RESOURCE_IDLE_WINDOW)
+    const ownerControl = process.env.OXE_RESOURCE_IDLE_WINDOW === 'owner-control'
+    const resume = process.env.OXE_RESOURCE_RESUME === '1'
+    if (resume && !idle?.ttl) throw Error('Resume requires a suspension window')
+    test.setTimeout(330_000 + (idle?.duration ?? 0) + (resume ? 180_000 : 0))
     const count = Number(process.env.OXE_RESOURCE_COUNT)
     if (![1, 2, 4, 8].includes(count)) throw Error('Choose a supported batch size')
     const { app, page, root, workspaceRoot } = await launchApp({
@@ -26,6 +33,19 @@ for (const provider of THREAD_PROVIDERS) {
     try {
       expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))
         .toEqual([join(root, 'user-data'), join(root, 'oxespace.sqlite3')])
+      if (idle) {
+        if (process.env.OXE_RESOURCE_IDLE_WINDOW !== 'default') {
+          await page.evaluate(ttl => window.oxe.thread!.setIdleSuspendMinutes!(ttl), idle.ttl)
+        }
+        expect(await page.evaluate(() => window.oxe.thread!.idleSuspendMinutes!())).toBe(idle.ttl)
+        if (ownerControl) {
+          // Deliberately conflicting policies in this disposable profile only.
+          const policy = await page.evaluate(() => window.oxe.diagnostics.agentProcesses!({
+            op: 'setPolicy', policy: { idleReaperEnabled: true, idleTtlMinutes: 1 }
+          }))
+          expect(policy).toMatchObject({ idleReaperEnabled: true, idleTtlMinutes: 1 })
+        }
+      }
       execFileSync('git', ['init', '--quiet'], { cwd: workspaceRoot })
       const ids = await page.evaluate(async ({ provider, rootPath, count }) => {
         const api = window.oxe.thread!
@@ -46,6 +66,14 @@ for (const provider of THREAD_PROVIDERS) {
       const deadline = Date.now() + 90_000
       while (freemem() < minimum && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 3000))
       if (freemem() < minimum) throw Error('Insufficient headroom before dispatch')
+      // Control group for first-sample contention. Do not move this probe
+      // into application startup or mix its time into the turn measurements.
+      const primeMs = process.env.OXE_RESOURCE_PRIME === '1' ? await page.evaluate(async () => {
+        const start = performance.now()
+        const sample = await window.oxe.diagnostics?.resourceUsage?.()
+        if (!sample || sample.availableMemory < 900 * 1024 ** 2) throw Error('Unsafe monitor warmup')
+        return performance.now() - start
+      }) : undefined
       await app.evaluate(() => (globalThis as Probe).resourceProbe.start())
       const result = await page.evaluate(async ids => {
         const api = window.oxe.thread!
@@ -69,8 +97,10 @@ for (const provider of THREAD_PROVIDERS) {
             const { at, availableMemory, memoryBytes, privateResidentBytes, privateCommitBytes, processes, partial, warming, cpuPercent } = sample
             if (availableMemory < 900 * 1024 ** 2) throw Error('Low system memory')
             if (samples.at(-1)?.at !== at) {
-              const groups = sample.groups.map(({ kind, processes, memoryBytes, privateResidentBytes }) =>
-                ({ kind, processes, memoryBytes, privateResidentBytes }))
+              const groups = sample.groups.map(({ kind, processes, memoryBytes, privateResidentBytes, agentRoles }) =>
+                ({ kind, processes, memoryBytes, privateResidentBytes, agentRoles: agentRoles?.map(
+                  ({ role, processes, memoryBytes, privateResidentBytes }) => ({ role, processes, memoryBytes, privateResidentBytes })
+                ) }))
               if (groups.reduce((n, group) => n + group.processes, 0) !== processes) throw Error('Inconsistent PID totals')
               samples.push({ at, ageMs: Date.now() - at, queryMs, availableMemory, memoryBytes, privateResidentBytes,
                 privateCommitBytes, processes, partial, warming, cpuPercent, groups })
@@ -80,9 +110,35 @@ for (const provider of THREAD_PROVIDERS) {
         }
         const first = ids.map(() => 0)
         const start = performance.now()
+        // Only the first thread is displayed. A missing stream in a background
+        // thread is expected. Check the synthetic reply independently of IPC.
+        const visible = { firstTextIpcArrivalMs: null as number | null, replyFrameMs: null as number | null,
+          promptFrameMs: null as number | null, firstIpcTransitMs: null as number | null }
+        let frame = 0
+        const row = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
+          .find(el => el.textContent?.includes('AZUL-100') && el.getClientRects().length > 0)
+        const observer = new MutationObserver(() => {
+          if (frame || document.visibilityState !== 'visible') return
+          frame = requestAnimationFrame(() => {
+            frame = 0
+            if (document.visibilityState !== 'visible') return
+            if (visible.promptFrameMs === null && row('.thread-message-user')) visible.promptFrameMs = performance.now() - start
+            if (row('.thread-message-assistant')) {
+              visible.replyFrameMs = performance.now() - start
+              observer.disconnect()
+            }
+          })
+        })
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true })
         const stop = api.onStream!(event => {
           const index = ids.indexOf(event.threadId)
           if (index >= 0 && event.chunks.length) first[index] ||= Math.round(performance.now() - start)
+          if (index === 0 && visible.firstTextIpcArrivalMs === null && event.chunks.some(chunk => chunk.text.length)) {
+            const now = performance.now()
+            visible.firstTextIpcArrivalMs = now - start
+            const ipc = event.sentAt === undefined ? NaN : performance.timeOrigin + now - event.sentAt
+            if (ipc >= 0 && ipc < 60_000) visible.firstIpcTransitMs = ipc
+          }
         })
         const marker = (i: number) => 'AZUL-' + (100 + i)
         try {
@@ -118,13 +174,78 @@ for (const provider of THREAD_PROVIDERS) {
             return replies.length === 1 && replies[0].type === 'message' && replies[0].text.trim() === marker(i)
               && ends.length === 1 && ends[0].status === 'completed'
           }))
-          return { accepted, ok, first: first.map(value => value || null), observedEndMs: ids.map(id => finished.get(id)), samples, polls, maxQueryMs, elapsedMs }
-        } finally { stop() }
+          return { accepted, ok, visible, first: first.map(value => value || null), observedEndMs: ids.map(id => finished.get(id)), samples, polls, maxQueryMs, elapsedMs }
+        } finally { observer.disconnect(); cancelAnimationFrame(frame); stop() }
       }, ids)
       const timings = await app.evaluate(() => (globalThis as Probe).resourceProbe.finish())
-      console.log(JSON.stringify({ provider, count, ...result, timings }))
+      console.log(JSON.stringify({ provider, count, ...result, timings: { ...timings, primeMs } }))
       expect(result.accepted).toBe(count)
       expect(result.ok).toEqual(ids.map(() => true))
+      expect(timings.launches.some(s => s.stage === 'prepared')).toBe(true)
+      expect(timings.launches.some(s => s.stage === 'connected')).toBe(true)
+      const started = timings.launches.filter(s => s.stage === 'factoryStart')
+      expect(new Set(started.map(s => s.id)).size).toBe(count)
+      for (const { id } of started) {
+        const phases = timings.launches.filter(s => s.id === id)
+        expect(phases.map(s => s.sequence)).toEqual(phases.map((_, i) => i + 1))
+        const stages = phases.map(s => s.stage)
+        for (const [before, after] of [['factoryStart', 'factoryEnd'], ['spawnStart', 'spawnReturn'],
+          ['initializing', 'initialized']]) {
+          expect(stages).toContain(before)
+          expect(stages.indexOf(after)).toBeGreaterThan(stages.indexOf(before))
+        }
+      }
+      expect(timings.mainCpuMs).toBeGreaterThanOrEqual(0)
+      if (process.env.OXESPACE_AGENT_ROLES === '1') {
+        const coverage = result.samples.filter(s => !s.partial && !s.warming)
+          .flatMap(s => s.groups.filter(g => g.kind === 'agent'))
+        expect(coverage.some(g => 'agentRoles' in g && Array.isArray(g.agentRoles) && g.agentRoles.length > 0),
+          'An enabled run needs a real agent breakdown from the scoped daemon').toBe(true)
+      }
+      if (idle) await recordIdleWindow(page, ids, idle, test.info().outputPath('idle-window.jsonl'))
+      if (resume) {
+        if (freemem() < Math.max(minimum, 3 * 1024 ** 3)) throw Error('Insufficient headroom before resume')
+        await app.evaluate(() => (globalThis as Probe).resourceProbe.start())
+        const resumed = await page.evaluate(async ids => {
+          const api = window.oxe.thread!
+          const start = performance.now()
+          const results = await Promise.all(ids.map(async (id, i) => {
+            // Don't supply the original marker. Each conversation has to recover its own context.
+            await api.send(id, 'Não use ferramentas ou arquivos. Repita exatamente sua resposta anterior, seguida de -OK, sem espaços.')
+            while (performance.now() - start < 150_000) {
+              const snap = await api.read(id)
+              const ends = snap.events.filter(event => event.type === 'completed')
+              if (ends.length >= 2 && snap.thread.status !== 'running') {
+                const replies = snap.events.flatMap(event =>
+                  event.type === 'message' && event.role === 'assistant' ? [event.text.trim()] : [])
+                const expected = 'AZUL-' + (100 + i)
+                return { elapsedMs: Math.round(performance.now() - start),
+                  ok: ends.length === 2 && ends.every(e => e.status === 'completed')
+                    && replies.length === 2 && replies[0] === expected && replies[1] === expected + '-OK'
+                    && snap.thread.connection?.suspendedAt === undefined }
+              }
+              await new Promise(resolve => setTimeout(resolve, 500))
+            }
+            throw Error('Missing terminal event after resume')
+          }))
+          return results
+        }, ids)
+        const wake = await app.evaluate(() => (globalThis as Probe).resourceProbe.finish())
+        console.log('resume-window', JSON.stringify({ resumed, providers: wake.providers, mainCpuMs: wake.mainCpuMs }))
+        expect(resumed.map(result => result.ok)).toEqual(ids.map(() => true))
+      }
+      if (ownerControl) {
+        const protectedCount = await page.evaluate(async ids => {
+          const control = window.oxe.diagnostics.agentProcesses!
+          const result = await control({ op: 'reapIdle' })
+          if (!('reapedPids' in result) || !result.ok || result.reapedPids?.length !== 0) throw Error('Unexpected cleanup')
+          const snapshot = await control({ op: 'snapshot' })
+          if (!('managed' in snapshot)) throw Error('Missing process snapshot')
+          return ids.filter(id => snapshot.managed.some(row => row.contextId === 'thread:' + id &&
+            row.state === 'idle' && row.idleSinceMs !== null && Date.now() - row.idleSinceMs >= 60_000)).length
+        }, ids)
+        expect(protectedCount).toBe(count)
+      }
     } finally { await app.close() }
   })
 }

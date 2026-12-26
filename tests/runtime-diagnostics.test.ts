@@ -13,6 +13,18 @@ afterEach(() => { for (const root of roots.splice(0)) {
   removeTempDir(root)
 } })
 
+it('retains only valid admission counters scoped to the build event', () => {
+  const recorder = new RuntimeDiagnostics(fixture())
+  const counters = { queueMs: 10, peakBatchMiB: 151, privateFrames: 4, frames: 5, peakPrivateMiB: -1, minFreeMiB: NaN }
+  recorder.record('build-admission', { ...counters, task: 'private-command-id' })
+  recorder.record('process-start', counters)
+  const text = recorder.export()
+  expect(text).not.toMatch(/private-command-id|peakPrivateMiB|minFreeMiB/)
+  const lines = text.trim().split('\n').map(line => JSON.parse(line))
+  expect(lines[0]).toMatchObject({ queueMs: 10, peakBatchMiB: 151, privateFrames: 4, frames: 5 })
+  expect(lines[1]).not.toHaveProperty('peakBatchMiB')
+})
+
 it('does not retain arbitrary content, paths, arguments or credentials', () => {
   const recorder = new RuntimeDiagnostics(fixture())
   const unsafe = { thread: 'private-project', executable: '/home/person/claude', state: 'secret-state', kind: 'secret-kind', prompt: 'private prompt', token: 'secret-token', args: '--password=secret', output: 'private file' }

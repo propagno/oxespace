@@ -1,3 +1,4 @@
+import { isAbsolute, relative, sep } from 'node:path'
 import { batchKind } from '../../../shared/batch-command'
 import type { BackgroundJob } from '../../../shared/types/background'
 import { lowHeadroom } from './resource-pressure'
@@ -14,16 +15,28 @@ interface Entry {
   launch: () => void
   expire: () => void
   fits?: () => boolean
+  parallelRoot?: string
   waiting?: (reason: NonNullable<BackgroundJob['queueReason']>) => void
   deadline: number
 }
 
-/** One reservation until child close, including the time spent stopping its tree.
+function contains(parent: string, path: string): boolean {
+  const part = relative(parent, path)
+  return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep)
+}
+
+function overlaps(a: Entry, b: Entry): boolean {
+  return a.workspaceId === b.workspaceId || !a.parallelRoot || !b.parallelRoot ||
+    contains(a.parallelRoot, b.parallelRoot) || contains(b.parallelRoot, a.parallelRoot)
+}
+
+/** Hold reservations through child close. Only two separately calibrated
+ * workspaces may overlap, and only when both explicitly opted in.
  * Waiters are in memory only. Rotate workspaces after each dispatch, FIFO within one. */
 export class BackgroundBuildQueue {
   private readonly waiting = new Map<string, Entry[]>()
   private timer?: ReturnType<typeof setTimeout>
-  private active?: string
+  private readonly active = new Map<string, Entry>()
   private lastWorkspace?: string
   private healthy?: string
 
@@ -59,8 +72,8 @@ export class BackgroundBuildQueue {
   }
 
   release(id: string): void {
-    if (this.active !== id) return
-    this.active = undefined
+    if (!this.active.delete(id)) return
+    this.healthy = undefined
     clearTimeout(this.timer)
     this.timer = undefined
     this.schedule()
@@ -71,8 +84,14 @@ export class BackgroundBuildQueue {
     this.timer = setTimeout(() => {
       this.timer = undefined
       try { this.tick() } finally { this.schedule() }
-    }, this.active ? 1000 : 250)
+    }, this.exclusive() ? 1000 : 250)
     this.timer.unref()
+  }
+
+  private exclusive(): boolean {
+    if (this.active.size >= 2) return true
+    for (const job of this.active.values()) if (!job.parallelRoot || !job.fits) return true
+    return false
   }
 
   private tick(): void {
@@ -81,10 +100,11 @@ export class BackgroundBuildQueue {
       while (jobs.length && jobs[0].deadline <= now) jobs.shift()!.expire()
       if (!jobs.length) this.waiting.delete(key)
     }
-    if (!this.waiting.size || this.active || this.pressure()) {
+    const busy = this.exclusive()
+    if (!this.waiting.size || busy || this.pressure()) {
       this.healthy = undefined
       for (const jobs of this.waiting.values()) {
-        for (const job of jobs) job.waiting?.(this.active ? 'busy' : 'memory')
+        for (const job of jobs) job.waiting?.(busy ? 'busy' : 'memory')
       }
       return
     }
@@ -98,6 +118,10 @@ export class BackgroundBuildQueue {
     let next: Entry | undefined
     for (const jobs of this.waiting.values()) {
       const first = jobs[0]
+      if (this.active.size && (!first.fits || [...this.active.values()].some(job => overlaps(job, first)))) {
+        for (const job of jobs) job.waiting?.('busy')
+        continue
+      }
       const fits = first.fits?.() ?? true
       first.waiting?.(!fits ? 'memory' : next ? 'busy' : 'checking')
       if (!next && fits) next = first
@@ -112,7 +136,7 @@ export class BackgroundBuildQueue {
     jobs.shift()
     if (!jobs.length) this.waiting.delete(next.workspaceId)
     this.lastWorkspace = next.workspaceId
-    this.active = next.id
+    this.active.set(next.id, next)
     next.launch()
   }
 }
