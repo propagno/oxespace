@@ -45,7 +45,7 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
         filterToggle.current?.focus()
       }}>
       <div className={styles.searchBar}>
-        <SidebarFilter ref={search} className={cx('thread-nav-search', styles.searchInput)} icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
+        <SidebarFilter ref={search} className={styles.searchInput} icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
           value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} clearLabel={i18n.t('common:nav.clearSearch')} autoComplete="off" spellCheck={false}
           // Escape clears the text first (the filter does), then the state selector.
           onKeyDown={event => { if (event.key === 'Escape' && !query && navStateFilter !== 'all') { event.preventDefault(); event.stopPropagation(); setNavStateFilter('thread', 'all') } }}

@@ -143,7 +143,6 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
   return (
     <div className={styles.rail} data-testid="agent-studio-rail">
       <SidebarFilter
-        className="thread-nav-search"
         icon={<Search size={14} />}
         aria-label={t('oxeAgents.sidebar.filterLabel')}
         placeholder={t('oxeAgents.sidebar.filterPlaceholder')}
