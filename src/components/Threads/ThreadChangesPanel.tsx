@@ -3,6 +3,7 @@ import { Suspense, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
+import { threadAgentName } from '../../../shared/threadProviders'
 import { latestPlanEvent } from './threadPresentation'
 import type { ThreadEvent, ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
@@ -204,7 +205,8 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
     {(panel === 'preview' || retainPreview) && <div key={previewOwner} className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('preview')}
       hidden={panel !== 'preview'} data-preview-background="" style={panel === 'preview' ? undefined : { display: 'none' }}>
       {scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingPreview')} />}>
-        <WebPreviewPanel workspace={scopedWorkspace} threadId={id} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} />
+        <WebPreviewPanel workspace={scopedWorkspace} threadId={id}
+          threadAgent={snapshot.thread.provider && threadAgentName(snapshot.thread.provider)} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} />
       </Suspense> : unavailable}
     </div>}
   </aside>

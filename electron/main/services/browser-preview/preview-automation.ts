@@ -2,7 +2,7 @@ import { routineContext } from './preview-dom'
 import { isWindowPresented } from './guest-lifetime'
 import { previewOperations as ops } from './preview-operations'
 import { runExtended, verifyExpected } from './preview-extended'
-import { enabledActions, isExtension, type ExtensionInput, type PreviewAction } from './preview-contract'
+import { enabledActions, isExtension, previewStatusNext, type ExtensionInput, type PreviewAction } from './preview-contract'
 import { BrowserWindow, type WebContents } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
@@ -236,8 +236,8 @@ export class PreviewAutomation {
     verify(true)
     if (input.action === 'tabs') return { sessionId:this.sessionId(workspaceId, owner), tabs:verifiedTabs }
     if (input.action === 'newTab') {
-      browserPreviewService.session(window,{ownerKey:key,action:'new'})
-      return { sessionId:this.sessionId(workspaceId, owner), dispatched:true, next:'Use oxespace_open_web_preview with a URL, then inspect the active tab.' }
+      const created = browserPreviewService.session(window, { ownerKey: key, action: 'new' })
+      return { sessionId:this.sessionId(workspaceId, owner), tabId: created.activeTabId, dispatched:true, next:'Use oxespace_open_web_preview with a URL, then inspect the active tab.' }
     }
     if (!input.tabId || !verifiedTabs.some(tab => tab.id === input.tabId)) throw new Error('Select a tab ID returned by tabs')
     if (input.action === 'closeTab') {
@@ -331,13 +331,16 @@ export class PreviewAutomation {
           return {contractVersion:2, availability:'background',tabId:null,next:'Wait for the user to return or enable background reading.'}
       }
       if (availability !== 'ready' && availability !== 'background') {
-        const next = {
-          closed: 'Use oxespace_open_web_preview with the requested URL, then check status.',
-          access_required: 'Wait for the user to enable Agent access in the Browser.',
-          paused: 'The user has control. Wait until they resume automation, then inspect again.',
-          covered: 'Wait for the current dialog to close, then check status.',
-          ambiguous: 'Ask the user to select a single Browser window for this task.'
-        }[availability]
+        if (availability === 'closed') {
+          // Empty tabs have no mounted guest. Require the same visible, authorized panel as tabs.
+          const window = await this.panel(workspaceId, owner).catch(() => null)
+          verify(true)
+          const key = owner.kind === 'thread' ? 'thread:' + owner.id : workspaceId
+          const active = window && browserPreviewService.tabsFor(window, key).find(tab => tab.active)
+          if (active && !active.url) return { contractVersion: 2, availability: 'blank', tabId: active.id,
+            sessionId: this.sessionId(workspaceId, owner), next: 'Use tabs and selectTab to return to a page, or oxespace_open_web_preview for a new URL.' }
+        }
+        const next = previewStatusNext[availability]
         return { contractVersion: 2, availability, tabId: null, next }
       }
     }

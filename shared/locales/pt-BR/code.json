@@ -3075,7 +3075,7 @@
       "scrollElement": "Rolar",
       "drag": "Arrastar"
     },
-    "readyFor": "{{agent}} · Navegador pronto",
+    "readyFor": "{{agent}} · Acesso permitido",
     "paused": "Automação pausada",
     "pause": "Pausar",
     "resume": "Retomar",
@@ -3087,7 +3087,7 @@
       "verified": "{{action}} · Verificado em {{time}} ms",
       "interrupted": "{{action}} · Sem confirmação"
     },
-    "defaultAgent": "Claude",
+    "defaultAgent": "Agente",
     "usingPage": "{{agent}} está usando esta página",
     "scopeSession": "Esta sessão",
     "scopeSessionHint": "Liberado nesta sessão, no localhost",

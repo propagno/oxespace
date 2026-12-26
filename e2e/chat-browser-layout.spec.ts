@@ -13,6 +13,41 @@ async function checkSearchAlignment(search: Locator) {
 }
 
 for (const appearance of ['dark', 'light'] as const) {
+  test('Browser preserves its own width and keyboard controls ' + appearance, async ({ browserName }, info) => {
+    expect(browserName).toBe('chromium')
+    test.setTimeout(90000)
+    const { app, page, workspaceRoot } = await launchApp({ appearance, locale: appearance === 'dark' ? 'pt-BR' : 'en-US' })
+    try {
+      await installThreadFixtures(app, workspaceRoot)
+      await openDemoWorkspace(page, workspaceRoot)
+      await registerThreadProject(app, page, workspaceRoot)
+      await openThreadWithState(app, page, workspaceRoot, 'conversation')
+      await resizeWindow(app, 1500, 850)
+      await page.locator('.thread-header-panel').and(page.getByRole('button', { name: /Browser|Preview|Navegador|Prévia/i })).first().click()
+      const panel = page.locator('.thread-review-host[data-panel=preview]:visible')
+      await expect(panel.locator('.web-preview-address-input')).toBeVisible()
+      const width = () => panel.evaluate(element => Math.round(element.getBoundingClientRect().width))
+      await expect.poll(width).toBeGreaterThan(600)
+      const initial = await width()
+      const splitter = page.locator('[role=separator]:has(+ .thread-review-host[data-panel=preview])')
+      await splitter.press('ArrowRight')
+      await expect.poll(width).toBeLessThan(initial)
+      const chosen = await width()
+      const maximize = panel.locator('.thread-aux-actions button[aria-pressed]')
+      await maximize.press('Enter')
+      await expect.poll(width).toBeGreaterThan(initial)
+      await maximize.press('Enter')
+      await expect.poll(width).toBe(chosen)
+      await page.screenshot({ path: info.outputPath(appearance + '-browser-wide.png') })
+      await resizeWindow(app, 940, 850)
+      await expect.poll(width).toBeLessThan(chosen)
+      await expect(panel.locator('.web-preview-address-input')).toBeVisible()
+      await page.screenshot({ path: info.outputPath(appearance + '-browser-small.png') })
+      await resizeWindow(app, 1500, 850)
+      await expect.poll(width).toBe(chosen)
+    } finally { await app.close() }
+  })
+
   test('Chat navigation and composer ' + appearance, async ({browserName}, info) => {
     expect(browserName).toBe('chromium')
     test.setTimeout(90000)

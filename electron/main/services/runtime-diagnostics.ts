@@ -69,7 +69,7 @@ function safeDetail(input: RuntimeDetail, event: RuntimeEvent): Record<string, s
   return result
 }
 
-export type RuntimeEvent = 'build-admission' | 'turn-progress' | 'app-start' | 'app-stop' | 'process-start' | 'process-exit' | 'process-error' | 'process-stop' | 'child-gone' | 'renderer-gone' | 'turn-submit' | 'event-rejected' | 'turn-accepted' | 'completed' | 'continuation-started' | 'connection-closed' | 'tool' | 'subagent' | 'approval' | 'request' | 'request-resolved' | 'approval-resolved' | 'turn-interrupt' | 'thread-suspend' | 'checkpoint-failed' | 'startup-phase' | 'first-answer' | 'model-switch'
+export type RuntimeEvent = 'browser-mcp-reload' | 'build-admission' | 'turn-progress' | 'app-start' | 'app-stop' | 'process-start' | 'process-exit' | 'process-error' | 'process-stop' | 'child-gone' | 'renderer-gone' | 'turn-submit' | 'event-rejected' | 'turn-accepted' | 'completed' | 'continuation-started' | 'connection-closed' | 'tool' | 'subagent' | 'approval' | 'request' | 'request-resolved' | 'approval-resolved' | 'turn-interrupt' | 'thread-suspend' | 'checkpoint-failed' | 'startup-phase' | 'first-answer' | 'model-switch'
 
 /** Small local flight recorder: bounded files, rate, deduplication and memory; no console output. */
 export class RuntimeDiagnostics {

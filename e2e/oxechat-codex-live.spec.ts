@@ -231,6 +231,38 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
   }
 })
 
+test('OxeChat live Browser status on a fresh conversation', async () => {
+  test.skip(process.env.OXE_CHAT_LIVE !== 'codex' || process.env.OXE_BROWSER_PROBE !== '1', 'Opt in to one Codex Browser call')
+  test.setTimeout(150_000)
+  const { app, page, root, workspaceRoot } = await launchApp({
+    liveAccount: true, realClock: true, env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+  })
+  try {
+    expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))
+      .toEqual([join(root, 'user-data'), join(root, 'oxespace.sqlite3')])
+    execFileSync('git', ['init', '--quiet'], { cwd: workspaceRoot })
+    const id = await page.evaluate(async dir => {
+      const api = window.oxe.thread!
+      const project = await api.addProject(dir)
+      const result = await api.create({ projectId: project.projectId, rootPath: dir, provider: 'codex' })
+      if (result.thread.rootPath !== dir || result.thread.provider !== 'codex') throw Error('Unexpected test scope')
+      return result.thread.id
+    }, workspaceRoot)
+    await page.evaluate(id => window.oxe.thread!.send(id,
+      'Synthetic OXESpace Browser test. Call oxespace_preview_interact exactly once with action=status. ' +
+      'Do not open pages, use files, commands or any other tools. Reply with only the returned availability or UNAVAILABLE.'), id)
+    const state = () => page.evaluate(async id => {
+      const snapshot = await window.oxe.thread!.read(id)
+      const tools = snapshot.events.flatMap(event => event.type === 'tool' && event.detail?.includes('oxespace_preview_interact')
+        ? [{ state: event.state, closed: event.output?.includes('"availability":"closed"') }] : [])
+      return { turn: snapshot.turns?.at(-1)?.status, tools, pending: snapshot.pendingRequests?.length ?? 0 }
+    }, id)
+    await expect.poll(async () => ['completed', 'failed', 'interrupted'].includes((await state()).turn ?? ''),
+      { timeout: 100_000 }).toBe(true)
+    expect(await state()).toEqual({ turn: 'completed', tools: [{ state: 'completed', closed: true }], pending: 0 })
+  } finally { await app.close() }
+})
+
 test('OxeChat account readiness without inference', async () => {
   test.skip(process.env.OXE_CHAT_PROBE !== '1', 'Opt in to local provider account checks')
   test.setTimeout(180_000)

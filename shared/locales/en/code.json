@@ -2995,7 +2995,7 @@
       "scrollElement": "Scroll",
       "drag": "Drag"
     },
-    "readyFor": "{{agent}} · Browser ready",
+    "readyFor": "{{agent}} · Access enabled",
     "paused": "Browser automation paused",
     "pause": "Pause",
     "resume": "Resume",
@@ -3007,7 +3007,7 @@
       "verified": "{{action}} · Verified in {{time}} ms",
       "interrupted": "{{action}} · Unverified"
     },
-    "defaultAgent": "Claude",
+    "defaultAgent": "Agent",
     "usingPage": "{{agent}} is using this page",
     "scopeSession": "This session",
     "scopeSessionHint": "Allowed for this session on localhost",
