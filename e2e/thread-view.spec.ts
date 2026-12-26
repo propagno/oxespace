@@ -554,6 +554,8 @@ test('Thread UI preserves Code terminals and renders a structured conversation',
     await page.getByRole('button', { name: 'Show full message' }).click()
     await expect(page.getByText(/Image #1 attached/)).toBeVisible()
     await page.setViewportSize({ width: 900, height: 600 })
+    // Expanding the imported prompt can leave the reader above the tail. Start this case in follow mode.
+    await page.locator('.thread-timeline').press('End')
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Review message 3333')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.getByRole('paragraph').filter({ hasText: /^Review message 3333$/ })).toBeAttached()
