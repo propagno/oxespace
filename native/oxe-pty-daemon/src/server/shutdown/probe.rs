@@ -29,8 +29,8 @@ fn joins_all_releases_including_partial_batches() {
             })
             .collect();
         let lanes = release_lanes(size);
-        assert_eq!(lanes, if size <= 8 { 4 } else { 8 });
-        release(items, lanes);
+        assert_eq!(lanes, if size < 4 { 1 } else { size.min(16) });
+        release(lanes, || items);
         drop(tx);
         assert_eq!(rx.try_iter().count(), size);
         assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
@@ -43,7 +43,7 @@ fn measure_conpty_release() {
     let count: usize = std::env::var("OXE_PROBE_SHELLS").unwrap().parse().unwrap();
     let lanes: usize = std::env::var("OXE_PROBE_LANES").unwrap().parse().unwrap();
     assert!(matches!(count, 1 | 4 | 8 | 16));
-    assert!(matches!(lanes, 4 | 8));
+    assert!(matches!(lanes, 4 | 8 | 16));
     let state = DaemonState::new(&ServerConfig {
         endpoint: String::new(),
         token: String::new(),
@@ -91,19 +91,20 @@ fn measure_conpty_release() {
     assert!(matches!(exits.try_recv(), Err(mpsc::TryRecvError::Empty)));
     let (tx, rx) = mpsc::channel();
     let start = Instant::now();
-    let stopped = state.take_stopped();
-    let stop_us = start.elapsed().as_micros();
-    assert_eq!(stopped.len(), count);
-    let items = stopped
-        .into_iter()
-        .map(|session| Measured {
-            value: Some(session),
-            durations: tx.clone(),
-        })
-        .collect();
-    let releasing = Instant::now();
-    release(items, lanes);
-    let release_us = releasing.elapsed().as_micros();
+    let mut stop_us = 0;
+    release(lanes, || {
+        let stopped = state.take_stopped();
+        stop_us = start.elapsed().as_micros();
+        assert_eq!(stopped.len(), count);
+        stopped
+            .into_iter()
+            .map(|session| Measured {
+                value: Some(session),
+                durations: tx.clone(),
+            })
+            .collect()
+    });
+    let release_us = start.elapsed().as_micros() - stop_us;
     let drops: Vec<_> = rx.try_iter().collect();
     assert_eq!(drops.len(), count);
     let deadline = Instant::now() + Duration::from_secs(2);

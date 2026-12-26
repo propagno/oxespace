@@ -31,32 +31,52 @@ pub(super) fn response(trace: bool, stop: impl FnOnce(Option<&mut Timing>) -> us
     reply
 }
 
-// ClosePseudoConsole may block on each console host. Keep small shutdowns
-// unchanged. Beyond two consoles per lane, allow up to seven helpers plus
-// the caller, only for the duration of this drain.
+// ClosePseudoConsole may wait on each console host. Bound the temporary
+// workers to 15 plus the caller even for much larger workspaces.
 #[cfg(windows)]
 pub(super) fn release_lanes(count: usize) -> usize {
-    if count > 8 {
-        8
+    if count < 4 {
+        1
     } else {
-        4
+        count.min(16)
     }
 }
 
-// Join every drop before acknowledging shutdown.
+// Creating threads after TerminateJobObject competes with exit of the shell
+// processes. Prepare the helpers first. No worker can take a master before
+// every session has been stopped. A slow close never blocks the queue lock.
 #[cfg(windows)]
-pub(super) fn release<T: Send>(mut remaining: Vec<T>, lanes: usize) {
-    if remaining.len() < 4 {
+pub(super) fn release<T: Send>(lanes: usize, stop: impl FnOnce() -> Vec<T>) {
+    if lanes <= 1 {
+        drop(stop());
         return;
     }
-    std::thread::scope(|scope| {
-        let size = remaining.len().div_ceil(lanes);
-        while remaining.len() > size {
-            let batch = remaining.split_off(remaining.len() - size);
-            // On spawn failure the closure drops its batch locally.
-            let _ = std::thread::Builder::new().spawn_scoped(scope, move || drop(batch));
+    let pending = std::sync::Mutex::new(Vec::new());
+    let drain = || loop {
+        let item = pending.lock().unwrap().pop();
+        match item {
+            Some(item) => drop(item),
+            None => break,
         }
-        drop(remaining);
+    };
+    std::thread::scope(|scope| {
+        let mut items = pending.lock().unwrap();
+        let (starting, ready) = std::sync::mpsc::channel::<()>();
+        for _ in 1..lanes {
+            // If a thread cannot start the caller still drains every item.
+            let starting = starting.clone();
+            let drain = &drain;
+            let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
+                drop(starting);
+                drain();
+            });
+        }
+        // Wait for startup, including failed spawns, without a fixed barrier.
+        drop(starting);
+        let _ = ready.recv();
+        *items = stop();
+        drop(items);
+        drain();
     });
 }
 

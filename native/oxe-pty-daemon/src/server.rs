@@ -107,13 +107,22 @@ impl DaemonState {
     }
 
     fn stop_sessions(&self, trace: Option<&mut shutdown::Timing>) -> usize {
-        let active = self.take_stopped();
-        let count = active.len();
-        if let Some(trace) = trace {
-            trace.before_release();
-        }
+        let mut count = 0;
+        let stop = || {
+            let active = self.take_stopped();
+            count = active.len();
+            if let Some(trace) = trace {
+                trace.before_release();
+            }
+            active
+        };
         #[cfg(windows)]
-        shutdown::release(active, shutdown::release_lanes(count));
+        {
+            let size = self.sessions.lock().unwrap().len();
+            shutdown::release(shutdown::release_lanes(size), stop);
+        }
+        #[cfg(not(windows))]
+        drop(stop());
         count
     }
 
