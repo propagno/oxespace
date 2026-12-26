@@ -3,6 +3,7 @@ package com.oxespace.mobile.session
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.oxespace.mobile.pairing.AndroidKeystoreDeviceKeys
+import com.oxespace.mobile.pairing.forLoopbackGateway
 import com.oxespace.mobile.protocol.FrameRead
 import com.oxespace.mobile.protocol.FrameSource
 import com.oxespace.mobile.protocol.RemoteAckFrame
@@ -112,7 +113,7 @@ class SessionOnDeviceTest {
             sign = keys::sign,
             tokens = TokenHolder(),
             scheduler = scheduler,
-            clientFor = { stream?.client(it) ?: PinnedTls.client(it, 5_000) },
+            clientFor = { (stream?.client(it) ?: PinnedTls.client(it, 5_000)).forLoopbackGateway() },
             hostAllowed = { it == "127.0.0.1" },
         )
         connection.connect()

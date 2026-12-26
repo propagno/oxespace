@@ -5,3 +5,5 @@ Use a JVM test SocketFactory that can supply a single loopback stream to the sto
 Require successful device-key authentication, revocation and token disposal. A wrong certificate must prevent the application exchange. Absence of a few synthetic markers in captured bytes is a regression check only.
 
 The fixture is shared only between JVM tests and Android instrumentation. Run both the direct and borrowed stream cases on Android with a Keystore signature. These loopback tests cannot establish real network performance.
+
+Android test matrix. Pin the instrumented test dependency to stable Espresso 3.7.0 to avoid an obsolete input API. On API 28 only, the test client supplies a synthetic SNI name with a fixed in-memory loopback resolver because the platform returns null for an absent name and the test server expects a list. Keep certificate pinning, the wrong-certificate assertion and the ordinary client on other APIs. The API 28 test exercises this named test peer only.

@@ -1,5 +1,6 @@
 package com.oxespace.mobile.pairing
 
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.oxespace.mobile.protocol.REMOTE_PAIRING_PATH
@@ -11,6 +12,8 @@ import com.oxespace.mobile.protocol.pairing.PinnedTls
 import com.oxespace.mobile.protocol.pairing.certificateFingerprint
 import com.oxespace.mobile.protocol.pairing.refreshSigningInput
 import java.net.InetAddress
+import java.net.Proxy
+import java.net.UnknownHostException
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -19,6 +22,8 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -64,7 +69,7 @@ class DeviceKeysOnDeviceTest {
         MockWebServer().use { server ->
             server.useHttps(HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory())
             server.start(InetAddress.getByName("127.0.0.1"), 0)
-            val client = PairingClient(clientFor = { PinnedTls.client(it, 5_000) }, hostAllowed = { it == "127.0.0.1" })
+            val client = PairingClient(clientFor = { PinnedTls.client(it, 5_000).forLoopbackGateway() }, hostAllowed = { it == "127.0.0.1" })
             val publicKey = Base64.getUrlEncoder().withoutPadding().encodeToString(keys.publicKeySpki())
             val pin = certificateFingerprint(certificate.certificate)
 
@@ -77,4 +82,29 @@ class DeviceKeysOnDeviceTest {
             assertEquals(PairOutcome.PinMismatch, client.pair(PairingQr("127.0.0.1", server.port, other, "AbCdEfGhIjKlMnOpQrSt_-", null), "Pixel", publicKey))
         }
     }
+}
+
+/**
+ * On API 28 the server-side TLS session returns null for absent SNI. MockWebServer
+ * expects a list and crashes while recording a request. Give this fixture a synthetic
+ * name, resolved exclusively in memory. Keep the pinned client's TLS settings intact.
+ */
+internal fun OkHttpClient.forLoopbackGateway(): OkHttpClient {
+    if (Build.VERSION.SDK_INT != 28) return this
+    val name = "gateway.invalid"
+    return newBuilder()
+        .proxy(Proxy.NO_PROXY)
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                if (hostname != name) throw UnknownHostException(hostname)
+                return listOf(InetAddress.getByAddress(name, byteArrayOf(127, 0, 0, 1)))
+            }
+        })
+        .addInterceptor { chain ->
+            val request = chain.request()
+            check(request.url.host == "127.0.0.1")
+            val url = request.url.newBuilder().host(name).build()
+            chain.proceed(request.newBuilder().url(url).build())
+        }
+        .build()
 }
