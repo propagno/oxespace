@@ -1,3 +1,5 @@
+import { submitReview } from '../services/conversation/thread-review'
+import { RECOVERY_PREFIX } from '../../../shared/threadRecoveryIdentity'
 import { ThreadCatalogObserver } from '../services/conversation/thread-catalog-shadow'
 import { ThreadStreamTargets } from './thread-stream-targets'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
@@ -440,7 +442,13 @@ export function registerThreadIpc(
     return (await sharedModels).list(synthetic, refresh === true)
   })
   ipcMain.handle(IPC_CHANNELS.thread.command, (event, id: unknown, text: unknown) => manager.then(service => service.command(string(id), string(text))))
-  ipcMain.handle(IPC_CHANNELS.thread.observe, (event, id) => manager.then(service => service.observe(string(id))))
+  ipcMain.handle(IPC_CHANNELS.thread.observe, (event, id, reference) => {
+    const threadId = string(id)
+    if (reference === undefined) return manager.then(service => service.observe(threadId))
+    const occurrence = string(reference)
+    if (!occurrence.startsWith(RECOVERY_PREFIX) || occurrence.length === RECOVERY_PREFIX.length) throw new MainRefusal('thread.invalidInput', {})
+    return manager.then(service => service.observe(threadId, occurrence))
+  })
   ipcMain.handle(IPC_CHANNELS.thread.recover, (event, id: unknown) => manager.then(service => service.recover(string(id))))
   // The list is validated in main (provider, bounded strings, at most 8, no duplicate, not the conversation's own model).
   ipcMain.handle(IPC_CHANNELS.thread.setBackupModels, async (_event, id: unknown, backups: unknown) => (await manager).setBackupModels(string(id), backups))
@@ -551,7 +559,16 @@ export function registerThreadIpc(
       throw error
     }
   })
-  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown, review?: unknown) => {
+    if (review !== undefined) {
+      const input = plainObject(review, ['batchId', 'recipient', 'checkOnly'])
+      const batchId = string(input.batchId), recipient = string(input.recipient), prompt = message(text), threadId = string(id)
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(batchId) ||
+        marker !== undefined || stringList(attachmentIds, 8).length || typeof input.checkOnly !== 'boolean' ||
+        !prompt.startsWith('Review comments on the current diff (')) throw new MainRefusal('thread.invalidInput', {})
+      const request = { batchId, recipient, checkOnly: input.checkOnly }
+      return manager.then(service => submitReview(db, service, threadId, prompt, request))
+    }
     markChat('received')
     // OXE-515: the window's send answers once its prompt is saved; the agent starts after the answer.
     return manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true))

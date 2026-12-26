@@ -64,6 +64,10 @@ export function applyExecutionFact(events: ThreadEvent[], fact: ExecutionFact): 
 
 /** One cursor per conversation. All appends share the v2 projection's SQLite transaction. */
 export class ExecutionJournal {
+  // Remember lengths only for projections packed here, never a caller's mutable
+  // snapshot. A rollback, eviction or new process simply takes the normal path.
+  private readonly packedSizes = new Map<string, number>()
+
   constructor(private readonly db: AppDatabase) {}
 
   private verifiedHead(id: string, bootstrap = false) {
@@ -86,17 +90,26 @@ export class ExecutionJournal {
   /** A checkpoint is a slot projection. All preceding facts remain in the journal
    * for ordered replay. Truncation always establishes a new checkpoint boundary,
    * so no earlier truncate can occur between the base and this transaction. */
-  private checkpoint(id: string, prior: number, sequence: number, size: number): ThreadEvent[] {
+  private checkpoint(id: string, prior: number, sequence: number, size: number, rewind: boolean): Buffer {
+    let unchanged: Buffer | undefined
     let events: ThreadEvent[] = []
     if (prior) {
       const row = this.db.prepare('SELECT seq,digest,data FROM thread_execution_snapshots WHERE thread_id=? AND seq=?').get(id, prior) as Row
       try {
-        const value = unpack(row)
-        if (!Array.isArray(value) || !value.every(validThreadEvent)) throw Error('Invalid timeline base')
-        events = value
+        // A rewind to a known checkpoint can drop a whole appended suffix.
+        // Reuse its verified bytes only if no retained slot has been revised.
+        if (rewind && this.packedSizes.get(row.digest) === size && hash(row.data) === row.digest &&
+            !this.db.prepare('SELECT 1 FROM thread_execution_v3 WHERE thread_id=? AND seq>? AND seq<=? AND slot<? LIMIT 1')
+              .get(id, prior, sequence, size)) {
+          unchanged = row.data
+        } else {
+          const value = unpack(row)
+          if (!Array.isArray(value) || !value.every(validThreadEvent)) throw Error('Invalid timeline base')
+          events = value
+        }
       } catch {
         // Use the normal verified fallback when the latest checkpoint is damaged.
-        return this.replay(id).events
+        return pack(this.replay(id).events)
       }
     }
     // A stream can revise the same large message 512 times. Decode only its final
@@ -111,11 +124,14 @@ export class ExecutionJournal {
       if (fact.threadId !== id || fact.sequence !== row.seq || fact.slot !== row.slot) throw Error('Timeline gap')
       // A rewind can discard slots introduced since the last checkpoint.
       // Their facts count toward continuity but must not follow the truncate.
-      if (row.slot <= size) applyExecutionFact(events, fact)
+      if (unchanged && row.slot <= size) {
+        if (fact.slot !== size || fact.schemaVersion !== 3 || fact.body.type !== 'truncate' ||
+            fact.sequence !== sequence) throw Error('Invalid timeline rewind')
+      } else if (row.slot <= size) applyExecutionFact(events, fact)
       count += row.revisions
     }
-    if (count !== sequence - prior || events.length !== size) throw Error('Incomplete timeline checkpoint')
-    return events
+    if (count !== sequence - prior || (!unchanged && events.length !== size)) throw Error('Incomplete timeline checkpoint')
+    return unchanged ?? pack(events)
   }
 
   append(thread: Thread, changes: Change[], size: number, truncated: boolean, base: () => Change[]): void {
@@ -172,9 +188,11 @@ export class ExecutionJournal {
           deferProjection(this.db, thread.id, prior.seq, sequence)) return
       // Only use persisted evidence (including this transaction's tail). The
       // caller's mutable snapshot can contain speculative edits before eventsFrom.
-      const events = complete?.length === size ? complete : this.checkpoint(thread.id, prior?.seq ?? 0, sequence, size)
-      const data = pack(events)
-      this.db.prepare('INSERT OR REPLACE INTO thread_execution_snapshots(thread_id,seq,digest,data) VALUES (?,?,?,?)').run(thread.id, sequence, hash(data), data)
+      const data = complete?.length === size ? pack(complete) : this.checkpoint(thread.id, prior?.seq ?? 0, sequence, size, truncated)
+      const digest = hash(data)
+      this.db.prepare('INSERT OR REPLACE INTO thread_execution_snapshots(thread_id,seq,digest,data) VALUES (?,?,?,?)').run(thread.id, sequence, digest, data)
+      this.packedSizes.set(digest, size)
+      if (this.packedSizes.size > 16) this.packedSizes.delete(this.packedSizes.keys().next().value!)
       const keep = this.db.prepare('SELECT seq FROM thread_execution_snapshots WHERE thread_id=? ORDER BY seq DESC LIMIT 1 OFFSET 1').get(thread.id) as { seq: number } | undefined
       if (keep || truncated) {
         const floor = truncated ? sequence : keep!.seq

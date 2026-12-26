@@ -322,3 +322,186 @@ test('large diffs mount only near blocks and retain a focused draft across scrol
     vi.unstubAllGlobals()
   }
 })
+
+test('scopes a note to one worktree even with identical content and paths', async () => {
+  const { thread } = mockPlacesBridge(INITIAL_LINES)
+  const other = { ...PLACE, id: 'other', path: '/repo-trees/other' }
+  thread.places.mockResolvedValue({ places: [PLACE, other], capped: false })
+  thread.placeDiff.mockImplementation(async (...args: unknown[]) => ({
+    ...makeDiff(INITIAL_LINES), place: args[1] === other.id ? other : PLACE
+  }))
+  const onSend = vi.fn(async (_text: string) => true)
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={onSend} />)
+  await waitFor(() => expect(screen.getAllByText('src/app.ts')).toHaveLength(2))
+  await addLineComment(1, 'new', 'only this checkout')
+  expect(screen.getAllByText('only this checkout')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: /Enviar 1 comentário/ }))
+  await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+  expect(onSend.mock.calls[0][0]).toContain(PLACE.path)
+})
+
+test('checks the current diff before send even when the watcher has not fired', async () => {
+  const { thread } = mockPlacesBridge(INITIAL_LINES)
+  const onSend = vi.fn(async () => true)
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={onSend} />)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'pending change')
+  thread.placeDiff.mockResolvedValue(makeDiff(INITIAL_LINES.slice(2)))
+  fireEvent.click(screen.getByRole('button', { name: /Enviar 1 comentário/ }))
+  await waitFor(() => expect(thread.placeDiff).toHaveBeenCalledTimes(2))
+  expect(await screen.findByTestId('places-stale-comment')).toHaveTextContent('pending change')
+  expect(onSend).not.toHaveBeenCalled()
+  expect(useDiffCommentsStore.getState().comments[0].sentAt).toBeUndefined()
+})
+
+test('repositions a uniquely matched line, but holds an ambiguous move for manual selection', async () => {
+  const bridge = mockPlacesBridge(INITIAL_LINES)
+  const onSend = vi.fn(async (_text: string) => true)
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={onSend} />)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'follow this line')
+  const moved = INITIAL_LINES.slice(1).map(row => ({ ...row, newLineNo: row.newLineNo! + 4 }))
+  act(() => bridge.updateLines(moved))
+  await waitFor(() => expect(screen.getAllByTestId('places-line-comment-btn')[0]).toHaveAttribute('data-line-no', '5'))
+  expect(screen.getByTestId('places-line-comment')).toHaveTextContent('follow this line')
+  act(() => bridge.updateLines([...moved, ...moved.map(row => ({ ...row, newLineNo: row.newLineNo + 2 }))]))
+  const held = await screen.findByTestId('places-stale-comment')
+  expect(held).toHaveTextContent('follow this line')
+  expect(screen.queryByRole('button', { name: /Enviar 1 comentário/ })).toBeNull()
+  act(() => bridge.updateLines([INITIAL_LINES[2]]))
+  await waitFor(() => expect(screen.getAllByTestId('places-line-comment-btn')).toHaveLength(1))
+  fireEvent.click(within(held).getByText('Selecionar outra linha'))
+  fireEvent.click(screen.getByTestId('places-line-comment-btn'))
+  const input = screen.getByRole('textbox')
+  expect(input).toHaveValue('follow this line')
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
+  expect(screen.queryByTestId('places-stale-comment')).toBeNull()
+  expect(useDiffCommentsStore.getState().comments).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: /Enviar 1 comentário/ }))
+  await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+  expect(onSend.mock.calls[0][0]).toContain('Line: 2 (new side)')
+})
+
+test('never sends a note after closing the review during the preflight read', async () => {
+  const { thread } = mockPlacesBridge(INITIAL_LINES)
+  const onSend = vi.fn(async () => true)
+  const view = render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={onSend} />)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'cancel when closed')
+  let finish!: () => void
+  thread.placeDiff.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve(makeDiff(INITIAL_LINES))
+  }))
+  const send = screen.getByRole('button', { name: /Enviar 1 comentário/ })
+  fireEvent.click(send)
+  fireEvent.click(send)
+  expect(thread.placeDiff).toHaveBeenCalledTimes(2)
+  view.unmount()
+  await act(async () => finish())
+  expect(onSend).not.toHaveBeenCalled()
+  expect(useDiffCommentsStore.getState().comments[0].sentAt).toBeUndefined()
+})
+
+test('legacy notes without a worktree remain available even when the diff becomes empty', async () => {
+  await changeLanguage('en')
+  const bridge = mockPlacesBridge(INITIAL_LINES)
+  const diff = makeDiff([])
+  diff.groups.task.files = []
+  bridge.thread.placeDiff.mockResolvedValue(diff)
+  useDiffCommentsStore.getState().add({
+    workspaceId: threadCommentScope('thread-1', 'ws-1'), filePath: 'src/app.ts',
+    side: 'new', lineNo: 1, lineContent: 'const nextVal = 1', body: 'legacy note'
+  })
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={vi.fn()} />)
+  expect(await screen.findByTestId('places-stale-comment')).toHaveTextContent('legacy note')
+  expect(screen.getByText('Select another line')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Send 1 comment/ })).toBeNull()
+})
+
+test('isolates branch switch notes from identical task lines', async () => {
+  const { thread } = mockPlacesBridge(INITIAL_LINES)
+  const diff = makeDiff(INITIAL_LINES)
+  thread.placeDiff.mockResolvedValue({ ...diff, groups: { ...diff.groups, branchSwitch: diff.groups.task } } as typeof diff)
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={vi.fn()} />)
+  await waitFor(() => expect(screen.getAllByText('src/app.ts')).toHaveLength(2))
+  await addLineComment(1, 'new', 'task only')
+  expect(screen.getAllByText('task only')).toHaveLength(1)
+  const note = useDiffCommentsStore.getState().comments[0]
+  expect(note.review?.group).toBe('task')
+  expect(JSON.stringify(note.review)).not.toContain('export const ready')
+})
+
+test('a relocated note is sent with its new line and original worktree', async () => {
+  const bridge = mockPlacesBridge(INITIAL_LINES)
+  const onSend = vi.fn(async (_text: string) => true)
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={onSend} />)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'rename this variable')
+  act(() => bridge.updateLines(INITIAL_LINES.slice(1).map(row => ({ ...row, newLineNo: row.newLineNo! + 4 }))))
+  await waitFor(() => expect(screen.getAllByTestId('places-line-comment-btn')[0]).toHaveAttribute('data-line-no', '5'))
+  fireEvent.click(screen.getByRole('button', { name: /Enviar 1 comentário/ }))
+  await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+  expect(onSend.mock.calls[0][0]).toContain('Line: 5 (new side)')
+  expect(onSend.mock.calls[0][0]).toContain(PLACE.path)
+})
+
+test('copying a batch into the composer is not an acknowledgement from the provider', async () => {
+  mockPlacesBridge(INITIAL_LINES)
+  const stage = vi.fn((_prompt: string) => undefined)
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" onSend={stage} />)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'draft only')
+  fireEvent.click(screen.getByRole('button', { name: /Enviar 1 comentário/ }))
+  await waitFor(() => expect(stage).toHaveBeenCalledTimes(1))
+  expect(useDiffCommentsStore.getState().comments[0].sentAt).toBeUndefined()
+  expect(screen.queryByTestId('places-comment-sent')).toBeNull()
+})
+
+const recipient = { id: 'thread-1', workspaceId: 'ws-1', title: 'Checkout', provider: 'codex' } as import('../../../shared/types/thread').ConversationThread
+
+test('a lost reply survives a remount and the same batch can only query its receipt', async () => {
+  const bridge = mockPlacesBridge(INITIAL_LINES)
+  const sendReview = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce('acknowledged')
+  Object.assign(bridge.thread, { sendReview })
+  const panel = <PlacesChanges threadId="thread-1" workspaceId="ws-1" reviewThread={recipient} />
+  const view = render(panel)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'check branch')
+  fireEvent.click(screen.getByText(/Revisar lote.*Checkout/))
+  expect(sendReview).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /Enviar 1 comentário/ }))
+  await screen.findByText(/Entrega não confirmada/)
+  expect(useDiffCommentsStore.getState().comments[0].sentAt).toBeUndefined()
+  view.unmount()
+  render(panel)
+  fireEvent.click(await screen.findByText(/Revisar lote.*Checkout/))
+  const check = await screen.findByRole('button', { name: 'Verificar entrega' })
+  expect(sendReview).toHaveBeenCalledTimes(1)
+  fireEvent.click(check)
+  await waitFor(() => expect(useDiffCommentsStore.getState().comments[0].sentAt).toBeTruthy())
+  const [id, text, options] = sendReview.mock.calls[0]
+  expect(options.checkOnly).toBe(false)
+  expect(sendReview.mock.calls[1]).toEqual([id, text, { ...options, checkOnly: true }])
+  expect(sendReview).toHaveBeenCalledTimes(2)
+})
+
+test('a replacement note does not inherit a late receipt', async () => {
+  const bridge = mockPlacesBridge(INITIAL_LINES)
+  let finish!: (receipt: string) => void
+  const sendReview = vi.fn(() => new Promise<string>(resolve => { finish = resolve }))
+  Object.assign(bridge.thread, { sendReview })
+  render(<PlacesChanges threadId="thread-1" workspaceId="ws-1" reviewThread={recipient} />)
+  await screen.findByText('src/app.ts')
+  await addLineComment(1, 'new', 'before')
+  fireEvent.click(screen.getByText(/Revisar lote/))
+  const send = screen.getByRole('button', { name: /Enviar 1 comentário/ })
+  fireEvent.click(send)
+  fireEvent.click(send)
+  await waitFor(() => expect(sendReview).toHaveBeenCalledTimes(1))
+  await act(async () => {
+    const note = useDiffCommentsStore.getState().comments[0]
+    useDiffCommentsStore.setState({ comments: [{ ...note, body: 'after', delivery: undefined }] })
+    finish('acknowledged')
+  })
+  expect(useDiffCommentsStore.getState().comments[0].sentAt).toBeUndefined()
+})

@@ -447,6 +447,62 @@ describe('thread persistence and ownership', () => {
     expect(f.manager.read(id).events[0]).toMatchObject({ attachments: [{ id: attachment.id }] })
     await f.manager.stop()
   })
+  it('does not leave an empty local fork on an oversized history response or reuse the parent', async () => {
+    const child = '22222222-2222-4222-8222-2222222222ab'
+    const read = vi.fn(async () => ({ events: [{ type: 'message' as const, id: 'native:a', role: 'assistant' as const, text: 'Reply' }] }))
+    const f = fixture(undefined, undefined, { read }), parent = f.create()
+    try {
+      await f.manager.send(parent, 'Parent')
+      f.callbacks[0]({ type: 'completed', status: 'completed' })
+      await vi.waitFor(() => expect(f.manager.read(parent).thread.status).toBe('idle'))
+      const command = vi.fn(async () => ({ kind: 'navigate' as const, threadId: child }))
+      f.adapters[0].command = command
+      read.mockRejectedValueOnce(Error('Agent protocol message exceeds size limit'))
+      await expect(f.manager.command(parent, '/fork')).rejects.toThrow('/resume ' + child)
+      expect(f.manager.list()).toHaveLength(1)
+      expect(f.manager.read(parent).thread.nativeSessionId).toBe('native-1')
+      const recovered = await f.manager.command(parent, '/resume ' + child)
+      expect(f.manager.read(recovered.threadId!).events).toMatchObject([{ text: 'Reply' }])
+      expect(command).toHaveBeenCalledTimes(1)
+      command.mockResolvedValueOnce({ kind: 'navigate', threadId: 'native-1' })
+      await expect(f.manager.command(parent, '/fork')).rejects.toThrow(/new session/)
+      expect(f.manager.list()).toHaveLength(2)
+    } finally { await f.manager.stop() }
+  })
+  it('reserves a native UUID before preparation and rejects a racing writer without recording its prompt', async () => {
+    const f = fixture(), first = f.create(), second = f.create()
+    const uuid = '11111111-1111-4111-8111-1111111111ab'
+    try {
+      for (const id of [first, second]) {
+        const thread = f.manager.read(id).thread
+        thread.nativeSessionId = id === first ? uuid : uuid.toUpperCase()
+        f.db.prepare('UPDATE conversation_threads SET data_json = ? WHERE id = ?').run(JSON.stringify(thread), id)
+      }
+      const results = await Promise.allSettled([f.manager.send(first, 'One'), f.manager.send(second, 'Two')])
+      expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
+      expect(f.manager.read(second).events).toEqual([])
+      expect(f.factory).toHaveBeenCalledTimes(1)
+    } finally { await f.manager.stop() }
+  })
+  it('navigates five racing resumes to the same import and refuses ambiguous local bindings', async () => {
+    const nativeId = '11111111-1111-4111-8111-1111111111ab'
+    const read = vi.fn(async () => ({ events: [{ type: 'message' as const, id: 'native:1', role: 'assistant' as const, text: 'History' }] }))
+    const f = fixture(undefined, undefined, { read }), id = f.create()
+    const resume = () => f.manager.command(id, '/resume ' + nativeId)
+    try {
+      const results = await Promise.all(Array.from({ length: 5 }, resume))
+      const imported = results[0].threadId!
+      expect(new Set(results.map(result => result.threadId))).toEqual(new Set([imported]))
+      expect(f.manager.list()).toHaveLength(2)
+      const duplicate = f.manager.read(f.create()).thread
+      duplicate.nativeSessionId = nativeId.toUpperCase()
+      f.db.prepare('UPDATE conversation_threads SET data_json = ? WHERE id = ?').run(JSON.stringify(duplicate), duplicate.id)
+      await expect(resume()).rejects.toThrow(/multiple conversations/i)
+      expect(await f.manager.command(id, '/resume ' + imported)).toMatchObject({ kind: 'navigate', threadId: imported })
+      expect(f.factory).not.toHaveBeenCalled()
+      expect(f.manager.list()).toHaveLength(3)
+    } finally { await f.manager.stop() }
+  })
   it('prevents two local conversations from writing the same native session', async () => {
     const f = fixture(), first = f.create(), second = f.create()
     await f.manager.send(first, 'Open native session')

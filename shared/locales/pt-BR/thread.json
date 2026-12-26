@@ -182,7 +182,9 @@
       "completed": "Concluída"
     },
     "interrupted": "Interrompida",
-    "interruptedHint": "O app fechou antes da confirmação. Continuar verifica o resultado sem repetir a ação automaticamente.",
+    "interruptedHint": "O app fechou antes da confirmação. Verificar o turno não envia mensagens. Continuar pede ao agente que confira o resultado antes de prosseguir.",
+    "checkTurn": "Verificar turno",
+    "checkedTurn": "Turno {{state}}. O resultado desta ação ainda não foi confirmado.",
     "continue": "Continuar",
     "dismiss": "Dispensar",
     "interruptedHandled": {

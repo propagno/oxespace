@@ -175,7 +175,9 @@
       "completed": "Done"
     },
     "interrupted": "Interrupted",
-    "interruptedHint": "The app closed before confirmation. Continue checks the result first. Nothing runs again automatically.",
+    "interruptedHint": "The app closed before confirmation. Checking the turn sends no message. Continue asks the agent to verify the result before proceeding.",
+    "checkTurn": "Check turn",
+    "checkedTurn": "Turn {{state}}. The result of this action is still unconfirmed.",
     "continue": "Continue",
     "dismiss": "Dismiss",
     "interruptedHandled": {

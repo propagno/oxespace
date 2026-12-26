@@ -74,10 +74,46 @@ for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark']
       await expect(group).toContainText(pt ? /buscando/i : /searching/i)
       await expect(group).not.toContainText(/0 (achado|hit)|Fez 1 busca|Ran 1 search/i)
       await page.screenshot({ path: info.outputPath('search.png') })
+      // An automatic error preview must not cover the final reply.
+      const publishFailure = (done: boolean) => app.evaluate((_context, payload) => {
+        ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
+      }, {
+        status: done ? 'idle' : 'running', title: 'Timeline', provider: 'codex',
+        events: [
+          { type: 'message', id: 'ask-build', role: 'user', text: 'Check the build' },
+          { type: 'tool', id: 'build-error', name: 'commandExecution', state: 'failed', exitCode: 1,
+            detail: 'npm run build', output: 'Fixture build failed', startedAt: FIXED_NOW - 2000, completedAt: FIXED_NOW - 1000 },
+          ...(done ? [{ type: 'message', role: 'assistant', id: 'report', text: 'Build needs a correction.' },
+            { type: 'completed', status: 'completed' }] : [])
+        ]
+      })
+      await publishFailure(false)
+      const failedStep = page.locator('[data-ui="step"][data-state="failed"] .thread-step-toggle')
+      const revealGroup = async () => {
+        const folded = page.locator('.thread-turn-fold[aria-expanded="false"]')
+        await expect(failedStep.or(folded).first()).toBeVisible()
+        if (await folded.isVisible()) await folded.click()
+      }
+      await revealGroup()
+      await expect(failedStep).toHaveAttribute('aria-expanded', 'true')
+      await page.screenshot({ path: info.outputPath('failure-active.png') })
+      await publishFailure(true)
+      await expect(page.getByText('Build needs a correction.')).toBeVisible()
+      await revealGroup()
+      await page.screenshot({ path: info.outputPath('failure-finished.png') })
+      await expect(failedStep).toHaveAttribute('aria-expanded', 'false')
+      await failedStep.focus()
+      await page.keyboard.press('Enter')
+      await expect(failedStep).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByText('Fixture build failed', { exact: false }).first()).toBeVisible()
       await publishTool('Bash', 'unknown')
       const recovery = page.locator('.thread-tool-diagnostic-actions')
       await expect(recovery.getByRole('button', { name: pt ? 'Continuar' : 'Continue' })).toBeVisible()
       await expect(recovery.getByRole('button', { name: pt ? 'Dispensar' : 'Dismiss' })).toBeVisible()
+      await recovery.getByRole('button', { name: pt ? 'Verificar turno' : 'Check turn' }).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.thread-tool-diagnostic [role="status"]')).toContainText(pt ? 'não foi reenviada' : 'not resent')
+      await expect(recovery.getByRole('button', { name: pt ? 'Continuar' : 'Continue' })).toBeEnabled()
       await page.screenshot({ path: info.outputPath('recovery.png') })
       expect(consoleErrors).toEqual([])
     } finally {

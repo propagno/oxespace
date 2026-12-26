@@ -13,6 +13,7 @@ function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unkno
       if (!message.method || message.id === undefined) return
       const result = message.method === 'thread/start' || message.method === 'thread/resume'
         ? { thread: { id: 'native-A' } }
+        : message.method === 'thread/fork' ? { thread: { id: 'native-child' } }
         : message.method === 'turn/start' || message.method === 'review/start' || message.method === 'thread/queue/start' ? { turn: { id: 'turn-A' } }
           : message.method === 'thread/queue/add' ? { queuedSubmission: { id: 'queued-A', clientUserMessageId: message.params.clientUserMessageId, input: message.params.input } }
           : message.method === 'thread/read' ? typeof observation.thread === 'function' ? observation.thread() : observation.thread ?? {}
@@ -439,8 +440,8 @@ describe('Codex conversation adapter', () => {
   it('forks with the sandbox name and approval policy of the thread', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: null, access: 'full-access', approvalPolicy: 'never' }, event => f.events.push(event))
-    await f.adapter.command('fork', '')
-    expect(f.requests.at(-1)).toMatchObject({ method: 'thread/fork', params: { threadId: 'native-A', sandbox: 'danger-full-access', approvalPolicy: 'never' } })
+    expect(await f.adapter.command('fork', '')).toEqual({ kind: 'navigate', threadId: 'native-child' })
+    expect(f.requests.at(-1)).toMatchObject({ method: 'thread/fork', params: { threadId: 'native-A', excludeTurns: true, sandbox: 'danger-full-access', approvalPolicy: 'never' } })
     await f.adapter.dispose()
   })
   it('passes resolved native skills as structured input and routes compact to its native method', async () => {

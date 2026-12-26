@@ -56,6 +56,26 @@ describe('ThreadDelegationHost', () => {
     expect(result).toMatchObject({ threadId: 'thread-1', nativeSessionId: 'native-session-1', provider: 'codex', generation: 1 })
   })
 
+  test('a delayed stop or message cannot reach a replacement execution on the same thread', async () => {
+    const delegated = task()
+    const id = 'thread-1'
+    delegated.destinationThreadId = id
+    const registry = new ExecutionRegistry()
+    const launch = () => registry.register({ owner: { kind: 'thread', id }, workspaceId: delegated.workspaceId, cwd: delegated.path })
+    delegated.destinationExecutionId = launch().OXESPACE_EXECUTION_ID
+    const thread = { id, workspaceId: delegated.workspaceId, rootPath: delegated.path, provider: 'codex', status: 'running' }
+    const interrupt = vi.fn(async () => { launch() })
+    const send = vi.fn(), command = vi.fn(async () => {})
+    const manager = { read: () => ({ thread }), interrupt, command, send } as unknown as ThreadManager
+    const host = new ThreadDelegationHost(Promise.resolve(manager), registry, () => 'codex')
+    await host.stop(delegated)
+    await host.stop(delegated)
+    expect(interrupt).toHaveBeenCalledTimes(1)
+    expect(command).not.toHaveBeenCalled()
+    await expect(host.sendMessage(delegated, 'stale message')).rejects.toThrow('EXECUTION_MISMATCH')
+    expect(send).not.toHaveBeenCalled()
+  })
+
   test('resume refuses a different native session instead of selecting a recent one', async () => {
     const delegated = task()
     delegated.destinationThreadId = 'thread-1'

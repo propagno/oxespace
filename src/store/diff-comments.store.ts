@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import type { DiffComment, DiffSide } from '../../shared/types/diff-comments'
 
 interface AddCommentInput {
+  review?: DiffComment['review']
   workspaceId: string
   filePath: string
   side: DiffSide
@@ -21,11 +22,13 @@ interface DiffCommentsState {
   clear: (workspaceId: string) => void
   /** Marks the comments as sent at `at` (ms); they are kept, no longer pending. */
   markSent: (ids: string[], at: number) => void
+  reserveBatch: (originals: DiffComment[], batch: DiffComment[], batchId: string) => DiffComment[]
+  settleBatch: (held: DiffComment[], outcome: 'acknowledged' | 'refused') => void
 }
 
 export const useDiffCommentsStore = create<DiffCommentsState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       comments: [],
 
       add: (input) =>
@@ -51,6 +54,29 @@ export const useDiffCommentsStore = create<DiffCommentsState>()(
 
       clear: (workspaceId) =>
         set((state) => ({ comments: state.comments.filter((c) => c.workspaceId !== workspaceId) })),
+
+      reserveBatch: (originals, batch, batchId) => {
+        const selected = new Map(batch.map(note => [note.id, note]))
+        const saved = originals.filter(note => selected.has(note.id))
+        const current = new Set(get().comments)
+        if (saved.length !== batch.length || saved.some(note => !current.has(note) || note.sentAt != null || note.delivery)) return []
+        const revisions = new Map(saved.map(note => [note, {
+          ...note, delivery: { batchId, count: batch.length, lineNo: selected.get(note.id)!.lineNo }
+        }]))
+        set(state => ({ comments: state.comments.map(note => revisions.get(note) ?? note) }))
+        return [...revisions.values()]
+      },
+
+      settleBatch: (held, outcome) => {
+        // An edit, removal or replacement during delivery must not inherit a receipt.
+        const selected = new Set(held)
+        const at = Date.now()
+        set(state => ({ comments: state.comments.map(note => {
+          if (!selected.has(note)) return note
+          const { delivery: _delivery, ...rest } = note
+          return outcome === 'acknowledged' ? { ...note, sentAt: at } : rest
+        }) }))
+      },
 
       markSent: (ids, at) =>
         set((state) => {

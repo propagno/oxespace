@@ -173,9 +173,9 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   const utilityPty = ptyOption.utilityPty ?? null
   // OXE-447 · Reconcile persisted execution credentials ONLY against live daemon sessions (purging dead entries).
   if (ptyDaemon) {
-    void ptyDaemon.listSessions()
-      .then(sessions => executions.reconcileWithLiveSessions(sessions.filter(s => s.alive).map(s => s.sessionId)))
-      .catch(() => executions.reconcileWithLiveSessions([]))
+    void executions.reconcileDaemonSessions(async () =>
+      (await ptyDaemon.listSessions()).filter(session => session.alive).map(session => session.sessionId)
+    ).catch(() => log.warn('Could not reconcile terminal executions'))
   } else {
     void executions.reconcileWithLiveSessions([])
   }

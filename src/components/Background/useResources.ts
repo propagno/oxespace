@@ -10,6 +10,7 @@ let state: State = { history: [], memoryHistory: [] }
 const listeners = new Set<() => void>()
 let timer: number | undefined
 let reading = false
+let visibilityRevision = 0
 let nativeVisible = true
 let releaseVisibility: (() => void) | undefined
 
@@ -51,9 +52,11 @@ export function validResourceSample(sample: ResourceSnapshot | null | undefined)
 export async function refreshResources(): Promise<void> {
   if (reading || !nativeVisible || document.hidden || !listeners.size) return
   reading = true
+  const revision = visibilityRevision
   window.clearTimeout(timer)
   try {
     const sample = await window.oxe.diagnostics.resourceUsage?.()
+    if (revision !== visibilityRevision) return
     if (!validResourceSample(sample)) throw new Error('Unavailable')
     if (!sample.warming) observeAvailableMemory(sample.availableMemory, sample.systemMemory, sample.at)
     const history = state.history.filter(p => p.at > sample.at - 3600000 && p.at < sample.at)
@@ -62,11 +65,23 @@ export async function refreshResources(): Promise<void> {
       useBackgroundStore.getState().jobsByWorkspace[workspaceId]?.find(job => job.id === jobId)?.command)
     state = { sample, history, memoryHistory }
   } catch {
+    if (revision !== visibilityRevision) return
     state = { failed: true, history: state.history, memoryHistory: state.memoryHistory }
   } finally {
     reading = false
-    listeners.forEach(listener => listener())
-    if (listeners.size && nativeVisible && !document.hidden) timer = window.setTimeout(() => void refreshResources(), SAMPLE_MS)
+    if (revision === visibilityRevision) listeners.forEach(listener => listener())
+    if (listeners.size && nativeVisible && !document.hidden) {
+      if (revision !== visibilityRevision) void refreshResources()
+      else timer = window.setTimeout(() => void refreshResources(), SAMPLE_MS)
+    }
+  }
+}
+
+function visibilityChanged(): void {
+  if (nativeVisible && !document.hidden) void refreshResources()
+  else {
+    visibilityRevision++
+    window.clearTimeout(timer)
   }
 }
 
@@ -75,20 +90,20 @@ function subscribe(listener: () => void): () => void {
   if (listeners.size === 1) {
     releaseVisibility = window.oxe?.diagnostics?.onWindowVisible?.(value => {
       nativeVisible = value
-      if (!value) window.clearTimeout(timer)
-      else void refreshResources()
+      visibilityChanged()
     })
-    document.addEventListener('visibilitychange', refreshResources)
+    document.addEventListener('visibilitychange', visibilityChanged)
     void refreshResources()
   }
   return () => {
     listeners.delete(listener)
     if (!listeners.size) {
+      visibilityRevision++
       window.clearTimeout(timer)
       releaseVisibility?.()
       releaseVisibility = undefined
       nativeVisible = true
-      document.removeEventListener('visibilitychange', refreshResources)
+      document.removeEventListener('visibilitychange', visibilityChanged)
     }
   }
 }

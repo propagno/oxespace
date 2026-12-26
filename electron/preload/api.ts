@@ -74,6 +74,8 @@ export function createOxeApi(
     thread: bind(C.thread, {
       sideOpen: (id: string, options?: unknown) =>
         options !== undefined ? ipc.invoke(C.thread.sideOpen, id, options) : ipc.invoke(C.thread.sideOpen, id),
+      sendReview: (id: string, text: string, request: import('../../shared/threadReview').ThreadReviewRequest) =>
+        ipc.invoke(C.thread.send, id, text, [], undefined, request),
       sendTyped: (id: string, text: string, attachmentIds?: string[]) =>
         ipc.invoke(C.thread.send, id, text, attachmentIds, THREAD_TEXT_TYPED),
       steerTyped: (id: string, text: string, attachmentIds?: string[]) =>

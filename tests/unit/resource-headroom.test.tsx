@@ -1,3 +1,5 @@
+import { act, renderHook } from '@testing-library/react'
+import { useResources } from '../../src/components/Background/useResources'
 import { expect, it, vi } from 'vitest'
 import { lowHeadroom } from '../../electron/main/services/resource-pressure'
 import { visibleInterval } from '../../src/components/Threads/visibleInterval'
@@ -63,4 +65,33 @@ it('suspends when Electron hides a window even if Chromium reports it visible', 
     vi.useRealTimers()
   }
   expect(release).toHaveBeenCalledOnce()
+})
+
+it('drops a pending sample across 100 panel reopenings without overlapping readers or leaking listeners', async () => {
+  vi.useFakeTimers()
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  let finish!: (sample: unknown) => void
+  const resourceUsage = vi.fn(() => new Promise(resolve => { finish = resolve }))
+  const release = vi.fn()
+  const onWindowVisible = vi.fn(() => release)
+  vi.stubGlobal('oxe', { diagnostics: { onWindowVisible, resourceUsage } })
+  const sample = { processes: 1, cpuPercent: 0, memoryBytes: 50, readBps: 0, writeBps: 0,
+    systemMemory: 500, availableMemory: 400, partial: false, warming: false, at: 1, ioAvailable: false, groups: [] }
+  try {
+    for (let i = 0; i < 100; i++) renderHook(useResources).unmount()
+    const panel = renderHook(useResources)
+    try {
+      expect(resourceUsage).toHaveBeenCalledTimes(1)
+      expect(onWindowVisible.mock.calls.length - release.mock.calls.length).toBe(1)
+      await act(async () => finish(sample))
+      expect(panel.result.current.sample).toBeUndefined()
+      expect(resourceUsage).toHaveBeenCalledTimes(2)
+      await act(async () => finish({ ...sample, at: 2 }))
+      expect(panel.result.current.sample?.at).toBe(2)
+      expect(panel.result.current.history.map(p => p.at)).toEqual([2])
+    } finally { panel.unmount() }
+    expect(onWindowVisible.mock.calls.length).toBe(release.mock.calls.length)
+    vi.advanceTimersByTime(60_000)
+    expect(resourceUsage).toHaveBeenCalledTimes(2)
+  } finally { vi.unstubAllGlobals(); hidden.mockRestore(); vi.useRealTimers() }
 })

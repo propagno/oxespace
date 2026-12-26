@@ -1,7 +1,10 @@
+import { reviewRecipient, type ReviewReceipt } from '../../../shared/threadReview'
+import type { ConversationThread } from '../../../shared/types/thread'
+import { PlaceReviewBatch } from './PlaceReviewBatch'
 import { readPlacesCache, writePlacesCache } from './placesCache'
 import { observePlaces, type ReadPlaceDiff } from './placesReads'
 import { PlaceDiffRows } from './PlaceDiffRows'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileText, MessageSquarePlus, WrapText, X } from 'lucide-react'
 import { Button, IconButton } from '../../ui/Button'
@@ -10,21 +13,20 @@ import { TextArea } from '../../ui/Field'
 import { Badge, Skeleton } from '../../ui/Display'
 import { toast } from '../../ui/Toast'
 import { i18n } from '../../i18n'
-import { commentAnchor, formatDiffComments, type DiffComment, type DiffSide } from '../../../shared/types/diff-comments'
+import { commentAnchor, formatDiffComments, type DiffComment } from '../../../shared/types/diff-comments'
 import { THREAD_PLACE_LIMITS, type ThreadPlace, type ThreadPlaceWrite } from '../../../shared/types/thread-places'
-import type { GitDiff, GitLineType } from '../../../shared/types/git'
+import type { GitDiff } from '../../../shared/types/git'
 import { useDiffCommentsStore } from '../../store/diff-comments.store'
 import { useEditorStore } from '../../store/editor.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import { PlaceDriftCard } from './PlaceDriftCard'
-import { clockTime, hunkLine, middlePath, orderPlaces, placeGroups, placesBridge, placesStats, shortCommit, showsDriftCard, type PlaceGroups } from './placesModel'
+import { clockTime, hunkLine, middlePath, orderPlaces, placeGroups, placesBridge, placesStats, shortCommit, showsDriftCard } from './placesModel'
+import { contextKey, hunkLineEntries, resolveNotes, reviewTarget, type LineEntry, type Loaded, type ReviewGroup } from './placeReview'
 import './PlacesChanges.css'
 
 type DiffFile = GitDiff['files'][number]
 type DiffHunk = NonNullable<DiffFile['hunks']>[number]
-/** A place's diff once read; 'failed' when main could not read it. Absent while it is being read. */
-type Loaded = PlaceGroups | 'failed'
 type Undo = (input: { path: string; hunk?: string; seenMtime: number }) => Promise<void>
 /** Return `false` or reject to signal delivery failure (OXE-150). */
 export type PlacesSend = (text: string) => void | boolean | Promise<void | boolean>
@@ -34,39 +36,11 @@ export function threadCommentScope(threadId: string, workspaceId?: string): stri
   return workspaceId ? `thread:${workspaceId}:${threadId}` : `thread:${threadId}`
 }
 
-interface LineEntry {
-  type: GitLineType
-  content: string
-  side: DiffSide
-  lineNo: number
-}
-
-function hunkLineEntries(hunk: DiffHunk): LineEntry[] {
-  const headerMatch = /@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(hunk.header)
-  const legacy = hunk as DiffHunk & { oldStart?: number; newStart?: number }
-  let oldCur = legacy.oldStart ?? (headerMatch ? Number(headerMatch[1]) : 1)
-  let newCur = legacy.newStart ?? (headerMatch ? Number(headerMatch[2]) : 1)
-  return (hunk.lines as ReadonlyArray<DiffHunk['lines'][number] | string>).map((raw) => {
-    if (typeof raw === 'string') {
-      const type: GitLineType = raw.startsWith('+') ? 'added' : raw.startsWith('-') ? 'removed' : 'context'
-      const content = raw.startsWith('+') || raw.startsWith('-') || raw.startsWith(' ') ? raw.slice(1) : raw
-      if (type === 'removed') return { type, content, side: 'old', lineNo: oldCur++ }
-      if (type === 'added') return { type, content, side: 'new', lineNo: newCur++ }
-      oldCur++
-      return { type, content, side: 'new', lineNo: newCur++ }
-    }
-    const side: DiffSide = raw.type === 'removed' || (raw.newLineNo == null && raw.oldLineNo != null) ? 'old' : 'new'
-    const lineNo = side === 'old' ? (raw.oldLineNo ?? oldCur) : (raw.newLineNo ?? newCur)
-    if (raw.type === 'removed') oldCur = lineNo + 1
-    else if (raw.type === 'added') newCur = lineNo + 1
-    else { oldCur = (raw.oldLineNo ?? oldCur) + 1; newCur = lineNo + 1 }
-    return { type: raw.type, content: raw.content, side, lineNo }
-  })
-}
-
 interface LineCommentOps {
   comments: DiffComment[]
-  onAdd: (filePath: string, side: DiffSide, lineNo: number, lineContent: string, body: string) => void
+  onAdd: (filePath: string, entry: LineEntry, body: string) => void
+  relocate?: DiffComment
+  finishMove: (id: string) => void
   onRemove: (id: string) => void
 }
 
@@ -85,6 +59,7 @@ function openInEditor(threadId: string, workspaceId: string | undefined, rootPat
 }
 
 export interface PlacesChangesProps {
+  reviewThread?: ConversationThread
   threadId: string
   workspaceId?: string
   /** Sends a review request, a hunk comment or a batch of line comments to the conversation; return false or reject on failure. */
@@ -100,25 +75,24 @@ export interface PlacesChangesProps {
  * for a review, Finish the worktree…, line comments sent in one batch (OXE-150) and per hunk Comment and Open in editor.
  */
 export function PlacesChanges(props: PlacesChangesProps): ReactElement {
+  // Never carry a draft, an in-flight validation or its status to a new owner.
+  return <PlacesReview key={JSON.stringify([threadCommentScope(props.threadId, props.workspaceId), props.reviewThread && reviewRecipient(props.reviewThread)])} {...props} />
+}
+
+function PlacesReview(props: PlacesChangesProps): ReactElement {
   const { threadId, workspaceId, onSend, onByTurn } = props
   const { t } = useTranslation('thread')
   const { t: tc } = useTranslation('code')
   const initialCache = readPlacesCache(threadId)
-  const [places, setPlaces] = useState<ThreadPlace[] | null>(() => initialCache?.places ?? null)
+  const [places, setPlaces] = useState<ThreadPlace[] | null>(() => initialCache?.places ?? (placesBridge()?.places ? null : []))
   const [capped, setCapped] = useState(() => initialCache?.capped ?? false)
   const [groups, setGroups] = useState<Record<string, Loaded>>(() => initialCache?.groups ?? {})
   const [collisions, setCollisions] = useState<Record<string, string[]>>(() => initialCache?.collisions ?? {})
   const [sendingComments, setSendingComments] = useState(false)
-  const [sendNotice, setSendNotice] = useState<{ kind: 'sent' | 'failed'; text: string } | null>(null)
-  const prevThreadRef = useRef(threadId)
-  if (prevThreadRef.current !== threadId) {
-    prevThreadRef.current = threadId
-    const nextCache = initialCache
-    setPlaces(nextCache?.places ?? null)
-    setCapped(nextCache?.capped ?? false)
-    setGroups(nextCache?.groups ?? {})
-    setCollisions(nextCache?.collisions ?? {})
-  }
+  const [sendNotice, setSendNotice] = useState<{ kind: 'sent' | 'failed' | 'draft'; text: string } | null>(null)
+  const [relocate, setRelocate] = useState<string>()
+  const validating = useRef<AbortController | null>(null)
+  useLayoutEffect(() => () => { validating.current?.abort(); validating.current = null }, [])
   const [wordWrap, setWordWrap] = useState(false)
 
   const commentScope = threadCommentScope(threadId, workspaceId)
@@ -126,36 +100,108 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   const addDiffComment = useDiffCommentsStore((s) => s.add)
   const removeDiffComment = useDiffCommentsStore((s) => s.remove)
   const clearDiffComments = useDiffCommentsStore((s) => s.clear)
-  const markCommentsSent = useDiffCommentsStore((s) => s.markSent)
   const scopedComments = useMemo(() => allComments.filter((c) => c.workspaceId === commentScope), [allComments, commentScope])
-  const pendingComments = useMemo(() => scopedComments.filter((c) => c.sentAt == null), [scopedComments])
-  const lineComments = useMemo<LineCommentOps>(() => ({
-    comments: scopedComments,
-    onAdd: (filePath, side, lineNo, lineContent, body) => {
-      addDiffComment({ workspaceId: commentScope, filePath, side, lineNo, lineContent, body })
+  const { pending: pendingComments, stale, visible } = useMemo(
+    () => resolveNotes(scopedComments, places ?? [], groups), [scopedComments, places, groups])
+  const lineComments = useCallback((place: ThreadPlace, group: ReviewGroup, diff: GitDiff): LineCommentOps => ({
+    comments: visible.filter(c => c.review?.placeId === place.id && c.review.group === group),
+    relocate: stale.find(c => c.id === relocate),
+    finishMove: (id) => { removeDiffComment(id); setRelocate(undefined) },
+    onAdd: (filePath, entry, body) => {
+      const { side, lineNo, content: lineContent, before, after } = entry
+      const review = { ...reviewTarget(place, group, diff), before: contextKey(before), after: contextKey(after) }
+      addDiffComment({ workspaceId: commentScope, filePath, side, lineNo, lineContent, body, review })
       setSendNotice(null)
     },
     onRemove: removeDiffComment
-  }), [scopedComments, addDiffComment, commentScope, removeDiffComment])
+  }), [visible, stale, relocate, addDiffComment, commentScope, removeDiffComment])
 
-  const sendLineComments = async (): Promise<void> => {
-    if (!onSend || !pendingComments.length || sendingComments) return
-    const batch = pendingComments
-    setSendingComments(true)
-    let delivered: boolean
-    try {
-      const result = await onSend(formatDiffComments(batch))
-      delivered = result !== false
-    } catch {
-      delivered = false
-    } finally {
-      setSendingComments(false)
+  const held = useMemo(() => {
+    const batches = new Map<string, DiffComment[]>()
+    for (const note of scopedComments) {
+      if (!note.delivery || !note.review || note.sentAt != null) continue
+      const id = note.delivery.batchId
+      const batch = batches.get(id) ?? []
+      batch.push(note)
+      batches.set(id, batch)
     }
-    if (delivered) {
-      markCommentsSent(batch.map((item) => item.id), Date.now())
-      setSendNotice({ kind: 'sent', text: tc('changes.comments.sent', { count: batch.length }) })
-    } else {
-      setSendNotice({ kind: 'failed', text: tc('changes.comments.notSent') })
+    return batches
+  }, [scopedComments])
+
+  const deliver = async (notes: DiffComment[], checkOnly: boolean): Promise<ReviewReceipt> => {
+    const submit = window.oxe.thread?.sendReview
+    const thread = props.reviewThread
+    if (!submit || !thread || thread.id !== threadId || thread.workspaceId !== workspaceId) return 'refused'
+    const previous = notes[0]?.delivery
+    if (checkOnly && previous?.count !== notes.length) return 'unknown'
+    const batchId = previous?.batchId ?? crypto.randomUUID()
+    const store = useDiffCommentsStore.getState()
+    const reserved = checkOnly ? notes : store.reserveBatch(scopedComments, notes, batchId)
+    if (!reserved.length) return 'refused'
+    const text = formatDiffComments(reserved.map(note => ({ ...note, lineNo: note.delivery!.lineNo })))
+    const outcome = await submit(threadId, text, { batchId, recipient: reviewRecipient(thread), checkOnly })
+      .catch(() => 'unknown' as const)
+    if (outcome === 'acknowledged' || (!checkOnly && outcome === 'refused')) store.settleBatch(reserved, outcome)
+    return outcome
+  }
+
+  const sendLineComments = async (checking?: DiffComment[]): Promise<void> => {
+    if (sendingComments || validating.current || !places) return
+    if (!checking && ((!onSend && !props.reviewThread) || !pendingComments.length || stale.length)) return
+    const request = new AbortController()
+    validating.current = request
+    setSendingComments(true)
+    setSendNotice(null)
+    try {
+      if (checking) {
+        const receipt = await deliver(checking, true)
+        if (!request.signal.aborted) setSendNotice(receipt === 'acknowledged'
+          ? { kind: 'sent', text: tc('changes.comments.sent', { count: checking.length }) }
+          : { kind: 'failed', text: tc('changes.comments.receiptMissing') })
+        return
+      }
+      // Files can change before the watcher fires. Read only the affected checkouts.
+      const fresh: Record<string, Loaded> = {}
+      const roots: ThreadPlace[] = []
+      for (const id of new Set(pendingComments.map(c => c.review!.placeId))) {
+        const result = await placesBridge()?.placeDiff?.(threadId, id)
+        if (request.signal.aborted) return
+        if (!result || result.place.id !== id) throw new Error('Review target unavailable')
+        fresh[id] = placeGroups(result) ?? 'failed'
+        roots.push(result.place)
+      }
+      const current = useDiffCommentsStore.getState().comments
+      if (scopedComments.some(note => !current.includes(note))) return
+      const { pending: batch, stale: changed } = resolveNotes(pendingComments, roots, fresh)
+      if (changed.length || batch.some((c, i) => c.lineNo !== pendingComments[i].lineNo)) {
+        setGroups(prev => ({ ...prev, ...fresh }))
+        setPlaces(prev => prev?.map(p => roots.find(r => r.id === p.id) ?? p) ?? null)
+        setSendNotice(changed.length ? null : { kind: 'failed', text: tc('changes.comments.moved') })
+        return
+      }
+      if (props.reviewThread) {
+        const receipt = await deliver(batch, false)
+        if (receipt === 'unknown') return
+        if (receipt === 'refused') {
+          if (!request.signal.aborted) setSendNotice({ kind: 'failed', text: tc('changes.comments.unavailable') })
+          return
+        }
+      } else {
+        const acknowledged = await onSend!(formatDiffComments(batch))
+        if (acknowledged === false) throw new Error('Review not delivered')
+        if (acknowledged !== true) {
+          if (!request.signal.aborted) setSendNotice({ kind: 'draft', text: tc('changes.comments.drafted') })
+          return
+        }
+        const ids = new Set(batch.map(item => item.id))
+        useDiffCommentsStore.getState().settleBatch(scopedComments.filter(note => ids.has(note.id)), 'acknowledged')
+      }
+      if (!request.signal.aborted) setSendNotice({ kind: 'sent', text: tc('changes.comments.sent', { count: batch.length }) })
+    } catch {
+      if (!request.signal.aborted) setSendNotice({ kind: 'failed', text: tc('changes.comments.notSent') })
+    } finally {
+      if (validating.current === request) validating.current = null
+      if (!request.signal.aborted) setSendingComments(false)
     }
   }
 
@@ -166,7 +212,7 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
     } catch {
       next = 'failed'
     }
-    if (!signal?.aborted && prevThreadRef.current === threadId) {
+    if (!signal?.aborted) {
       setGroups(current => ({ ...current, [placeId]: next }))
     }
     return next
@@ -178,7 +224,7 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
 
   useEffect(() => {
     const api = placesBridge()
-    if (!api?.places) { setPlaces([]); return }
+    if (!api?.places) return
     return observePlaces(api, threadId, async (list, diff, signal) => {
       try {
         const result = await list
@@ -217,7 +263,8 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
   const stats = placesStats(places.map(place => { const value = groups[place.id]; return value === 'failed' ? null : value }))
   const drifting = places.some(place => showsDriftCard(place))
   const cappedLine = capped ? <p className="places-note">{t('places.capped', { limit: THREAD_PLACE_LIMITS.places })}</p> : null
-  if (loaded && stats.files === 0 && !drifting) return <div className="places-changes"><p className="places-note">{t('places.empty')}</p>{cappedLine}</div>
+  const failed = places.some(p => groups[p.id] === 'failed')
+  if (loaded && !failed && !stale.length && !held.size && !sendNotice && stats.files === 0 && !drifting) return <div className="places-changes"><p className="places-note">{t('places.empty')}</p>{cappedLine}</div>
   const worktree = places.some(place => place.kind === 'worktree')
   const files = t('places.files', { count: stats.files })
   return <div className="places-changes" data-wrap={wordWrap ? 'true' : undefined}>
@@ -237,17 +284,18 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
         >
           {tc('changes.wordWrap')}
         </Button>
-        {pendingComments.length > 0 ? (
+        {pendingComments.length > 0 && !stale.length ? (
           <span className="places-comments-group" role="group" aria-label={tc('changes.comments.label')}>
             <IconButton
               size="sm"
               variant="ghost"
+              disabled={sendingComments || held.size > 0}
               label={tc('changes.comments.discard')}
               title={tc('changes.comments.discardTitle')}
               icon={<X size={14} aria-hidden="true" />}
               onClick={() => { clearDiffComments(commentScope); setSendNotice(null) }}
             />
-            {onSend ? (
+            {onSend && !props.reviewThread ? (
               <Button
                 variant="primary"
                 size="sm"
@@ -266,17 +314,36 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
           : null}
       </span>
     </div>
+    {loaded && stale.map(note => (
+      <div key={note.id} className="place-line-comment-card" data-testid="places-stale-comment">
+        <strong>{tc('changes.comments.stale')}</strong>
+        <code className="place-note-source">{note.review?.root} {note.filePath}:{note.lineNo} · {note.lineContent}</code>
+        <p className="place-line-comment-body">{note.body}</p>
+        <div className="place-line-comment-footer">
+          <Button size="sm" variant="ghost" onClick={() => removeDiffComment(note.id)}>{tc('changes.comments.remove')}</Button>
+          <Button size="sm" aria-pressed={relocate === note.id} onClick={() => setRelocate(relocate === note.id ? undefined : note.id)}>
+            {tc(relocate === note.id ? 'changes.comments.cancel' : 'changes.comments.reselect')}
+          </Button>
+        </div>
+      </div>
+    ))}
+    {props.reviewThread && Array.from(held, ([id, notes]) =>
+      <PlaceReviewBatch key={id} thread={props.reviewThread!} notes={notes} busy={sendingComments} checking
+        onConfirm={() => void sendLineComments(notes)} />)}
+    {props.reviewThread && pendingComments.length > 0 && !stale.length &&
+      <PlaceReviewBatch thread={props.reviewThread} notes={pendingComments} busy={sendingComments} checking={false}
+        onConfirm={() => void sendLineComments()} />}
     {sendNotice ? (
       <div role="status" className={`places-send-notice${sendNotice.kind === 'failed' ? ' is-failed' : ''}`} data-testid="places-comments-notice" data-kind={sendNotice.kind}>
         <span>{sendNotice.text}</span>
-        {sendNotice.kind === 'failed' ? (
+        {!props.reviewThread && sendNotice.kind === 'failed' && pendingComments.length > 0 && !stale.length ? (
           <Button variant="secondary" size="sm" loading={sendingComments} onClick={() => void sendLineComments()}>
             {tc('changes.comments.retry')}
           </Button>
         ) : null}
       </div>
     ) : null}
-    {loaded || stats.files > 0 ? (
+    {(loaded && !failed) || stats.files > 0 ? (
       <p className="places-summary">
         {stats.places > 1 ? `${files} ${t('places.inPlaces', { count: stats.places })}` : files}
         {' · '}<span className="places-add">+{stats.additions}</span>{' '}<span className="places-del">−{stats.deletions}</span>
@@ -290,7 +357,7 @@ export function PlacesChanges(props: PlacesChangesProps): ReactElement {
 
 function PlaceSection(props: {
   threadId: string; workspaceId?: string; place: ThreadPlace; groups: Loaded | undefined; collisions: Record<string, string[]>
-  onSend?: PlacesSend; lineComments: LineCommentOps; reread: () => Promise<void>
+  onSend?: PlacesSend; lineComments: (place: ThreadPlace, group: ReviewGroup, diff: GitDiff) => LineCommentOps; reread: () => Promise<void>
 }): ReactElement {
   const { threadId, workspaceId, place, groups, collisions, onSend, lineComments, reread } = props
   const { t } = useTranslation('thread')
@@ -332,7 +399,7 @@ function PlaceSection(props: {
     await reread()
   }
   const branch = place.current?.branch ?? place.base?.branch ?? null
-  const actions: HunkActions = { openAt: (path, line) => openInEditor(threadId, workspaceId, place.path, path, line), comment: onSend, lineComments }
+  const actions = (group: ReviewGroup, diff: GitDiff): HunkActions => ({ openAt: (path, line) => openInEditor(threadId, workspaceId, place.path, path, line), comment: onSend, lineComments: lineComments(place, group, diff) })
   const read = groups !== undefined && groups !== 'failed' ? groups : null
   const git = read?.kind === 'git' ? read : null
 
@@ -356,15 +423,15 @@ function PlaceSection(props: {
       ? <>
         <section className="place-group">
           <h4 className="place-group-title">{t('places.groups.task')}</h4>
-          <DiffList files={git.task.files} undo={undo} actions={actions} collisions={collisions} />
+          <DiffList files={git.task.files} undo={undo} actions={actions('task', git.task)} collisions={collisions} />
         </section>
         <section className="place-group">
           <h4 className="place-group-title">{t('places.groups.branchSwitch')}</h4>
-          <DiffList files={git.branchSwitch.files} actions={actions} collisions={collisions} />
+          <DiffList files={git.branchSwitch.files} actions={actions('branchSwitch', git.branchSwitch)} collisions={collisions} />
         </section>
       </>
       : null}
-    {git && !git.branchSwitch ? <DiffList files={git.task.files} undo={undo} actions={actions} collisions={collisions} /> : null}
+    {git && !git.branchSwitch ? <DiffList files={git.task.files} undo={undo} actions={actions('task', git.task)} collisions={collisions} /> : null}
     {confirmDiscard
       ? <ConfirmDialog title={t('places.discardTitle', { place: label })} description={t('places.discardText', { path: place.path })}
         confirmLabel={t('places.discardConfirm')} danger busy={busy}
@@ -414,7 +481,7 @@ function HunkView(props: { windowed: boolean; path: string; hunk: DiffHunk; undo
   const { t: tc } = useTranslation('code')
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
-  const [activeLine, setActiveLine] = useState<{ anchor: string; side: DiffSide; lineNo: number; lineContent: string } | null>(null)
+  const [activeLine, setActiveLine] = useState<{ anchor: string; entry: LineEntry; moving?: DiffComment } | null>(null)
   const [lineDraft, setLineDraft] = useState('')
   const line = hunkLine(hunk.header)
   const openLabel = t('places.openAt', { line })
@@ -440,7 +507,9 @@ function HunkView(props: { windowed: boolean; path: string; hunk: DiffHunk; undo
   const saveLineComment = (): void => {
     const body = lineDraft.trim()
     if (!activeLine || !body) return
-    actions.lineComments.onAdd(path, activeLine.side, activeLine.lineNo, activeLine.lineContent, body)
+    if (activeLine.moving && activeLine.moving !== actions.lineComments.relocate) return
+    actions.lineComments.onAdd(path, activeLine.entry, body)
+    if (activeLine.moving) actions.lineComments.finishMove(activeLine.moving.id)
     setLineDraft('')
     setActiveLine(null)
   }
@@ -459,7 +528,7 @@ function HunkView(props: { windowed: boolean; path: string; hunk: DiffHunk; undo
         const visibleComments = (commentsByAnchor.get(anchor) ?? []).filter(
           (item) => item.sentAt == null || item.lineContent === entry.content
         )
-        const editing = activeLine?.anchor === anchor
+        const editing = activeLine?.anchor === anchor && activeLine.entry.content === entry.content && (!activeLine.moving || activeLine.moving === actions.lineComments.relocate)
         const commentBtnLabel = tc('changes.comments.inputLabel', { line: entry.lineNo })
         return <div key={`${entry.side}:${entry.lineNo}:${index}`} className="place-hunk-row">
           <div className="place-hunk-line" data-line-type={entry.type}>
@@ -474,8 +543,8 @@ function HunkView(props: { windowed: boolean; path: string; hunk: DiffHunk; undo
               data-side={entry.side}
               icon={<MessageSquarePlus size={12} aria-hidden="true" />}
               onClick={() => {
-                setActiveLine({ anchor, side: entry.side, lineNo: entry.lineNo, lineContent: entry.content })
-                setLineDraft('')
+                setActiveLine({ anchor, entry, moving: actions.lineComments.relocate })
+                setLineDraft(actions.lineComments.relocate?.body ?? '')
               }}
             />
             <span className="place-hunk-lineno" aria-hidden="true">{entry.lineNo}</span>

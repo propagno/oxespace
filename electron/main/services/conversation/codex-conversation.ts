@@ -636,7 +636,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       hooks: ['hooks/list', { cwd: this.rootPath }], experimental: ['experimentalFeature/list', {}],
       'debug-config': ['config/read', { cwd: this.rootPath, includeLayers: true }],
       ps: ['thread/backgroundTerminals/list', { threadId: this.threadId }], memories: ['config/read', { cwd: this.rootPath, includeLayers: false }],
-      fork: ['thread/fork', { threadId: this.threadId, cwd: this.rootPath, sandbox: this.nativeSandbox, approvalPolicy: this.approvalPolicy }]
+      fork: ['thread/fork', { threadId: this.threadId, excludeTurns: true, cwd: this.rootPath, sandbox: this.nativeSandbox, approvalPolicy: this.approvalPolicy }]
     }
     const operation = methods[name]
     if (!operation) throw Error(`/${name} is not supported by this adapter`)

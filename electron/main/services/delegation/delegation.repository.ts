@@ -175,6 +175,33 @@ export class DelegationRepository {
     `).run(taskId, bundle.revision, JSON.stringify(bundle), bundle.sha256, bundle.createdAt)
   }
 
+  /** Provider attempts advance even if no native session was established. */
+  beginProviderAttempt(task: DelegationTask, operation: 'provider-start' | 'provider-resume'): number {
+    return this.db.transaction(() => {
+      const latest = this.db.prepare(`
+        SELECT MAX(generation) AS generation FROM delegation_operation_journal
+        WHERE task_id = ? AND operation IN ('provider-start', 'provider-resume')
+      `).get(task.id) as { generation: number | null }
+      const generation = Math.max(latest.generation ?? 0, task.nativeSession?.generation ?? 0) + 1
+      if (this.runningAttempt(task.id)) throw Error('Provider operation already in progress')
+      task.state = 'starting'
+      task.error = undefined
+      task.destinationExecutionId = undefined
+      this.saveAtomic(task)
+      this.journal(task.id, operation, generation, 'running')
+      return generation
+    })()
+  }
+
+  runningAttempt(taskId: string): number | undefined {
+    const row = this.db.prepare(`
+      SELECT generation FROM delegation_operation_journal
+      WHERE task_id = ? AND operation IN ('provider-start', 'provider-resume') AND state = 'running'
+      ORDER BY generation DESC LIMIT 1
+    `).get(taskId) as { generation: number } | undefined
+    return row?.generation
+  }
+
   journal(taskId: string, operation: string, generation: number, state: 'requested' | 'running' | 'succeeded' | 'failed' | 'unknown', receipt?: unknown, error?: string): void {
     const now = Date.now()
     this.db.prepare(`
@@ -186,6 +213,8 @@ export class DelegationRepository {
         receipt_json = excluded.receipt_json,
         error = excluded.error,
         finished_at = excluded.finished_at
+      WHERE excluded.operation NOT IN ('provider-start', 'provider-resume')
+         OR delegation_operation_journal.state IN ('requested', 'running')
     `).run(taskId, operation, generation, state, receipt === undefined ? null : JSON.stringify(receipt), error ?? null,
       now, ['succeeded', 'failed', 'unknown'].includes(state) ? now : null)
   }
