@@ -41,6 +41,7 @@ import com.oxespace.mobile.ui.LocalNetworkScreen
 import com.oxespace.mobile.ui.live.AskForNotifications
 import com.oxespace.mobile.ui.live.ChannelScreen
 import com.oxespace.mobile.ui.live.LiveHome
+import com.oxespace.mobile.ui.live.rememberLiveHomeState
 import com.oxespace.mobile.ui.live.RequestScreen
 import com.oxespace.mobile.ui.live.TerminalScreen
 import com.oxespace.mobile.ui.live.ThreadScreen
@@ -220,6 +221,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
 
+        val homeState = rememberLiveHomeState()
         val openThread = threadId
         val openPane = paneId?.let { id -> workspaces.flatMap { it.panes }.firstOrNull { it.id == id } }
         val openRequest = requestKey
@@ -288,6 +290,7 @@ class MainActivity : ComponentActivity() {
                 TerminalScreen(openPane, watched, live.streams.commands, presence, conversation = conversation, computer = name, sizing = live.terminalSize, onBack = { paneId = null })
             }
             else -> LiveHome(
+                homeState = homeState,
                 desktopName = name,
                 banner = banner,
                 live = live,
