@@ -11,6 +11,7 @@ import { ExternalAnchor } from '../ExternalLinks/ExternalAnchor'
 import { parseExternalUrl } from '../../lib/externalLinks'
 import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
+import { parseProjectPath } from '../../lib/projectPath'
 import { InCodeBlockContext, InlineCode, PathScopeContext } from '../PathMenu/PathLink'
 import { PathLink } from './PathLink'
 import { inlineImageSource, projectImagePath, windowsFileLink, windowsVisualPath } from './markdownImage'
@@ -359,8 +360,9 @@ function Fence({ children, node, threadId }: { children?: ReactNode; node?: unkn
   return code
 }
 
-/** A16: inline code that names a path is resolved by main (PathLink) when the conversation is known; otherwise the F33 link. */
+/** Keep the turn-aware editor and path menu for inline project files. Other places use the thread resolver. */
 function MarkdownCode({ children, className, node, threadId, turnId }: { children?: ReactNode; className?: string; node?: unknown; threadId?: string; turnId?: string }) {
+  const scope = useContext(PathScopeContext)
   const inBlock = useContext(InCodeBlockContext)
   const fenced = useContext(FencedContext)
   const text = textOf(children)
@@ -373,7 +375,12 @@ function MarkdownCode({ children, className, node, threadId, turnId }: { childre
   if (trimmed && isLocalPreviewUrl(trimmed)) {
     return <span className="thread-local-url-group"><InlineCode className={className}>{children}</InlineCode><LocalPreviewChip url={trimmed} threadId={threadId} /></span>
   }
-  if (threadId && !inBlock && !className && text && isPathMention(text)) return <PathLink threadId={threadId} raw={text.trim()} {...(turnId ? { turnId } : {})} />
+  if (threadId && !inBlock && !className && text && isPathMention(text)) {
+    const roots = scope?.roots?.length ? scope.roots : scope ? [scope.rootPath] : []
+    if (!roots.some(root => parseProjectPath(text, root))) {
+      return <PathLink threadId={threadId} raw={text.trim()} turnId={turnId} />
+    }
+  }
   return <InlineCode className={className}>{children}</InlineCode>
 }
 
