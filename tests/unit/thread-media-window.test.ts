@@ -36,7 +36,7 @@ function fixture() {
     const window = read(thread.id)!
     return buildThreadMediaGalleryAsync(thread.id, { thread, events: window.events }, roots, { cacheKey: window.cacheKey, extract })
   }
-  return { db, root, write, gallery, extract, roots, thread }
+  return { db, root, write, gallery, extract, roots, thread, read }
 }
 
 it('coalesces concurrent reads and ignores prose while tracking same-ID edits, window eviction and rewind', async () => {
@@ -142,4 +142,56 @@ it('limits concurrent root probes, isolates allow-only paths and preserves prior
   expect(peak).toBe(4)
   expect(result.searchRoots).toEqual(['a', 'b', 'd', 'e', 'f', 'g'])
   expect(result.allowedRoots).toEqual([...result.searchRoots, 'only'])
+})
+
+it('keeps large tool payloads off the slow path without losing nearby media or accepting partial paths', () => {
+  const noise = 'AB12/CD34+EF'.repeat(1300)
+  const events: ThreadEvent[] = Array.from({ length: 6 }, (_, i) => ({
+    type: 'tool', id: 'tool-' + i, name: 'Read', state: 'completed',
+    detail: JSON.stringify({ file_path: 'C:/screens/capture.png' }),
+    output: noise + ' ../renders/test-' + i + '.mp4 ' + 'a'.repeat(80) + '.jpg.bak'
+  }))
+  events.push({
+    type: 'message', role: 'assistant', id: 'media',
+    text: 'file:///C:/screens/play.webm ./work/test.PNG /var/tmp/name.svg?x=1 ' +
+      'q'.repeat(513) + '.png .png C:\\temp\\sound.wav'
+  })
+  const start = performance.now()
+  const result = extractThreadMediaFromEvents(events)
+  const elapsed = performance.now() - start
+  expect(result.turnPaths).toContain('C:/screens/capture.png')
+  expect(result.toolTargets.map(t => t.target)).toEqual(Array.from({ length: 6 }, (_, i) =>
+    ['C:/screens/capture.png', '../renders/test-' + i + '.mp4']).flat())
+  expect(result.markdownTargets.map(t => t.target)).toEqual([
+    'file:///C:/screens/play.webm', 'C:/screens/play.webm', './work/test.PNG', '/var/tmp/name.svg', 'C:\\temp\\sound.wav'
+  ])
+  expect(elapsed).toBeLessThan(250)
+})
+
+it('reuses turn hints only for the same conversation epoch and revision', () => {
+  const { read, write, db } = fixture()
+  write(0, { type: 'tool', id: 't', name: 'Write', state: 'completed', detail: 'first.png' })
+  const paths = read('chat')!.turnPaths()
+  expect(paths).toEqual(['first.png'])
+  expect(read('chat')!.turnPaths()).toBe(paths)
+  expect(read('other')).toBeNull()
+  write(0, { type: 'tool', id: 't', name: 'Write', state: 'completed', detail: 'next.png' })
+  const next = read('chat')!.turnPaths()
+  expect(next).toEqual(['next.png'])
+  db.exec("UPDATE conversation_threads SET epoch='new'")
+  expect(read('chat')!.turnPaths()).not.toBe(next)
+  write(0, { type: 'message', id: 'replaced', role: 'assistant', text: 'none' })
+  expect(read('chat')!.turnPaths()).toEqual([])
+})
+
+it('gives other main-loop work a turn while resolving a large gallery in order', async () => {
+  const { root, write, gallery } = fixture()
+  const names = Array.from({ length: 40 }, (_, i) => 'shot-' + i + '.png')
+  for (const name of names) writeFileSync(join(root, name), 'data')
+  write(0, { type: 'message', role: 'assistant', id: 'many', text: names.join(' ') })
+  let serviced = false
+  setImmediate(() => { serviced = true })
+  const items = await gallery()
+  expect(serviced).toBe(true)
+  expect(items.map(item => item.name)).toEqual(names)
 })

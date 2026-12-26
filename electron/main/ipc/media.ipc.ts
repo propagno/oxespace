@@ -1,3 +1,4 @@
+import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { copyFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { clipboard as electronClipboard, dialog, ipcMain, nativeImage, shell } from 'electron'
@@ -107,7 +108,12 @@ export function registerMediaIpc(host: MediaIpcHost): void {
     }
     const context = await host.resolveContext(baseInput)
     const out: Record<string, MediaResolveResult> = {}
+    let deadline = performance.now() + 8
     for (const target of uniqueTargets) {
+      if (performance.now() >= deadline) {
+        await yieldToMain()
+        deadline = performance.now() + 8
+      }
       out[target] = resolveMediaTarget({ ...baseInput, target }, context)
     }
     return out

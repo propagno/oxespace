@@ -1,3 +1,4 @@
+import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { basename, isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
@@ -7,7 +8,10 @@ import { buildAttachmentMediaUrl, classifyMediaKind, isPathWithinRoots, resolveM
 const MEDIA_EXT_RE = '(?:png|jpe?g|webp|gif|avif|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a)'
 export const MEDIA_HINT = new RegExp(`\\.(?:${MEDIA_EXT_RE}|ico|m4v|flac)`, 'i')
 const FILE_URI_MEDIA_RE = new RegExp(`file:\\/\\/\\/[^\\s)"'<>\\]]+\\.${MEDIA_EXT_RE}`, 'gi')
-const PATH_MEDIA_RE = new RegExp(`(?:[A-Za-z]:[\\\\/]|\\.{1,2}[\\\\/]|\\/)?(?:[\\w.@+-]+[\\\\/])*[\\w.@+-]+\\.${MEDIA_EXT_RE}(?![\\w.-])`, 'gi')
+// Scan each path-like token once. Trying the full path regexp at every
+// character of a base64 payload blocks Electron's main loop for seconds.
+const PATH_TOKEN_RE = /[\\/]?[\w.@+-]+(?:[\\/][\w.@+-]+)*/g
+const MEDIA_END_RE = new RegExp('(?<=[\\w.@+-])\\.' + MEDIA_EXT_RE + '(?![\\w.-])', 'gi')
 const MEDIA_JSON_KEYS = ['path', 'file_path', 'filePath', 'Path', 'target', 'outputPath', 'screenshotPath', 'imagePath']
 
 function isMediaFilePath(value: string): boolean {
@@ -16,6 +20,7 @@ function isMediaFilePath(value: string): boolean {
 }
 
 function collectRegexTargets(text: string): string[] {
+  if (!MEDIA_HINT.test(text)) return []
   const found: string[] = []
   const seen = new Set<string>()
   const push = (raw: string) => {
@@ -30,7 +35,19 @@ function collectRegexTargets(text: string): string[] {
     }
   }
   for (const m of text.matchAll(FILE_URI_MEDIA_RE)) push(m[0])
-  for (const m of text.matchAll(PATH_MEDIA_RE)) push(m[0])
+  for (const part of text.matchAll(PATH_TOKEN_RE)) {
+    const token = part[0]
+    if (!token.includes('.')) continue
+    // As with a greedy path match, prefer the last valid extension.
+    let end = 0
+    for (const match of token.matchAll(MEDIA_END_RE)) end = match.index + match[0].length
+    if (!end || end > 512) continue
+    // The drive letter may be the last character of a preceding token (file:///C:/).
+    const at = part.index
+    const drive = at >= 2 && text[at - 1] === ':' && /[A-Za-z]/.test(text[at - 2]) && /^[\\/]/.test(token)
+    const start = drive ? at - 2 : token.startsWith('\\') ? at + 1 : at
+    push(text.slice(start, at + end))
+  }
   return found
 }
 
@@ -168,12 +185,12 @@ export function extractThreadMediaFromEvents(events: readonly ThreadEvent[]): Ex
 const MAX_GALLERY_CACHE = 32
 const galleryCache = new Map<string, { extraction: Promise<ExtractedThreadMedia>; items?: ThreadMediaGalleryItem[] }>()
 
-function resolveExtractedThreadMedia(
+function* resolveExtractedThreadMedia(
   threadId: string,
   workspaceId: string | undefined,
   extracted: ExtractedThreadMedia,
   context: MediaResolveContext
-): ThreadMediaGalleryItem[] {
+): Generator<void, ThreadMediaGalleryItem[]> {
   const enrichedContext: MediaResolveContext = {
     ...context,
     turnPaths: [...(context.turnPaths ?? []), ...extracted.turnPaths]
@@ -237,6 +254,7 @@ function resolveExtractedThreadMedia(
   }
 
   for (const entry of extracted.toolTargets) {
+    yield
     pushResolved(entry.target, {
       source: 'tool',
       eventId: entry.eventId,
@@ -249,6 +267,7 @@ function resolveExtractedThreadMedia(
   }
 
   for (const entry of extracted.markdownTargets) {
+    yield
     pushResolved(entry.target, {
       source: 'markdown',
       eventId: entry.eventId,
@@ -270,7 +289,10 @@ export function buildThreadMediaGallery(
   context: MediaResolveContext
 ): ThreadMediaGalleryItem[] {
   const extracted = extractThreadMediaFromEvents(snapshot.events)
-  return resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, context)
+  const work = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, context)
+  let step = work.next()
+  while (!step.done) step = work.next()
+  return step.value
 }
 
 export function clearThreadMediaGalleryCache(): void {
@@ -310,7 +332,20 @@ export async function buildThreadMediaGalleryAsync(
   }
   const paths = extracted.toolTargets.length || extracted.markdownTargets.length
   const roots = typeof context === 'function' ? (paths ? await context() : { searchRoots: [], allowedRoots: [] }) : context
-  const items = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, roots)
+  // Let conversation reads, input and process events run between filesystem probes.
+  const work = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, roots)
+  let step = work.next()
+  let deadline = performance.now() + 8
+  let count = 0
+  while (!step.done) {
+    if (++count > 16 || performance.now() >= deadline) {
+      await yieldToMain()
+      count = 1
+      deadline = performance.now() + 8
+    }
+    step = work.next()
+  }
+  const items = step.value
   if (entry.items && isDeepStrictEqual(entry.items, items)) return entry.items
   entry.items = items
   return items
