@@ -1,11 +1,12 @@
+import { ThreadSidebarFilters } from './ThreadSidebarFilters'
 import { useShallow } from 'zustand/react/shallow'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
-import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
+import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { Activity, CircleAlert, Folder, MessagesSquare, SquarePen, ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
+import { Folder, MessagesSquare, ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Sparkles, Trash2, UserRound } from 'lucide-react'
 import type { Channel } from '../../../shared/types/channel'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
@@ -55,16 +56,6 @@ import sectionStyles from './sections/ThreadSections.module.css'
 /** Initial rows per project. Filtered results and subsequent pages use the larger limit. */
 const THREAD_ROWS_PER_PROJECT = 8
 const PROJECT_PAGE_SIZE = 96
-
-/** OXE-133: the state selector under the filter (same three choices as OxeCode). */
-const NAV_STATE_FILTERS: readonly SidebarStateFilter[] = ['all', 'needs-you', 'working']
-const NAV_STATE_KEYS = { all: 'all', 'needs-you': 'needsYou', working: 'working' } as const
-
-/** Extra filter chips under the filter (Failed, Unread — Needs you and Working already live in the state selector above). */
-const STATE_CHIPS: ReadonlyArray<{ filter: StateFilter; labelKey: 'status.failed' | 'sidebar.filterUnread' }> = [
-  { filter: 'failed', labelKey: 'status.failed' },
-  { filter: 'unread', labelKey: 'sidebar.filterUnread' }
-]
 
 /**
  * The draft row is the sidebar's one selection and says aria-current="true" (OXC-3, the frozen contract of OXE-168). The
@@ -171,11 +162,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   // OXE-133: persisted per-surface state selector (All, Needs you, Working), matching OxeCode's sidebar.
   const navStateFilter = useNavigationPrefs(s => s.stateFilter.thread)
   const setNavStateFilter = useNavigationPrefs(s => s.setStateFilter)
-  // OXE-187: one state chip at a time; the strip shows while the filter has focus or a chip is on.
+  // The filter disclosure also opens on search focus, including the / shortcut.
   const [stateFilter, setStateFilter] = useState<StateFilter | null>(null)
   const hasStateFilter = navStateFilter !== 'all' || stateFilter !== null
-  const [filterFocused, setFilterFocused] = useState(false)
-  const chipsRef = useRef<HTMLDivElement>(null)
+
   // Arrows and j/k move through conversations and projects; one tab stop for the whole list.
   const { ref: attachList, onKeyDown: onListKeyDown } = useListKeyboard<HTMLElement>()
   useNavigationSearch(search, collapsed, toggleCollapse, active)
@@ -333,6 +323,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
     return counts
   }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor])
+
   const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
   const { arrange, place, unsaved, dismissWarning } = useConversationOrder()
   const groups = useMemo(() => {
@@ -642,49 +633,49 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       reviewPendingCount={reviewPendingCount}
       onArchived={() => setShowArchived(true)} />}
     {!collapsed && <div className="nav-panel">
-      <SidebarHeader title={sidebarTab === 'agents' ? t('oxeAgents.sidebar.agentsTab') : <Button variant="secondary" size="sm" className={styles.newConversation} data-dialog-return="" disabled={railPrimary[0].disabled} onClick={railPrimary[0].onClick}><SquarePen size={15} aria-hidden="true" /><span>{t('view.newConversation')}</span></Button>} actions={<><SidebarHeaderActions actions={sidebarTab === 'agents' ? railPrimary : railPrimary.slice(1)} />{reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}</>} collapse={<SidebarCollapseButton mode="thread" />} />
-      <SegmentedControl
-        className={styles.sidebarModeSwitch}
-        data-testid="oxechat-sidebar-tabs"
-        label={t('oxeAgents.sidebar.tabsLabel')}
-        value={sidebarTab}
-        onChange={handleSwitchSidebarTab}
-        options={[
-          { value: 'conversations', label: t('oxeAgents.sidebar.conversationsTab') },
-          {
-            value: 'agents',
-            label: (
-              <>
-                <span>{t('oxeAgents.sidebar.agentsTab')}</span>
-                {agentActivity.activeCount > 0 && (
-                  <span
-                    className={styles.tabLiveDot}
-                    data-attention={agentActivity.needsAttention ? 'true' : undefined}
-                    title={t('oxeAgents.sidebar.agentsActiveBadge', { count: agentActivity.activeCount })}
-                    aria-label={t('oxeAgents.sidebar.agentsActiveBadge', { count: agentActivity.activeCount })}
-                  />
-                )}
-              </>
-            )
-          }
-        ]}
-      />
+      <SidebarHeader className={styles.conversationHeader}
+        title={
+          <SegmentedControl
+            className={styles.sidebarModeSwitch}
+            data-testid="oxechat-sidebar-tabs"
+            label={t('oxeAgents.sidebar.tabsLabel')}
+            value={sidebarTab}
+            onChange={handleSwitchSidebarTab}
+            options={[
+              { value: 'conversations', label: <>
+                <MessagesSquare className={styles.conversationsIcon} size={15} aria-hidden="true" />
+                <span className={styles.conversationsLabel}>{t('oxeAgents.sidebar.conversationsTab')}</span>
+              </> },
+              {
+                value: 'agents',
+                label: (
+                  <>
+                    <span>{t('oxeAgents.sidebar.agentsTab')}</span>
+                    {agentActivity.activeCount > 0 && (
+                      <span
+                        className={styles.tabLiveDot}
+                        data-attention={agentActivity.needsAttention ? 'true' : undefined}
+                        title={t('oxeAgents.sidebar.agentsActiveBadge', { count: agentActivity.activeCount })}
+                        aria-label={t('oxeAgents.sidebar.agentsActiveBadge', { count: agentActivity.activeCount })}
+                      />
+                    )}
+                  </>
+                )
+              }
+            ]}
+          />
+        }
+        actions={<>
+          <SidebarHeaderActions actions={railPrimary} />
+          {reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}
+        </>}
+        collapse={<SidebarCollapseButton mode="thread" />} />
       {sidebarTab === 'agents' ? (
         <AgentStudioRail activeRootPath={createTarget?.rootPath ?? activeCodeRoot} />
       ) : (
       <>
-      <SidebarFilter ref={search} className="thread-nav-search" icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
-        value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} clearLabel={i18n.t('common:nav.clearSearch')} autoComplete="off" spellCheck={false}
-        // Escape clears the text first (the filter does), then the state selector.
-        onKeyDown={event => { if (event.key === 'Escape' && !query && navStateFilter !== 'all') { event.preventDefault(); event.stopPropagation(); setNavStateFilter('thread', 'all') } }}
-        onFocus={() => setFilterFocused(true)} onBlur={event => { if (!chipsRef.current?.contains(event.relatedTarget as Node | null)) setFilterFocused(false) }} />
-      <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
-        options={NAV_STATE_FILTERS.map(value => ({ value, label: <><span className={styles.stateLabel}><span className={styles.stateLong}>{t(`sidebar.stateFilter.${NAV_STATE_KEYS[value]}`)}</span><span className={styles.stateShort} aria-hidden="true">{t(`sidebar.stateFilter.short.${NAV_STATE_KEYS[value]}`)}</span></span><span className={styles.stateIcon} aria-hidden="true">{value==='needs-you' ? <CircleAlert size={15}/> : value==='working' ? <Activity size={15}/> : <MessagesSquare size={15}/>}</span>{' '}<span className={cx('sidebar-state-count', styles.stateCount)} data-attention={value === 'needs-you' && stateCounts[value] > 0 ? 'true' : undefined}>{stateCounts[value]}</span></> }))} />
-      {(filterFocused || query || stateFilter) && <div ref={chipsRef} role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}
-        onBlur={event => { const next = event.relatedTarget as Node | null; if (next !== search.current && !event.currentTarget.contains(next)) setFilterFocused(false) }}>
-        {STATE_CHIPS.map(chip => <Button key={chip.filter} size="sm" variant={stateFilter === chip.filter ? 'secondary' : 'ghost'} aria-pressed={stateFilter === chip.filter}
-          onClick={() => setStateFilter(value => value === chip.filter ? null : chip.filter)}>{t(chip.labelKey)}</Button>)}
-      </div>}
+      <ThreadSidebarFilters search={search} query={query} setQuery={setQuery} stateCounts={stateCounts}
+        navStateFilter={navStateFilter} stateFilter={stateFilter} setStateFilter={setStateFilter} />
       <nav ref={attachList} onKeyDown={onListKeyDown} className={cx('thread-project-list', styles.list)} aria-label={t('sidebar.projectsRegion')}>
         {coldSkeleton
           // motion.md rule 3 (OXE-343): no placeholder before 300 ms, so a list that arrives sooner never flashes one; the

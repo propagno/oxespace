@@ -9,6 +9,15 @@ import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { threadWorkingRoot } from './threadChanges'
 import { OutsideFileTab, placeApi, relativeToPlace } from './OutsideFileTab'
 
+// Only contexts already registered for this project. Main verifies the root
+// and canonical path again on read/reveal. Never infer a root from link text.
+export function registeredFileRoot(workspaceId: string, path: string): string | undefined {
+  const project = useThreadStore.getState().projects.find(item => 'thread:' + item.projectId === workspaceId)
+  return project?.contexts.map(context => context.rootPath)
+    .filter(root => relativeToPlace(root, path))
+    .sort((a, b) => b.length - a.length)[0]
+}
+
 async function snapshotOf(threadId: string): Promise<ThreadSnapshot | null> {
   const state = useThreadStore.getState()
   const cached = state.snapshotCache[threadId] ?? (state.snapshot?.thread.id === threadId ? state.snapshot : null)
@@ -54,13 +63,18 @@ export async function openPlaceFile(input: { threadId: string; path: string; pla
       threadWorkingRoot(snapshot.thread),
       snapshot.thread.rootPath
     ].filter((root): root is string => Boolean(root))
+    // A report created in a registered sibling may not have a thread_place
+    // (for example, output written by a shell command).
+    const sibling = !roots.some(root => relativeToPlace(root, path)) && registeredFileRoot(snapshot.thread.workspaceId, path)
+    if (sibling) roots.push(sibling)
     for (const root of roots) {
       const relativePath = relativeToPlace(root, path)
       if (!relativePath) continue
       // Editor tabs share a relative-path key. A report from a sibling worktree
       // must not reuse a tab (or unsaved draft) from a different checkout.
       const otherCheckout = root !== threadWorkingRoot(snapshot.thread)
-      if (!line && (/\.(csv|tsv|html?)$/i.test(relativePath) || (otherCheckout && /\.(md|markdown|pdf)$/i.test(relativePath)))) {
+      const report = otherCheckout && /\.(md|markdown|pdf|json|log|txt)$/i.test(relativePath)
+      if (sibling || (!line && (report || /\.(csv|tsv|html?)$/i.test(relativePath)))) {
         const { ThreadDocument } = await import('./ThreadDocument')
         return showReadOnly(relativePath, createElement(ThreadDocument, { workspaceId: snapshot.thread.workspaceId, rootPath: root, relativePath }))
       }
