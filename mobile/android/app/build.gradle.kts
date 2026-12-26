@@ -8,6 +8,7 @@ plugins {
 
 android {
     namespace = "com.oxespace.mobile"
+    sourceSets.getByName("androidTest").kotlin.srcDir("../test-support/kotlin")
     compileSdk = 37
 
     defaultConfig {
@@ -111,6 +112,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 
+    // API 37 removed the InputManager singleton used by the older transitive Espresso.
+    androidTestImplementation(libs.androidx.test.espresso)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -138,6 +138,22 @@ jobs:
         working-directory: mobile/android
         run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
 
+      # The emulator action prepends cmdline-tools/latest to PATH. Older hosted images
+      # ship tools 12 there, which write target=android-0 for a minor SDK such as 37.0.
+      - name: Use the pinned SDK tools for Android 17 virtual devices
+        if: steps.sdk.outputs.available == 'true' && startsWith(steps.sdk.outputs.level, '37.')
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$ANDROID_HOME/cmdline-tools"
+          pinned=$(dirname "$(dirname "$(realpath "$(command -v sdkmanager)")")")
+          [[ "$pinned" == "$root/"* && -x "$pinned/bin/avdmanager" ]]
+          grep '^Pkg.Revision' "$pinned/source.properties"
+          if [[ ! "$pinned" -ef "$root/latest" ]]; then
+            if [[ -e "$root/latest" ]]; then mv -T "$root/latest" "$root/runner-default"; fi
+            ln -s "$pinned" "$root/latest"
+          fi
+
       - name: Run instrumented tests
         if: steps.sdk.outputs.available == 'true'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -150,6 +166,8 @@ jobs:
           emulator-boot-timeout: ${{ steps.sdk.outputs.boot-timeout }}
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          pre-emulator-launch-script: |
+            grep '^target=' "$ANDROID_AVD_HOME/test.ini" && ! grep -qx 'target=android-0' "$ANDROID_AVD_HOME/test.ini"
           disable-animations: true
           working-directory: mobile/android
           script: |

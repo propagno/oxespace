@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -44,6 +46,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,6 +122,19 @@ private const val DrawerRecentLimit = 10
 /** 1.5.2 A8 (OXE-102 CA-3): the queue is the first tab of the bottom bar and the one the home opens on. */
 enum class LiveTab { REQUESTS, THREADS, TERMINALS, TASKS, AGENTS }
 
+/** Retain only navigation while details replace the home. Menus and confirmations stay local. */
+class LiveHomeState internal constructor(
+    internal val selected: MutableState<LiveTab>,
+    internal val conversations: LazyListState,
+)
+
+@Composable
+fun rememberLiveHomeState(initialTab: LiveTab = LiveTab.REQUESTS): LiveHomeState {
+    val selected = rememberSaveable { mutableStateOf(initialTab) }
+    val conversations = rememberLazyListState()
+    return remember(selected, conversations) { LiveHomeState(selected, conversations) }
+}
+
 /** The connected home: conversations, requests waiting, terminals and background work on the paired desktop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,10 +151,13 @@ fun LiveHome(
     initialTab: LiveTab = LiveTab.REQUESTS,
     /** The phone's own Settings (T-P1.7), one tap on the header's gear (OXE-102 CA-1). */
     onSettings: () -> Unit = {},
+    /** Only the notice can wait. An offline banner still disables the queue immediately. */
+    showWarning: Boolean = true,
     /** Front C/D2: a channel from the Tasks tab, read-only. */
     onOpenChannel: (RemoteChannel) -> Unit = {},
+    homeState: LiveHomeState = rememberLiveHomeState(initialTab),
 ) {
-    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var tab by homeState.selected
     val threads by live.threads.threads.collectAsStateWithLifecycle()
     val requests by live.pendingRequests.items.collectAsStateWithLifecycle()
     val workspaces by live.workspaces.items.collectAsStateWithLifecycle()
@@ -282,7 +301,7 @@ fun LiveHome(
                             modifier = Modifier.padding(horizontal = OxeSpace.space4),
                         )
                     }
-                    if (banner != null) {
+                    if (banner != null && showWarning) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -377,7 +396,10 @@ fun LiveHome(
         ) { padding ->
             val content = Modifier.fillMaxSize().padding(padding)
             when (tab) {
-                LiveTab.THREADS -> ListOrEmpty(threads, stringResource(R.string.live_empty_threads, desktopName), content) { ThreadRow(it, workspaces, requests, onOpenThread) }
+                LiveTab.THREADS -> ListOrEmpty(
+                    threads, stringResource(R.string.live_empty_threads, desktopName), content,
+                    listState = homeState.conversations, itemKey = { it.id },
+                ) { ThreadRow(it, workspaces, requests, onOpenThread) }
                 LiveTab.REQUESTS -> {
                     // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
                     SecureScreen()
@@ -649,6 +671,8 @@ private fun <T> ListOrEmpty(
     items: List<T>,
     empty: String,
     modifier: Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    itemKey: ((T) -> Any)? = null,
     footer: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
@@ -659,9 +683,10 @@ private fun <T> ListOrEmpty(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
     ) {
-        items(items) { item ->
+        items(items, key = itemKey) { item ->
             row(item)
         }
         if (footer != null) item { footer() }
