@@ -4,4 +4,4 @@ Use a JVM test SocketFactory that can supply a single loopback stream to the sto
 
 Require successful device-key authentication, revocation and token disposal. A wrong certificate must prevent the application exchange. Absence of a few synthetic markers in captured bytes is a regression check only.
 
-The fixture is confined to the protocol test source set. The JVM results cannot establish Android TLS provider compatibility or real network performance.
+The fixture is shared only between JVM tests and Android instrumentation. Run both the direct and borrowed stream cases on Android with a Keystore signature. These loopback tests cannot establish real network performance.

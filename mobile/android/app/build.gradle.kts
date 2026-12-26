@@ -8,6 +8,7 @@ plugins {
 
 android {
     namespace = "com.oxespace.mobile"
+    sourceSets.getByName("androidTest").kotlin.srcDir("../test-support/kotlin")
     compileSdk = 37
 
     defaultConfig {
