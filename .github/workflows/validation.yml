@@ -111,9 +111,10 @@ jobs:
             echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
             echo "available=true" >> "$GITHUB_OUTPUT"
             if [[ "${LEVEL%%.*}" -ge 37 ]]; then
-              { echo "cores=4"; echo "ram=4096M"; echo "boot-timeout=900"; } >> "$GITHUB_OUTPUT"
+              # Use a modern phone profile and leave room for first-boot package setup.
+              { echo "cores=4"; echo "ram=4096M"; echo "boot-timeout=900"; echo "profile=pixel_6"; echo "disk=8192M"; } >> "$GITHUB_OUTPUT"
             else
-              { echo "cores=2"; echo "ram="; echo "boot-timeout=600"; } >> "$GITHUB_OUTPUT"
+              { echo "cores=2"; echo "ram="; echo "boot-timeout=600"; echo "disk=4096M"; } >> "$GITHUB_OUTPUT"
             fi
             echo "Emulator API level $LEVEL ($image)"
           else
@@ -148,7 +149,8 @@ jobs:
           cores: ${{ steps.sdk.outputs.cores }}
           ram-size: ${{ steps.sdk.outputs.ram }}
           emulator-boot-timeout: ${{ steps.sdk.outputs.boot-timeout }}
-          disk-size: 4096M
+          profile: ${{ steps.sdk.outputs.profile }}
+          disk-size: ${{ steps.sdk.outputs.disk }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           working-directory: mobile/android
