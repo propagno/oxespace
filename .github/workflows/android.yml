@@ -28,6 +28,14 @@ on:
         required: false
         default: false
         type: boolean
+      capture_qa:
+        description: Test the separate QA package on the emulator (requires run_emulator)
+        type: boolean
+        default: false
+      recipient_der:
+        description: One-time public delivery certificate for the approved QA rehearsal
+        type: string
+        default: ''
       api_level:
         description: Android API level of the emulator (used when run_emulator=true)
         required: false
@@ -57,6 +65,8 @@ jobs:
     uses: ./.github/workflows/validation.yml
     with:
       suite: instrumented
+      recipient_der: ${{ inputs.recipient_der || '' }}
+      capture_qa: ${{ inputs.capture_qa || false }}
       api_level: ${{ inputs.api_level || '36' }}
 
   instrumented-notify:

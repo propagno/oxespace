@@ -46,6 +46,13 @@ android {
         }
     }
 
+    // Only the explicitly requested QA debug build gets its own data, keys and launcher name.
+    // Neither the ordinary debug package used by CI nor the signed package changes identity.
+    if (providers.gradleProperty("oxespaceCaptureQa").orNull == "true") {
+        buildTypes.getByName("debug").applicationIdSuffix = ".qa"
+        sourceSets.getByName("debug").res.srcDir("src/captureQa/res")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
