@@ -11,3 +11,5 @@ Android test matrix. Pin the instrumented test dependency to stable Espresso 3.7
 ## Emulator readiness
 
 An API 37 emulator reported boot completion while its active user was still in Direct Boot. The package manager could not resolve ordinary activities. For API 37 and newer, wait for three successive unlocked user and package service samples on one system server before Gradle starts. Fail on timeout. Keep every test, the XML result check and the existing failure policy.
+
+The emulator action prepends cmdline-tools/latest to PATH. Use the SDK tools selected by the repository setup step on Android 17 runners so that avdmanager understands minor SDK versions. Log the tools revision and virtual device target, and reject an invalid android-0 target before boot.
