@@ -17,10 +17,12 @@ import com.oxespace.mobile.BuildConfig
  * The only way around it is [CaptureForHomologation], and only in a debug build: release builds always protect.
  */
 @Composable
-fun SecureScreen() {
+fun SecureScreen(pairingSecret: Boolean = false) {
     val activity = LocalContext.current.findActivity() ?: return
-    DisposableEffect(activity) {
-        val protect = !CaptureForHomologation.allowed
+    // A rehearsal can include a real QR and verification code, unlike synthetic CI screenshots.
+    val protect = !CaptureForHomologation.allowed ||
+        (pairingSecret && BuildConfig.APPLICATION_ID == "com.oxespace.mobile.qa")
+    DisposableEffect(activity, protect) {
         if (protect) SecureWindow.acquire(activity)
         onDispose { if (protect) SecureWindow.release(activity) }
     }

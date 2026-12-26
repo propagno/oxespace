@@ -8,6 +8,9 @@ on:
       branch:
         type: string
         default: ''
+      capture_qa:
+        type: boolean
+        default: false
       api_level:
         type: string
         default: '36'
@@ -73,7 +76,9 @@ jobs:
           echo "::warning title=Phone screens::$count screen(s) differ from their goldens; see the run summary"
 
   instrumented:
-    name: Instrumented tests (API ${{ inputs.api_level || '36' }})
+    name: Instrumented tests (API ${{ inputs.api_level || '36' }})${{ inputs.capture_qa && ' · QA package' || '' }}
+    env:
+      ORG_GRADLE_PROJECT_oxespaceCaptureQa: ${{ inputs.capture_qa && 'true' || 'false' }}
     if: inputs.suite == 'instrumented' || (inputs.suite == 'android' && github.event_name == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
