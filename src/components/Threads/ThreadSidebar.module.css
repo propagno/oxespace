@@ -1,14 +1,78 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
    primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
-/* ── Top-level sidebar tab switcher (Conversas | Agentes) ── */
-.sidebarModeSwitch {
+.conversationHeader {
+  margin-block: var(--space-0-5) var(--space-1-5);
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+}
+.conversationHeader > strong { container: chat-tabs / inline-size; }
+.conversationsIcon { display: none; }
+.conversationHeader .sidebarModeSwitch {
   display: flex;
-  margin: 0 var(--space-2) var(--space-2);
+  gap: var(--space-2);
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 .sidebarModeSwitch [role='radio'] {
-  flex: 1 1 0;
-  justify-content: center;
-  gap: var(--space-1-5);
+  --tab-inset: var(--space-1-5);
+  position: relative;
+  gap: var(--space-1);
+  padding-inline: var(--tab-inset);
+  height: var(--control-md);
+  border-radius: 0;
+  font-size: var(--fs-xs);
+  min-width: 0;
+}
+@container chat-tabs (max-width: 11.75rem) {
+  .sidebarModeSwitch [role='radio'] { --tab-inset: var(--space-0-5); }
+  .conversationHeader .sidebarModeSwitch { padding-inline-start: var(--space-1); }
+}
+@container chat-tabs (max-width: 10rem) {
+  .conversationsIcon { display: block; }
+  .conversationsLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.sidebarModeSwitch [role='radio'][aria-checked='true'] {
+  background: transparent;
+  color: var(--tx-primary);
+  box-shadow: none;
+}
+.sidebarModeSwitch [role='radio'][aria-checked='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--tab-inset);
+  inset-block-end: 0;
+  height: var(--space-0-5);
+  background: var(--accent);
+  border-radius: var(--radius-full);
+}
+.sidebarModeSwitch [role='radio'][aria-checked='true']:not(:focus-visible) { outline-color: transparent; }
+.sidebarModeSwitch [role='radio']:focus-visible { outline-offset: -2px; }
+.searchArea:has(.stateChips) { margin-bottom: var(--space-2); }
+.searchBar {
+  display: flex;
+  align-items: center;
+  margin: 0 var(--space-2);
+  padding-inline-end: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.searchBar .searchInput {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  background: transparent;
+}
+.filterToggle[aria-expanded='true'], .filterToggle[data-active] { color: var(--tx-accent); background: var(--fill-selected); }
+.filterToggle[data-waiting]::after {
+  content: '';
+  position: absolute;
+  inset-block-start: var(--space-0-5);
+  inset-inline-end: var(--space-0-5);
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--attn);
 }
 .tabLiveDot {
   display: inline-block;
@@ -25,18 +89,24 @@
 /* ── State selector under the filter (OXE-133, OXE-433): content-proportional so labels and counts never clip at 110% ── */
 /* OXE-552: a quiet segmented control, no box: the chosen option is the list's selected fill, and only a waiting count
    (Needs you above zero) takes the attention colour. */
-.stateFilter { display: flex; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 0; border: 0; background: transparent; container: sidebar-state / inline-size; }
+.stateFilter { display: flex; gap: var(--space-1); margin: var(--space-1) var(--space-2) 0; padding: 0; border: 0; background: transparent; container: sidebar-state / inline-size; }
 .stateFilter [role="radio"][aria-checked='true'] { background: var(--fill-selected); box-shadow: none; }
 .stateFilter [role="radio"][aria-checked='true']:not(:focus-visible) { outline-color: transparent; }
 .stateFilter [role="radio"] { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 var(--space-1-5); gap: var(--space-1); font-size: var(--fs-2xs); white-space: nowrap; }
 .stateLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* OXE-552 (QA-Chat): a narrow selector shows the short words (pt-BR "Para você", "Em curso") so no label is cut; the full
    word stays in the radio's accessible name, clipped out of view rather than removed. */
-.stateShort { display: none; }
-@container sidebar-state (max-width: 17.5rem) {
-  .stateLong { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+.stateIcon, .stateShort { display: none; }
+@container sidebar-state (max-width: 21rem) {
+  .stateLong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .stateShort { display: inline; }
   .stateFilter [role="radio"] { padding-inline: var(--space-1); }
+}
+/* Keep full radio names for assistive technology when only icons fit. */
+@container sidebar-state (max-width: 14rem) {
+  .stateLabel { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .stateIcon { display: block; flex: none; }
+  .stateFilter [role="radio"] { flex-basis: 0; }
 }
 .stateCount { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
 .stateCount[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
@@ -57,28 +127,6 @@
 .groupRow > :has(> .name) { display: flex; align-items: center; min-width: 0; }
 .name { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projectFolder { flex: none; color: var(--ws, var(--accent)); margin-inline-end: var(--space-2); }
-.newConversation {
-  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0;
-  height: var(--control-md); padding-inline: var(--space-2); background: var(--surface-raised);
-  color: var(--tx-primary); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md);
-  font-size: var(--fs-sm); font-weight: var(--weight-semibold); cursor: pointer;
-}
-.newConversation span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.newConversation svg { flex: none; }
-.newConversation:hover:enabled { background: var(--fill-hover); }
-.newConversation:focus-visible { outline: 2px solid var(--accent); }
-.newConversation:disabled { opacity: .55; cursor: default; }
-.stateIcon { display: none; }
-@media (min-height: 740px) {
-  .stateFilter { flex-direction: column; align-items: stretch; border-block-end: 1px solid var(--bd-subtle); padding-block-end: var(--space-2); }
-  .stateFilter [role="radio"] { justify-content: flex-start; padding-inline: var(--space-2); gap: var(--space-2); min-height: var(--control-md); font-size: var(--fs-sm); }
-  .stateIcon { order: -1; display: inline-flex; color: var(--tx-muted); }
-  .stateFilter [role="radio"]:nth-child(2) .stateIcon { color: var(--attn-fg); }
-  .stateFilter [role="radio"]:nth-child(3) .stateIcon { color: var(--tx-accent); }
-  .stateFilter .stateLong { position: static; clip-path: none; }
-  .stateFilter .stateShort { display: none; }
-  .stateCount { margin-inline-start: auto; min-width: var(--space-5); text-align: center; font-size: var(--fs-xs); background: var(--fill-hover); border-radius: var(--radius-sm); }
-}
 .dupPath { flex: none; margin-inline-start: var(--space-1); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-regular); }
 .count { color: var(--tx-muted); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
 .children { display: grid; margin-top: var(--space-0-5); margin-inline-start: var(--space-3); padding-inline-start: var(--space-1-5); border-inline-start: 1px solid color-mix(in srgb, var(--bd-subtle) 85%, transparent); }

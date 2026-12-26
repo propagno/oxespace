@@ -79,10 +79,17 @@ function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
   </div>
 }
 
-export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, streaming = false }: { text: string; role: 'user' | 'assistant'; streaming?: boolean }) {
+export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, threadId, turnId, streaming = false }: {
+  text: string
+  role: 'user' | 'assistant'
+  threadId?: string
+  turnId?: string
+  streaming?: boolean
+}) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
-  const parsed = role === 'user' ? parsePastedTextBlocks(text) : null
+  if (role === 'assistant') return <ThreadMarkdown text={text} streaming={streaming} threadId={threadId} turnId={turnId} />
+  const parsed = parsePastedTextBlocks(text)
   if (parsed && parsed.pastedBlocks.length > 0) {
     const bodyText = parsed.text
     const longBody = bodyText.length > 800 || bodyText.split('\n').length > 12
@@ -94,7 +101,7 @@ export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, s
       {parsed.pastedBlocks.map((block, index) => <PastedTextBlock key={index} block={block} />)}
     </div>
   }
-  const longPrompt = role === 'user' && (text.length > 800 || text.split('\n').length > 12)
+  const longPrompt = text.length > 800 || text.split('\n').length > 12
   if (!longPrompt) return <ThreadMarkdown text={text} streaming={streaming} />
   return <div className="thread-long-prompt">
     {expanded ? <ThreadMarkdown text={text} streaming={streaming} /> : <p className="thread-long-prompt-preview">{text.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
@@ -344,7 +351,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
     ) : null}
     {event.phase === 'steer' && <small>{t('presentation.steer')}</small>}
     {event.textTruncated && <p role="status">{t('presentation.clipped', { count: event.originalLength ?? event.text.length })}</p>}
-    <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} />
+    <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} threadId={threadId} turnId={turnId} />
     {event.role === 'user' && event.origin === 'execute-plan' && <p className="thread-prompt-origin">{t('plan.run')}</p>}
     {event.role === 'user' && event.author && <p className="thread-prompt-origin" data-author={event.author.kind}>{event.author.kind === 'agent' ? t('message.fromAgent', { name: event.author.label }) : t('message.fromDelegation')}</p>}
     {event.role === 'user' && event.context?.length ? <ul className="thread-sent-context" aria-label={t('message.context')}>{event.context.map(file => {

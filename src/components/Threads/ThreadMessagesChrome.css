@@ -161,7 +161,6 @@
    diagnostic of Verbose and Summary, a caption under the output with the same space as the output above it. */
 .thread-step-exit { flex: 0 0 auto; color: var(--tx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-tool-diagnostic .thread-step-exit { display: block; margin: 0 0 var(--space-2); }
-.thread-nav-search { padding: 0 var(--space-2) var(--space-2); }
 .thread-compaction-divider {
   display: flex;
   align-items: center;

@@ -416,9 +416,13 @@ async function registerIpcHandlers(): Promise<() => void> {
     void runDataExport()
     void removeLegacyAgentHooks({
       claudeSettings: join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'),
+      windowsClaude: process.platform === 'win32' ? { home: homedir(), directory: join(app.getPath('userData'), 'agent-hooks') } : undefined,
       codexHooks: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json'),
       memoryAdapters: join(app.getPath('userData'), 'memory', 'adapters')
-    })
+    }).then(({ skipped, missingLaunchers }) => {
+      if (skipped.length) log.warn('[agent-hooks] Skipped migration of %d configuration file(s).', skipped.length)
+      if (missingLaunchers) log.warn('[agent-hooks] Claude settings contain %d missing external hook executable(s). Check hooks in settings.json.', missingLaunchers)
+    }).catch(() => log.warn('[agent-hooks] Could not finish hook migration.'))
     // F3 · Local RPC bus (named pipe / unix socket). Out-of-process callers
     // (CLI now, orchestration coordinator later) reach the same services the
     // renderer reaches over IPC. Failure here must not affect the app.

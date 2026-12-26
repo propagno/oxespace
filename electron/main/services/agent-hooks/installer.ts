@@ -10,15 +10,16 @@
  * settings file on an unknown event name.
  */
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { AgentHookAgent, AgentHooksStatus } from '../../../../shared/types/agent-hooks'
 import { readJson, writePrivateJson } from '../private-json'
 import { claudeEventPlan, codexEventPlan, parseVersion, type HookEventPlan } from './events'
 import { shellSafeInvocation } from '../../utils/windows-command-line'
+import { hasWindowsClaudeCommand, STATUS_HOOK_FILE, windowsClaudeCommand } from './status-command'
 
-export const STATUS_HOOK_FILE = 'oxespace-status-hook.cjs'
+export { STATUS_HOOK_FILE }
 const BACKUP_SUFFIX = '.oxespace-status.bak'
 
 export interface AgentHookInstallerOptions {
@@ -87,8 +88,7 @@ export class AgentHookInstaller {
     // Claude Code takes a single `command` string on all platforms (separate `args` is ignored on Windows);
     // keep `node` unquoted so it runs identically in PowerShell, cmd.exe, and POSIX shells.
     if (this.platform === 'win32' && agent === 'claude-code') {
-      const escapedScript = script.replace(/"/g, '\\"')
-      return { type: 'command', command: `node "${escapedScript}" ${agent}` }
+      return { type: 'command', command: windowsClaudeCommand(script) }
     }
     const prefix = this.platform === 'win32' ? '& ' : ''
     return { type: 'command', command: `${prefix}node ${quote(script, this.platform)} ${agent}` }
@@ -118,7 +118,7 @@ export class AgentHookInstaller {
   private async commit(path: string, before: Record<string, unknown>, after: Record<string, unknown>): Promise<void> {
     if (JSON.stringify(before) === JSON.stringify(after)) return
     await mkdir(dirname(path), { recursive: true })
-    if (Object.keys(before).length) await copyFile(path, `${path}${BACKUP_SUFFIX}`).catch(() => undefined)
+    if (Object.keys(before).length) await copyFile(path, `${path}${BACKUP_SUFFIX}`)
     await writePrivateJson(path, after)
   }
 
@@ -168,7 +168,15 @@ export class AgentHookInstaller {
       const { install } = await this.plan(agent)
       const { hooks } = await this.load(agent)
       const present = new Set(Object.keys(hooks).filter((event) => isOurs(hooks[event])))
-      const missing = install.map((e) => e.eventName).filter((name) => !present.has(name))
+      const ready = new Set(present)
+      if (agent === 'claude-code' && this.platform === 'win32' && present.size) {
+        const exists = await stat(this.scriptPath).then(file => file.isFile(), () => false)
+        for (const event of present) {
+          const groups = hooks[event]
+          if (!exists || !Array.isArray(groups) || !groups.some(group => hasWindowsClaudeCommand(group, this.scriptPath))) ready.delete(event)
+        }
+      }
+      const missing = install.map((e) => e.eventName).filter((name) => !ready.has(name))
       const state = present.size === 0 ? 'not_installed' : missing.length === 0 ? 'installed' : 'partial'
       return { agent, state, missing: state === 'not_installed' ? [] : missing, detail: null }
     } catch (error) {

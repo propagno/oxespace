@@ -126,7 +126,7 @@ beforeEach(() => { localStorage.clear(); resetSectionsForTests(); onCreate.mockR
 afterEach(async () => { cleanup(); vi.restoreAllMocks(); await changeLanguage('en') })
 
 describe('OXE-166 OXC-1 sidebar (A10)', () => {
-  it('selects Conversations and offers one labeled create button, two header icons, one filter and one footer', async () => {
+  it('selects Conversations and offers three labeled header icons, one filter and one footer', async () => {
     await renderSidebar()
     const headers = all('[data-ui="sidebar-header"]'), filters = all('[data-ui="sidebar-filter"]'), footers = all('[data-ui="sidebar-footer"]')
     expect([headers.length, filters.length, footers.length], 'one header, one filter, one footer').toEqual([1, 1, 1])
@@ -135,9 +135,8 @@ describe('OXE-166 OXC-1 sidebar (A10)', () => {
     expect(actions).toHaveLength(3)
     const create = within(headers[0]).getByRole('button', { name: tt('view.newConversation') })
     expect(actions[0]).toBe(create)
-    expect(create).toHaveAttribute('data-ui', 'button')
-    expect(create).toHaveTextContent(tt('view.newConversation'))
-    for (const button of actions.slice(1)) expect(button).toHaveAttribute('data-ui', 'icon-button')
+    expect(create).toHaveAttribute('title', tt('view.newConversation'))
+    for (const button of actions) expect(button).toHaveAttribute('data-ui', 'icon-button')
     const names = actions.map(button => button.getAttribute('aria-label') ?? '')
     expect(names.some(name => name.startsWith(tt('schedules.title'))), `Agendamentos in ${names.join(' | ')}`).toBe(true)
     expect(names.at(-1), 'collapse is the last header action').toBe(tc('nav.collapseSidebarShortcut'))

@@ -9,7 +9,7 @@ import { useThreadStore } from '../../store/thread.store'
 import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
 import { withPathBreaks } from '../PathMenu/pathBreaks'
 import { detectMediaKind, fileBasename, getMediaBridge, type MediaKind } from '../Media/mediaTypes'
-import { openPlaceFile } from './openPlaceFile'
+import { openPlaceFile, registeredFileRoot } from './openPlaceFile'
 import { placeApi, relativeToPlace } from './OutsideFileTab'
 
 const MediaLightbox = lazy(() => import('../Media/MediaLightbox').then(m => ({ default: m.MediaLightbox })))
@@ -84,6 +84,10 @@ export function PathLink({ threadId, raw, turnId, label }: { threadId: string; r
       if (placeId && !roots.some(root => relativeToPlace(root, path))) {
         const place = (await placeApi()?.places?.(threadId))?.places.find(item => item.id === placeId)
         if (place?.kind === 'worktree' || place?.kind === 'root') roots.unshift(place.path)
+      }
+      if (!roots.some(root => relativeToPlace(root, path))) {
+        const registered = registeredFileRoot(scope.workspaceId, path)
+        if (registered) roots.push(registered)
       }
       for (const rootPath of roots) {
         const relativePath = relativeToPlace(rootPath, path)
@@ -165,6 +169,7 @@ export function PathLink({ threadId, raw, turnId, label }: { threadId: string; r
       {scope && <IconButton size="sm" label={revealLabel + ' · ' + filename} title={revealLabel} icon={<FolderOpen size={13} aria-hidden="true" />}
         onClick={() => void activate(true)} />}
     </span>}
+    {label && label !== display && <span className="thread-link-destination" dir="ltr">{display}</span>}
     {choices && <AnchoredMenu open onOpenChange={open => { if (!open) setChoices(null) }} label={t('pathLink.which')} items={items} returnFocus={() => link.current} />}
     {missing && <span className="thread-path-missing" role="status">
       <span>{t('pathLink.missing', { path: raw })}</span>

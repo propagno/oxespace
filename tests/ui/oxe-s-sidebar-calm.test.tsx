@@ -219,6 +219,10 @@ describe('OXE-552 · the list around the rows', () => {
 
   it('the state selector is a quiet segmented control and only a waiting count is coloured', async () => {
     mountSidebar([thread({ id: 'a', title: 'Alpha', status: 'approval' }), thread({ id: 'b', title: 'Beta', status: 'running' }), thread({ id: 'c', title: 'Gamma' })])
+    const toggle = screen.getByRole('button', { name: 'Filter by state' })
+    expect(toggle).toHaveAttribute('data-waiting', 'true')
+    expect(toggle).toHaveAttribute('aria-description', 'All 3, Needs you 1, Working 1')
+    fireEvent.click(toggle)
     const states = await screen.findByRole('radiogroup', { name: 'Show' })
     const count = (name: RegExp) => within(states).getByRole('radio', { name }).querySelector('.sidebar-state-count')!
     expect(count(/^Needs you/)).toHaveTextContent('1')
@@ -236,6 +240,7 @@ describe('OXE-552 · the list around the rows', () => {
     // Nothing waiting: no count takes colour.
     cleanup()
     mountSidebar([thread({ id: 'c', title: 'Gamma' })])
+    fireEvent.click(screen.getByRole('button', { name: /^(Filter by state|Filtrar por estado)$/ }))
     const calm = await screen.findByRole('radiogroup', { name: 'Show' })
     expect(calm.querySelectorAll('[data-attention]')).toHaveLength(0)
   })
@@ -256,6 +261,7 @@ describe('OXE-552 · the list around the rows', () => {
   it('a narrow state selector shows short words and keeps the full one in the name, so no label is cut', async () => {
     await changeLanguage('pt-BR')
     mountSidebar([thread({ id: 'a', title: 'Alpha', status: 'approval' }), thread({ id: 'b', title: 'Beta', status: 'running' })])
+    fireEvent.click(screen.getByRole('button', { name: /^(Filter by state|Filtrar por estado)$/ }))
     const states = await screen.findByRole('radiogroup', { name: 'Mostrar' })
     const expected: Array<[RegExp, string, string]> = [[/^Todos/, 'Todos', 'Todos'], [/^Precisa de você/, 'Precisa de você', 'Para você'], [/^Trabalhando/, 'Trabalhando', 'Em curso']]
     for (const [name, long, short] of expected) {

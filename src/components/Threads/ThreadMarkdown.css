@@ -210,8 +210,18 @@
 }
 
 .thread-markdown .thread-path-link .path-link[data-file-label] { font-family: var(--font-ui); color: var(--tx-accent); text-decoration: underline; text-underline-offset: 3px; }
-.thread-markdown .path-link[data-file-label] > svg { margin-inline-end: var(--space-1); vertical-align: -2px; }
+.thread-markdown .path-link[data-file-label] > svg { display: inline-block; margin-inline-end: var(--space-1); vertical-align: -2px; }
 .thread-markdown .thread-link-filename { display: inline-block; max-width: min(32ch, 100%); margin-inline-start: var(--space-2); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-xs) var(--font-mono); color: var(--tx-secondary); }
+.thread-markdown .thread-link-destination { display: none; }
+.thread-markdown :is(li, p) > .thread-path-link:only-child .thread-link-filename { display: none; }
+.thread-markdown :is(li, p) > .thread-path-link:only-child .thread-link-destination {
+  display: block;
+  color: var(--tx-secondary);
+  font: var(--fs-xs)/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+  margin-block-end: var(--space-1);
+  cursor: text;
+}
 .thread-markdown .thread-link-actions { display: inline-flex; vertical-align: middle; margin-inline-start: var(--space-1); }
 .thread-markdown .path-link[data-file-label]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

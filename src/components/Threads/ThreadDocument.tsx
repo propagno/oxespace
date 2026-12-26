@@ -70,6 +70,9 @@ function StaticHtml({ content }: { content: string }): ReactElement {
 function DocumentContent({ content, path }: { content: string; path: string }): ReactElement {
   const { t } = useTranslation('thread')
   if (content.length <= MAX_CHARS) {
+    if (!/\.(md|markdown|html?|csv|tsv)$/i.test(path)) {
+      return <pre className="thread-outside-file-content" tabIndex={0}><code>{content}</code></pre>
+    }
     if (/\.html?$/i.test(path)) return <StaticHtml content={content} />
     if (/\.(md|markdown)$/i.test(path)) return <MarkdownPreview content={content} />
     const rows = parseRows(content, /\.tsv$/i.test(path))
