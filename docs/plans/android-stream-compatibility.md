@@ -7,3 +7,7 @@ Require successful device-key authentication, revocation and token disposal. A w
 The fixture is shared only between JVM tests and Android instrumentation. Run both the direct and borrowed stream cases on Android with a Keystore signature. These loopback tests cannot establish real network performance.
 
 Android test matrix. Pin the instrumented test dependency to stable Espresso 3.7.0 to avoid an obsolete input API. On API 28 only, the test client supplies a synthetic SNI name with a fixed in-memory loopback resolver because the platform returns null for an absent name and the test server expects a list. Keep certificate pinning, the wrong-certificate assertion and the ordinary client on other APIs. The API 28 test exercises this named test peer only.
+
+## Emulator readiness
+
+An API 37 emulator reported boot completion while its active user was still in Direct Boot. The package manager could not resolve ordinary activities. For API 37 and newer, wait for three successive unlocked user and package service samples on one system server before Gradle starts. Fail on timeout. Keep every test, the XML result check and the existing failure policy.
