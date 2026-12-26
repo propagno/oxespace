@@ -135,6 +135,8 @@ fun LiveHome(
     initialTab: LiveTab = LiveTab.REQUESTS,
     /** The phone's own Settings (T-P1.7), one tap on the header's gear (OXE-102 CA-1). */
     onSettings: () -> Unit = {},
+    /** Only the notice can wait. An offline banner still disables the queue immediately. */
+    showWarning: Boolean = true,
     /** Front C/D2: a channel from the Tasks tab, read-only. */
     onOpenChannel: (RemoteChannel) -> Unit = {},
 ) {
@@ -282,7 +284,7 @@ fun LiveHome(
                             modifier = Modifier.padding(horizontal = OxeSpace.space4),
                         )
                     }
-                    if (banner != null) {
+                    if (banner != null && showWarning) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

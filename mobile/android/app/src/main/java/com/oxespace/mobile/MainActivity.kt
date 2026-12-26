@@ -31,6 +31,8 @@ import com.oxespace.mobile.pairing.PairedDesktop
 import com.oxespace.mobile.pairing.PairingState
 import com.oxespace.mobile.pairing.PairingViewModel
 import com.oxespace.mobile.session.DesktopStatus
+import com.oxespace.mobile.session.liveDestination
+import com.oxespace.mobile.session.showConnectionWarning
 import com.oxespace.mobile.session.SessionViewModel
 import com.oxespace.mobile.ui.AddressDialog
 import com.oxespace.mobile.ui.CaptureForHomologation
@@ -118,16 +120,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 // Once connected, a drop keeps the person where they were and says so; the home is for before that.
-                var wasConnected by rememberSaveable { mutableStateOf(false) }
-                if (status is DesktopStatus.Connected) wasConnected = true
-                if (status is DesktopStatus.Unpaired) wasConnected = false
-                val liveDesktop = when (val current = status) {
-                    is DesktopStatus.Connected -> current.desktop
-                    is DesktopStatus.Reconnecting -> current.desktop.takeIf { wasConnected }
-                    is DesktopStatus.Unreachable -> current.desktop.takeIf { wasConnected }
-                    is DesktopStatus.OffNetwork -> current.desktop.takeIf { wasConnected }
-                    else -> null
-                }
+                // Keep continuity in the current session only, never restore it after process death.
+                val liveDesktop = status.liveDestination(session.continuity.previouslyConnected)
                 // Android 17: without local network access no connection to the computer can even start.
                 var localNetworkOk by remember { mutableStateOf(LocalNetworkAccess.granted(applicationContext)) }
                 // A8 (OXE-381): Settings opened from Home, before any desktop is reached.
@@ -213,7 +207,9 @@ class MainActivity : ComponentActivity() {
         }
         val workspaces by live.workspaces.items.collectAsStateWithLifecycle()
         val name = (status as? DesktopStatus.Connected)?.desktopName ?: desktop.desktopName ?: stringResource(R.string.home_unknown_desktop)
+        val retryVisible by session.continuity.showRetryNotice.collectAsStateWithLifecycle()
         val banner = when (status) {
+            is DesktopStatus.Connecting -> stringResource(R.string.home_status_reconnecting, name)
             is DesktopStatus.Reconnecting -> stringResource(R.string.home_status_reconnecting, name)
             is DesktopStatus.Unreachable -> stringResource(R.string.home_status_unreachable, name)
             is DesktopStatus.OffNetwork -> stringResource(R.string.home_status_off_network, name)
@@ -290,6 +286,7 @@ class MainActivity : ComponentActivity() {
             else -> LiveHome(
                 desktopName = name,
                 banner = banner,
+                showWarning = status.showConnectionWarning(retryVisible),
                 live = live,
                 onOpenThread = { threadId = it },
                 onOpenRequest = { requestKey = "${it.threadId}/${it.requestId}" },
