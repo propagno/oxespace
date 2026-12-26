@@ -187,7 +187,7 @@ private fun Title(text: String, modifier: Modifier = Modifier, textAlign: TextAl
 @Composable
 private fun Scanning(badCode: PairingState.BadCode?, camera: @Composable (Modifier) -> Unit) {
     // The camera preview shows the desktop's pairing QR, a one-time secret: not for a screen recording either.
-    SecureScreen()
+    SecureScreen(pairingSecret = true)
     Text(
         stringResource(R.string.pairing_instructions),
         style = MaterialTheme.typography.bodyLarge,
@@ -247,7 +247,7 @@ private fun Contacting(state: PairingState.Contacting) {
 private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCancel: () -> Unit) {
     val colors = Oxe.colors
     // The verification code is what the person compares with the desktop: not for Recents or a screen recording.
-    SecureScreen()
+    SecureScreen(pairingSecret = true)
     val left = codeTimeLeft(state.expiresAt)
     if (left != null && left <= 0L) {
         // A14: at 0 the code and its countdown go; the existing lapsed text and a new code take over.

@@ -110,6 +110,20 @@ class SecureAndLanguageOnDeviceTest {
     }
 
     @Test
+    fun recordingRehearsalProtectsPairingAndRestoresCaptureAfterLeavingIt() {
+        assumeTrue("debug only", com.oxespace.mobile.BuildConfig.DEBUG)
+        CaptureForHomologation.read(true)
+        showAll()
+        val rehearsal = compose.activity.packageName == "com.oxespace.mobile.qa"
+        for (screen in listOf(Shown.SCANNING, Shown.VERIFICATION)) {
+            shown = screen
+            assertEquals("pairing visibility on $screen", rehearsal, secure())
+            shown = Shown.THREAD
+            assertFalse("a rehearsal can show the test conversation", secure())
+        }
+    }
+
+    @Test
     fun theAppsLanguageChangesWithoutTheSystems() {
         assumeTrue("per-app language is Android 13+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
