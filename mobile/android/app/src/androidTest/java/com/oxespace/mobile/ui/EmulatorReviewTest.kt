@@ -2,6 +2,7 @@ package com.oxespace.mobile.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -56,8 +57,10 @@ class EmulatorReviewTest {
         private var original: LocaleList? = null
         private var scale: Float? = null
 
-        private fun changeScale(value: Float) {
-            val fd = device.uiAutomation.executeShellCommand("settings put system font_scale $value")
+        private var wide = false
+
+        private fun configure(command: String) {
+            val fd = device.uiAutomation.executeShellCommand(command)
             android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
             device.uiAutomation.waitForIdle(250, 5000)
         }
@@ -68,15 +71,18 @@ class EmulatorReviewTest {
             val manager = context.getSystemService(LocaleManager::class.java)
             original = manager.applicationLocales
             manager.applicationLocales = LocaleList.forLanguageTags("pt-BR")
-            if (description.methodName == "large") {
+            wide = description.methodName.startsWith("wide")
+            if (wide) configure("wm size 412x892")
+            if (description.methodName.endsWith("large", ignoreCase = true)) {
                 scale = context.resources.configuration.fontScale
-                changeScale(2f)
+                configure("settings put system font_scale 2.0")
             }
         }
 
         override fun finished(description: org.junit.runner.Description) {
             original?.let { device.targetContext.getSystemService(LocaleManager::class.java).applicationLocales = it }
-            scale?.let { changeScale(it) }
+            scale?.let { configure("settings put system font_scale $it") }
+            if (wide) configure("wm size reset")
         }
     }
 
@@ -87,6 +93,7 @@ class EmulatorReviewTest {
     fun closeReview() = CaptureForHomologation.read(false)
 
     private fun shot(name: String) {
+        compose.mainClock.advanceTimeBy(650)
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(240, 5000)
         val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
@@ -103,6 +110,8 @@ class EmulatorReviewTest {
 
     @Test fun light() = review("light", false, 1f)
     @Test fun dark() = review("dark", true, 1f)
+    @Test fun wideLarge() = review("wideLarge", false, 2f)
+    @Test fun wideLight() = review("wideLight", false, 1f)
     @Test fun large() = review("large", false, 2f)
 
     private fun review(mode: String, dark: Boolean, scale: Float) {
@@ -166,8 +175,19 @@ class EmulatorReviewTest {
             if (step == 0) {
                 shot("$mode-03-chat")
                 action(R.string.composer_quick_actions).assertIsDisplayed().performClick()
+                action(R.string.composer_dismiss_actions).assertIsDisplayed()
                 shot("$mode-04-acoes")
-                action(R.string.composer_dismiss_actions).assertIsDisplayed().performClick()
+                val device = InstrumentationRegistry.getInstrumentation().uiAutomation
+                val metrics = context.resources.displayMetrics
+                val x = metrics.widthPixels / 2
+                val start = metrics.heightPixels * 85 / 100
+                val end = metrics.heightPixels / 6
+                val input = device.executeShellCommand("input swipe $x $start $x $end 420")
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(input).use { it.readBytes() }
+                shot("$mode-10-rolagem")
+                compose.onNode(hasText("/compact") and hasClickAction()).assertIsDisplayed().performClick()
+                compose.onNode(hasSetTextAction() and hasText("/compact", substring = true)).assertExists()
+                shot("$mode-11-rascunho")
                 action(R.string.live_back).performClick()
             } else {
                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
