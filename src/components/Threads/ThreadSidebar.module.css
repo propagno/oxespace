@@ -57,14 +57,11 @@
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
 }
-.searchBar:focus-within { outline: 1px solid var(--bd-focus); }
 .searchBar .searchInput {
   flex: 1;
   min-width: 0;
   margin: 0;
   background: transparent;
-  box-shadow: none;
-  outline: none;
 }
 .filterToggle[aria-expanded='true'], .filterToggle[data-active] { color: var(--tx-accent); background: var(--fill-selected); }
 .filterToggle[data-waiting]::after {
