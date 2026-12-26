@@ -17,6 +17,8 @@ import com.oxespace.mobile.protocol.live.ThreadTimeline
 import com.oxespace.mobile.session.Watched
 import com.oxespace.mobile.ui.live.ThreadScreen
 import com.oxespace.mobile.ui.theme.OxeTheme
+import com.oxespace.mobile.ui.theme.LocalOxeMotion
+import com.oxespace.mobile.ui.theme.StandardOxeMotion
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -92,10 +94,12 @@ class EmulatorReviewTest {
     @After
     fun closeReview() = CaptureForHomologation.read(false)
 
-    private fun shot(name: String) {
-        compose.mainClock.advanceTimeBy(650)
+    private fun shot(name: String, advance: Long = 650L) {
+        compose.mainClock.advanceTimeBy(advance)
         compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(240, 5000)
+        // The Compose test clock does not advance the emulator display compositor.
+        android.os.SystemClock.sleep(600)
         val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         val resolver = compose.activity.contentResolver
         val values = ContentValues().apply {
@@ -137,6 +141,7 @@ class EmulatorReviewTest {
                 {"seq":2,"item":{"type":"message","id":"m2","role":"assistant","text":"Vou verificar a seta da conversa e o botão Voltar do Android."}}]}""",
             )))
         }
+        val demonstrateMotion = mutableStateOf(false)
         val open = mutableStateOf<String?>(null)
         val commands = LiveStreams().commands
         val presence = PresenceGate { _, _ -> error("No sends during review") }
@@ -150,7 +155,10 @@ class EmulatorReviewTest {
                 OxeTheme(darkTheme = dark) {
                     val home = rememberLiveHomeState()
                     if (open.value == null) {
-                        LiveHome("Studio", null, live, { open.value = it }, {}, {}, {}, {}, homeState = home)
+                        val motion = if (demonstrateMotion.value) StandardOxeMotion else LocalOxeMotion.current
+                        CompositionLocalProvider(LocalOxeMotion provides motion) {
+                            LiveHome("Studio", null, live, { open.value = it }, {}, {}, {}, {}, homeState = home)
+                        }
                     } else {
                         BackHandler { open.value = null }
                         ThreadScreen("t-20", timeline, commands, presence, connected = true) { open.value = null }
@@ -168,6 +176,17 @@ class EmulatorReviewTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(40)
         compose.onNodeWithText(title).assertIsDisplayed()
         shot("$mode-02-lista")
+        if (mode == "light") {
+            compose.mainClock.autoAdvance = false
+            try {
+                demonstrateMotion.value = true
+                shot("light-12-inicio", 64L)
+                shot("light-13-giro", StandardOxeMotion.durationSpin.toLong() / 4)
+            } finally {
+                demonstrateMotion.value = false
+                compose.mainClock.autoAdvance = true
+            }
+        }
         repeat(2) { step ->
             compose.onNodeWithText(title).performClick()
             compose.runOnIdle { assertEquals("t-20", open.value) }
