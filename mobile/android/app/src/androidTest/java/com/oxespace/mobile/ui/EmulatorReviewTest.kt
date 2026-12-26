@@ -25,7 +25,7 @@ import android.content.ContentValues
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.provider.MediaStore
-import android.view.ContextThemeWrapper
+import android.app.LocaleManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -42,15 +42,45 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.oxespace.mobile.session.LiveRepository
 import com.oxespace.mobile.ui.live.LiveHome
 import com.oxespace.mobile.ui.live.rememberLiveHomeState
-import java.util.Locale
+import android.os.LocaleList
 import org.junit.After
 import org.junit.Assume.assumeTrue
 
 /** Disposable emulator review. No connection, real content, credentials or real session. */
 @RunWith(AndroidJUnit4::class)
-@SdkSuppress(minSdkVersion = 29)
+@SdkSuppress(minSdkVersion = 33)
 class EmulatorReviewTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val localeAndScale: org.junit.rules.TestWatcher = object : org.junit.rules.TestWatcher() {
+        private val device = InstrumentationRegistry.getInstrumentation()
+        private var original: LocaleList? = null
+        private var scale: Float? = null
+
+        private fun changeScale(value: Float) {
+            val fd = device.uiAutomation.executeShellCommand("settings put system font_scale $value")
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+            device.uiAutomation.waitForIdle(250, 5000)
+        }
+
+        override fun starting(description: org.junit.runner.Description) {
+            if (InstrumentationRegistry.getArguments().getString("oxeReview") != "synthetic") return
+            val context = device.targetContext
+            val manager = context.getSystemService(LocaleManager::class.java)
+            original = manager.applicationLocales
+            manager.applicationLocales = LocaleList.forLanguageTags("pt-BR")
+            if (description.methodName == "large") {
+                scale = context.resources.configuration.fontScale
+                changeScale(2f)
+            }
+        }
+
+        override fun finished(description: org.junit.runner.Description) {
+            original?.let { device.targetContext.getSystemService(LocaleManager::class.java).applicationLocales = it }
+            scale?.let { changeScale(it) }
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @After
@@ -58,6 +88,7 @@ class EmulatorReviewTest {
 
     private fun shot(name: String) {
         compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(240, 5000)
         val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         val resolver = compose.activity.contentResolver
         val values = ContentValues().apply {
@@ -77,10 +108,10 @@ class EmulatorReviewTest {
     private fun review(mode: String, dark: Boolean, scale: Float) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("oxeReview") == "synthetic")
         val config = Configuration(compose.activity.resources.configuration).apply {
-            setLocale(Locale.forLanguageTag("pt-BR"))
-            fontScale = scale
+            check(locales[0].language == "pt")
+            check(fontScale == scale)
         }
-        val context = ContextThemeWrapper(compose.activity, 0).apply { applyOverrideConfiguration(config) }
+        val context = compose.activity
         val live = LiveRepository()
         val title = "Revisar navegação e acessibilidade das conversas"
         fun row(i: Int): String {
@@ -135,9 +166,8 @@ class EmulatorReviewTest {
             if (step == 0) {
                 shot("$mode-03-chat")
                 action(R.string.composer_quick_actions).assertIsDisplayed().performClick()
-                action(R.string.composer_dismiss_actions).assertIsDisplayed()
                 shot("$mode-04-acoes")
-                action(R.string.composer_dismiss_actions).performClick()
+                action(R.string.composer_dismiss_actions).assertIsDisplayed().performClick()
                 action(R.string.live_back).performClick()
             } else {
                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
