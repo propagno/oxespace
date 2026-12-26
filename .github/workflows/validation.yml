@@ -111,10 +111,10 @@ jobs:
             echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
             echo "available=true" >> "$GITHUB_OUTPUT"
             if [[ "${LEVEL%%.*}" -ge 37 ]]; then
-              # Use a modern phone profile and leave room for first-boot package setup.
-              { echo "cores=4"; echo "ram=4096M"; echo "boot-timeout=900"; echo "profile=pixel_6"; echo "disk=8192M"; } >> "$GITHUB_OUTPUT"
+              # Use the current software renderer for the Android 17 system UI on headless runners.
+              { echo "cores=4"; echo "ram=4096M"; echo "boot-timeout=900"; echo "gpu=software"; } >> "$GITHUB_OUTPUT"
             else
-              { echo "cores=2"; echo "ram="; echo "boot-timeout=600"; echo "disk=4096M"; } >> "$GITHUB_OUTPUT"
+              { echo "cores=2"; echo "ram="; echo "boot-timeout=600"; echo "gpu=swiftshader_indirect"; } >> "$GITHUB_OUTPUT"
             fi
             echo "Emulator API level $LEVEL ($image)"
           else
@@ -149,9 +149,8 @@ jobs:
           cores: ${{ steps.sdk.outputs.cores }}
           ram-size: ${{ steps.sdk.outputs.ram }}
           emulator-boot-timeout: ${{ steps.sdk.outputs.boot-timeout }}
-          profile: ${{ steps.sdk.outputs.profile }}
-          disk-size: ${{ steps.sdk.outputs.disk }}
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disk-size: 4096M
+          emulator-options: -no-window -gpu ${{ steps.sdk.outputs.gpu }} -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           working-directory: mobile/android
           script: |

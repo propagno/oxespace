@@ -32,8 +32,8 @@ wait_for_android_user() {
   # Pre-install diagnostics only. No application logs or full crash dumps.
   adb shell df -h /data || true
   adb logcat -b crash -d -v brief 2>/dev/null |
-    grep -E 'FATAL EXCEPTION IN SYSTEM PROCESS|(Caused by: |: )(java|android)\.[A-Za-z.]+(Error|Exception):|Fatal signal .*system_server' |
-    tail -12 | cut -c 1-220 || true
+    grep -E 'FATAL EXCEPTION IN SYSTEM PROCESS|(Caused by: |: )(java|android)\.[A-Za-z.]+(Error|Exception):|Fatal signal|Abort message:|Cmdline: /system/' |
+    tail -22 | cut -c 1-220 || true
   echo "::error::Emulator user or package service did not become ready. No tests started."
   return 1
 }
