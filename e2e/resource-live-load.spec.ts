@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { freemem } from 'node:os'
 import { join } from 'node:path'
 import { modeButton } from './helpers/modes'
-import { idleWindow, recordIdleWindow } from './helpers/resource-idle-window'
-import { launchApp } from './helpers/launch'
+import { idleWindow, recordIdleWindow, roleCosts, type AgentCostGroup } from './helpers/resource-idle-window'
+import { launchResourceApp } from './helpers/resource-live-launch'
 import { THREAD_PROVIDERS } from '../shared/threadProviders'
 
 type Probe = typeof globalThis & {
@@ -27,12 +27,10 @@ for (const provider of THREAD_PROVIDERS) {
     test.setTimeout(330_000 + (idle?.duration ?? 0) + (resume ? 180_000 : 0))
     const count = Number(process.env.OXE_RESOURCE_COUNT)
     if (![1, 2, 4, 8].includes(count)) throw Error('Choose a supported batch size')
-    const { app, page, root, workspaceRoot } = await launchApp({
-      liveAccount: true, realClock: true, env: { OXE_RESOURCE_LOAD: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
-    })
+    const { app, page, root, workspaceRoot, profile } = await launchResourceApp(provider)
     try {
       expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))
-        .toEqual([join(root, 'user-data'), join(root, 'oxespace.sqlite3')])
+        .toEqual([profile, join(root, 'oxespace.sqlite3')])
       if (idle) {
         if (process.env.OXE_RESOURCE_IDLE_WINDOW !== 'default') {
           await page.evaluate(ttl => window.oxe.thread!.setIdleSuspendMinutes!(ttl), idle.ttl)
@@ -81,8 +79,9 @@ for (const provider of THREAD_PROVIDERS) {
           at: number; ageMs: number; queryMs: number; availableMemory: number; memoryBytes: number
           privateResidentBytes?: number; privateCommitBytes?: number; processes: number; partial: boolean
           warming: boolean; cpuPercent: number
-          groups: Array<{ kind: string; processes: number; memoryBytes: number; privateResidentBytes?: number }>
+          groups: AgentCostGroup[]
         }> = []
+        const instances = new Map<number, number>()
         let monitoring = true
         let polls = 0
         let maxQueryMs = 0
@@ -97,10 +96,14 @@ for (const provider of THREAD_PROVIDERS) {
             const { at, availableMemory, memoryBytes, privateResidentBytes, privateCommitBytes, processes, partial, warming, cpuPercent } = sample
             if (availableMemory < 900 * 1024 ** 2) throw Error('Low system memory')
             if (samples.at(-1)?.at !== at) {
-              const groups = sample.groups.map(({ kind, processes, memoryBytes, privateResidentBytes, agentRoles }) =>
-                ({ kind, processes, memoryBytes, privateResidentBytes, agentRoles: agentRoles?.map(
-                  ({ role, processes, memoryBytes, privateResidentBytes }) => ({ role, processes, memoryBytes, privateResidentBytes })
-                ) }))
+              const groups = sample.groups.map(({ kind, rootPid, threadId, processes, memoryBytes, privateResidentBytes, agentRoles }) => {
+                const index = kind === 'agent' && threadId ? ids.indexOf(threadId) : -1
+                if (index >= 0 && !instances.has(rootPid)) instances.set(rootPid, instances.size)
+                return { kind, conversation: index < 0 ? undefined : index, processes, memoryBytes, privateResidentBytes,
+                  instance: index < 0 ? undefined : instances.get(rootPid),
+                  agentRoles: agentRoles?.map(({ role, processes, memoryBytes, privateResidentBytes, pssBytes }) =>
+                    ({ role, processes, memoryBytes, privateResidentBytes, pssBytes })) }
+              })
               if (groups.reduce((n, group) => n + group.processes, 0) !== processes) throw Error('Inconsistent PID totals')
               samples.push({ at, ageMs: Date.now() - at, queryMs, availableMemory, memoryBytes, privateResidentBytes,
                 privateCommitBytes, processes, partial, warming, cpuPercent, groups })
@@ -178,7 +181,7 @@ for (const provider of THREAD_PROVIDERS) {
         } finally { observer.disconnect(); cancelAnimationFrame(frame); stop() }
       }, ids)
       const timings = await app.evaluate(() => (globalThis as Probe).resourceProbe.finish())
-      console.log(JSON.stringify({ provider, count, ...result, timings: { ...timings, primeMs } }))
+      console.log(JSON.stringify({ provider, count, ...result, activeRoleCosts: roleCosts(result.samples), timings: { ...timings, primeMs } }))
       expect(result.accepted).toBe(count)
       expect(result.ok).toEqual(ids.map(() => true))
       expect(timings.launches.some(s => s.stage === 'prepared')).toBe(true)
@@ -202,7 +205,7 @@ for (const provider of THREAD_PROVIDERS) {
         expect(coverage.some(g => 'agentRoles' in g && Array.isArray(g.agentRoles) && g.agentRoles.length > 0),
           'An enabled run needs a real agent breakdown from the scoped daemon').toBe(true)
       }
-      if (idle) await recordIdleWindow(page, ids, idle, test.info().outputPath('idle-window.jsonl'))
+      if (idle) await recordIdleWindow(page, ids, idle, test.info().outputPath('idle-window.jsonl'), provider)
       if (resume) {
         if (freemem() < Math.max(minimum, 3 * 1024 ** 3)) throw Error('Insufficient headroom before resume')
         await app.evaluate(() => (globalThis as Probe).resourceProbe.start())
