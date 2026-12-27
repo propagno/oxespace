@@ -62,11 +62,25 @@ for (const appearance of ['dark', 'light'] as const) {
       // A longer conversation must also stay put when reading earlier messages.
       await setThreadState(app, workspaceRoot, 'anatomy')
       const timeline = page.locator('.thread-timeline')
-      await expect.poll(() => timeline.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100)
+      await expect(page.getByTestId('thread-dock-changes')).toBeVisible()
       await field.fill('abc')
-      await timeline.evaluate(el => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2 })
+      await timeline.press('End')
+      await expect.poll(() => timeline.evaluate(el => el.scrollTop)).toBeGreaterThan(400)
+      await field.focus()
+      // Synthetic scrollTop assignments do not cancel follow mode. Scroll as a reader would.
+      await timeline.hover({ position: { x: 12, y: 100 } })
+      const end = await timeline.evaluate(el => el.scrollTop)
+      const settled = await timeline.evaluateHandle(el => {
+        const done = new Promise<void>(resolve => el.addEventListener('scrollend', () => resolve(), { once: true }))
+        return () => done
+      })
+      await page.mouse.wheel(0, -Math.floor(end / 2))
+      await expect.poll(() => timeline.evaluate(el => el.scrollTop)).toBeLessThan(end - 150)
+      await settled.evaluate(done => done())
+      await settled.dispose()
       const reading = await read()
       expect(reading.scrollTop).toBeGreaterThan(0)
+      expect(reading.scrollTop).toBeLessThan(end - 150)
       for (let i = 0; i < 3; i++) {
         await field.press('Backspace')
         expect(await read()).toEqual(reading)

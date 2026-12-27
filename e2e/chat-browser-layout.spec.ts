@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { launchApp, openDemoWorkspace, resizeWindow } from './helpers/launch'
+import { launchApp, layoutAtWidth, openDemoWorkspace, resizeWindow } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
 async function checkSearchAlignment(search: Locator) {
@@ -22,7 +22,7 @@ for (const appearance of ['dark', 'light'] as const) {
       await openDemoWorkspace(page, workspaceRoot)
       await registerThreadProject(app, page, workspaceRoot)
       await openThreadWithState(app, page, workspaceRoot, 'conversation')
-      await resizeWindow(app, 1500, 850)
+      await layoutAtWidth(app, page, 1500, 850)
       await page.locator('.thread-header-panel').and(page.getByRole('button', { name: /Browser|Preview|Navegador|Prévia/i })).first().click()
       const panel = page.locator('.thread-review-host[data-panel=preview]:visible')
       await expect(panel.locator('.web-preview-address-input')).toBeVisible()
@@ -39,11 +39,11 @@ for (const appearance of ['dark', 'light'] as const) {
       await maximize.press('Enter')
       await expect.poll(width).toBe(chosen)
       await page.screenshot({ path: info.outputPath(appearance + '-browser-wide.png') })
-      await resizeWindow(app, 940, 850)
+      await layoutAtWidth(app, page, 940, 850)
       await expect.poll(width).toBeLessThan(chosen)
       await expect(panel.locator('.web-preview-address-input')).toBeVisible()
       await page.screenshot({ path: info.outputPath(appearance + '-browser-small.png') })
-      await resizeWindow(app, 1500, 850)
+      await layoutAtWidth(app, page, 1500, 850)
       await expect.poll(width).toBe(chosen)
     } finally { await app.close() }
   })

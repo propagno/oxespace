@@ -110,6 +110,22 @@ export async function launchApp(options: { reopen?: LaunchedApp; liveAccount?: t
   if (!options.realClock) await freezeClock(page)
 
   if (options.appearance || options.density) await setAppearance(page, options.appearance ?? 'light', options.density)
+  // Stand-in agents deliberately keep turns running after the last assertion.
+  // Answer only the running-turns dialog on explicit teardown of this disposable app.
+  // Keep the real quit guard, shutdown deadline and clean-exit check in force.
+  const env = options.env
+  if (!options.liveAccount && env?.OXESPACE_E2E_MOCK_NATIVE === '0' &&
+      env.CLAUDE_CONFIG_DIR && env.CODEX_HOME && env.ANTHROPIC_API_KEY === '' && env.OPENAI_API_KEY === '') {
+    const close = app.close.bind(app)
+    app.close = async () => {
+      const closing = close()
+      const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 5_000 }).catch(error => {
+        if (!page.isClosed()) throw error
+      })
+      await Promise.all([closing, confirm])
+      expect(app.process().exitCode, 'stand-in agent app exited cleanly').toBe(0)
+    }
+  }
   const launched = { app, page, root, workspaceRoot, consoleErrors }
   testProfiles.set(launched, { root, child: app.process() })
   return launched

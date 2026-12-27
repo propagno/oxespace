@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { FIXED_NOW, freezeClock, launchApp, openDemoWorkspace, resizeWindow } from './helpers/launch'
-import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
+import { installThreadFixtures, openThreadWithState, publishBuildFailure, registerThreadProject } from './helpers/thread-fixtures'
 
 for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark'] as const) {
   test(`timeline decisions and background work · ${appearance} · ${locale}`, async () => {
@@ -75,19 +75,7 @@ for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark']
       await expect(group).not.toContainText(/0 (achado|hit)|Fez 1 busca|Ran 1 search/i)
       await page.screenshot({ path: info.outputPath('search.png') })
       // An automatic error preview must not cover the final reply.
-      const publishFailure = (done: boolean) => app.evaluate((_context, payload) => {
-        ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
-      }, {
-        status: done ? 'idle' : 'running', title: 'Timeline', provider: 'codex',
-        events: [
-          { type: 'message', id: 'ask-build', role: 'user', text: 'Check the build' },
-          { type: 'tool', id: 'build-error', name: 'commandExecution', state: 'failed', exitCode: 1,
-            detail: 'npm run build', output: 'Fixture build failed', startedAt: FIXED_NOW - 2000, completedAt: FIXED_NOW - 1000 },
-          ...(done ? [{ type: 'message', role: 'assistant', id: 'report', text: 'Build needs a correction.' },
-            { type: 'completed', status: 'completed' }] : [])
-        ]
-      })
-      await publishFailure(false)
+      await publishBuildFailure(app, false)
       const failedStep = page.locator('[data-ui="step"][data-state="failed"] .thread-step-toggle')
       const revealGroup = async () => {
         const folded = page.locator('.thread-turn-fold[aria-expanded="false"]')
@@ -97,7 +85,7 @@ for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark']
       await revealGroup()
       await expect(failedStep).toHaveAttribute('aria-expanded', 'true')
       await page.screenshot({ path: info.outputPath('failure-active.png') })
-      await publishFailure(true)
+      await publishBuildFailure(app, true)
       await expect(page.getByText('Build needs a correction.')).toBeVisible()
       await revealGroup()
       await page.screenshot({ path: info.outputPath('failure-finished.png') })
