@@ -1127,6 +1127,9 @@ jobs:
           OXESPACE_PTY_HOST: "rust-daemon"
           OXESPACE_UPDATE_FEED_URL: "http://127.0.0.1:1/"
           OXE_QUIT_LADDER: "1"
+          OXE_BENCH_QUIT_16: "1"
+          OXE_QUIT_REQUIRE_DAEMON_REPLY: "1"
+          OXE_GALLERY_TERMINAL: "1"
           OXE_QUIT_ROLES: "1"
           OXE_SEARCH_LARGE: "1"
           OXE_SEARCH_OBSERVE: "1"
@@ -1151,7 +1154,7 @@ jobs:
           process.stdout.write(join(copy, basename(exe)))
           NODE
           )
-          "${run[@]}" perf/thread-earlier.spec.ts packaged-recovery.spec.ts perf/search-history.spec.ts quit-many-shells.spec.ts
+          "${run[@]}" perf/thread-earlier.spec.ts packaged-recovery.spec.ts perf/search-history.spec.ts thread-gallery-switch.spec.ts quit-many-shells.spec.ts
           "${run[@]}" quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=20
 
   e2e-report:
