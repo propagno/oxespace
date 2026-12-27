@@ -52,7 +52,10 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
   }
   const broadcast = (channel: string, event: unknown) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, event) }
   const models = modelService ?? new ThreadModelService(executable, undefined, undefined, thread => providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId) ?? {})
-  const commands = new ThreadCommandService(executable)
+  const commands = new ThreadCommandService(executable, {
+    probes: models.probes,
+    accountEnvironment: thread => providerAccounts?.resolveAccountEnv(thread.provider, thread.accountId) ?? {}
+  })
   const cli = new ThreadNativeCli(executable, { historyReader: new NativeHistoryWorkerClient(join(app.getAppPath(), 'out', 'main', 'native-history-worker.js'), executable) })
   const activePowerGuardThreads = new Set<string>()
   let powerBlockerId: number | null = null

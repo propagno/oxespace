@@ -2,9 +2,9 @@ import type { ConversationThread, ThreadModelCatalog } from '../../../../shared/
 import { AgentProcessTransport, conversationExecutableIdentity, type AccountConfigEnv } from './process-transport'
 import { listCodexModels } from './codex-model-list'
 import { StringDecoder } from 'node:string_decoder'
-import { AgentRpcPeer } from './rpc-peer'
+import { CatalogProbes, probeScope } from './catalog-probes'
 import { ANTIGRAVITY_FALLBACK_MODELS, parseAntigravityModels } from './antigravity-conversation'
-import { CLAUDE_DEFAULT_EFFORTS, CLAUDE_THREAD_ARGS, claudeRuntimeCatalog, claudeSupportsDefaultEffort } from './claude-command-catalog'
+import { CLAUDE_DEFAULT_EFFORTS, claudeSupportsDefaultEffort } from './claude-command-catalog'
 import type { ConversationTransport } from './codex-conversation'
 import { detectModelOverride, type ModelOverrideEvidence } from './thread-model-override'
 
@@ -70,10 +70,11 @@ export class ThreadModelService {
   private readonly cache = new Map<string, { expires: number; read: boolean; promise: Promise<ThreadModelCatalog> }>()
   private readonly transports = new Set<ConversationTransport>()
   private stopped = false
+  readonly probes: CatalogProbes
   constructor(private readonly executable: (thread: ConversationThread) => string,
     private readonly spawn = (command: string, args: string[], cwd: string, accountEnv?: AccountConfigEnv): ConversationTransport => new AgentProcessTransport(command, args, cwd, {}, {}, accountEnv),
     private readonly detectOverride: typeof detectModelOverride = detectModelOverride,
-    private readonly accountEnvironment?: (thread: ConversationThread) => AccountConfigEnv) {}
+    private readonly accountEnvironment?: (thread: ConversationThread) => AccountConfigEnv) { this.probes = new CatalogProbes(spawn) }
   private serial = 0
   private readonly live = new Map<string, LiveCatalog>()
 
@@ -148,19 +149,9 @@ export class ThreadModelService {
   }
   private async discover(thread: ConversationThread, command: string, accountEnv?: AccountConfigEnv): Promise<ThreadModelCatalog> {
     if (thread.provider === 'antigravity') return this.antigravity(command, thread.rootPath)
-    const transport = this.spawn(command, thread.provider === 'claude' ? [...CLAUDE_THREAD_ARGS, '--no-session-persistence'] : ['app-server', '--listen', 'stdio://'], thread.rootPath, accountEnv)
-    this.transports.add(transport)
-    let peer: AgentRpcPeer | undefined
-    try {
-      if (thread.provider === 'claude') {
-        const { models } = await claudeRuntimeCatalog(transport)
-        return claudeCatalog(models)
-      }
-      peer = new AgentRpcPeer(line => transport.write(line), () => {}, request => { if (request.id !== undefined) peer!.rejectRequest(request.id) }, 8000)
-      transport.onData(chunk => { try { peer!.push(chunk) } catch { peer!.close() } }); transport.onClose(() => peer!.close())
-      await peer.request('initialize', { clientInfo: { name: 'oxespace', version: '0.13.0' } }); peer.notify('initialized')
-      return await listCodexModels(peer)
-    } finally { peer?.close(); this.transports.delete(transport); await transport.close() }
+    const scope = probeScope(thread, command, accountEnv)
+    if (thread.provider === 'claude') return claudeCatalog((await this.probes.claude(scope)).models)
+    return this.probes.codex(scope, peer => listCodexModels(peer))
   }
-  async stop(): Promise<void> { this.stopped = true; this.live.clear(); this.cache.clear(); await Promise.allSettled([...this.transports].map(transport => transport.close())) }
+  async stop(): Promise<void> { this.stopped = true; this.live.clear(); this.cache.clear(); await Promise.all([this.probes.stop(), Promise.allSettled([...this.transports].map(transport => transport.close()))]) }
 }
