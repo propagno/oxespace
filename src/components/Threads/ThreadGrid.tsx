@@ -10,6 +10,7 @@ import { useThreadStore } from '../../store/thread.store'
 import { ViewSkeleton } from '../Navigation/ModeViews'
 import { Splitter } from '../../ui'
 import { deriveAgentStarterPrompts } from '../OxeAgents/OxeAgentsStudio'
+import { startLiveText } from './threadLiveText'
 import { ThreadView, type ThreadStandaloneAgent } from './ThreadView'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import { recoverComposer } from './composerRecovery'
@@ -163,6 +164,9 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
 
   // The divider's value is a share of the grid in percent: while dragging, one point is a hundredth of its width.
   const gridRef = useRef<HTMLDivElement>(null)
+  // Keyed conversation views remount on selection. Keep the window's subscription
+  // stable while threadLiveText replaces the primary and secondary targets.
+  useEffect(() => startLiveText(undefined, undefined, gridRef.current?.closest('.thread-host')), [])
   const [unit, setUnit] = useState(1)
   const measure = useCallback(() => {
     const width = gridRef.current?.getBoundingClientRect().width ?? 0
@@ -200,12 +204,12 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
-      {opening ? <ViewSkeleton name="Chat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
+      {opening ? <ViewSkeleton name="Chat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView gridStream threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
     </div>
     {secondaryId && <Splitter className="thread-split-handle" orientation="vertical" label={t('grid.resize')} value={splitRatio} min={SPLIT_RATIO_MIN} max={SPLIT_RATIO_MAX}
       defaultValue={SPLIT_RATIO_DEFAULT} step={SPLIT_RATIO_STEP} unit={unit} onChange={setSplitRatio} />}
     {secondaryId && <div className={`thread-cell${activeCell === 'secondary' ? ' is-active' : ''}`}>
-      <ErrorBoundary key={secondaryId} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView threadId={secondaryId} workspace={secondaryWorkspace} standaloneAgent={secondaryStandalone} active={activeCell === 'secondary'} cell="secondary" onActivate={activateSecondary} {...callbacks} /></ErrorBoundary>
+      <ErrorBoundary key={secondaryId} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView gridStream threadId={secondaryId} workspace={secondaryWorkspace} standaloneAgent={secondaryStandalone} active={activeCell === 'secondary'} cell="secondary" onActivate={activateSecondary} {...callbacks} /></ErrorBoundary>
     </div>}
   </div>
 }

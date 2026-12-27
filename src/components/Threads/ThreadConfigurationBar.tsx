@@ -12,8 +12,18 @@ import popoverStyles from './ThreadModelPopover.module.css'
 import { humanizeError } from '../../utils/humanizeError'
 import { compactModelLabel, modelChipName, resolveActiveModelId } from './threadModelName'
 import { FailoverChip } from './BackupModels'
+import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
 
-const modelCatalogCache = new Map<string, ThreadModelCatalog>()
+const modelCatalogCache = new Map<string, { catalog: ThreadModelCatalog; at: number }>()
+onMemoryPressure(() => modelCatalogCache.clear())
+
+function rememberModels(key: string, catalog: ThreadModelCatalog): void {
+  modelCatalogCache.delete(key)
+  if (!catalog.models.length) return
+  modelCatalogCache.set(key, { catalog, at: performance.now() })
+  const limit = cacheBudget(24)
+  while (modelCatalogCache.size > limit) modelCatalogCache.delete(modelCatalogCache.keys().next().value!)
+}
 
 export function ThreadConfigurationBar({ thread, narrow = false, compact = false, onConfigured, onError, openControl, onControlClosed }: {
   thread: ConversationThread; narrow?: boolean; compact?: boolean; onConfigured: (snapshot: ThreadSnapshot) => void; onError: (message: string) => void
@@ -21,25 +31,37 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
 }) {
   const { t, i18n: activeI18n } = useTranslation('thread')
   const isPt = activeI18n.language === 'pt-BR'
-  const cacheKey = `${thread.provider}:${thread.id}`
-  const cachedCatalog = modelCatalogCache.get(cacheKey)
+  const cacheKey = JSON.stringify([thread.provider, thread.accountId, thread.id, thread.configurationRevision])
+  const cachedCatalog = modelCatalogCache.get(cacheKey)?.catalog
   const [catalog, setCatalog] = useState<ThreadModelCatalog>(() => cachedCatalog ?? { models: [] }), [loading, setLoading] = useState(!cachedCatalog), [error, setError] = useState('')
   const [saving, setSaving] = useState(false), [query, setQuery] = useState(''), [opened, setOpened] = useState<string | null>(null), [refresh, setRefresh] = useState(0)
   const [proposedAccess, setProposedAccess] = useState<ThreadConfiguration['access'] | null>(null), [proposedNetwork, setProposedNetwork] = useState(false), [proposedNever, setProposedNever] = useState(false), [proposedHooks, setProposedHooks] = useState(false)
   const accessTrigger = useRef<HTMLButtonElement>(null)
   const identity = useRef(thread.id); identity.current = thread.id
+  const pickerOpen = opened === 'model' || opened === 'turn-settings' || opened === 'effort'
   const refreshCodexCatalog = thread.provider === 'codex' && (opened === 'model' || opened === 'turn-settings')
   useEffect(() => { if (openControl) setOpened(narrow ? 'turn-settings' : openControl) }, [openControl, narrow])
   useEffect(() => {
     let active = true
-    const cached = refresh > 0 ? undefined : modelCatalogCache.get(cacheKey)
+    const entry = refresh > 0 ? undefined : modelCatalogCache.get(cacheKey)
+    const cached = entry?.catalog
     setLoading(!cached); setError(''); if (!cached) setCatalog({ models: [] })
     const api = window.oxe.thread
     if (!api?.models) { setLoading(false); setError(t('config.restartModels')); return }
-    void api.models(thread.id, refresh > 0 || refreshCodexCatalog).then(value => { if (value.models.length) modelCatalogCache.set(cacheKey, value); else modelCatalogCache.delete(cacheKey); if (active) setCatalog(value) }).catch(() => { if (active) setError(t('config.modelsFailed')) }).finally(() => { if (active) setLoading(false) })
+    // Only the compact display can reuse a recent read. Refresh and opening
+    // a picker still consult main, which owns the available model list.
+    if (entry && !pickerOpen && performance.now() - entry.at < 10_000) {
+      setCatalog(entry.catalog)
+      return
+    }
+    void api.models(thread.id, refresh > 0 || refreshCodexCatalog).then(value => {
+      if (!active) return
+      rememberModels(cacheKey, value)
+      setCatalog(value)
+    }).catch(() => { if (active) setError(t('config.modelsFailed')) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
     // t is stable for a language; the catalog does not reload when it changes.
-  }, [thread.id, thread.provider, refresh, refreshCodexCatalog]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cacheKey, thread.id, refresh, pickerOpen, refreshCodexCatalog]) // eslint-disable-line react-hooks/exhaustive-deps
   const desired = thread.pendingConfiguration ?? thread
   const reportedModel = thread.contextReport?.model ?? thread.sessionModel
   const modelId = resolveActiveModelId({ chosen: desired.model, catalog, reported: reportedModel })

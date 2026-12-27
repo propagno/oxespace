@@ -3,7 +3,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { __resetGitBranchCacheForTests, IDLE_REFRESH_INTERVAL_MS, useGitBranch } from '../../src/hooks/useGitBranch'
+import { __resetGitBranchCacheForTests, IDLE_REFRESH_INTERVAL_MS, invalidateGitBranch, useGitBranch } from '../../src/hooks/useGitBranch'
 import { __resetUserActivityForTests } from '../../src/lib/userActivity'
 import { IntegrationsStatusChips, INTEGRATIONS_POLL_MS } from '../../src/components/Workspace/IntegrationsStatusChips'
 import { PrStatusBar, PR_FOCUS_MIN_GAP_MS, PR_PENDING_RETRY_MS, PR_SETTLED_POLL_MAX_MS } from '../../src/components/GitHub/PrStatusBar'
@@ -38,6 +38,28 @@ afterEach(() => {
 function Branch(): ReactElement { const status = useGitBranch('ws-1', '/repo'); return <span>{status?.branch ?? ''}</span> }
 
 describe('OXE-516 · renderer polls', () => {
+  it('shares a recent mount read without delaying invalidation or caching errors', async () => {
+    const getBranch = vi.fn(async () => ({ branch: 'main', detached: false, shortSha: null, error: null }))
+    installOxe({ git: { getBranch } })
+    const first = render(<Branch />)
+    await advance(0)
+    first.unmount()
+    const next = render(<Branch />)
+    await advance(0)
+    expect(getBranch).toHaveBeenCalledTimes(1)
+    await act(async () => { invalidateGitBranch('/repo') })
+    expect(getBranch).toHaveBeenCalledTimes(2)
+    next.unmount()
+    await advance(1_501)
+    getBranch.mockRejectedValueOnce(new Error('offline'))
+    const failed = render(<Branch />)
+    await advance(0)
+    failed.unmount()
+    render(<Branch />)
+    await advance(0)
+    expect(getBranch).toHaveBeenCalledTimes(4)
+  })
+
   it('branch polling stops while hidden and slows down while idle', async () => {
     const getBranch = vi.fn(async () => ({ branch: 'main', detached: false, shortSha: null, error: null }))
     installOxe({ git: { getBranch } })

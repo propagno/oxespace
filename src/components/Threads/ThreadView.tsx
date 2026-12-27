@@ -126,7 +126,7 @@ function estimateTimelineRowSize(row: ThreadTimelineItem): number {
   return 132
 }
 
-export function ThreadView({ workspace, threadId, active = true, cell, standaloneAgent, hideHeader = false, onActivate, onCloseCell, onNewThread, onAccounts, onDelegations }: { workspace?: Workspace; threadId?: string | null; active?: boolean; cell?: 'primary' | 'secondary'; standaloneAgent?: ThreadStandaloneAgent; hideHeader?: boolean; onActivate?: () => void; onCloseCell?: () => void; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
+export function ThreadView({ workspace, threadId, active = true, gridStream = false, cell, standaloneAgent, hideHeader = false, onActivate, onCloseCell, onNewThread, onAccounts, onDelegations }: { workspace?: Workspace; threadId?: string | null; active?: boolean; gridStream?: boolean; cell?: 'primary' | 'secondary'; standaloneAgent?: ThreadStandaloneAgent; hideHeader?: boolean; onActivate?: () => void; onCloseCell?: () => void; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
   const storeSelectedId = useThreadStore(state => state.selectedId)
   const snapshot = useThreadStore(state => {
@@ -154,8 +154,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const [error, setError] = useState(''), [pending, setPending] = useState(false)
   // What the person can't act on (a code from main), shown under Details; cleared with the error.
   const [errorDetail, setErrorDetail] = useState('')
-  // OXE-520: streamed text is painted on the next frame from main's thread:stream (threadLiveText.ts).
-  useEffect(() => startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [])
+  // Standalone views (including Agent Studio) have no grid to own the stream.
+  useEffect(() => gridStream ? undefined : startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [gridStream])
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)
   const [openControl, setOpenControl] = useState<'model' | 'effort' | 'permissions' | null>(null)
