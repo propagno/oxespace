@@ -62,6 +62,39 @@ function rendererResync(service: InstanceType<typeof BrowserPreviewService>, age
 describe('T43 · agent access to the preview: main decides, the window asks or reflects', () => {
   beforeEach(() => { sent.length = 0; rendererSaysOn = true })
 
+  it('reports loading until the first URL commits without granting access or exposing the requested URL', async () => {
+    const service = browserPreviewService
+    const owner = { kind: 'thread' as const, id: 'first-navigation' }
+    const ownerKey = 'thread:' + owner.id
+    const workspace = 'thread:loading'
+    const { activeTabId: tabId } = service.session(window, { ownerKey, action: 'open' }, 'panel')
+    await service.mount(window, { ownerKey, threadId: owner.id, workspaceId: workspace,
+      tabId, agentAccess: true, allowExternal: false, url: URL })
+    service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 400, height: 300, visible: true })
+    const automation = new PreviewAutomation()
+    const status = () => automation.run(workspace, { action: 'status' }, () => undefined, owner)
+    const url = vi.spyOn(service.activeFor(workspace, owner)!.guest, 'getURL')
+    for (const pending of ['', 'about:blank']) {
+      url.mockReturnValue(pending)
+      const result = await status()
+      expect(result).toMatchObject({ availability: 'loading', tabId: null })
+      expect(result).not.toHaveProperty('url')
+      await expect(automation.assertAccess(workspace, () => undefined, owner)).rejects.toThrow()
+    }
+    url.mockRestore()
+    expect(service.automationAvailability(workspace, owner)).toBe('ready')
+    // Simulate the login detector revoking access after the first check, before the result returns.
+    vi.spyOn(service.activeFor(workspace, owner)!.guest, 'getTitle').mockImplementationOnce(() => {
+      service.setAccess(window, { ownerKey, tabId, agentAccess: false, allowExternal: false })
+      return 'Sensitive page'
+    })
+    const revoked = await status()
+    expect(revoked).toMatchObject({ availability: 'access_required', tabId: null })
+    expect(revoked).not.toHaveProperty('title')
+    expect(revoked).not.toHaveProperty('url')
+    await expect(status()).resolves.toMatchObject({ availability: 'access_required' })
+  })
+
   it('reports an authorized empty tab without closing or disclosing the previous page', async () => {
     const service = browserPreviewService
     const owner = { kind: 'thread' as const, id: 'empty-tab' }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { classifyPreviewUrl } from '../../utils/preview-url'
 import type { ApprovalResolvedBy } from '../../../../shared/types/approvals'
 
@@ -294,3 +294,11 @@ export function setPreviewGrantAudit(record: ((entry: PreviewGrantAuditEntry) =>
 
 /** The app's one set of agent browser grants, shared by the automation and the window's End. */
 export const previewGrants = new PreviewGrants({ audit: { record: entry => { auditSink?.(entry) } } })
+
+export function safePageUrl(raw: string): string {
+  const url = new URL(raw)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Only HTTP(S) pages without embedded credentials are supported')
+  // Bind approval to the full route without sending query or fragment values to the agent.
+  const privateRoute = `${url.search}${url.hash}`
+  return `${url.origin}${url.pathname}${privateRoute ? `?route=${createHash('sha256').update(privateRoute).digest('hex').slice(0, 16)}` : ''}`
+}

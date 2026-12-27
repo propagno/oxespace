@@ -1,10 +1,11 @@
+import { guestCanGoBack, guestCanGoForward } from './guest-history'
 import { routineContext } from './preview-dom'
 import { isWindowPresented } from './guest-lifetime'
 import { previewOperations as ops } from './preview-operations'
 import { runExtended, verifyExpected } from './preview-extended'
 import { enabledActions, isExtension, previewStatusNext, type ExtensionInput, type PreviewAction } from './preview-contract'
 import { BrowserWindow, type WebContents } from 'electron'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 import { executionSignal, type ExecutionOwner } from '../execution-registry'
@@ -19,7 +20,7 @@ import { mainMessage } from '../../../../shared/messages'
 import { MainMessageError } from '../../ipc/main-message-error'
 import { brokerForGuest, type DebuggerLease } from './debugger-broker'
 import { consoleRow, NetworkLog, previewStep } from './preview-observe'
-import { judgePreviewUrl, previewApprovalFailure, previewGrants } from './preview-grants'
+import { judgePreviewUrl, previewApprovalFailure, previewGrants, safePageUrl } from './preview-grants'
 import type { ApprovalRequester } from '../../../../shared/types/approvals'
 import { readConsoleMessage } from '../../utils/console-message'
 
@@ -91,13 +92,8 @@ async function bounded<T>(operation: Promise<T>, timeout = 8000): Promise<T> {
   try { return await Promise.race([operation, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Preview operation timed out; inspect before retrying')), timeout) })]) }
   finally { clearTimeout(timer) }
 }
-export function safePageUrl(raw: string): string {
-  const url = new URL(raw)
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Only HTTP(S) pages without embedded credentials are supported')
-  // Bind approval to the full route without sending query or fragment values to the agent.
-  const privateRoute = `${url.search}${url.hash}`
-  return `${url.origin}${url.pathname}${privateRoute ? `?route=${createHash('sha256').update(privateRoute).digest('hex').slice(0, 16)}` : ''}`
-}
+class PreviewUnavailable extends Error {}
+export { safePageUrl }
 const CONFIRMED_ACTIONS = ['click', 'fill', 'navigate', 'scroll', 'pressKey', 'uploadFile'] as const
 /** How long an allowed action waits for the preview to be reported visible again after the approval modal closes (#243). */
 const PREVIEW_BACK_MS = 1_500
@@ -284,11 +280,13 @@ export class PreviewAutomation {
         guest.once('destroyed', () => { this.observedGuests.delete(guest.id); this.consoleLevels.delete(guest.id); this.elementRefs.delete(guest.id); this.refOwner.delete(guest.id) })
         this.observeCdp(guest, native.window, native.ownerKey, native.tabId)
       }
-      safePageUrl(guest.getURL())
-      if (!native.external && judgePreviewUrl(guest.getURL()).kind !== 'loopback') throw new Error('External preview access is disabled')
+      const url = guest.getURL()
+      if (!url || url === 'about:blank') throw new PreviewUnavailable('Preview page is loading')
+      safePageUrl(url)
+      if (!native.external && judgePreviewUrl(url).kind !== 'loopback') throw new Error('External preview access is disabled')
       return native
     }
-    throw new Error('Open this workspace Web Preview and enable Agent documentation access first')
+    throw new PreviewUnavailable('Open this workspace Web Preview and enable Agent documentation access first')
   }
   private async exclusive<T>(workspaceId: string, verify: PreviewVerify, fn: (guest: WebContents, window: BrowserWindow, external: boolean, tabId: string, ownerKey: string) => Promise<T>, owner?: ExecutionOwner, allowNavigation=false, operation = "capture"): Promise<T> {
     verify()
@@ -340,8 +338,7 @@ export class PreviewAutomation {
           if (active && !active.url) return { contractVersion: 2, availability: 'blank', tabId: active.id,
             sessionId: this.sessionId(workspaceId, owner), next: 'Use tabs and selectTab to return to a page, or oxespace_open_web_preview for a new URL.' }
         }
-        const next = previewStatusNext[availability]
-        return { contractVersion: 2, availability, tabId: null, next }
+        return { contractVersion: 2, availability, tabId: null, next: previewStatusNext[availability] }
       }
     }
     if (owner && input.operationId && !isExtension(input.action)) {
@@ -433,16 +430,10 @@ export class PreviewAutomation {
       }
       if (input.action === 'status') {
         await this.assertAccess(workspaceId, verify, owner)
-        const canGoBack = typeof guest.navigationHistory?.canGoBack === 'function'
-          ? guest.navigationHistory.canGoBack()
-          : (typeof guest.canGoBack === 'function' ? guest.canGoBack() : false)
-        const canGoForward = typeof guest.navigationHistory?.canGoForward === 'function'
-          ? guest.navigationHistory.canGoForward()
-          : (typeof guest.canGoForward === 'function' ? guest.canGoForward() : false)
         const capabilities = enabledActions()
         return { ...(capabilities.length ? { contractVersion: 2, capabilities,
           availability: browserPreviewService.activeFor(workspaceId, owner)?.visible ? 'ready' : 'background',
-          recentOperations: owner ? ops.recent(owner) : [] } : {}), sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), title: guest.getTitle().slice(0, 200), loading: guest.isLoading(), canGoBack, canGoForward }
+          recentOperations: owner ? ops.recent(owner) : [] } : {}), sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), title: guest.getTitle().slice(0, 200), loading: guest.isLoading(), canGoBack: guestCanGoBack(guest), canGoForward: guestCanGoForward(guest) }
       }
       if (input.action === 'console') {
         await this.assertAccess(workspaceId, verify, owner)
@@ -895,7 +886,14 @@ export class PreviewAutomation {
         }
       }
       return { sessionId: this.sessionId(workspaceId, owner), tabId, dispatched: true, url: safePageUrl(guest.getURL()), verificationRequired: true, next: 'Inspect or wait for the expected element; dispatch does not prove business success.' }
-    }, owner, ['navigate','click','pressKey'].includes(input.action), input.action)
+    }, owner, ['navigate','click','pressKey'].includes(input.action), input.action).catch((error: unknown) => {
+      // A login can revoke access between the initial status and the final ownership check.
+      if (!(error instanceof PreviewUnavailable) || input.action !== 'status' || !owner || !enabledActions().length) throw error
+      verify(true)
+      const availability = browserPreviewService.automationAvailability(workspaceId, owner)
+      if (availability !== 'access_required' && availability !== 'loading') throw error
+      return { contractVersion: 2, availability, tabId: null, next: previewStatusNext[availability] }
+    })
   }
   async capture(workspaceId: string, options: ScreenshotOptions, verify: PreviewVerify, owner?: ExecutionOwner): Promise<CapturedPage> {
     // One budget for the whole capture, including the fallback, within the bridge's 10 s window.

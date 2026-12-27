@@ -914,9 +914,13 @@ export class BrowserPreviewService {
    * as the approval modal that just closed (#243). Not a grant: actions still need activeFor.
    */
   /** No page data is returned when the requesting execution lacks an actionable target. */
-  automationAvailability(workspaceId: string, owner: ExecutionOwner): 'closed' | 'access_required' | 'paused' | 'covered' | 'ambiguous' | 'background' | 'ready' {
+  automationAvailability(workspaceId: string, owner: ExecutionOwner): 'closed' | 'access_required' | 'paused' | 'covered' | 'ambiguous' | 'background' | 'loading' | 'ready' {
     const active = this.activeFor(workspaceId, owner)
-    if (active) return active.visible ? 'ready' : 'background'
+    if (active) {
+      if (!active.visible && !this.allowsBackground(active.window, active.ownerKey)) return 'background'
+      const url = active.guest.getURL()
+      return !url || url === 'about:blank' ? 'loading' : active.visible ? 'ready' : 'background'
+    }
     const threadId = owner.kind === 'thread' ? owner.id : undefined
     const key = threadId ? `thread:${threadId}` : workspaceId
     const candidates = [...this.tabs.values()].filter(tab =>

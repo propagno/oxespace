@@ -73,6 +73,7 @@ const extensionFields = {
   condition: { enum: ['visible', 'hidden', 'enabled'] }
 }
 export const previewStatusNext = {
+  loading: 'Wait for the Browser to finish opening the page, then check status again.',
   closed: 'Use oxespace_open_web_preview with the requested URL, then check status.',
   access_required: 'Wait for the user to enable Agent access in the Browser.',
   paused: 'The user has control. Wait until they resume automation, then inspect again.',
