@@ -11,9 +11,9 @@
  * Budgets: 1 frame @60fps = 16.7ms · 100ms = perceptible.
  */
 import { modeButton } from './helpers/modes'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { freemem, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { findPaletteCommand, openConnections } from './helpers/panels'
@@ -37,6 +37,7 @@ import {
   pressShellShortcut,
   readKeystrokeDiagnostics,
   REPEATS,
+  sampleMainProcessMemory,
   stats,
   report,
   THREAD_COUNT,
@@ -429,6 +430,19 @@ test('boot: window interactive', async () => {
       const measures = await readMeasures()
       interactive.push(measures['oxe:interactive'])
       readyToShow.push(measures['oxe:ready-to-show'])
+      if (process.env.OXE_BOOT_PAINT === '1') {
+        // Window creation itself can move. Keep every timestamp relative to process start.
+        const origin = await app.evaluate(() => performance.timeOrigin)
+        await expect.poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length))
+          .toBeGreaterThan(0)
+        const paint = await page.evaluate(start => {
+          const navigation = performance.timeOrigin - start
+          const entry = window.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
+          const fcp = performance.getEntriesByName('first-contentful-paint')[0].startTime
+          return { navigation, dom: navigation + entry.domContentLoadedEventEnd, fcp: navigation + fcp }
+        }, origin)
+        console.log('[boot-paint]', JSON.stringify({ ...paint, ready: measures['oxe:ready-to-show'], interactive: measures['oxe:interactive'] }))
+      }
     } finally {
       await killApp(app, pid)
     }
@@ -613,8 +627,89 @@ async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
       expect(p95).toBeLessThanOrEqual(PERF_BUDGETS_MS[label + ': keystroke→paint while streaming'])
     }
   } finally {
-    await killApp(app, pid)
+    await closeSyntheticStream(app, page, pid)
   }
+}
+
+// Only this disposable fixture leaves a simulated turn running. Confirm its dialog
+// explicitly so a forced exit after the harness timeout cannot look like a clean close.
+async function closeSyntheticStream(app: Awaited<ReturnType<typeof launchApp>>['app'], page: Page, pid?: number) {
+  const child = app.process()
+  const closing = killApp(app, pid)
+  const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 }).catch(error => {
+    if (!page.isClosed()) throw error
+  })
+  try { await confirm } finally { await closing }
+  expect(child.exitCode, 'synthetic stream exited cleanly').toBe(0)
+}
+
+// Fixed work rather than a time loop. Compare cumulative process CPU for the same visible output.
+// Chromium's GPU process also spends CPU time. This is not a GPU hardware utilization counter.
+test('thread: fixed code stream CPU', async () => {
+  test.skip(process.env.OXE_CODE_STREAM_CPU !== '1', 'Opt in with OXE_CODE_STREAM_CPU=1')
+  test.setTimeout(150_000)
+  const { app, page, pid } = await launchApp()
+  const repo = join(tmpdir(), `oxe-code-stream-${Date.now()}`, 'repo')
+  try {
+    mkdirSync(repo, { recursive: true })
+    await installThreadFixtures(app, repo)
+    await createWorkspace(page, repo)
+    await registerThreadProject(app, page, repo)
+    await openThreadWithState(app, page, repo, 'empty')
+    await installLongThreadReadPath(app, longThread(1_250), repo)
+    const space = page.locator('.thread-virtual-space')
+    await expect(space).toHaveAttribute('data-total-rows', '5000')
+    await page.locator('.thread-timeline').evaluate(el => { el.scrollTop = el.scrollHeight })
+    await page.waitForTimeout(500)
+    const sample = () => app.evaluate(({ app }) => app.getAppMetrics().map(({ type, pid, cpu }) =>
+      ({ type, pid, seconds: cpu.cumulativeCPUUsage })))
+    const before = await sample()
+    const start = performance.now()
+    await page.evaluate(async () => {
+      const send = (text: string) => window.oxe.thread!.send('e2e-thread', 'same-code-' + text)
+      await send('~~~ts\n')
+      for (let i = 0; i < 150; i++) {
+        await new Promise(resolve => window.setTimeout(resolve, 36))
+        await send('const result' + i + ' = list.map(item => item.value) // sample ' + i + '\n')
+      }
+    })
+    await expect(space).toContainText('result149')
+    const duration = performance.now() - start
+    const after = await sample()
+    expect(after.map(p => p.pid).sort()).toEqual(before.map(p => p.pid).sort())
+    const times = after.map(item => {
+      const initial = before.find(entry => entry.pid === item.pid)!
+      if (item.seconds === undefined || initial.seconds === undefined) throw Error('Cumulative CPU unavailable for ' + item.type)
+      const cpuMs = Math.round(1000 * (item.seconds - initial.seconds))
+      expect(cpuMs).toBeGreaterThanOrEqual(0)
+      return [item.type, cpuMs]
+    })
+    console.log('[fixed]', JSON.stringify({ duration, times }))
+  } finally {
+    await closeSyntheticStream(app, page, pid)
+  }
+})
+
+async function createMemoryThreads(page: Page, projectId: string): Promise<void> {
+  const ids = await page.evaluate(async ({ projectId, count }) => {
+    const created: string[] = []
+    for (let index = 0; index < count; index++) created.push((await window.oxe.thread!.create({ projectId, provider: 'claude' })).thread.id)
+    return created
+  }, { projectId, count: THREAD_COUNT })
+  expect(new Set(ids).size, 'ten distinct Threads were created').toBe(THREAD_COUNT)
+  await expect(page.locator('.thread-navigation-item').first()).toBeVisible()
+}
+
+async function visitMemoryThreads(page: Page): Promise<void> {
+  for (let index = 0; index < THREAD_COUNT; index++) {
+    // The sidebar lists eight per project until "Show more"; opening a Thread through the API-backed list is
+    // what a click does, so select by position and wait for the conversation.
+    if (await page.locator('.thread-show-more').count()) await page.locator('.thread-show-more').click()
+    await page.locator('.thread-navigation-item').nth(index).click()
+    await page.locator('.thread-timeline').waitFor()
+    await expect(page.locator('.thread-navigation-item[aria-current]')).toHaveCount(1)
+  }
+  await expect(page.locator('.thread-navigation-item')).toHaveCount(THREAD_COUNT)
 }
 
 /**
@@ -647,22 +742,8 @@ test('memory: main process with 10 Threads open', async () => {
     await page.waitForTimeout(1_500)
     const before = await waitForSettledMainMemory(app, page)
 
-    const ids = await page.evaluate(async ({ projectId, count }) => {
-      const created: string[] = []
-      for (let index = 0; index < count; index++) created.push((await window.oxe.thread!.create({ projectId, provider: 'claude' })).thread.id)
-      return created
-    }, { projectId: project.projectId, count: THREAD_COUNT })
-    expect(new Set(ids).size, 'ten distinct Threads were created').toBe(THREAD_COUNT)
-    await expect(page.locator('.thread-navigation-item').first()).toBeVisible()
-    for (let index = 0; index < THREAD_COUNT; index++) {
-      // The sidebar lists eight per project until "Show more"; opening a Thread through the API-backed list is
-      // what a click does, so select by position and wait for the conversation.
-      if (await page.locator('.thread-show-more').count()) await page.locator('.thread-show-more').click()
-      await page.locator('.thread-navigation-item').nth(index).click()
-      await page.locator('.thread-timeline').waitFor()
-      await expect(page.locator('.thread-navigation-item[aria-current]')).toHaveCount(1)
-    }
-    await expect(page.locator('.thread-navigation-item')).toHaveCount(THREAD_COUNT)
+    await createMemoryThreads(page, project.projectId)
+    await visitMemoryThreads(page)
     await page.waitForTimeout(1_500)
     const after = await waitForSettledMainMemory(app, page)
     const total = after.rss - before.rss
@@ -698,6 +779,66 @@ test('memory: main process with 10 Threads open', async () => {
       expect(after.rss, `main process RSS after ${THREAD_COUNT} Threads (budget ${budget.rss} MB)`).toBeLessThanOrEqual(budget.rss)
       expect(after.heap, `main process heap after ${THREAD_COUNT} Threads (budget ${budget.heap} MB)`).toBeLessThanOrEqual(budget.heap)
       expect(growth, `main process RSS growth outside V8's young generation while opening ${THREAD_COUNT} Threads (budget ${budget.growth} MB)`).toBeLessThanOrEqual(budget.growth)
+    }
+  } finally {
+    await killApp(app, pid)
+  }
+})
+
+// Revisit a fixed set. Opening ever more conversations would conflate retention with new data.
+// Run separately from the 10-thread gate so extra GC and sampling do not affect its baseline.
+test('memory: sustained conversation switching', async () => {
+  const raw = process.env.OXE_THREAD_SOAK_MINUTES
+  test.skip(!raw, 'Opt in with OXE_THREAD_SOAK_MINUTES')
+  const minutes = Number(raw)
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) throw Error('Choose 1 to 480 minutes')
+  test.setTimeout(minutes * 60_000 + 120_000)
+  const { app, page, pid } = await launchApp({ mockNative: false })
+  try {
+    const repo = join(tmpdir(), `oxe-switch-${Date.now()}`, 'repo')
+    mkdirSync(repo, { recursive: true })
+    await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible' })
+    const project = await page.evaluate(root => window.oxe.thread!.addProject(root), repo)
+    await modeButton(page, 'thread').click()
+    await page.locator('.thread-host').waitFor({ state: 'visible' })
+    let visits = 0
+    const record = async (stage: string, sample: Awaited<ReturnType<typeof sampleMainProcessMemory>>) => {
+      const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) =>
+        ({ type, workingSetKiB: memory.workingSetSize })))
+      console.log('[thread-soak]', JSON.stringify({ at: Date.now(), stage, visits, ...sample, processes }))
+    }
+    await record('before', await waitForSettledMainMemory(app, page))
+    await createMemoryThreads(page, project.projectId)
+    await record('created', await waitForSettledMainMemory(app, page))
+    await visitMemoryThreads(page)
+    visits += THREAD_COUNT
+    const first = await waitForSettledMainMemory(app, page)
+    await record('opened', first)
+    const end = performance.now() + minutes * 60_000
+    let next = performance.now() + 15_000
+    const budget = MAIN_MEMORY_BUDGETS_MB[process.platform] ?? MAIN_MEMORY_BUDGETS_MB.default
+    while (performance.now() < end) {
+      if (freemem() < 1024 ** 3) throw Error('Low system memory during conversation soak')
+      await visitMemoryThreads(page)
+      visits += THREAD_COUNT
+      if (performance.now() >= next) {
+        const sample = await sampleMainProcessMemory(app)
+        await record('switching', sample)
+        if (ENFORCE_BUDGETS) {
+          expect.soft(sample.heap).toBeLessThanOrEqual(budget.heap)
+          expect.soft(sample.rss).toBeLessThanOrEqual(budget.rss)
+        }
+        next = performance.now() + 15_000
+      }
+      await page.waitForTimeout(1_000)
+    }
+    const last = await waitForSettledMainMemory(app, page)
+    await record('settled', last)
+    expect(visits).toBeGreaterThan(THREAD_COUNT)
+    if (ENFORCE_BUDGETS) {
+      expect(last.heap).toBeLessThanOrEqual(budget.heap)
+      expect(last.rss).toBeLessThanOrEqual(budget.rss)
+      expect(last.rss - first.rss - (last.young - first.young)).toBeLessThanOrEqual(budget.growth)
     }
   } finally {
     await killApp(app, pid)

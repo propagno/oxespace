@@ -381,7 +381,12 @@ export async function installLongThreadReadPath(
     })
     ipcMain.handle('thread:send', (_event, _id, text: string) => {
       // Synthetic same-message IPC stream, in addition to the append-only workload.
-      if (text.startsWith('same-id-')) {
+      const code = text.startsWith('same-code-')
+      if (code || text.startsWith('same-id-')) {
+        if (code) {
+          text = text.slice('same-code-'.length)
+          thread.status = 'running'
+        }
         let row = list.at(-1)!
         if (row.id !== 'live-answer') {
           row = { type: 'message', role: 'assistant', id: 'live-answer', text: '' }
