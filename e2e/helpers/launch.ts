@@ -110,6 +110,8 @@ export async function launchApp(options: { reopen?: LaunchedApp; liveAccount?: t
   if (!options.realClock) await freezeClock(page)
 
   if (options.appearance || options.density) await setAppearance(page, options.appearance ?? 'light', options.density)
+  // Playwright drops the process handle when the Electron connection closes.
+  const child = app.process()
   // Stand-in agents deliberately keep turns running after the last assertion.
   // Answer only the running-turns dialog on explicit teardown of this disposable app.
   // Keep the real quit guard, shutdown deadline and clean-exit check in force.
@@ -123,11 +125,11 @@ export async function launchApp(options: { reopen?: LaunchedApp; liveAccount?: t
         if (!page.isClosed()) throw error
       })
       await Promise.all([closing, confirm])
-      expect(app.process().exitCode, 'stand-in agent app exited cleanly').toBe(0)
+      expect(child.exitCode, 'stand-in agent app exited cleanly').toBe(0)
     }
   }
   const launched = { app, page, root, workspaceRoot, consoleErrors }
-  testProfiles.set(launched, { root, child: app.process() })
+  testProfiles.set(launched, { root, child })
   return launched
 }
 
