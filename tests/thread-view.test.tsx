@@ -355,6 +355,20 @@ describe('Thread workspace UI', () => {
     expect(row.textContent).not.toMatch(/\b(Claude|Codex|Antigravity)\b/)
     expect(row).toHaveAttribute('data-status', 'ready')
   })
+  it('reuses a recent command catalog only inside the same thread and configuration', async () => {
+    const f = fixture()
+    vi.mocked(f.api.commands).mockResolvedValue({ commands: [{ name: 'skill', description: 'A command', source: 'claude' }] })
+    render(<ThreadView workspace={f.workspace} />)
+    await waitFor(() => expect(f.api.commands).toHaveBeenCalledTimes(1))
+    const select = (id: string, configurationRevision = f.snapshot.thread.configurationRevision) =>
+      act(() => useThreadStore.setState({ selectedId: id, snapshot: { thread: { ...f.snapshot.thread, id, configurationRevision }, events: [] } }))
+    select('other')
+    await waitFor(() => expect(f.api.commands).toHaveBeenCalledTimes(2))
+    select('thread')
+    expect(f.api.commands).toHaveBeenCalledTimes(2)
+    select('thread', (f.snapshot.thread.configurationRevision ?? 0) + 1)
+    await waitFor(() => expect(f.api.commands).toHaveBeenCalledTimes(3))
+  })
   it('ignores a late catalog from the previously selected thread', async () => {
     const f = fixture()
     let resolveFirst!: (catalog: ThreadCommandCatalog) => void
