@@ -1,5 +1,4 @@
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
-import { useComposerLayout } from './useComposerLayout'
 import { lazy, memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Maximize2, Minimize2, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -136,7 +135,6 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const context = snapshot?.thread.contextReport
   const percent = context && context.windowTokens > 0 && Number.isFinite(context.percentage)
     ? Math.min(100, Math.max(0, Math.round(context.percentage))) : null
-  const multiline = useComposerLayout(textarea, draft)
   const commands = useThreadCommands({ snapshot, draft, textarea, pending, run: onRunAction, onNewThread, onAccounts, onRunCommand, onSideChat, onError })
   useImperativeHandle(commandsRef, () => ({
     isOpen: () => commands.open,
@@ -480,7 +478,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
         </div>
       )}
       <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
-      <div className={multiline ? 'thread-composer-input-row is-multiline' : 'thread-composer-input-row'} data-expanded={expanded}>
+      <div className="thread-composer-input-row" data-expanded={expanded}>
         <textarea ref={textarea} rows={1} data-thread-composer="true" data-dialog-return aria-label={active ? t('composer.message') : t('composer.messageIn', { title: snapshot ? displayThreadTitle(snapshot.thread.title) : t('composer.conversation') })} {...commands.inputProps} placeholder={placeholder} value={draft} disabled={blocked}
           onChange={e => { setCaret(e.target.selectionStart); commands.onChange(e.target.value, e.target.selectionStart) }} onSelect={e => { setCaret(e.currentTarget.selectionStart); commands.onSelect(e.currentTarget.selectionStart) }} onFocus={commands.onFocus} onBlur={commands.onBlur}
           onPaste={handlePaste}

@@ -142,7 +142,8 @@
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
 }
-/* Keep the field at full width when a draft wraps or the send actions change. */
+/* One stable grid minimum for empty and short drafts. Native field-sizing
+   grows the textarea only as its content needs additional lines. */
 .thread-composer-input-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -160,9 +161,6 @@
   padding: var(--space-1) calc(var(--control-md) + var(--space-2)) var(--space-1) var(--space-1-5);
   font-size: var(--fs-sm);
   line-height: var(--leading-normal);
-}
-.thread-composer-input-row.is-multiline > textarea {
-  min-height: calc(var(--control-md) * 2);
 }
 .thread-composer[data-ui='composer'] .thread-composer-input-row[data-expanded='true'] textarea {
   height: 45cqh;
