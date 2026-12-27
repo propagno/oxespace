@@ -88,6 +88,68 @@ Todas as variações em MiB entre a abertura das dez conversas e a amostra final
 - Daemon compilado em release. Verificação isolada de parada e liberação em 11 tamanhos, de 0 a 32 sessões. Formatação dos arquivos Rust tocados verificada separadamente. A verificação geral de formatação ainda falha em arquivos preexistentes de RPC fora da alteração. Sem suíte Cargo completa, sem suíte geral Electron ou E2E integral, sem assinatura, instalador, publicação, qualificação Linux ou macOS e sem teste de oito horas.
 - Separar a decisão sobre o Browser e os testes da promoção das otimizações. Repetir o encerramento sem depurador e sob carga controlada, conferir memória após repouso e validar a latência do primeiro turno em mais de um provider. Os resultados da abertura e dos consumos de CPU não justificam promoção automática.
 
+## Segunda rodada no Windows x64 (D e E)
+
+Mesma base e ferramenta da comparação C3. Build de produção e pacote local sem assinatura. Perfis descartáveis independentes, um worker, zero retentativas automáticas, daemon Rust. A cópia do executável para o Playwright difere pelo fuse de inspeção verificado. A instalação do usuário continua intacta. Os resultados de E substituem a descrição do caminho de abertura de C2.
+
+### Primeira janela
+
+Em D o carregamento do documento passou a ocorrer depois da abertura bem-sucedida do SQLite, em paralelo com o registro de serviços. O preload da primeira janela empacotada registra listeners imediatamente e retém chamadas até a resposta do canal de inicialização protegido. A recuperação de banco usa o resultado original desse canal. Em D, seis de oito partidas ainda tiveram intervalo de mais de 1 s entre DOM e primeira pintura com conteúdo. Medir a entrada do documento separadamente ajudou a localizar essa espera na composição da janela oculta.
+
+Em E, apenas no Windows empacotado, a janela pode aparecer quando o documento terminou de carregar ou em `ready-to-show`, o que ocorrer primeiro, aguardando em ambos os casos a conclusão do registro de serviços. O evento real de pintura continua medido. Os limites de 1.500 ms para janela pronta e interação foram preservados.
+
+| Campanha | Partidas | Navegação p50 | FCP p50 | Interação p50 | Séries aprovadas |
+|---|---:|---:|---:|---:|---:|
+| C3 | 8 | 1.055 ms | 1.620 ms | 1.645 ms | 0/2 |
+| D | 8 | 730 ms | 2.326 ms | 2.206 ms | 0/2 |
+| E | 12 | 693 ms | 1.499 ms | 1.545 ms | 2/3 |
+
+Medianas brutas incluindo a primeira abertura. O teste automatizado avalia cada série de quatro partidas após remover a primeira e a pior das três restantes. Uma série de E excedeu o limite de interação com 1.557 ms. Entre DOM e FCP foram 270 a 324 ms nas 12 partidas. As campanhas não foram intercaladas. Os três cenários de workspace passaram, incluindo 30 projetos e uma raiz indisponível.
+
+### Conversas e recursos
+
+A grade mantém uma assinatura de texto enquanto alterna os destinos ativos. Uma visualização independente continua responsável pela própria assinatura. A identificação do modelo reutiliza um catálogo de até dez segundos no mesmo provider, conta, conversa e revisão. Limite de 24 entradas, reduzido sob pressão de memória. Abrir o seletor consulta o processo principal. O indicador de branch reaproveita sucesso recente de até 1.500 ms no mesmo projeto e caminho, preservando atualização explícita.
+
+| IPC acumulado após 80 visitas | C3 | D | E |
+|---|---:|---:|---:|
+| Destinos de streaming | 238 | 238 | 81 |
+| Modelos | 80 | 20 | 20 |
+| Branch Git | 82 | 11 | 11 |
+| Comandos | 80 | 80 | 80 |
+
+Contagem exploratória por nome de canal em uma execução instrumentada de um minuto por versão, dez conversas fixas, sem registrar os argumentos. Esses valores não medem tempo de CPU ou memória. Os testes oficiais de abertura de dez conversas passaram nas três séries com crescimento ajustado de 2,5 / 0,6 / 2,3 MiB. A segunda dezena acrescentou 4,1 / 6,0 / 3,5 MiB. O teste prolongado agora inclui memória privada quando disponível e registra variação de RSS, geração jovem e heap sem alterar as asserções.
+
+Com 5 mil eventos, p95 bruto de tecla até pintura de 24,1 ms e de 38,0 ms durante streaming. Nenhum dos 150 intervalos de rolagem excedeu 50 ms. Com 16 shells novos e 16 restaurados em cenários separados, confirmação do daemon em 501 e 463 ms, saída em 1.459 e 908 ms, nenhum dos 17 processos observados por cenário permaneceu ativo.
+
+A confirmação em 12 novas partidas de E teve p50 de 684 ms para navegação, 1.492 ms para FCP e 1.536 ms para interação. Uma das três séries passou. As outras mediram 1.538 e 1.524 ms de interação após os descartes previstos pelo próprio teste. Nenhuma das 24 partidas de E teve intervalo de DOM a FCP superior a 340 ms. A falha de banco incompatível também foi verificada no empacotado com esquema 999, sem montagem do fluxo normal.
+
+Em dois testes de CPU, o primeiro acesso ao workspace expirou. Ambos os perfis descartáveis registraram erro ao duplicar o handler de `thread:list`. A janela já existia quando o teste instalou o substituto e o serviço real ainda estava começando. O teste agora espera a resposta de inicialização, retém o identificador do processo antes da carga e preserva a falha original se o aplicativo sair. Com essa correção, três de três execuções chegaram ao último trecho visível e encerraram com código zero. As medianas de 150 fragmentos foram 6.676 ms de parede, 567 ms de CPU do main, 8.351 ms do renderer e 2.692 ms do processo gráfico. A diferença de CPU gráfica em relação à referência continua inconclusiva.
+
+### Estabilização da memória
+
+A primeira coleta de cinco minutos em E fez 1.320 visitas às dez conversas. RSS +16,73 MiB, memória privada +12,29 MiB, heap +1,07 MiB e geração jovem −14,00 MiB. A variação ajustada de +30,73 MiB reprovou. Na visita 1.270, a variação ajustada era +7,07 MiB. Entre essa amostra e a final, a geração jovem passou de 26,50 para 1,25 MiB enquanto o RSS passou de 185,91 para 184,32 MiB. Esses contadores não bastam para atribuir a diferença a objetos retidos.
+
+A coleta exige agora que o RSS e o RSS descontado da geração jovem variem menos de 0,25 MiB entre amostras consecutivas. Preservados intervalo de 750 ms, teto de 16 esperas e limite de 8 MiB. A medição em repouso é opcional com `OXE_THREAD_SOAK_IDLE=1`. Registra pontos adicionais em 5, 15 e 30 s e mantém a asserção na amostra anterior ao repouso. Após reforçar a condição, as três aberturas de dez conversas cresceram 1,8 / 3,6 / 5,2 MiB, dentro do limite.
+
+Na repetição de cinco minutos, 1.330 visitas. Valores em MiB relativos ao ponto logo após abrir as dez conversas. A amostragem do teste solicita GC quando disponível.
+
+| Amostra | RSS | Privada do main | Heap | Ajustado |
+|---|---:|---:|---:|---:|
+| Fim da carga | +16,13 | +12,87 | +1,04 | +30,88 |
+| Após 5 s | +15,72 | +12,46 | +1,04 | +30,47 |
+| Após 15 s | −10,99 | −14,55 | +1,04 | +3,76 |
+| Após 30 s | −11,11 | −14,73 | +1,04 | +3,64 |
+
+Reprovado no fim da carga. A queda tardia confirma uma parcela transitória nesta sessão. Não demonstra ausência de crescimento em outras cargas ou sessões longas. Para separar liberação de páginas e retenção nativa, comparar alocações nativas e working set no mesmo relógio, com e sem GC do teste. Manter a asserção original durante essa investigação.
+
+### Primeiro turno e decisão de entrega
+
+Uma conversa real com Codex em perfil isolado, projeto somente leitura com 300 arquivos irmãos e uma solicitação sintética curta. Mensagem do usuário em 29 ms. Primeiro conteúdo em 9.777 ms. Preparação local de 2.956,5 ms, incluindo 1.793,3 ms de pré-requisitos e 1.149,7 ms de espera restante pela conexão. Espera de 6.764 ms da solicitação ao primeiro delta e 24 ms do IPC ao quadro. A leitura Git de 515,3 ms ocorre dentro da preparação, com etapas sobrepostas. O marcador final e o estado concluído na barra lateral foram confirmados. Uma partida fria é insuficiente para determinar uma regressão ou ganho. Os dois intervalos locais maiores são os primeiros candidatos a rastreamento cruzado com outros providers.
+
+Na segunda rodada passaram 122 testes dirigidos em Electron, com três pulados. Passaram também o cenário de estabilidade do amostrador, typecheck, build, pacote local, ABI 149 e lint geral com 323 avisos. Após as últimas alterações de teste, nova checagem de tipos E2E e lint dos três arquivos de teste sem erros. Evidências locais em `dist/qualificacao-1630-E.json`, `dist/labE.log`, `dist/labF.log`, `dist/labG.log`, `dist/liveFirstE.log` e `dist/checksE.log`. Os logs são locais e não fazem parte do pacote.
+
+A entrega local de E ainda não está qualificada para promoção. Interação em três das seis séries e crescimento ajustado ao fim das duas cargas de cinco minutos ficaram acima dos respectivos limites. As verificações não cobrem todas as plataformas, instaladores assinados, demais contas reais, uma sessão de oito horas ou a suíte completa. O trabalho não muda o contrato do daemon ou o esquema do banco. Reverter em conjunto a navegação antecipada, a espera do preload e o ajuste da fixture de inicialização se necessário. A assinatura da grade e os caches do renderer são independentes dessa mudança.
+
 ## Reprodução e reversão
 
 1. Usar o commit de referência e a candidata em worktrees diferentes. Aplicar o mesmo harness de teste a ambas. Compilar o app em modo de produção, executar `npm run verify:native` e montar o pacote com as dependências de produção do lockfile. Para o daemon, executar `cargo build --release --locked --offline -j1 -p oxe-pty-daemon` na pasta `native`. No Windows manter o addon de chat e o par ConPTY de mesma versão. Verificar a integridade e usar o procedimento de cópia de teste do CI.
