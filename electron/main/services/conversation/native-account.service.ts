@@ -6,6 +6,7 @@ import { AgentRpcPeer } from './rpc-peer'
 import { ThreadAgentError } from './thread-failure'
 import { AgentProcessTransport, type AccountConfigEnv } from './process-transport'
 import { noteAccount } from '../diagnostics/facts'
+import { recordRuntime } from '../runtime-diagnostics'
 import { stripAnsi } from '../../utils/strip-ansi'
 
 export interface NativeAuthScope { id: string; provider: ThreadProvider; command: string; cwd: string; accountId?: string; accountEnv?: AccountConfigEnv }
@@ -97,7 +98,7 @@ export class NativeAccountService {
   private readonly attempts = new Map<string, Attempt>()
   private readonly snapshots = new Map<string, AgentAccountSnapshot>()
   private stopped = false
-  private readonly probes = new Set<AccountTransport>()
+  private readonly probes = new Set<() => Promise<void>>()
   /** The last connected subscription per provider, executable and account. */
   private readonly verified = new Map<string, AgentAccountSnapshot>()
   /** OXE-577: a check already running for this provider, executable and account, which a second reader joins instead of starting a CLI. */
@@ -193,7 +194,7 @@ export class NativeAccountService {
   }
 
   private async probe(scope: NativeAuthScope, current?: () => boolean): Promise<AgentAccountSnapshot> {
-    const snapshot = await this.probeOnce(scope), key = this.verifiedKey(scope)
+    const snapshot = await this.probeOnce(scope, current !== undefined), key = this.verifiedKey(scope)
     if (this.stopped || (current && !current())) {
       return this.failureSnapshot(scope, 'connection')
     }
@@ -202,11 +203,28 @@ export class NativeAccountService {
     else if (snapshot.state !== 'error') this.verified.delete(key)
     return this.publish(snapshot)
   }
-  private async probeOnce(scope: NativeAuthScope): Promise<AgentAccountSnapshot> {
+  private async probeOnce(scope: NativeAuthScope, sharedCheck: boolean): Promise<AgentAccountSnapshot> {
     let transport: AccountTransport
     try { transport = this.transport(scope, ACCOUNT_ARGS[scope.provider].probe) }
     catch { return this.failureSnapshot(scope, 'installation') }
-    this.probes.add(transport)
+    // stop() must join the very same close, even when the provider answered before its process tree exited.
+    let closing: Promise<void> | undefined
+    const close = (): Promise<void> => closing ??= transport.close().finally(() => this.probes.delete(close))
+    this.probes.add(close)
+    let verified = false
+    try {
+      const answer = await this.probeAnswer(scope, transport)
+      verified = answer.state === 'connected' && answer.method === 'subscription'
+      return answer
+    } finally {
+      // Overlap at most one verified probe's teardown with adapter startup. Keep login, refusals,
+      // concurrent probes and shutdown serialized with cleanup. Never start an extra CLI to warm a turn.
+      if (verified && sharedCheck && !this.stopped && this.probes.size === 1) {
+        void close().catch(() => recordRuntime('process-error', { kind: 'agent', state: 'failed' }))
+      } else await close()
+    }
+  }
+  private async probeAnswer(scope: NativeAuthScope, transport: AccountTransport): Promise<AgentAccountSnapshot> {
     let rpc: AgentRpcPeer | undefined
     try {
       if (scope.provider === 'codex') {
@@ -232,7 +250,7 @@ export class NativeAccountService {
       })
       return claudeAccount(scope, JSON.parse(json))
     } catch { return this.failureSnapshot(scope, 'connection') }
-    finally { rpc?.close(); this.probes.delete(transport); await transport.close() }
+    finally { rpc?.close() }
   }
   async requireSubscription(context: AgentAccountContext): Promise<void> {
     const initialKey = this.accountKey(context.provider, context.accountId)
@@ -368,7 +386,11 @@ export class NativeAccountService {
     attempt.transport?.write(trimmed + '\n')
   }
   async openBrowser(id: string): Promise<void> { const attempt = this.attempts.get(id); if (!attempt?.url) throw Error('Login browser link unavailable'); await this.deps.openExternal(attempt.url) }
-  async stop(): Promise<void> { this.stopped = true; await Promise.all([...this.probes].map(transport => transport.close())); await Promise.all([...this.attempts.values()].map(attempt => this.finish(attempt, 'cancelled'))) }
+  async stop(): Promise<void> {
+    this.stopped = true
+    await Promise.all([...this.probes].map(close => close()))
+    await Promise.all([...this.attempts.values()].map(attempt => this.finish(attempt, 'cancelled')))
+  }
 }
 /** OXE-515: a turn that ended on an authentication failure makes the next turn check its provider's account again. */
 export function forgetOnAuthFailure(accounts: Pick<NativeAccountService, 'forget'>, provider: ThreadProvider, event: { type: string; failure?: { code?: string } }): void {

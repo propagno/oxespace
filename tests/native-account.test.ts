@@ -32,6 +32,61 @@ function fixture(provider = 'codex' as 'codex' | 'claude' | 'antigravity') {
   return { service, login, probe, changed, openExternal, connected }
 }
 describe('Native subscription accounts', () => {
+  it.each(['codex', 'antigravity', 'claude'] as const)('releases a verified %s turn before teardown, but drains it once on shutdown', async provider => {
+    const probe = new FakeTransport(method => method === 'account/read' ? { account: { type: 'chatgpt' } } : {})
+    probe.endInput = () => queueMicrotask(() => {
+      probe.emit({ loggedIn: true, authMethod: 'claude.ai' })
+      probe.exitCode = 0
+      probe.closed()
+    })
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    probe.close.mockImplementation(() => gate)
+    const transport = vi.fn(() => probe)
+    const service = new NativeAccountService({ resolve: async () => ({ ...scope, provider }), openExternal: vi.fn(), changed: vi.fn(), transport })
+    const context = { provider, workspaceId: 'ws' }
+    const verified = vi.fn(), stopped = vi.fn()
+    const first = service.requireSubscription(context).then(verified)
+    const second = service.requireSubscription(context).then(verified)
+    try {
+      await vi.waitFor(() => expect(verified).toHaveBeenCalledTimes(2))
+      expect(transport).toHaveBeenCalledOnce()
+      expect(probe.close).toHaveBeenCalledOnce()
+      const stopping = service.stop().then(stopped)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(stopped).not.toHaveBeenCalled()
+      release()
+      await stopping
+      expect(probe.close).toHaveBeenCalledOnce()
+      await expect(service.requireSubscription(context)).rejects.toThrow('THREAD_ACCOUNT_UNAVAILABLE')
+    } finally {
+      release()
+      await Promise.all([first, second, service.stop()])
+    }
+  })
+  it('limits overlapping cleanup to one verified probe and never uses it after invalidation', async () => {
+    const connected = () => new FakeTransport(method => method === 'account/read' ? { account: { type: 'chatgpt' } } : {})
+    const first = connected(), second = connected()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    first.close.mockImplementation(() => gate)
+    second.close.mockImplementation(() => gate)
+    const transport = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second)
+    const service = new NativeAccountService({ resolve: async () => scope, openExternal: vi.fn(), changed: vi.fn(), transport })
+    const context = { provider: scope.provider, workspaceId: 'ws' }
+    const verified = vi.fn()
+    try {
+      void service.requireSubscription(context).then(verified)
+      await vi.waitFor(() => expect(verified).toHaveBeenCalledOnce())
+      service.forget('codex')
+      const next = service.requireSubscription(context).then(verified)
+      await vi.waitFor(() => expect(second.close).toHaveBeenCalledOnce())
+      expect(verified).toHaveBeenCalledOnce()
+      release()
+      await next
+      expect(verified).toHaveBeenCalledTimes(2)
+    } finally { release(); await service.stop() }
+  })
   it('does not present a failed account probe as a signed-out subscription', async () => {
     const transport = new FakeTransport()
     const service = new NativeAccountService({ resolve: async () => scope, openExternal: vi.fn(), changed: vi.fn(), transport: () => transport })
