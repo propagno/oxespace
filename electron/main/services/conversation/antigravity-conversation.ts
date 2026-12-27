@@ -1,4 +1,4 @@
-import { markChat, markProvider } from './chat-timing'
+import { markChat, markConnection, markProvider } from './chat-timing'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type {
@@ -174,6 +174,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.evidence.verified = 'native'
     const mcpServers = this.options.mcpServers?.(this.access) ?? []
     let session: Record<string, unknown>
+    markConnection('sessionRequest')
     if (!nativeSessionId) session = record(await this.request(rpc, 'session/new', { cwd: this.rootPath, mcpServers }))
     else {
       try { session = record(await this.request(rpc, 'session/resume', { sessionId: nativeSessionId, cwd: this.rootPath, mcpServers })) }

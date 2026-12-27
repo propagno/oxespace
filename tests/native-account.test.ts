@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { channel } from 'node:diagnostics_channel'
+import { observeLaunch, traceAccount } from '../electron/main/services/conversation/chat-timing'
 import { NativeAccountService, claudeAccount, codexAccount, loginUrl, type AccountTransport, type NativeAuthScope } from '../electron/main/services/conversation/native-account.service'
 import { subscriptionEnvironment } from '../electron/main/services/conversation/process-transport'
 const scope: NativeAuthScope = { id: 'scope', provider: 'codex', command: 'codex', cwd: '/repo' }
@@ -32,6 +34,35 @@ function fixture(provider = 'codex' as 'codex' | 'claude' | 'antigravity') {
   return { service, login, probe, changed, openExternal, connected }
 }
 describe('Native subscription accounts', () => {
+  it.each(['codex', 'antigravity', 'claude'] as const)('distinguishes cold, joined and cached preflight for %s without identifiers', async provider => {
+    const probe = new FakeTransport(method => method === 'account/read' ? { account: { type: 'chatgpt' } } : {})
+    probe.endInput = () => queueMicrotask(() => {
+      probe.emit({ loggedIn: true, authMethod: 'claude.ai' })
+      probe.exitCode = 0
+      probe.closed()
+    })
+    const service = new NativeAccountService({ resolve: async () => ({ ...scope, provider }), openExternal: vi.fn(), changed: vi.fn(), transport: () => probe })
+    const records: Array<{ id: number; stage: string }> = []
+    const capture = (raw: unknown) => { records.push(raw as typeof records[number]) }
+    const stream = channel('oxespace.chat.launch')
+    stream.subscribe(capture)
+    try {
+      const read = () => traceAccount(observeLaunch(provider), () => service.requireSubscription({ provider, workspaceId: 'private-workspace' }))
+      await Promise.all([read(), read()])
+      await read()
+      const ids = [...new Set(records.map(row => row.id))]
+      expect(ids.map(id => records.filter(row => row.id === id).map(row => row.stage))).toEqual([
+        ['accountStart', 'accountResolved', 'accountProbe', ...(provider === 'claude' ? [] : ['accountInitialized']), 'accountReply'],
+        ['accountStart', 'accountResolved', 'accountJoined'],
+        ['accountStart', 'accountResolved', 'accountCached']
+      ])
+      for (const row of records) expect(Object.keys(row).sort()).toEqual(['elapsedMs', 'id', 'provider', 'sequence', 'stage'])
+    } finally {
+      stream.unsubscribe(capture)
+      await service.stop()
+    }
+  })
+
   it.each(['codex', 'antigravity', 'claude'] as const)('releases a verified %s turn before teardown, but drains it once on shutdown', async provider => {
     const probe = new FakeTransport(method => method === 'account/read' ? { account: { type: 'chatgpt' } } : {})
     probe.endInput = () => queueMicrotask(() => {

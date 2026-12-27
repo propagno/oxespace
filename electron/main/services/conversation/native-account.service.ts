@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import type { AgentAccountContext, AgentAccountSnapshot } from '../../../../shared/types/agentAuth'
 import type { ThreadProvider } from '../../../../shared/types/thread'
+import { markConnection } from './chat-timing'
 import { AgentRpcPeer } from './rpc-peer'
 import { ThreadAgentError } from './thread-failure'
 import { AgentProcessTransport, type AccountConfigEnv } from './process-transport'
@@ -169,6 +170,7 @@ export class NativeAccountService {
         ...(context.accountId ? { accountId: context.accountId } : {})
       }, 'configuration')
     }
+    markConnection('accountResolved')
     const active = [...this.attempts.values()].find(attempt => attempt.scope.id === scope.id)
     if (active) return this.snapshots.get(scope.id)!
     if (this.stopped) return this.failure(scope, 'connection')
@@ -178,6 +180,7 @@ export class NativeAccountService {
       const result = await this.check(scope, key)
       return { ...result, scopeId: scope.id, ...accountField(scope) }
     }
+    markConnection('accountCached')
     if (age > ACCOUNT_FRESH_MS && !this.checking.has(key)) void this.check(scope, key).catch(() => undefined)
     return { ...known, scopeId: scope.id, ...accountField(scope) }
   }
@@ -186,7 +189,11 @@ export class NativeAccountService {
   // A login or logout invalidates the outstanding probe as well as its cached answer.
   private check(scope: NativeAuthScope, key: string): Promise<AgentAccountSnapshot> {
     const running = this.checking.get(key)
-    if (running) return running
+    if (running) {
+      markConnection('accountJoined')
+      return running
+    }
+    markConnection('accountProbe')
     const check: Promise<AgentAccountSnapshot> = this.probe(scope, () => this.checking.get(key) === check)
       .finally(() => { if (this.checking.get(key) === check) this.checking.delete(key) })
     this.checking.set(key, check)
@@ -214,6 +221,7 @@ export class NativeAccountService {
     let verified = false
     try {
       const answer = await this.probeAnswer(scope, transport)
+      markConnection('accountReply')
       verified = answer.state === 'connected' && answer.method === 'subscription'
       return answer
     } finally {
@@ -229,11 +237,13 @@ export class NativeAccountService {
     try {
       if (scope.provider === 'codex') {
         rpc = await this.rpc(scope, transport)
+        markConnection('accountInitialized')
         return codexAccount(scope, await rpc.request('account/read', { refreshToken: true }))
       }
       if (scope.provider === 'antigravity') {
         // ACP has no account query: listing this folder's sessions answers only for a signed-in account.
         rpc = (await this.acp(transport)).rpc
+        markConnection('accountInitialized')
         try { await rpc.request('session/list', { cwd: scope.cwd }) }
         catch (error) {
           if (!authRefusal(error)) throw error

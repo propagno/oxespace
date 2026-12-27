@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { listCodexModels } from './codex-model-list'
 import { OXESPACE_BRIDGE_KEY } from './read-only-mcp-tools'
 import { recordRuntime } from '../runtime-diagnostics'
-import { markChat, markProvider } from './chat-timing'
+import { markChat, markConnection, markProvider } from './chat-timing'
 import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequestResponse } from '../../../../shared/types/thread'
 import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { parseThreadUsage, threadFailure, ThreadAgentError } from './thread-failure'
@@ -189,7 +189,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         else await this.startFork(rpc, context, emit, handshake)
         return
       }
-      const response = record(await rpc.request(context.nativeSessionId ? 'thread/resume' : 'thread/start', {
+      markConnection('sessionRequest')
+      const opening = rpc.request(context.nativeSessionId ? 'thread/resume' : 'thread/start', {
         ...(context.nativeSessionId ? { threadId: context.nativeSessionId } : {}),
         // Thread renders its bounded local history separately. Hydrating all
         // native turns here can produce a huge resume response for long sessions.
@@ -199,14 +200,23 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         approvalPolicy: this.approvalPolicy,
         sandbox: this.nativeSandbox,
         ...(context.model ? { model: context.model } : {}), ...(context.reasoningEffort ? { effort: context.reasoningEffort } : {})
-      }))
+      })
+      // This read is account-scoped on the already verified adapter. A configured
+      // model needs it regardless of the session reply. Only apply it after the
+      // session is valid. Never probe a default that the server hasn't named yet.
+      const catalogForTurn = () => {
+        markConnection('catalogRequest')
+        return readCodexCatalog(rpc).finally(() => markConnection('catalogReply'))
+      }
+      const pendingCatalog = context.model ? catalogForTurn() : undefined
+      const response = record(await opening)
       this.threadId = text(record(response.thread).id)
       markChat('session')
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
       // OXE-519: a model the account's catalog does not list is replaced before the first turn; the start does not wait.
-      if (this.model) this.modelCheck = readCodexCatalog(rpc).then(catalog => {
+      if (this.model) this.modelCheck = (pendingCatalog ?? catalogForTurn()).then(catalog => {
         const fallback = fallbackModel(this.model, catalog)
         if (!fallback || this.disposed) return
         this.useModel(fallback)

@@ -9,7 +9,7 @@ import type { ThreadEvent } from '../../shared/types/thread'
  * account's catalog, and `turn/start` refuses a model the account cannot use.
  */
 type Catalog = Array<{ model: string; isDefault?: boolean; efforts?: string[] }> | 'error' | 'silent'
-function server(options: { configModel?: string; catalog: Catalog; refuse?: string[] }) {
+function server(options: { session?: Promise<void>; configModel?: string; catalog: Catalog; refuse?: string[] }) {
   let receive: (chunk: Uint8Array) => void = () => {}
   const requests: Array<{ method: string; params: Record<string, unknown> }> = []
   const reply = (value: unknown) => queueMicrotask(() => receive(Buffer.from(JSON.stringify(value) + '\n')))
@@ -32,7 +32,9 @@ function server(options: { configModel?: string; catalog: Catalog; refuse?: stri
       const result = message.method === 'thread/start' || message.method === 'thread/resume'
         ? { thread: { id: 'native-A' }, ...(options.configModel ? { model: options.configModel } : {}), reasoningEffort: 'medium' }
         : message.method === 'turn/start' ? { turn: { id: `turn-${requests.length}` } } : {}
-      reply({ id: message.id, result })
+      if (options.session && message.method === 'thread/start') {
+        void options.session.then(() => reply({ id: message.id, result }))
+      } else reply({ id: message.id, result })
     },
     onData: listener => { receive = listener },
     onClose: () => {},
@@ -61,6 +63,25 @@ describe('Codex model fallback (OXE-519)', () => {
     expect(f.notices()).toHaveLength(1)
     expect(f.notices()[0]).toMatchObject({ state: 'completed', detail: expect.stringContaining('gpt-6-astra') })
     expect(f.events.some(event => event.type === 'completed' && event.status === 'failed')).toBe(false)
+    await f.adapter.dispose()
+  })
+
+  it('reads an explicit model alongside opening, without exposing an unconfirmed session', async () => {
+    let release!: () => void
+    const session = new Promise<void>(resolve => { release = resolve })
+    const f = server({ session, catalog: ACCOUNT })
+    const starting = f.start('unavailable')
+    try {
+      await vi.waitFor(() => expect(f.requests.map(r => r.method)).toEqual(['initialize', 'thread/start', 'model/list']))
+      expect(f.events.some(event => event.type === 'session' || event.type === 'configuration')).toBe(false)
+      expect(f.turnStarts()).toHaveLength(0)
+    } finally {
+      release()
+      await starting
+    }
+    await f.adapter.send('Hello')
+    expect(f.turnStarts()[0].params.model).toBe('gpt-6-luna')
+    expect(f.requests.filter(r => r.method === 'model/list')).toHaveLength(1)
     await f.adapter.dispose()
   })
 
