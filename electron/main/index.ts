@@ -154,7 +154,13 @@ async function registerIpcHandlers(): Promise<() => void> {
 
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
-  const core = await measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
+  const coreReady = measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
+  // Resolve modules while the PTY host starts. Handlers still require the complete core.
+  const [core, workspace] = await Promise.all([
+    coreReady,
+    import('./bootstrap/workspace-services').then(({ bootstrapWorkspaceServices }) =>
+      measureStartup('workspace-services', () => bootstrapWorkspaceServices(coreReady)))
+  ])
   if (core.utilityPty) {
     const utilityPty = core.utilityPty
     onMainWindowCreated = (window: BrowserWindow) => {
@@ -163,8 +169,6 @@ async function registerIpcHandlers(): Promise<() => void> {
         .catch(() => undefined)
     }
   }
-  const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
-  const workspace = await measureStartup('workspace-services', () => bootstrapWorkspaceServices(core))
   const { registerMediaProtocol } = await import('./services/media/media-protocol')
   const { buildThreadMediaGalleryAsync } = await import('./services/media/thread-media-index')
   const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
@@ -570,11 +574,6 @@ function createMainWindow(): BrowserWindow {
   mainWindow.on('restore', reportVisibility)
   mainWindow.webContents.on('did-finish-load', reportVisibility)
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show()
-  })
-  installCloseGuard(mainWindow) // F26: ask the window before it closes or the app quits
-
   // Relax frame-blocking headers only for loopback development servers. Remote
   // sites retain their X-Frame-Options/frame-ancestors policy even when the user
   // explicitly enables external preview mode in the renderer.
@@ -633,6 +632,14 @@ function createMainWindow(): BrowserWindow {
     if (level >= 2) console.error(`[OXESpace renderer:${level}] ${message} (${sourceId}:${lineNumber})`)
   })
 
+  return mainWindow
+}
+
+// Only navigate once every IPC handler (including native startup failure) is ready.
+// The hidden BrowserWindow can start Chromium while main opens SQLite and builds the services.
+function loadMainWindow(mainWindow: BrowserWindow): void {
+  mainWindow.once('ready-to-show', () => mainWindow.show())
+  installCloseGuard(mainWindow)
   onMainWindowCreated?.(mainWindow)
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
@@ -649,8 +656,6 @@ function createMainWindow(): BrowserWindow {
       if (isDev) console.error('[OXESpace] Renderer loadFile failed', error)
     })
   }
-
-  return mainWindow
 }
 
 // T50: a packaged build allows a second instance only on its own --user-data-dir (test-switches.ts).
@@ -675,8 +680,14 @@ if (!gotLock) {
     // Awaited so every handler is registered before the renderer can invoke one. Each step is timed
     // (startup-timing.ts) up to the renderer reporting its first screen.
     markAppReady()
-    const deferredInit = await measureStartup('ipc-handlers', registerIpcHandlers)
-    const mainWindow = trackWindowStartup(measureStartup('window-create', createMainWindow))
+    const mainWindow = measureStartup('window-create', createMainWindow)
+    const deferredInit = await measureStartup('ipc-handlers', registerIpcHandlers).catch(error => {
+      if (!mainWindow.isDestroyed()) mainWindow.destroy()
+      throw error
+    })
+    if (memoryShutdownStarted || mainWindow.isDestroyed()) return
+    trackWindowStartup(mainWindow)
+    loadMainWindow(mainWindow)
     // Kick off the heavy, non-critical startup work once the window is painting. Idempotent + fallback: if ready-to-show
     // never fires (load failure, render-process-gone, slow first paint), a 3s timer still runs the deferred init so the
     // internal MCP server / config sync always start. setImmediate yields so the first frame lands before the heavy work.
@@ -692,7 +703,7 @@ if (!gotLock) {
 
     app.on('activate', () => {
       if (!memoryShutdownStarted && BrowserWindow.getAllWindows().length === 0) {
-        createMainWindow()
+        loadMainWindow(createMainWindow())
       }
     })
   })

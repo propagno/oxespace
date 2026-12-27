@@ -25,6 +25,17 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
         .map(m => ({ phase: m.name.slice(4), start: m.startTime, ms: m.duration })))
       await expect.poll(async () => (await read()).some(m => m.phase === 'interactive')).toBe(true)
       const measures = await read()
+      if (scenario === 'fresh' && process.env.OXESPACE_PTY_HOST === 'rust-daemon') {
+        // The daemon owns PTYs and VT state. Loading either fallback in main costs memory
+        // even if this session never opens a terminal. Require both to remain available.
+        const loaded = await app.evaluate(({ app }) => {
+          const { createRequire } = process.getBuiltinModule('node:module')
+          const { join } = process.getBuiltinModule('node:path')
+          const load = createRequire(join(app.getAppPath(), 'package.json'))
+          return ['node-pty', '@xterm/headless'].filter(name => load.cache[load.resolve(name)])
+        })
+        expect(loaded).toEqual([])
+      }
       const total = measures.find(m => m.phase === 'workspace-services')!
       const phases = measures.filter(m => m.phase !== 'interactive' && m.phase !== 'workspace-services')
       expect(phases.map(m => m.phase)).toEqual([
