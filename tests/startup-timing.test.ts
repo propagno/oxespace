@@ -25,6 +25,13 @@ it('times sync and async phases without touching their results', async () => {
   expect(performance.getEntriesByName('oxe:ipc-handlers', 'measure')).toHaveLength(1)
 })
 
+it('times a failed database open without swallowing or publishing the original error', () => {
+  const failure = Error('private database path')
+  expect(() => measureStartup('database', () => { throw failure })).toThrow(failure)
+  expect(recorded.map(item => item.detail.phase)).toEqual(['database'])
+  expect(JSON.stringify(recorded)).not.toContain(failure.message)
+})
+
 it('still records a phase whose async work fails', async () => {
   await expect(measureStartup('ipc-handlers', () => Promise.reject(new Error('boom')))).rejects.toThrow('boom')
   expect(recorded).toEqual([expect.objectContaining({ detail: expect.objectContaining({ phase: 'ipc-handlers' }) })])

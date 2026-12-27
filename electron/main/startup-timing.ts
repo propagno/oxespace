@@ -51,7 +51,11 @@ export async function measureWorkspaceStartup<T>(run: (begin: BeginWorkspacePhas
 /** Times `run`, sync or async, as one startup phase and returns its result untouched. */
 export function measureStartup<T>(phase: StartupPhase, run: () => T): T {
   const start = performance.now()
-  const result = run()
+  let result: T
+  try { result = run() } catch (error) {
+    publish(phase, start)
+    throw error
+  }
   if (result instanceof Promise) return result.finally(() => publish(phase, start)) as T
   publish(phase, start)
   return result

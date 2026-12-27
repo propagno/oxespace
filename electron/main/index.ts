@@ -172,11 +172,15 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
         .catch(() => undefined)
     }
   }
-  const { registerMediaProtocol } = await import('./services/media/media-protocol')
-  const { buildThreadMediaGalleryAsync } = await import('./services/media/thread-media-index')
-  const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
+  const [
+    { registerMediaProtocol }, { buildThreadMediaGalleryAsync }, { createThreadMediaWindow },
+    { extractThreadMediaWithNativeFallback, registerMediaIpc }, { existingMediaRoots }, { TemporaryImages }
+  ] = await measureStartup('media-imports', () => Promise.all([
+    import('./services/media/media-protocol'), import('./services/media/thread-media-index'),
+    import('./services/media/thread-media-window'), import('./ipc/media.ipc'),
+    import('./services/media/media-roots'), import('./services/conversation/thread-attachments')
+  ]))
   const readMediaWindow = createThreadMediaWindow(db)
-  const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
   const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
   const mediaRootCandidates = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
     const search: string[] = []
@@ -203,7 +207,6 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     addAllowed(join(homedir(), '.gemini', 'antigravity', 'brain'))
     return { searchRoots: search, allowedRoots: allowed }
   }
-  const { existingMediaRoots } = await import('./services/media/media-roots')
   const collectMediaRoots = (opts?: Parameters<typeof mediaRootCandidates>[0]) => {
     const { searchRoots, allowedRoots } = mediaRootCandidates(opts)
     const existing = allowedRoots.filter(path => existsSync(path))
@@ -216,7 +219,6 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     } catch { return null }
   }
   registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
-  const { TemporaryImages } = await import('./services/conversation/thread-attachments')
   registerMediaIpc({
     images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
     hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),

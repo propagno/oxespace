@@ -28,6 +28,20 @@ import './styles.css'
 // Workspace color (A8): [data-ws] maps to the --ws tokens.
 import './design/workspace-color.css'
 
+// Navigation through static module evaluation. The resource entries provide
+// actual script fetch times separately. Never log URLs or the user's locale.
+const entryAt = performance.now()
+function startupMeasure(name: string, start: number, end = performance.now()): void {
+  try { performance.measure('oxe:' + name, { start, end }) } catch { /* diagnostics are optional */ }
+}
+
+function duringStartup<T>(phase: 'i18n' | 'service-readiness' | 'view-chunks', run: () => Promise<T>): Promise<T> {
+  const start = performance.now()
+  return run().finally(() => startupMeasure(phase, start))
+}
+
+startupMeasure('navigation-to-entry', 0, entryAt)
+
 // Crashes nothing caught reach the incident journal, as names and a stack hash only.
 installRendererErrorReporting()
 // Apply the saved light/dark, surface preset, color scheme and motion choices before the first paint, so the window never flashes.
@@ -69,7 +83,11 @@ function plainFailure(failure: import('../shared/types/app').StartupFailure): vo
 
 // The interface language loads before the first render, so no text flashes in the other language; with it, the start view's
 // own chunks (OxeCode's sidebar, OXE-546), so the first frame never waits on them.
-void Promise.all([initI18n().catch(error => console.error('[i18n] could not start the translator', error)), startupFailure(), startChunks()]).then(async ([, failure]) => {
+void Promise.all([
+  duringStartup('i18n', () => initI18n().catch(error => console.error('[i18n] could not start the translator', error))),
+  duringStartup('service-readiness', startupFailure),
+  duringStartup('view-chunks', startChunks)
+]).then(async ([, failure]) => {
   if (failure) {
     try {
       const { StartupFailureScreen } = await import('./components/Startup/StartupFailureScreen')
@@ -77,6 +95,7 @@ void Promise.all([initI18n().catch(error => console.error('[i18n] could not star
     } catch { plainFailure(failure) }
     return
   }
+  startupMeasure('entry-to-render', entryAt)
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
       <TooltipProvider>
