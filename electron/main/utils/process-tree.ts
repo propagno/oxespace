@@ -35,6 +35,8 @@ export interface ProcessTreeDeps {
   /** Runs a command and hands back its stdout ('' on failure). */
   run: (file: string, args: string[], timeoutMs: number) => Promise<string>
   graceMs: number
+  /** Check a directly spawned root after asynchronous POSIX process enumeration. */
+  isCurrentChild?: () => boolean
   /** Only the terminal manager's synchronous stop-all pass on quit. */
   batchWindowsQuit?: boolean
   batchPosixQuit?: boolean
@@ -119,8 +121,11 @@ function trySignal(deps: ProcessTreeDeps, pid: number, signal: NodeJS.Signals | 
 }
 
 function signalAll(deps: ProcessTreeDeps, plan: PosixKillPlan, signal: NodeJS.Signals): void {
-  if (plan.group) trySignal(deps, -plan.root, signal)
-  for (const pid of planPids(plan)) trySignal(deps, pid, signal)
+  // A child can exit between the TERM and KILL passes. Keep verified
+  // descendants in the plan, but never signal a replacement root or group.
+  const ownsRoot = !deps.isCurrentChild || deps.isCurrentChild()
+  if (plan.group && ownsRoot) trySignal(deps, -plan.root, signal)
+  for (const pid of planPids(plan)) if (pid !== plan.root || ownsRoot) trySignal(deps, pid, signal)
 }
 
 function planPids(plan: PosixKillPlan): number[] {
@@ -265,6 +270,7 @@ function processTable({ run, batchPosixQuit }: ProcessTreeDeps, batch: TableBatc
 async function killPosixTree(root: number, deps: ProcessTreeDeps): Promise<void> {
   if (!signallable(root) || root === deps.self.pid || root === deps.self.ppid) return
   const first = await processTable(deps, initialTables)
+  if (deps.isCurrentChild && (!deps.isCurrentChild() || (first.size && first.get(root)?.ppid !== deps.self.pid))) return
   if (!first.size) console.warn(`[process-tree] ps listed nothing; ending ${root} alone, its descendants may outlive it`)
   const plan = planFromTable(first, root, deps.self)
   if (!plan) return
