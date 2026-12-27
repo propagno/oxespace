@@ -101,7 +101,7 @@ const CLIPBOARD_IMAGE_TTL_MS = 30 * 60 * 1000
 // work (internal MCP server: RPC port bind + .mcp.json rewrites across all
 // workspaces). The caller runs it AFTER the main window is shown so the first
 // paint isn't blocked behind it. No-op for the mock/native-failure paths.
-async function registerIpcHandlers(): Promise<() => void> {
+async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => void): Promise<() => void> {
   const noop = (): void => {}
   if (ipcRegistered) return noop
   installIncidentHooks() // B8.3: a throwing handler or a crashed window becomes an incident; before any handler exists
@@ -150,7 +150,10 @@ async function registerIpcHandlers(): Promise<() => void> {
     return noop
   }
   // The window asks before it renders; a normal start answers that nothing failed.
-  ipcMain.handle(IPC_CHANNELS.app.startupFailure, () => null)
+  // Start reading the packaged renderer while the PTY and workspace modules load.
+  // The first preload waits on this existing, sender-guarded channel before any other invoke.
+  ipcMain.handle(IPC_CHANNELS.app.startupFailure, async () => { await ready; return null })
+  beginNavigation()
 
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
@@ -465,7 +468,7 @@ async function cleanupTempFile(filePath: string): Promise<void> {
   }
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(first = false): BrowserWindow {
   // Windows wants the multi-resolution .ico; Linux/macOS cannot read it and
   // would silently fall back to Electron's default icon, so they get the PNG.
   const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
@@ -506,6 +509,7 @@ function createMainWindow(): BrowserWindow {
       zoomFactor: savedUiScale(),
       // A sandboxed preload cannot ask app.getLocale() or os.release(), so the default interface language and Windows build travel as arguments.
       additionalArguments: [
+        ...(first && app.isPackaged ? ['--oxe-wait-for-services'] : []),
         `--oxe-locale=${systemLocale()}`,
         ...(process.env.OXESPACE_TERM_LEVERS ? [`--oxe-term-levers=${process.env.OXESPACE_TERM_LEVERS}`] : []),
         ...(winBuild ? [`${WINDOWS_BUILD_ARG}${winBuild}`] : [])
@@ -635,12 +639,21 @@ function createMainWindow(): BrowserWindow {
   return mainWindow
 }
 
-// Only navigate once every IPC handler (including native startup failure) is ready.
-// The hidden BrowserWindow can start Chromium while main opens SQLite and builds the services.
-function loadMainWindow(mainWindow: BrowserWindow): void {
-  mainWindow.once('ready-to-show', () => mainWindow.show())
+function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> = Promise.resolve()): void {
+  // On Windows the hidden compositor can defer ready-to-show for a second
+  // after the document and its themed splash have loaded. Use the first of
+  // the two signals, never an empty window or a timer. Keep the real paint
+  // event independent for startup telemetry.
+  const reveal = (): void => {
+    mainWindow.removeListener('ready-to-show', reveal)
+    mainWindow.webContents.removeListener('did-finish-load', reveal)
+    void servicesReady.then(() => {
+      if (!memoryShutdownStarted && !mainWindow.isDestroyed()) mainWindow.show()
+    })
+  }
+  mainWindow.once('ready-to-show', reveal)
+  if (app.isPackaged && process.platform === 'win32') mainWindow.webContents.once('did-finish-load', reveal)
   installCloseGuard(mainWindow)
-  onMainWindowCreated?.(mainWindow)
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
     const rendererUrl = process.env.ELECTRON_RENDERER_URL
@@ -677,18 +690,26 @@ if (!gotLock) {
   })
   app.once('will-quit', stopRuntimeDiagnostics)
   app.whenReady().then(async () => {
-    // Awaited so every handler is registered before the renderer can invoke one. Each step is timed
-    // (startup-timing.ts) up to the renderer reporting its first screen.
     markAppReady()
-    const mainWindow = measureStartup('window-create', createMainWindow)
-    const deferredInit = await measureStartup('ipc-handlers', registerIpcHandlers).catch(error => {
+    const mainWindow = trackWindowStartup(measureStartup('window-create', () => createMainWindow(true)))
+    let release!: () => void
+    const ready = new Promise<void>(resolve => { release = resolve })
+    let navigating = false
+    const beginNavigation = (): void => {
+      if (app.isPackaged) {
+        navigating = true
+        loadMainWindow(mainWindow, ready)
+      }
+    }
+    const deferredInit = await measureStartup('ipc-handlers', () => registerIpcHandlers(ready, beginNavigation)).catch(error => {
       if (!mainWindow.isDestroyed()) mainWindow.destroy()
       throw error
     })
     if (memoryShutdownStarted || mainWindow.isDestroyed()) return
-    trackWindowStartup(mainWindow)
-    loadMainWindow(mainWindow)
-    // Kick off the heavy, non-critical startup work once the window is painting. Idempotent + fallback: if ready-to-show
+    onMainWindowCreated?.(mainWindow)
+    if (!navigating) loadMainWindow(mainWindow)
+    release()
+    // Kick off non-critical work after the window is shown. Idempotent + fallback: if show
     // never fires (load failure, render-process-gone, slow first paint), a 3s timer still runs the deferred init so the
     // internal MCP server / config sync always start. setImmediate yields so the first frame lands before the heavy work.
     let kicked = false
@@ -697,13 +718,15 @@ if (!gotLock) {
       kicked = true
       setImmediate(() => measureStartup('deferred-init', deferredInit))
     }
-    mainWindow.once('ready-to-show', kick)
+    mainWindow.once('show', kick)
     const fallbackTimer = setTimeout(kick, 3000)
     fallbackTimer.unref?.()
 
     app.on('activate', () => {
       if (!memoryShutdownStarted && BrowserWindow.getAllWindows().length === 0) {
-        loadMainWindow(createMainWindow())
+        const restored = createMainWindow()
+        onMainWindowCreated?.(restored)
+        loadMainWindow(restored)
       }
     })
   })

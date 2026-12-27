@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { createOxeApi } from './api'
+import { waitForServices } from './startup'
 
 // Default EventEmitter cap is 10. Each TerminalView subscribes to `terminal:data`
 // + `terminal:exit`, plus the renderer keeps visited workspaces mounted, so the
@@ -8,6 +9,7 @@ import { createOxeApi } from './api'
 // MaxListenersExceededWarning that was masquerading as a leak.
 ipcRenderer.setMaxListeners(100)
 
-contextBridge.exposeInMainWorld('oxe', createOxeApi(ipcRenderer, file => {
+const ipc = process.argv.includes('--oxe-wait-for-services') ? waitForServices(ipcRenderer) : ipcRenderer
+contextBridge.exposeInMainWorld('oxe', createOxeApi(ipc, file => {
   try { return webUtils.getPathForFile(file) } catch { return '' }
 }, { listenPortChannel: true, listenVisibility: true }))

@@ -43,7 +43,7 @@ installCloseGuard()
 
 /**
  * T87: main could not open the database; ask before anything renders, so the normal interface never mounts empty.
- * Main registers the answer before the window exists, so it comes at once; a main that never answers must not leave
+ * Main answers once services are registered or the failure screen is available. A main that never answers must not leave
  * the window blank, so after 1.5 s the normal start goes on (FE review on #597).
  */
 const startupFailure = (): Promise<import('../shared/types/app').StartupFailure | null> => Promise.race([
