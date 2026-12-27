@@ -150,6 +150,86 @@ Na segunda rodada passaram 122 testes dirigidos em Electron, com três pulados. 
 
 A entrega local de E ainda não está qualificada para promoção. Interação em três das seis séries e crescimento ajustado ao fim das duas cargas de cinco minutos ficaram acima dos respectivos limites. As verificações não cobrem todas as plataformas, instaladores assinados, demais contas reais, uma sessão de oito horas ou a suíte completa. O trabalho não muda o contrato do daemon ou o esquema do banco. Reverter em conjunto a navegação antecipada, a espera do preload e o ajuste da fixture de inicialização se necessário. A assinatura da grade e os caches do renderer são independentes dessa mudança.
 
+## Qualificação Q no Windows x64
+
+Base local `52d34bdb5` sobre `91fb78853`. O alvo é o desktop 1.6.30-beta.1 em perfil descartável. A instalação e os perfis do usuário não fazem parte do teste. Manter os mesmos orçamentos. Separar medições da aplicação empacotada, testes de contrato e diagnósticos fora das condições de referência.
+
+- A janela pode iniciar navegação enquanto o SQLite abre. O canal de diagnóstico fica registrado antes da navegação. A primeira janela empacotada espera a resposta protegida antes de montar a aplicação, inclusive em migrações acima de 1.500 ms. A janela só aparece depois do registro de serviços. O prazo de compatibilidade continua nas janelas sem essa espera inicial.
+- A descoberta de comandos usa agora o ambiente da conta selecionada. Modelos e comandos de Claude e Codex compartilham exclusivamente leituras concorrentes compatíveis no mesmo escopo de descoberta. A chave distingue raiz, conta, perfil de agente, executável, provider e ambiente. O caminho da raiz identifica o diretório de trabalho. Não há compartilhamento da sessão de conversa ou da autorização. Em testes com transportes simulados, um processo por par de leituras simultâneas, encerrado uma vez. Para Claude basta uma resposta. Para Codex são duas consultas na mesma conexão.
+- O encerramento de MCP usa o mesmo cliente de supervisão que registrou o filho. Em POSIX o supervisor pode identificar descendentes antes da saída do wrapper. A alternativa pelo sistema operacional revalida a raiz após a consulta assíncrona. A árvore Windows continua a ter cobertura pelo sistema quando o Job Object não inclui todos os processos. O prazo de 800 ms vale para as duas operações RPC de gestão, sem mudar o protocolo.
+- O teste de recuperação verifica o caminho do executável, o perfil e o PID antes de interromper a instância de teste. Valida integridade e chaves estrangeiras, resposta única, rascunho, identidade da sessão, ferramenta e operação interrompidas como `unknown`, duas reaberturas e addon nativo. Não comprova retomada de um processo externo.
+- `OXE_MAIN_MEMORY_TRACE=1` registra RSS, heap, geração jovem e memória externa imediatamente antes das coletas do teste. Compara com valores posteriores no mesmo processo. A medição pós-coleta e o limite original continuam decidindo o resultado. A coleta independente sem GC forçada sobre E foi interrompida por falta de memória física depois de 620 visitas. Os valores brutos de heap dessa coleta não são comparáveis ao orçamento pós-GC.
+
+A primeira campanha dirigida executou 89 testes de inicialização, IPC, MCP e árvore de processos. A segunda aprovou 69 testes de providers, replay e streaming e pulou três. Após reforçar a verificação de posse da raiz, 49 testes passaram em repetição parcialmente sobreposta. Na referência E, a recuperação forçada passou em uma execução independente. Asserções de POSIX em simuladores Windows precisam de confirmação no Linux real.
+
+### Pacote e critérios de medição
+
+Build de produção de `2f93302e3` com main, preload e renderer em execuções sequenciais da configuração do electron-vite. Quatro tentativas anteriores foram interrompidas sob pressão de memória e concorrência de builds. A rodada concluída passou na verificação de bundle, com 1.130/1.600 kB na entrada do renderer e 7.808/12.288 kB no daemon. Os dois workers iniciaram. A distribuição Windows x64 sem assinatura foi gerada com `--dir`, sem publicação. Para o Playwright foi usada uma cópia com o fuse de inspeção habilitado. Mesmo ambiente das rodadas anteriores, com outras aplicações abertas. Cargas em série, perfis descartáveis, sem retries. Os números de memória abaixo se referem ao processo principal.
+
+| Caso de Q | Resultado observado |
+|---|---|
+| Abertura, 3 séries de 4 | 0/3 aprovadas. Medianas brutas de 1.576 ms para janela pronta, 1.707 ms para FCP e 1.782 ms para interação |
+| Critério por série, janela pronta / interação em ms | 1.414 / 1.683, 1.584 / 1.854 e 1.682 / 1.773. Na segunda e terceira séries a asserção da janela pronta falhou primeiro. A interação foi calculada a partir das mesmas quatro amostras e da mesma regra |
+| Workspace | Passaram perfil inicial, 30 projetos e raiz indisponível |
+| Recuperação | Passou o esquema futuro. Duas interrupções forçadas com duas reaberturas por caso aprovadas |
+| 16 shells novos ou restaurados | 4/4 saídas com código zero. Confirmações em 544, 452, 505 e 496 ms. Saídas em 1.376, 842, 1.291 e 843 ms. Dos 17 PIDs acompanhados por execução, nenhum permaneceu |
+| Primeiras dez conversas | 3/3 dentro do limite. Crescimento ajustado de 1,7 / 2,0 / 2,1 MiB |
+| Outras dez no mesmo processo | Crescimento adicional ajustado de 4,6 / 4,3 / 4,6 MiB. Indicador de diagnóstico |
+
+A série de abertura usa `OXE_BOOT_PAINT=1` e considera a origem do processo para todos os tempos. A comparação pareada alterna E e Q, uma abertura por pacote em cada par, usando perfis novos. As mudanças em Q incluem as de descoberta e MCP. A comparação não isola uma única modificação.
+
+### Confirmação de encerramento
+
+Com o monitor aberto sem shell, 1, 4, 8 e 16 shells ativos e em saída contínua, os seis casos da bateria passaram. Em seguida, 20 execuções isoladas com 16 shells confirmados, zero retentativas. Em todas o processo principal saiu com código zero, o daemon respondeu e nenhum PID observado sobrou. Não combinar essa distribuição com os casos restaurados ou de saída contínua. P95 pelo posto 19 em 20 amostras ordenadas.
+
+| Medida em ms | Mínimo | Mediana | p95 | Máximo |
+|---|---:|---:|---:|---:|
+| Confirmação do daemon Rust | 416 | 499 | 606 | 610 |
+| Saída do Electron | 1.017 | 1.300 | 1.626 | 1.697 |
+
+Resultado qualificado para esse cenário de Windows x64 local. Não generalizar para Linux, macOS, instalador assinado, clientes MCP externos ou sessões de oito horas.
+
+Na comparação pareada, Q antecipou a navegação em todos os seis pares (mediana da diferença −178 ms). O DOM terminou 130,5 ms mais tarde pela mesma regra. FCP variou de mediana 1.485,5 em E para 1.495 ms em Q e a interação de 1.539 para 1.534 ms. A mediana das diferenças por par foi +16,5 ms em FCP e −1 ms na interação, com três melhoras em seis para cada. A evidência não sustenta ativar a navegação antes do banco como ganho de performance. Isolar `2f93302e3` na integração e testar novamente com a ordem anterior antes de decidir. Manter a proteção de prontidão se houver navegação concorrente.
+
+### Memória em trocas repetidas
+
+| Momento em Q | Δ RSS | Δ heap | Δ jovem | Δ RSS ajustado | Δ privada |
+|---|---:|---:|---:|---:|---:|
+| Final estabilizado, 1.310 visitas | +18,28 | +1,08 | −15,25 | +33,53 | +13,89 |
+| 5 s de repouso | +18,15 | +1,08 | −15,25 | +33,40 | +13,77 |
+| 15 s | −10,90 | +1,08 | −15,25 | +4,35 | −15,51 |
+| 30 s | −11,24 | +1,08 | −15,25 | +4,01 | −15,96 |
+
+Diferenças em MiB em relação à primeira visita completa às dez conversas. A carga de cinco minutos reprovou. Na segunda espera de estabilização, no intervalo de uma chamada da coleta explícita, a geração jovem caiu de 28,75 para 1,25 MiB e o RSS passou de 185,86 para 185,95 MiB. A queda no RSS apareceu entre 5 e 15 s de repouso. O fenômeno voltou a ocorrer em relação a E. A contabilidade dos espaços do V8 e as páginas efetivamente residentes variam em momentos diferentes. Há pressão real de memória durante as trocas. Os dados não bastam para concluir vazamento permanente ou certificar sessões longas. Preservar a medição original e investigar a alocação no caminho de troca antes de qualquer proposta de mudança do critério. Não forçar coleta no produto.
+
+Em controle exploratório separado sobre Q, o mesmo cenário foi executado em uma cópia local do harness sem as chamadas explícitas de GC. Foram 1.330 visitas em cinco minutos. O RSS cresceu 21,92 MiB, o heap 2,08 MiB, a geração jovem 7,75 MiB e a memória privada 17,71 MiB. A diferença aritmética fora da geração jovem foi 14,17 MiB. Aos 30 s de repouso ainda havia 21,38 MiB de RSS e 17,18 MiB privados adicionais. O teste retornou falha ao aplicar o teto de 22 MiB de heap pós-coleta sobre leituras sem coleta explícita. Não usar essa execução para certificar o orçamento oficial. A diferença sustentada de memória privada impede atribuir toda a pressão exclusivamente ao mecanismo de coleta do teste.
+
+### Experiência conversacional
+
+Em 5 mil eventos, 10 linhas montadas, nenhum dos 150 frames de rolagem acima de 50 ms, p95 da digitação até a pintura de 22,2 ms e 32,4 ms durante streaming, 39 amostras por caso. A inserção em lote teve p95 bruto de 128,5 ms em seis amostras e 92,9 ms nas cinco quentes. Essa operação inclui apresentação. Não comprova a meta interna de 50 ms para processamento local de deltas. Em um fluxo fixo de código, 8.761 ms de CPU de renderer e 2.873 ms de processo gráfico. Uma execução não demonstra redução de CPU ou uso físico da GPU. O Browser passou por cinco ciclos e revogação, com início em 1.044 ms e p95 de pausa em 16,9 ms (50 amostras).
+
+Também passaram as trocas de modo. P95 bruto de 39,6 ms de Code para Chat, 43,9 ms de Chat para Query e 80,4 ms de Query para Code, com seis amostras por percurso. A paginação sobre 13.262 eventos ocultos com âncora de leitura foi aprovada em en-US e pt-BR no teste original. Uma segunda execução usando o SQLite embutido do Node também passou. No cenário da galeria com terminal, dez trocas levaram de 183 a 285 ms. O primeiro eco confirmado do shell levou 1.789 ms, os outros nove levaram de 147 a 191 ms. O tempo inclui espera ativa do teste pela resposta completa. Não corresponde à métrica de reapresentação visual do terminal.
+
+A busca com registro grande passou nos conjuntos de 0, 50 e 500 arquivos. No maior, 25.924.624 bytes, a indexação levou 915 ms e a primeira consulta 67 ms. P95 de 2,7 ms para 40 buscas com resultado e de 1,7 ms para 40 sem resultado. Em um teste separado, um bloqueio exclusivo da base futura por 3.503 ms ainda levou à tela de recuperação, sem montar a interface normal. Como o DOM só concluiu em 3.702 ms, o teste não isola uma espera de 1.500 ms após o carregamento dos módulos.
+
+| Turno sintético Codex real em ms | E | Q |
+|---|---:|---:|
+| Mensagem do usuário | 29 | 27 |
+| Recepção no runtime até envio ao provider | 2.957 | 3.168 |
+| Envio até primeiro delta | 6.764 | 8.796 |
+| IPC até frame | 24 | 23 |
+| Primeiro conteúdo visível desde o envio pelo usuário | 9.777 | 12.014 |
+
+Uma resposta completa por versão, em instantes distintos. Mesmo projeto sintético com 300 arquivos fora da pasta, sem ferramentas. O tempo até o primeiro delta inclui serviço e transporte. Em Q os pré-requisitos duraram 1.388 ms e a espera restante da conexão foi de 1.767 ms. Não somar fases sobrepostas nem atribuir causalidade à alteração do catálogo. A ausência de regressão e o benefício em outros providers continuam por demonstrar.
+
+### Decisão de entrega
+
+Manter a candidata em qualificação. `00b930303` cobre a recuperação forçada, `0930f4d5a` a supervisão de MCP, `c2efc2baa` as leituras compartilhadas de catálogos e `a132ca5d6` a instrumentação de memória. Avaliar `2f93302e3` à parte. Para desfazer, retirar o commit da área em uma worktree de integração e reconstruir main, preload, renderer e pacote juntos. Nenhum formato persistido foi alterado. A volta ao binário anterior sozinha não reexecuta uma operação interrompida.
+
+TypeScript de aplicação e E2E, ESLint dos arquivos tocados, ABI nativa, build de produção e verificação de bundle passaram. Depois da instrumentação foram repetidos os tipos E2E e o lint do helper. Não foi executada toda a suíte do repositório nesta rodada. Faltam fechamento dos limites de abertura e memória, avaliação independente de múltiplos agentes e MCPs em repouso e em atividade, comparação de primeiro turno com mais amostras por provider, qualificação de oito horas, CI da revisão de integração, outras plataformas e instalação, upgrade e reversão do artefato de distribuição. Não extrapolar a simulação de encerramento POSIX ou a contagem de transportes para economias de RAM em um desktop real.
+
+Resultados de diagnóstico locais em `dist/qualificacao-1630-Q.json`. Os registros individuais ficam na worktree de laboratório e fora do artefato distribuído. Os scripts de comparação locais usam somente perfis de teste. Os comandos abaixo usam os testes do repositório.
+
 ## Reprodução e reversão
 
 1. Usar o commit de referência e a candidata em worktrees diferentes. Aplicar o mesmo harness de teste a ambas. Compilar o app em modo de produção, executar `npm run verify:native` e montar o pacote com as dependências de produção do lockfile. Para o daemon, executar `cargo build --release --locked --offline -j1 -p oxe-pty-daemon` na pasta `native`. No Windows manter o addon de chat e o par ConPTY de mesma versão. Verificar a integridade e usar o procedimento de cópia de teste do CI.
@@ -178,6 +258,22 @@ npx playwright test @settings e2e/perf/workspace-startup.spec.ts
 npx playwright test @settings e2e/quit-many-shells.spec.ts -g '16 shells' --repeat-each=3
 npx playwright test @settings e2e/browser-preview-performance.spec.ts
 npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'mode switch: Code|thread: 5,000 events|thread: fixed code stream CPU|memory: sustained conversation switching'
+
+# Para a bateria adicional de Q, a cópia para inspeção deve estar dentro de dist.
+npx playwright test @settings e2e/packaged-recovery.spec.ts --repeat-each=2
+$env:OXE_GALLERY_TERMINAL='1'
+$env:OXE_SEARCH_LARGE='1'
+$env:OXE_SEARCH_OBSERVE='1'
+npx playwright test @settings e2e/perf/thread-earlier.spec.ts e2e/thread-gallery-switch.spec.ts e2e/perf/search-history.spec.ts
+$env:OXE_QUIT_LADDER='1'
+$env:OXE_QUIT_OUTPUT='1'
+npx playwright test @settings e2e/quit-many-shells.spec.ts -g 'quit baseline|quit ladder|quit during continuous'
+if ($LASTEXITCODE -eq 0) {
+  npx playwright test @settings e2e/quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=20
+}
+$env:OXE_MAIN_MEMORY_TRACE='1'
+$env:OXE_THREAD_SOAK_IDLE='1'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'memory: sustained conversation switching'
 ```
 
 O teste de trocas aceita de 1 a 480 minutos. Usa dez conversas fixas, visitas em grupos de dez, um segundo entre grupos e amostras a cada 15 s, com coleta explícita de lixo quando disponível. Suspende a carga com menos de 1 GiB de memória física livre. Registra working set por processo sem somar páginas compartilhadas como memória privada. Os testes não certificam uma sessão de oito horas.
