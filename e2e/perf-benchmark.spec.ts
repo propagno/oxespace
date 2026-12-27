@@ -10,6 +10,7 @@
  * Build first: npm run build   ·   Run: npx playwright test e2e/perf-benchmark.spec.ts
  * Budgets: 1 frame @60fps = 16.7ms · 100ms = perceptible.
  */
+import { installStreamProbe, traceStream } from './helpers/stream-profile'
 import { modeButton } from './helpers/modes'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
@@ -660,7 +661,9 @@ test('thread: fixed code stream CPU', async () => {
   const { app, page, pid } = await launchApp()
   const child = app.process()
   const repo = join(tmpdir(), `oxe-code-stream-${Date.now()}`, 'repo')
+  const profile = process.env.OXE_STREAM_TRACE === '1'
   try {
+    if (profile) await installStreamProbe(page)
     mkdirSync(repo, { recursive: true })
     await installThreadFixtures(app, repo)
     await createWorkspace(page, repo)
@@ -673,6 +676,7 @@ test('thread: fixed code stream CPU', async () => {
     await page.waitForTimeout(500)
     const sample = () => app.evaluate(({ app }) => app.getAppMetrics().map(({ type, pid, cpu }) =>
       ({ type, pid, seconds: cpu.cumulativeCPUUsage })))
+    const finish = profile ? await traceStream(page) : null
     const before = await sample()
     const start = performance.now()
     await page.evaluate(async () => {
@@ -695,6 +699,7 @@ test('thread: fixed code stream CPU', async () => {
       return [item.type, cpuMs]
     })
     console.log('[fixed]', JSON.stringify({ duration, times }))
+    if (finish) console.log('[stream-profile]', JSON.stringify(await finish()))
   } finally {
     await closeSyntheticStream(app, page, child, pid)
   }
@@ -822,6 +827,11 @@ test('memory: sustained conversation switching', async () => {
     const project = await page.evaluate(root => window.oxe.thread!.addProject(root), repo)
     await modeButton(page, 'thread').click()
     await page.locator('.thread-host').waitFor({ state: 'visible' })
+    // Diagnostic paired run only. Keep every assertion, including the post-GC
+    // heap limit. Natural samples cannot certify the release budget.
+    const natural = process.env.OXE_ALLOCATOR_PROFILE === 'natural'
+    const profile = natural || process.env.OXE_ALLOCATOR_PROFILE === '1'
+    let nextDump = performance.now() + 60_000
     let visits = 0
     const record = async (stage: string, sample: Awaited<ReturnType<typeof sampleMainProcessMemory>>) => {
       // A shrinking V8 nursery can inflate the adjusted RSS delta. Record private
@@ -829,13 +839,18 @@ test('memory: sustained conversation switching', async () => {
       const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) =>
         ({ type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null })))
       console.log('[thread-soak]', JSON.stringify({ at: Date.now(), stage, visits, ...sample, processes }))
+      if (profile && (stage !== 'switching' || performance.now() >= nextDump)) {
+        nextDump = performance.now() + 60_000
+        const { sampleAllocators } = await import('./helpers/allocator-profile')
+        console.log('[allocators]', JSON.stringify({ stage, visits, ...await sampleAllocators(app, page) }))
+      }
     }
-    await record('before', await waitForSettledMainMemory(app, page))
+    await record('before', await waitForSettledMainMemory(app, page, natural))
     await createMemoryThreads(page, project.projectId)
-    await record('created', await waitForSettledMainMemory(app, page))
+    await record('created', await waitForSettledMainMemory(app, page, natural))
     await visitMemoryThreads(page)
     visits += THREAD_COUNT
-    const first = await waitForSettledMainMemory(app, page)
+    const first = await waitForSettledMainMemory(app, page, natural)
     await record('opened', first)
     const end = performance.now() + minutes * 60_000
     let next = performance.now() + 15_000
@@ -845,7 +860,7 @@ test('memory: sustained conversation switching', async () => {
       await visitMemoryThreads(page)
       visits += THREAD_COUNT
       if (performance.now() >= next) {
-        const sample = await sampleMainProcessMemory(app)
+        const sample = await sampleMainProcessMemory(app, natural)
         await record('switching', sample)
         if (ENFORCE_BUDGETS) {
           expect.soft(sample.heap).toBeLessThanOrEqual(budget.heap)
@@ -855,7 +870,7 @@ test('memory: sustained conversation switching', async () => {
       }
       await page.waitForTimeout(1_000)
     }
-    const last = await waitForSettledMainMemory(app, page)
+    const last = await waitForSettledMainMemory(app, page, natural)
     await record('settled', last)
     console.log('[thread-soak-growth]', JSON.stringify({
       visits, rssMiB: last.rss - first.rss, heapMiB: last.heap - first.heap,
@@ -866,7 +881,7 @@ test('memory: sustained conversation switching', async () => {
     if (process.env.OXE_THREAD_SOAK_IDLE === '1') {
       for (const delay of [5_000, 10_000, 15_000]) {
         await page.waitForTimeout(delay)
-        await record('idle', await sampleMainProcessMemory(app))
+        await record('idle', await sampleMainProcessMemory(app, natural))
       }
     }
     expect(visits).toBeGreaterThan(THREAD_COUNT)

@@ -502,8 +502,8 @@ export async function measureThreadScrollFrames(page: Page): Promise<number[]> {
  * a burst of work stays resident with nothing live in it), what it allocated outside the heap, and Buffers.
  * `young` is what V8's young generation holds resident (its semi-spaces and its large objects), in MB.
  */
-export async function sampleMainProcessMemory(app: ElectronApplication): Promise<MainMemorySample> {
-  return app.evaluate((_, trace) => {
+export async function sampleMainProcessMemory(app: ElectronApplication, naturalGc = false): Promise<MainMemorySample> {
+  return app.evaluate((_, { trace, naturalGc }) => {
     // Keep the ordinary post-GC assertions. Capture the same process before
     // collection to distinguish discarded V8 pages from live data.
     let beforeGc
@@ -515,7 +515,7 @@ export async function sampleMainProcessMemory(app: ElectronApplication): Promise
       beforeGc = { rss: memory.rss / 1048576, heap: memory.heapUsed / 1048576, young: young / 1048576, external: memory.external / 1048576 }
     }
     let gc = false
-    try {
+    if (!naturalGc) try {
       // evaluate() has no require; the builtin loader is on process.
       process.getBuiltinModule('node:v8').setFlagsFromString('--expose_gc')
       const collect = process.getBuiltinModule('node:vm').runInNewContext('gc') as () => void
@@ -544,7 +544,7 @@ export async function sampleMainProcessMemory(app: ElectronApplication): Promise
       .reduce((sum, space) => sum + space.physical_space_size, 0) / 1024 / 1024
     const detail = `v8 resident=${mb(heap.total_physical_size)} (${spaces}) malloced=${mb(heap.malloced_memory)} external=${mb(usage.external)} buffers=${mb(usage.arrayBuffers)}`
     return { rss: usage.rss / 1024 / 1024, heap: usage.heapUsed / 1024 / 1024, gc, anon, file, detail, young, beforeGc }
-  }, process.env.OXE_MAIN_MEMORY_TRACE === '1')
+  }, { trace: process.env.OXE_MAIN_MEMORY_TRACE === '1', naturalGc })
 }
 
 // Windows can report an unchanged working set in the same sample that
@@ -563,12 +563,13 @@ export function mainMemoryStable(last: ResidentSample, next: ResidentSample): bo
  */
 export async function waitForSettledMainMemory(
   app: ElectronApplication,
-  page: Page
+  page: Page,
+  naturalGc = false
 ): Promise<SettledMainMemorySample> {
-  let last = await sampleMainProcessMemory(app)
+  let last = await sampleMainProcessMemory(app, naturalGc)
   for (let waits = 1; waits <= 16; waits++) {
     await page.waitForTimeout(750)
-    const next = await sampleMainProcessMemory(app)
+    const next = await sampleMainProcessMemory(app, naturalGc)
     if (next.beforeGc) console.log('[memory-settling]', JSON.stringify({ waits, rss: next.rss, young: next.young, beforeGc: next.beforeGc }))
     if (mainMemoryStable(last, next)) return { ...next, waits }
     last = next
