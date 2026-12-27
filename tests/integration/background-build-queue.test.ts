@@ -50,6 +50,55 @@ test('waits for stable headroom, reserves through close and rotates projects in 
   expect(vi.getTimerCount()).toBe(0)
 })
 
+test('overlaps two calibrated workspaces only, with fresh checks after pressure or close', () => {
+  vi.useFakeTimers()
+  let pressure = false
+  const queue = new BackgroundBuildQueue(() => pressure)
+  const seen: string[] = []
+  let fits = false
+  for (const id of ['a1', 'a2', 'b1', 'c1', 'd1']) {
+    queue.enqueue({ id, workspaceId: id[0], parallelRoot: join(tmpdir(), id[0]),
+      fits: id === 'c1' ? undefined : () => id !== 'b1' || fits,
+      launch: () => seen.push(id), expire: vi.fn() })
+  }
+  queue.cancel('d1')
+  for (const [id, dir] of [['alias', 'a'], ['child', join('a', 'sub')]]) {
+    queue.enqueue({ id, workspaceId: id, parallelRoot: join(tmpdir(), dir), fits: () => true,
+      launch: () => seen.push(id), expire: vi.fn() })
+  }
+  vi.advanceTimersByTime(1000)
+  expect(seen).toEqual(['a1'])
+  fits = true
+  vi.advanceTimersByTime(250)
+  pressure = true
+  vi.advanceTimersByTime(250)
+  pressure = false
+  vi.advanceTimersByTime(250)
+  expect(seen).toEqual(['a1'])
+  vi.advanceTimersByTime(250)
+  expect(seen).toEqual(['a1', 'b1'])
+  queue.enqueue({ id: 'e1', workspaceId: 'e', parallelRoot: join(tmpdir(), 'e'), fits: () => true,
+    launch: () => seen.push('e1'), expire: vi.fn() })
+  vi.advanceTimersByTime(2000)
+  expect(seen).toHaveLength(2)
+  queue.release('b1')
+  vi.advanceTimersByTime(500)
+  expect(seen).toEqual(['a1', 'b1', 'e1'])
+  queue.cancel('alias')
+  queue.cancel('child')
+  queue.release('e1')
+  vi.advanceTimersByTime(1000)
+  expect(seen).toHaveLength(3)
+  queue.release('a1')
+  vi.advanceTimersByTime(1000)
+  expect(seen).toHaveLength(4)
+  queue.release(seen[3])
+  vi.advanceTimersByTime(500)
+  expect(seen.slice(3).sort()).toEqual(['a2', 'c1'])
+  queue.release(seen[4])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 test('limits the backlog and expires waiting builds without launching them', () => {
   vi.useFakeTimers()
   const queue = new BackgroundBuildQueue(() => true)

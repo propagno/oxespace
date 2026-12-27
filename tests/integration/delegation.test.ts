@@ -238,6 +238,12 @@ describe('delegation lifecycle', () => {
     await restarted.control(f.ws.id, delegated.id, 'resume')
     expect(resume).toHaveBeenCalledTimes(1)
     expect(restarted.get(delegated.id).nativeSession?.generation).toBe(2)
+    const task = restarted.get(delegated.id)
+    for (const [provider, nativeSessionId] of [['claude', 'native-session'], ['codex', 'old-session']]) {
+      restarted.observeThread({ id: task.destinationThreadId, workspaceId: task.workspaceId, rootPath: task.path,
+        provider, nativeSessionId, status: 'failed' } as Parameters<typeof restarted.observeThread>[0])
+      expect(restarted.get(task.id).state).toBe(task.state)
+    }
     // Cancellation while resume is in flight must win over its eventual result.
     const interrupted = restarted.get(delegated.id)
     interrupted.state = 'interrupted'
@@ -253,7 +259,10 @@ describe('delegation lifecycle', () => {
     await expect(restarted.control(f.ws.id, delegated.id, 'resume')).rejects.toThrow('already in progress')
     await restarted.control(f.ws.id, delegated.id, 'cancel')
     release(); await resuming
-    expect(restarted.get(delegated.id).state).toBe('cancelled')
+    expect(restarted.get(delegated.id)).toMatchObject({ state: 'cancelled', nativeSession: { generation: 2 } })
+    expect(restarted.get(delegated.id).destinationExecutionId).toBeUndefined()
+    expect(f.db.prepare("SELECT generation, state FROM delegation_operation_journal WHERE task_id = ? AND operation = 'provider-resume' ORDER BY generation").all(delegated.id))
+      .toEqual([{ generation: 2, state: 'succeeded' }, { generation: 3, state: 'unknown' }])
     await restarted.stop()
   }, 15000)
   test('rejects unrelated executions and disabled creation; process exit is not completion', async () => {

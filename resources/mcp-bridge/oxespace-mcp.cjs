@@ -229,10 +229,19 @@ function rpcOnce(method, params, timeoutMs, { requestId, signal }) {
   })
 }
 
+// Timing hint only. Main classifies the URL and authorizes each request. Allow a
+// 45 s approval and a separate 8 s page wait, keeping local probes short.
+function previewTimeout(url) {
+  if (typeof url !== 'string' || url === 'project') return 10000
+  const local = /^https?:\/\/(?:(?:[a-z0-9-]+\.)*localhost|127\.0\.0\.1|\[::1\])(?=[:/?#]|$)/
+  return local.test(url) && !/[\t\r\n]/.test(url) ? 10000 : 60000
+}
+
 /** Retry transport failures only when repeating the operation cannot create side effects. */
 async function rpc(method, params, retryable, request) {
   const toolName = method === 'tools/call' ? params && params.name : ''
-  const timeoutMs = method === 'tools/list' || toolName === 'oxespace_capabilities' || toolName === 'oxespace_open_web_preview' ? 10000 : retryable ? 20000 : 120000
+  const timeoutMs = toolName === 'oxespace_open_web_preview' ? previewTimeout(params.arguments?.url)
+    : method === 'tools/list' || toolName === 'oxespace_capabilities' ? 10000 : retryable ? 20000 : 120000
   const attempts = retryable && toolName !== 'oxespace_capabilities' ? MAX_READ_RETRIES + 1 : 1
   let last
   let made = 0
@@ -254,7 +263,9 @@ async function rpc(method, params, retryable, request) {
     throw { ...last, message: `OXESpace main unavailable after ${made} attempts: ${last.message}`, data: { ...(last.data || {}), category: 'infrastructure', retryable: true, attempts: made } }
   }
   if (!retryable && last && last.code === -32603) {
-    throw { ...last, data: { ...(last.data || {}), category: 'infrastructure', retryable: false, delivery: 'unknown', attempts: 1 } }
+    const guidance = toolName === 'oxespace_open_web_preview'
+      ? { next: 'Check oxespace_preview_interact action=status and tabs before opening again. The page may already be open.' } : {}
+    throw { ...last, data: { ...(last.data || {}), ...guidance, category: 'infrastructure', retryable: false, delivery: 'unknown', attempts: 1 } }
   }
   throw last
 }

@@ -1,4 +1,5 @@
-import type { ResourceKind, ResourceGroup, ResourceTotals, ResourceSnapshot } from '../../../../shared/types/resources'
+import { AGENT_PROCESS_ROLES, type AgentProcessRole, type ResourceKind, type ResourceGroup,
+  type ResourceTotals, type ResourceSnapshot } from '../../../../shared/types/resources'
 
 export interface Sample {
   pid: number
@@ -16,6 +17,7 @@ export interface Sample {
   readBytes: number
   writtenBytes: number
   appInstance: boolean
+  agentRole?: AgentProcessRole
 }
 export type Root = Pick<ResourceGroup, 'kind' | 'rootPid' | 'provider' | 'threadId' | 'workspaceId' | 'jobId' | 'paneId' | 'detachedTerminal'>
 export const backgroundRoots = new Map<number, Root>()
@@ -94,7 +96,18 @@ export function accountResources(
     }
     group.pids.push(s.pid)
     const last = previous?.samples.get(s.pid)
-    for (const target of [group, totals]) {
+    const targets: ResourceTotals[] = [group, totals]
+    if (group.kind === 'agent' && s.agentRole !== undefined) {
+      const role = AGENT_PROCESS_ROLES.includes(s.agentRole) ? s.agentRole : 'unknown'
+      const roles = group.agentRoles ??= []
+      let breakdown = roles.find(row => row.role === role)
+      if (!breakdown) {
+        breakdown = { ...empty(), role }
+        roles.push(breakdown)
+      }
+      targets.push(breakdown)
+    }
+    for (const target of targets) {
       addMemory(target, s, at)
       target.processes++
       target.memoryBytes += s.memoryBytes
@@ -103,6 +116,13 @@ export function accountResources(
         target.readBps += Math.max(0, s.readBytes - last.readBytes) / seconds
         target.writeBps += Math.max(0, s.writtenBytes - last.writtenBytes) / seconds
       }
+    }
+  }
+  // A detached descendant or an older daemon may have no hint. Do not report
+  // a partial breakdown as though it covered every PID in the group.
+  for (const group of groups.values()) {
+    if (group.agentRoles && group.agentRoles.reduce((n, row) => n + row.processes, 0) !== group.processes) {
+      delete group.agentRoles
     }
   }
   return { ...totals, at, partial, warming, ioAvailable: !warming, systemMemory, availableMemory, groups: [...groups.values()].sort((a, b) => b.memoryBytes - a.memoryBytes) }

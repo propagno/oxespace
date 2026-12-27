@@ -2,6 +2,44 @@
 # Run inside mobile/android on the emulator runner. Retry only Maven Central
 # throttling while resolving the UTP classpath, before any Gradle task starts.
 set -euo pipefail
+# An API 37+ emulator can report boot completion in Direct Boot, then restart
+# system_server. Wait for the active user to be unlocked and package service
+# to stay up. Never dismiss a credential screen or retry a failing test.
+wait_for_android_user() {
+  local user state server previous="" stable=0 deadline=$((SECONDS + 240))
+  while (( SECONDS < deadline )); do
+    user=$(adb shell am get-current-user 2>/dev/null | tr -d '\r' || true)
+    state=""
+    if [[ "$user" =~ ^[0-9]+$ ]]; then
+      state=$(adb shell am get-started-user-state "$user" 2>/dev/null | tr -d '\r' || true)
+    fi
+    server=$(adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+    if [[ "$state" == RUNNING_UNLOCKED && "$server" =~ ^[0-9]+$ ]] &&
+       adb shell pm path android 2>/dev/null | grep -q '^package:'; then
+      if [[ "$previous" == "$server:$user" ]]; then stable=$((stable + 1)); else stable=1; fi
+      previous="$server:$user"
+      if (( stable >= 3 )); then
+        echo "Emulator user unlocked and package service ready"
+        return 0
+      fi
+    else
+      stable=0
+      previous=""
+    fi
+    echo "Waiting for Android services (user state: ${state:-unavailable}, stable samples: $stable)"
+    sleep 5
+  done
+  echo "::error::Emulator user or package service did not become ready. No tests started."
+  return 1
+}
+
+sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+if [[ ! "$sdk" =~ ^[0-9]+$ ]]; then
+  echo "::error::Cannot determine the emulator API level."
+  exit 1
+fi
+if (( sdk >= 37 )); then wait_for_android_user; fi
+
 log=$(mktemp)
 trap 'rm -f -- "$log"' EXIT
 for delay in 20 60 0; do

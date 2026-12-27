@@ -222,7 +222,7 @@ describe('Onda 2B — ThreadManager.continueOnAccount & switchAccount lifecycle'
     const disposedAdapters: number[] = []
     let turnNumber = 0
     let failFirstTurnWithQuota = false
-    let holdTurnResolve: (() => void) | null = null
+    let held: { entered: () => void; released: Promise<void> } | undefined
 
     const factory = vi.fn(async (thread: ConversationThread) => {
       seenAccounts.push(thread.accountId)
@@ -238,8 +238,11 @@ describe('Onda 2B — ThreadManager.continueOnAccount & switchAccount lifecycle'
         send: vi.fn(async (text: string) => {
           turnNumber += 1
           sentPrompts.push(text)
-          if (holdTurnResolve) {
-            await new Promise<void>(resolvePromise => { holdTurnResolve = resolvePromise })
+          if (held) {
+            const turn = held
+            held = undefined
+            turn.entered()
+            await turn.released
             emitRef?.({ type: 'completed', status: 'completed' })
             return
           }
@@ -276,16 +279,12 @@ describe('Onda 2B — ThreadManager.continueOnAccount & switchAccount lifecycle'
       seenAccounts, sentPrompts, startedNativeSessions, disposedAdapters,
       setFailFirstTurnWithQuota: (val: boolean) => { failFirstTurnWithQuota = val },
       holdNextTurn: () => {
+        let entered!: () => void
         let release!: () => void
-        holdTurnResolve = () => {}
-        const origPromise = new Promise<void>(r => { release = r })
-        void origPromise
-        return () => {
-          const fn = holdTurnResolve
-          holdTurnResolve = null
-          fn?.()
-          release()
-        }
+        const started = new Promise<void>(resolve => { entered = resolve })
+        const released = new Promise<void>(resolve => { release = resolve })
+        held = { entered, released }
+        return { started, release }
       }
     }
   }
@@ -339,15 +338,18 @@ describe('Onda 2B — ThreadManager.continueOnAccount & switchAccount lifecycle'
     const created = ctx.manager.create({ workspaceId: 'ws-1', projectId: 'proj-1', rootPath: ctx.root, provider: 'claude' })
     const threadId = created.thread.id
 
-    const release = ctx.holdNextTurn()
+    const turn = ctx.holdNextTurn()
     const inFlight = ctx.manager.send(threadId, 'Long running task')
-    await vi.waitFor(() => expect(ctx.manager.read(threadId).thread.status).toBe('running'))
-
-    await expect(ctx.manager.continueOnAccount(threadId, 'acct-b')).rejects.toThrow(/running/i)
-    await expect(ctx.manager.switchAccount(threadId, 'acct-b')).rejects.toThrow(/running/i)
-
-    release()
-    await inFlight
+    try {
+      // Synchronize with the adapter, independent of the time spent preparing the prompt.
+      await Promise.race([turn.started, inFlight.then(() => { throw Error('Turn ended before the adapter was held') })])
+      expect(ctx.manager.read(threadId).thread.status).toBe('running')
+      await expect(ctx.manager.continueOnAccount(threadId, 'acct-b')).rejects.toThrow(/running/i)
+      await expect(ctx.manager.switchAccount(threadId, 'acct-b')).rejects.toThrow(/running/i)
+    } finally {
+      turn.release()
+      await inFlight
+    }
     await expect(ctx.manager.switchAccount(threadId, 'acct-b')).resolves.toMatchObject({ thread: { accountId: 'acct-b' } })
   })
 })
@@ -361,8 +363,8 @@ describe('Onda 2B — accountEnv propagation in thread-runtime & thread-side-run
       stderr: new PassThrough(),
       exitCode: null as number | null,
       signalCode: null as NodeJS.Signals | null
-    }) as unknown as ChildProcessWithoutNullStreams
-    return child
+    })
+    return child as typeof child & ChildProcessWithoutNullStreams
   }
 
   it('passes isolated accountEnv to AgentProcessTransport and forwards thread.accountId to requireSubscription and forget', async () => {

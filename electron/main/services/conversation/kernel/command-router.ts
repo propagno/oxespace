@@ -90,12 +90,18 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         const norm = (p: string) => resolve(p.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/, '')
         return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b)
       }
-      const linked = () => (host.db.prepare('SELECT data_json FROM conversation_threads').all() as { data_json: string }[])
-        .map(row => JSON.parse(row.data_json) as ConversationThread)
-        .find(item => item.nativeSessionId?.toLowerCase() === argument.toLowerCase())
+      const nativeId = argument.toLowerCase()
+      const linked = () => {
+        const rows = host.db.prepare("SELECT data_json FROM conversation_threads WHERE lower(json_extract(data_json, '$.nativeSessionId')) = ?")
+          .all(nativeId) as { data_json: string }[]
+        const matches = rows.map(row => JSON.parse(row.data_json) as ConversationThread)
+          .filter(item => sameRoot(item.rootPath, thread.rootPath))
+        if (rows.length && !matches.length) throw Error('Native session is linked to a different project')
+        if (matches.length > 1) throw Error('Multiple conversations use this session. Choose a saved conversation or use its OXESpace ID.')
+        return matches[0]
+      }
       const existing = linked()
       if (existing) {
-        if (!sameRoot(existing.rootPath, thread.rootPath)) throw Error('Native session is linked to a different project')
         const empty = (value: ThreadSnapshot) => !value.events.length && !value.page?.hasMore &&
           !value.thread.nativeHistoryCursor && value.thread.status === 'idle' && !host.isBusy(existing.id) && !host.isConfiguring(existing.id)
         let restored = host.read(existing.id)
@@ -117,12 +123,15 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         return { kind: 'navigate', threadId: existing.id }
       }
       if (!host.nativeCli) throw Error('Native session import is unavailable')
-      const nativeId = argument.toLowerCase()
       const provider = await host.nativeCli.resolveProvider?.(thread, nativeId) ?? thread.provider
       const agentProfileId = provider === thread.provider ? thread.agentProfileId : undefined
       host.assertNativeSessionAvailable(id, provider, nativeId)
       const history = await host.nativeCli.read({ ...thread, provider, agentProfileId }, nativeId)
-      if (linked()) throw Error('Native session was linked during import. Retry resume.')
+      const winner = linked()
+      if (winner) {
+        if (winner.provider !== provider || winner.archived) throw Error('Native session changed during import. Choose a saved conversation.')
+        return { kind: 'navigate', threadId: winner.id }
+      }
       host.assertNativeSessionAvailable(id, provider, nativeId)
       const imported = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider, agentProfileId })
       imported.thread.nativeSessionId = nativeId
@@ -332,17 +341,40 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     return host.withConfiguring(id, async () => {
       const adapter = await host.connectAdapter(id, thread)
       if (!adapter.command) throw Error('This provider does not expose the requested operation')
-      const result = await adapter.command(name, argument)
-      if (name === 'fork' && result.threadId) {
+      const parent = thread.nativeSessionId
+      const result = await adapter.command(name, argument).catch(error => {
+        if (name === 'fork' && error instanceof Error && error.message.includes('protocol message exceeds size limit')) {
+          throw Error('Fork response too large. Check Resume for the new session before trying again.')
+        }
+        throw error
+      })
+      if (name === 'fork') {
+        const child = result.threadId
+        if (!child || child.toLowerCase() === parent?.toLowerCase()) throw Error('The provider did not confirm a new session.')
+        // The provider already created the child. Resolve its history before making
+        // a local row, so a failed read leaves one recoverable native fork.
+        const history = host.nativeCli
+          ? await host.nativeCli.read({ ...thread, nativeSessionId: child }, child).catch(error => {
+              if (error instanceof Error && error.message.includes('protocol message exceeds size limit') &&
+                /^[0-9a-f-]{36}$/i.test(child)) throw Error('Fork history exceeds the size limit. Open the existing fork with /resume ' + child)
+              throw error
+            })
+          : undefined
+        const events = history?.events ?? host.history.readImported(id).events
+        if (host.read(id).thread.nativeSessionId !== parent) throw Error('Parent session changed during fork')
+        if (host.db.prepare("SELECT id FROM conversation_threads WHERE lower(json_extract(data_json, '$.nativeSessionId')) = ? LIMIT 1").get(child.toLowerCase())) {
+          throw Error('This session is already linked. Open the saved conversation.')
+        }
+        host.assertNativeSessionAvailable(id, thread.provider, child)
         const fork = host.create({ workspaceId: thread.workspaceId, projectId: thread.projectId, rootPath: thread.rootPath, provider: thread.provider })
-        fork.thread = { ...fork.thread, nativeSessionId: result.threadId, model: thread.model, reasoningEffort: thread.reasoningEffort, access: thread.access, networkAccess: thread.networkAccess, approvalPolicy: thread.approvalPolicy, mode: thread.mode, hooksEnabled: thread.hooksEnabled, title: thread.title ? `${thread.title} · fork` : '' }
-        if (host.nativeCli) {
-          const history = await host.nativeCli.read(fork.thread, result.threadId)
-          fork.events = history.events
-          fork.thread.nativeHistoryCursor = history.cursor
-          fork.thread.cliNotice = history.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
-        } else fork.events = host.history.readImported(id).events
-        host.save(fork)
+        fork.thread = { ...fork.thread, nativeSessionId: child, model: thread.model, reasoningEffort: thread.reasoningEffort, access: thread.access, networkAccess: thread.networkAccess, approvalPolicy: thread.approvalPolicy, mode: thread.mode, hooksEnabled: thread.hooksEnabled, title: thread.title ? `${thread.title} · fork` : '' }
+        fork.events = events
+        fork.thread.nativeHistoryCursor = history?.cursor
+        fork.thread.cliNotice = history?.truncated ? PARTIAL_NATIVE_HISTORY_NOTICE : undefined
+        try { host.save(fork) } catch (error) {
+          await host.deleteThread(fork.thread.id)
+          throw error
+        }
         return { kind: 'navigate', threadId: fork.thread.id }
       }
       return result

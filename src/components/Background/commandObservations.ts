@@ -1,4 +1,6 @@
 import { classifyToolRowKind } from '../../../shared/thread-tool-rows'
+import type { ResourceSnapshot } from '../../../shared/types/resources'
+import { SAMPLE_MS } from './resourceHistory'
 import type { ThreadEvent } from '../../../shared/types/thread'
 
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
@@ -8,6 +10,19 @@ export interface ObservedCommand {
   latest: Tool
   report?: Report
   external: boolean
+}
+
+// A sample can corroborate a reported PID, never establish ownership.
+export function observedAt(report: Report | undefined, threadId: string, sample?: ResourceSnapshot, now = Date.now()): number | undefined {
+  if (!report || report.state !== 'running' || !sample || sample.warming || sample.partial ||
+    sample.at < report.start || sample.at > now || now - sample.at > 2 * SAMPLE_MS) return
+  let matched = false
+  for (const group of sample.groups) {
+    if (!group.pids.includes(report.pid)) continue
+    if (matched || group.kind !== 'agent' || group.threadId !== threadId) return
+    matched = true
+  }
+  return matched ? sample.at : undefined
 }
 
 // Tool output is untrusted. Treat a supervisor's JSON as a report only, never

@@ -68,6 +68,19 @@ it('retracts only confirmed same-command retries and respects manual expansion',
   } finally { useThreadPrefs.setState({ autoExpandFailures: previous }) }
 })
 
+it.each(['completed', 'failed', 'interrupted'] as const)('closes automatic error details on turn %s but preserves a manual choice', status => {
+  const failed = { type: 'tool', name: 'Bash', detail: 'npm test', state: 'failed', id: 'one', output: 'error', exitCode: 1 } as const
+  const done = { type: 'completed', status } as const
+  const view = render(<ThreadActivityGroup mode="normal" events={[failed]} turnEvents={[failed]} />)
+  const toggle = view.container.querySelector('.thread-step-toggle')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  view.rerender(<ThreadActivityGroup mode="normal" events={[failed]} turnEvents={[failed, done]} />)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(toggle)
+  view.rerender(<ThreadActivityGroup mode="normal" events={[failed]} turnEvents={[failed, done]} />)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+})
+
 it('mounts table rows progressively and copies the full table from the first page', async () => {
   const { installStubWorker, renderWorker } = await import('../oxe160/oxe125/render-worker-stub')
   const { resetThreadRenderClientForTest } = await import('../../src/components/Threads/threadRenderClient')

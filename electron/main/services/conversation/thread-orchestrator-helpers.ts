@@ -2,7 +2,7 @@ import type { IdleActivity } from './thread-idle'
 import { extractLinkedPrsFromEvents, mergeLinkedPrs } from '../pull-request/thread-pr-tracker'
 import type { ThreadSnapshotCache } from './thread-snapshot-cache'
 import { randomUUID } from 'node:crypto'
-import { markChat } from './chat-timing'
+import { markChat, markConnection } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadAgentInput, ThreadAttachment, ThreadConfiguration, ThreadEvent, ThreadFailure, ThreadModelCatalog, ThreadQueuedInput, ThreadRequest, ThreadRequestResponse, ThreadSnapshot } from '../../../../shared/types/thread'
 import { sessionBackground, runningTaskTargets, STOP_ACK_RETRY_MS } from '../../../../shared/threadBackground'
@@ -179,28 +179,48 @@ export function applyPortableImport(snapshot: ThreadSnapshot, imported: ReturnTy
   snapshot.turns = imported.conversation.turns.map(turn => ({ ...turn, status: turn.status === 'running' ? 'interrupted' : turn.status, ...(turn.status === 'running' ? { completedAt: now } : {}) }))
 }
 
-export async function enqueueThreadInput(params: { id: string; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; author?: Author; origin?: ThreadSendOrigin; snapshot: ThreadSnapshot; adapter?: AgentConversationAdapter; isBusy: boolean; history: ThreadHistory; save: SaveFn }): Promise<void> {
+export async function enqueueThreadInput(params: { id: string; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; author?: Author; origin?: ThreadSendOrigin; snapshot: ThreadSnapshot; adapter?: AgentConversationAdapter; isBusy: boolean; history: ThreadHistory; save: SaveFn; isCurrent?: () => boolean; isConnected?: () => boolean }): Promise<void> {
   const { id, text, attachmentIds, attachments, author, origin, snapshot, adapter, isBusy, history, save } = params
-  const operation = history.beginOperation({ threadId: id, generation: snapshot.thread.generation ?? 1, kind: 'queue' })
+  const generation = snapshot.thread.generation ?? 1
+  const operationId = randomUUID()
+  const native = isBusy && snapshot.thread.provider !== 'codex' && !!adapter?.enqueue
   const item: ThreadQueuedInput = {
-    id: randomUUID(), operationId: operation.id, text, attachmentIds,
+    id: randomUUID(), operationId, text, attachmentIds,
     ...(attachments.length ? { attachments: stripAttachmentPaths(attachments) } : {}),
-    configuration: turnConfiguration(snapshot.thread), createdAt: Date.now(), state: 'queued',
+    configuration: turnConfiguration(snapshot.thread), createdAt: Date.now(), state: native ? 'sending' : 'queued',
     ...(origin === 'window' ? { origin } : {}), ...(author ? { author } : {})
   }
+  // Commit the input and the operation together, before any native effect.
+  const previous = snapshot.thread.queue
+  snapshot.thread.queue = [...(previous ?? []), item]
   try {
-    if (isBusy && snapshot.thread.provider !== 'codex' && adapter?.enqueue) {
-      // A provider that holds the queue itself gets the text the model reads: a teammate's stays enveloped.
-      item.nativeId = await adapter.enqueue(author ? { ...item, text: wrapTeammateText(author, item.text) } : item, attachments)
-      if (item.nativeId) history.transitionOperation(id, operation.id, 'acknowledged')
-    }
+    save(snapshot, { eventsFrom: snapshot.events.length, queueReservation: operationId })
   } catch (error) {
-    history.transitionOperation(id, operation.id, 'failed', error instanceof Error ? error.message : 'Could not queue input')
+    snapshot.thread.queue = previous
     throw error
   }
-  snapshot.thread.queue ??= []
-  snapshot.thread.queue.push(item)
-  save(snapshot, { eventsFrom: snapshot.events.length })
+  if (!native || !adapter?.enqueue) return
+  let nativeId: string | undefined, uncertain = false
+  try {
+    nativeId = await adapter.enqueue({ ...item, state: 'queued', text: author ? wrapTeammateText(author, text) : text }, attachments)
+  } catch {
+    // The adapter may have accepted the item before losing the reply.
+    uncertain = true
+  }
+  if ((snapshot.thread.generation ?? 1) !== generation || item.state !== 'sending' ||
+    !snapshot.thread.queue?.includes(item) || !history.isQueueReservation(id, operationId, generation)) return
+  if (params.isCurrent && !params.isCurrent()) return
+  const next: ThreadQueuedInput = uncertain || params.isConnected?.() === false
+    ? { ...item, state: 'unknown', error: 'Delivery could not be confirmed.', messageCode: { code: 'thread.queue.deliveryUnconfirmed', params: {} } }
+    : { ...item, state: 'queued', nativeId }
+  snapshot.thread.queue = snapshot.thread.queue.map(entry => entry === item ? next : entry)
+  try {
+    save(snapshot, { eventsFrom: snapshot.events.length, queueReceipt: operationId })
+  } catch (error) {
+    // Keep the persisted sending claim non-runnable until startup recovery.
+    snapshot.thread.queue = snapshot.thread.queue.map(entry => entry === next ? item : entry)
+    throw error
+  }
 }
 
 export type Briefing = (baseline?: Parameters<typeof projectBrief>[2]) => Promise<string>
@@ -208,7 +228,7 @@ export type Briefing = (baseline?: Parameters<typeof projectBrief>[2]) => Promis
 export async function prepareTurnPrompt(params: {
   id: string; snapshot: ThreadSnapshot; text: string; author?: Author; origin?: ThreadSendOrigin; accepted?: () => void
   commandService?: { prepare(thread: ConversationThread, text: string): Promise<ThreadAgentInput> }
-  preflight?: (thread: ConversationThread) => Promise<void>; contextOptions: Parameters<typeof resolveMentionContext>[2]
+  review?: boolean; preflight?: (thread: ConversationThread) => Promise<void>; contextOptions: Parameters<typeof resolveMentionContext>[2]
 }): Promise<{ input: ThreadAgentInput; mentioned: Awaited<ReturnType<typeof resolveMentionContext>>; brief: string; checking?: Promise<unknown>; briefing?: Briefing }> {
   const { id, snapshot, text, author, origin, accepted, commandService, preflight, contextOptions } = params
   let input: ThreadAgentInput = { text }, mentioned: Awaited<ReturnType<typeof resolveMentionContext>> = { block: '', files: [] }, brief = ''
@@ -224,7 +244,8 @@ export async function prepareTurnPrompt(params: {
   if (!accepted) await preflight?.(snapshot.thread)
   // `@file` and `@changes`/`@terminal`/`@folder`/`@thread` mentions become attached content; the stored message keeps the text as typed.
   if (origin !== 'execute-plan' && !text.trim().startsWith('/')) { // Run plan (OXE-167) sends exactly the card's text: nothing is appended
-    mentioned = await resolveMentionContext(workingRootOf(snapshot.thread), text, contextOptions).catch(() => mentioned)
+    // A code excerpt can contain literal @terminal / @file text. Never expand it as user input.
+    if (!params.review) mentioned = await resolveMentionContext(workingRootOf(snapshot.thread), text, contextOptions).catch(() => mentioned)
     input = { ...input, text: input.text + (mentioned.block || '') + previewNoteFor(id) + buildModeAndAgentPromptBlock(snapshot.thread).block }
     if (!snapshot.turns?.length && !snapshot.thread.nativeSessionId && !snapshot.thread.forkFromNativeSessionId) {
       const { rootPath, provider } = snapshot.thread
@@ -237,12 +258,12 @@ export async function prepareTurnPrompt(params: {
   return { input, mentioned, brief, checking, briefing }
 }
 
-export function recordTurnStart(params: { snapshot: ThreadSnapshot; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; mentionedFiles: Awaited<ReturnType<typeof resolveMentionContext>>['files']; brief: string; origin?: ThreadSendOrigin; author?: Author }): { turnId: string; operationId: string; eventsFrom: number } {
+export function recordTurnStart(params: { snapshot: ThreadSnapshot; text: string; attachmentIds: string[]; attachments: ThreadAttachment[]; mentionedFiles: Awaited<ReturnType<typeof resolveMentionContext>>['files']; brief: string; origin?: ThreadSendOrigin; author?: Author; review?: { operationId: string } }): { turnId: string; operationId: string; eventsFrom: number } {
   const { snapshot, text, attachmentIds, attachments, mentionedFiles, brief, origin, author } = params
   snapshot.thread.status = 'running'; delete snapshot.thread.providerObservation; delete snapshot.thread.queuePause
   if (!snapshot.thread.nativeSessionId && !text.trim().startsWith('/')) delete snapshot.thread.pendingForkContext
   if (isUnnamedThreadTitle(snapshot.thread.title) && !text.trim().startsWith('/')) snapshot.thread.title = deriveThreadTitle(text)
-  const turnId = randomUUID(), operationId = randomUUID(), eventsFrom = snapshot.events.length
+  const turnId = randomUUID(), operationId = params.review?.operationId ?? randomUUID(), eventsFrom = snapshot.events.length
   snapshot.events.push({ type: 'message', id: turnId, role: 'user', text, ...(attachments.length ? { attachments: stripAttachmentPaths(attachments) } : {}), ...(mentionedFiles.length ? { context: mentionedFiles } : {}), ...(brief ? { brief } : {}), ...(origin === 'execute-plan' ? { origin } : {}), ...(author ? { author } : {}) })
   snapshot.turns ??= []
   snapshot.turns.push({ id: turnId, operationId, sequence: snapshot.turns.length + 1, startedAt: Date.now(), status: 'running', configuration: turnConfiguration(snapshot.thread), ...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}) })
@@ -474,7 +495,9 @@ export async function openAndStartAdapter(params: {
   try {
     const grant = hostsProxy?.grant({ conversationId: id })
     if (grant) revoke = () => grant.revoke()
+    markConnection('factoryStart')
     adapter = await factory({ ...thread }, grant?.env)
+    markConnection('factoryEnd')
     if (revoke) {
       const release = revoke, dispose = adapter.dispose.bind(adapter)
       let closing: Promise<void> | undefined
@@ -537,6 +560,9 @@ export function connectAdapterOnce(connecting: Map<string, { owner: string; prom
   const pending = connecting.get(id)
   const owner = runtimeOwner(params.thread)
   if (pending) return pending.owner === owner ? pending.promise : Promise.reject(Error('Conversation runtime changed during connection'))
+  // Check synchronously before publishing the pending connection. Two simultaneous
+  // configuration commands must not both wait for (or reject) each other.
+  try { params.assertNativeSessionAvailable() } catch (error) { return Promise.reject(error) }
   const opening = openAndStartAdapter(params)
   connecting.set(id, { owner, promise: opening })
   const release = (): void => { if (connecting.get(id)?.promise === opening) connecting.delete(id) }
@@ -553,9 +579,14 @@ export function persistSnapshot(history: ThreadHistory, snapshots: ThreadSnapsho
   }
   if (!preserveUpdatedAt && !metadataOnly) snapshot.thread.updatedAt = Date.now()
   if (!options) history.rewriteHistory(snapshot)
-  else if (options.startTurnId || options.continuedToolIds) history.write(snapshot, options)
+  else if (options.startTurnId || options.continuedToolIds || options.queueReservation || options.queueReceipt) history.write(snapshot, options)
   else if (metadataOnly) history.updateThreadMetadata(snapshot.thread)
   else history.persistFrom(snapshot, options.eventsFrom ?? 0, options.operationId)
   snapshots.delete(snapshot.thread.id); snapshots.set(snapshot.thread.id, snapshot)
   snapshots.trim()
+}
+
+export function trackFinalization(tasks: Set<Promise<void>>, task: Promise<void>): void {
+  tasks.add(task)
+  void task.finally(() => tasks.delete(task)).catch(() => {})
 }

@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useRef, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ResourceSnapshot } from '../../shared/types/resources'
-import { useComposerLayout } from '../../src/components/Threads/useComposerLayout'
 import { ResourcePanel } from '../../src/components/Background/ResourcePanel'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
@@ -12,40 +10,9 @@ vi.mock('../../src/store/workspace.store', () => ({ useWorkspaceStore: () => [{ 
 vi.mock('../../src/store/background.store', () => ({ useBackgroundStore: () => ({}) }))
 vi.mock('../../src/ui', () => ({ Button: () => null, ConfirmDialog: () => null }))
 
-function Composer() {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  const [text, setText] = useState('')
-  const expanded = useComposerLayout(ref, text)
-  return <div className={expanded ? 'is-multiline' : ''}>
-    <textarea style={{ lineHeight: '20px', padding: 0, minHeight: '32px' }} ref={ref} value={text} onChange={e => setText(e.target.value)} />
-  </div>
-}
-
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-it('uses compact width for soft wraps and stays expanded until the draft fits again', () => {
-  render(<Composer />)
-  const el = screen.getByRole('textbox') as HTMLTextAreaElement
-  const row = el.parentElement!
-  Object.defineProperty(row, 'clientWidth', { value: 400 })
-  Object.defineProperty(el, 'scrollHeight', {
-    get: () => !row.className && el.value.includes('wide') ? 40 : 32
-  })
-  const change = (value: string) => fireEvent.change(el, { target: { value } })
-  change('i'.repeat(100))
-  expect(row.className).toBe('')
-  for (const text of ['wide', 'wide1', 'wide12', 'wide123', 'wide12', 'wide']) {
-    change(text)
-    expect(row.className).toBe('is-multiline')
-  }
-  change('small')
-  expect(row.className).toBe('')
-  change('a\nb')
-  expect(row.className).toBe('is-multiline')
-  change('')
-  expect(row.className).toBe('')
-})
-
+// Real wrapping, resizing and deletion are covered in e2e/thread-backspace.spec.ts.
 it('renders scoped resources with the project, conversation and partial warning', async () => {
   const totals = { processes: 2, memoryBytes: 2048, cpuPercent: 12.5, readBps: 0, writeBps: 0 }
   const resourceUsage = vi.fn(async (): Promise<ResourceSnapshot> => ({

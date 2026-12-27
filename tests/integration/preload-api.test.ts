@@ -3,6 +3,13 @@ import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { createOxeApi, type PreloadIpc } from '../../electron/preload/api'
 
 describe('preload api', () => {
+  test('passes review lookup intent without a typed command marker or attachments', async () => {
+    const ipc = createFakeIpc(), api = createOxeApi(ipc)
+    const request = { batchId: '2094d174-44b7-422c-880b-f9a03c6abd48', recipient: 'target', checkOnly: true }
+    await api.thread!.sendReview!('thread-A', 'review', request)
+    expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.send, 'thread-A', 'review', [], undefined, request)
+  })
+
   test('only requests turn metadata windows when explicitly negotiated', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
     await api.thread!.read('thread-A')
@@ -20,7 +27,9 @@ describe('preload api', () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
     await api.thread!.observe!('thread-A')
     expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.observe, 'thread-A')
-    expect(ipc.invoke).toHaveBeenCalledTimes(1)
+    await api.thread!.observe!('thread-A', 'occ:example')
+    expect(ipc.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.thread.observe, 'thread-A', 'occ:example')
+    expect(ipc.invoke).toHaveBeenCalledTimes(2)
   })
   test('F11: exposes featureUsage and hostsProxy APIs without raw ipc access', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)

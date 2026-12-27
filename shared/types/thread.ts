@@ -838,7 +838,7 @@ export interface ThreadApi {
   setBackupModels?(id: string, backups: ThreadModelChoice[]): Promise<ThreadSnapshot>
   command?(id: string, text: string): Promise<ThreadCommandResult>
   recover?(id: string): Promise<void>
-  observe?(id: string): Promise<ThreadProviderObservation>
+  observe?(id: string, interruptedReference?: string): Promise<ThreadProviderObservation>
   commands(id: string, forceRefresh?: boolean): Promise<ThreadCommandCatalog>
   /** Read-only discovery of custom agents in `.oxe/agents`, `.github/agents`, `.claude/agents`, and `~/.oxe/agents`. */
   listCustomAgents?(rootPath: string): Promise<CustomAgentDefinition[]>
@@ -867,6 +867,7 @@ export interface ThreadApi {
   removeAttachment?(id: string, attachmentId: string): Promise<void>
   /** Text nobody vouches for (a resend, a retry, a programmatic send): it never runs as a desktop command. */
   send(id: string, text: string, attachmentIds?: string[]): Promise<void>
+  sendReview?(id: string, text: string, request: import('../threadReview').ThreadReviewRequest): Promise<import('../threadReview').ReviewReceipt>
   steer?(id: string, text: string, attachmentIds?: string[]): Promise<void>
   /** Only for text the person just typed: it may run a desktop command. See tests/unit/thread-send-callers.test.ts. */
   sendTyped?(id: string, text: string, attachmentIds?: string[]): Promise<void>

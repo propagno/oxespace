@@ -1,6 +1,7 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { preparePerfProfile } from './perf-profile'
 import { createRequire } from 'node:module'
 import { _electron, type ElectronApplication } from '@playwright/test'
@@ -15,7 +16,7 @@ const { installNativeDialogStubs } = createRequire(import.meta.url)('./native-di
  *    those pipes and outlives the app: once Electron has exited, close our end of them;
  *  - Electron itself sometimes does not exit after quit(): after CLOSE_GRACE_MS, report whether
  *    its main process still answers (the diagnostic for the app-side fix) and end the process
- *    tree, so one stuck shutdown cannot fail the run.
+ *    tree, then fail the test rather than silently crediting a forced exit.
  * OXE-500: a stuck close also lists the processes of the app's tree still alive (which child held the
  * pipes), and a close of a second or more prints the app's own quit trace (`[quit] …`, one line per
  * step of its shutdown) so a slow quit says which step held it.
@@ -31,18 +32,25 @@ type Launch = typeof _electron.launch
 
 const wait = <T>(ms: number, value: T): Promise<T> => new Promise(resolve => setTimeout(() => resolve(value), ms).unref())
 
-function endTree(pid: number | undefined): void {
+async function endTree(pid: number | undefined): Promise<void> {
   if (!pid) return
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-  else { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
+  if (process.platform !== 'win32') {
+    try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
+    return
+  }
+  try {
+    await promisify(execFile)('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 2_000 })
+  } catch {
+    console.warn('[electron-close] could not confirm test tree termination')
+  }
 }
 
 /** Processes still alive that descend from `root` (by parent pid) or, off Windows, sit in its process group. */
-export function survivorsOf(root: number | undefined): string[] {
+export async function survivorsOf(root: number | undefined): Promise<string[]> {
   if (!root) return []
   try {
     const rows = process.platform === 'win32'
-      ? spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) 0 $($_.Name)" }'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 }).stdout
+      ? (await promisify(execFile)('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) 0 $($_.Name)" }'], { encoding: 'utf8', windowsHide: true, timeout: 2_000 })).stdout
       : spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,comm='], { encoding: 'utf8', timeout: 5_000 }).stdout
     const table = String(rows ?? '').split(/\r?\n/).map(line => line.trim().split(/\s+/)).filter(f => f.length >= 4 && /^\d+$/.test(f[0]))
       .map(([pid, ppid, pgid, ...name]) => ({ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), name: name.join(' ') }))
@@ -80,10 +88,14 @@ function linuxHolders(links: string[], marker: string | undefined): string[] {
 }
 
 /** The processes at the other end of this test process's established loopback TCP connections (the CDP and inspector sockets). */
-function socketPeers(): string[] {
+async function socketPeers(): Promise<string[]> {
   if (process.platform === 'win32') {
     const script = `Get-NetTCPConnection -OwningProcess ${process.pid} -State Established -ErrorAction SilentlyContinue | ForEach-Object { $p = $_.RemotePort; Get-NetTCPConnection -LocalPort $p -State Established -ErrorAction SilentlyContinue | ForEach-Object { "port $p held by $($_.OwningProcess) $((Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName)" } }`
-    return run('powershell.exe', ['-NoProfile', '-Command', script]).split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 25)
+    try {
+      const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+        { windowsHide: true, timeout: 2_000, encoding: 'utf8' })
+      return stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 25)
+    } catch { return ['unavailable'] }
   }
   const rows = run('ss', ['-tanpH', 'state', 'established']).split(/\r?\n/).filter(Boolean)
   const mine = rows.filter(row => row.includes(`pid=${process.pid},`))
@@ -134,6 +146,10 @@ function guard(app: ElectronApplication): void {
       console.warn(`[electron-close] close() took ${took} ms (${exit}; then: ${after}); app: ${quitLines.join(' / ') || 'no quit trace'}`)
     }
     if (await Promise.race([closing.then(() => true, () => true), wait(CLOSE_GRACE_MS, false)])) { report(); return closing }
+    // Report the original deadline before collecting diagnostics. The process can
+    // exit while the probes are running, so never reuse their PIDs for teardown.
+    report()
+    const diagnosticStart = performance.now()
     const exited = child.exitCode !== null || child.signalCode !== null
     const answers = exited ? 'exited' : await Promise.race([app.evaluate(() => 'yes').catch(() => 'error'), wait(2_000, 'no')])
     // A Windows load run may coexist with an installed app. Use the original
@@ -145,16 +161,24 @@ function guard(app: ElectronApplication): void {
       await Promise.race([closing.catch(() => undefined), wait(5_000, undefined)])
       throw new Error('Load test exceeded the normal shutdown deadline')
     }
-    const survivors = survivorsOf(child.pid)
+    const [survivors, peers] = await Promise.all([survivorsOf(child.pid), socketPeers()])
+    const elapsed = Math.round(performance.now() - diagnosticStart)
+    const stillRunning = child.exitCode === null && child.signalCode === null
     const marker = launchMarkers.get(app)
     const holders = process.platform === 'linux' ? linuxHolders(pipeLinks, marker) : []
-    console.warn(`[electron-close] stuck close: socket peers of this test process: ${socketPeers().join(' / ') || 'none'}; ${process.platform === 'linux' ? `pipe holders and app-launched processes: ${holders.join(' / ') || 'none'}` : ''}`)
-    console.warn(`[electron-close] close() still waiting after ${CLOSE_GRACE_MS / 1000} s; Electron ${exited ? 'has exited (pipes held by a child)' : `is still running, main process answers: ${answers}`}; still alive in its tree: ${survivors.join(', ') || 'none found'}; ending process tree ${child.pid}`)
-    report()
-    endTree(child.pid)
-    for (const entry of survivors) { const pid = Number(entry.split(':')[0]); if (pid) endTree(pid) }
+    console.warn(`[electron-close] diagnostics +${elapsed} ms: socket peers of this test process: ${peers.join(' / ') || 'none'}; ${process.platform === 'linux' ? `pipe holders and app-launched processes: ${holders.join(' / ') || 'none'}` : ''}`)
+    console.warn(`[electron-close] exceeded ${CLOSE_GRACE_MS} ms, main: ${answers}, running now: ${stillRunning}, descendants: ${survivors.join(', ') || 'none confirmed'}`)
+    if (stillRunning) {
+      await endTree(child.pid)
+      // If taskkill stalled or failed, fall back to the original launcher handle.
+      if (process.platform === 'win32' && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    }
+    if (process.platform !== 'win32') {
+      for (const entry of survivors) { const pid = Number(entry.split(':')[0]); if (pid) await endTree(pid) }
+    }
     closePipes()
     await Promise.race([closing.catch(() => undefined), wait(5_000, undefined)])
+    throw new Error('Electron exceeded the normal shutdown deadline')
   }
 }
 

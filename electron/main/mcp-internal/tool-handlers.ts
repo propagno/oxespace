@@ -1,4 +1,4 @@
-import { enabledActions, validatePreview } from '../services/browser-preview/preview-contract'
+import { enabledActions, previewReceiptHint, validatePreview } from '../services/browser-preview/preview-contract'
 import { stopJob } from '../services/job-commands'
 import type {
   CreateWorktreeArgs,
@@ -418,8 +418,9 @@ async function openWebPreview(args: unknown, ctx: ToolContext): Promise<Internal
   const open = async (): Promise<InternalMcpToolCallResult> => {
     verifyExecution()
     if (!reusedHref) ctx.webPreview.emitPreview({ workspaceId: execution.workspaceId, threadId, url: target.href, requestedAt: Date.now() })
-    // The bridge drops this call at 10 s, so the time the person took to approve comes out of the wait.
-    const budget = Math.max(0, PREVIEW_LOAD_WAIT_MS - (Date.now() - calledAt))
+    // External approval has its own time allowance. The RPC signal still caps the entire operation.
+    const budget = target.kind === 'external' ? PREVIEW_LOAD_WAIT_MS
+      : Math.max(0, PREVIEW_LOAD_WAIT_MS - (Date.now() - calledAt))
     const load = reusedHref ? 'loaded' : ctx.signal
       ? await ctx.webPreview.confirmLoad?.(ownerKey, target.href, budget, ctx.signal)
       : target.kind === 'local'
@@ -448,7 +449,7 @@ async function openWebPreview(args: unknown, ctx: ToolContext): Promise<Internal
     if (reusedHref) return textResult({ opened: true, reused: true, workspaceId: execution.workspaceId, threadId })
     if (load === 'loaded') return textResult({ opened: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'The page loaded. Use oxespace_preview_interact with action=inspect before interacting or capturing.' })
     if (load === 'failed') return textResult({ opened: false, failed: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'The page did not load. Check that its server is running and answers at this URL, then open it again.' })
-    return textResult({ queued: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'The renderer must open the page. Use oxespace_preview_interact with action=status or inspect to confirm the active URL before interacting or capturing.' })
+    return textResult({ queued: true, workspaceId: execution.workspaceId, threadId, url: target.href, next: 'Opening requested, load unconfirmed. Use oxespace_preview_interact with action=status or inspect to confirm the active URL before retrying or interacting.' })
   }
   const { runGated } = await import('./app-settings-actions')
   if (target.kind === 'local') return runGated({ tool: 'oxespace_open_web_preview', level: 'write', handler: open }, args, ctx)
@@ -612,7 +613,10 @@ async function previewInteract(args: unknown, ctx: ToolContext): Promise<Interna
   } catch (error) {
     // Never include fill values, page errors, tokens or stack traces.
     const message = error instanceof Error && SAFE_PREVIEW_ERROR_PATTERN.test(error.message) ? error.message : 'Preview action failed. Verify scope, permission, preview and request parameters.'
-    return { isError: true, content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'error', error: { code: 'PREVIEW_ACTION_FAILED', message } }) }] }
+    const guidance = error instanceof Error && error.message === 'Invalid preview receipt'
+      ? { next: previewReceiptHint((args as { action?: unknown })?.action) }
+      : {}
+    return { isError: true, content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'error', error: { code: 'PREVIEW_ACTION_FAILED', message, ...guidance } }) }] }
   }
 }
 

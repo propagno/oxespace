@@ -62,6 +62,7 @@ struct DaemonState {
     sessions: Arc<Mutex<HashMap<String, Arc<ManagedPtySession>>>>,
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
     collector: Mutex<ResourceCollector>,
+    script_hints: Option<Mutex<crate::metrics::agent_roles::ScriptHints>>,
     diff_slot: Arc<Semaphore>,
     reads: jobs::Jobs,
     interactive: jobs::Jobs,
@@ -88,6 +89,7 @@ impl DaemonState {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
             collector: Mutex::new(ResourceCollector::new()),
+            script_hints: crate::metrics::agent_roles::enabled().then(Mutex::default),
             diff_slot: Arc::new(Semaphore::new(1)),
             reads,
             interactive,
@@ -105,13 +107,22 @@ impl DaemonState {
     }
 
     fn stop_sessions(&self, trace: Option<&mut shutdown::Timing>) -> usize {
-        let active = self.take_stopped();
-        let count = active.len();
-        if let Some(trace) = trace {
-            trace.before_release();
-        }
+        let mut count = 0;
+        let stop = || {
+            let active = self.take_stopped();
+            count = active.len();
+            if let Some(trace) = trace {
+                trace.before_release();
+            }
+            active
+        };
         #[cfg(windows)]
-        shutdown::release(active, 4);
+        {
+            let size = self.sessions.lock().unwrap().len();
+            shutdown::release(shutdown::release_lanes(size), stop);
+        }
+        #[cfg(not(windows))]
+        drop(stop());
         count
     }
 
@@ -1132,14 +1143,35 @@ fn handle_authenticated_request(
         PtyDaemonRequest::GetResourceUsage { root_pids, .. } => state.samples.submit(id, tx, {
             let state = Arc::clone(state);
             move || {
+                let groups = state.tracked_groups.lock().unwrap().clone();
+                let mut retired = Vec::new();
                 let mut usage = {
-                    let groups = state.tracked_groups.lock().unwrap().clone();
                     let mut collector = state.collector.lock().unwrap();
                     let (available, total) = collector.available_ram();
                     state.reads.update_pressure(available, total);
-                    collector.collect(&groups, root_pids.as_deref())
+                    collector.collect_tracked(&groups, root_pids.as_deref(), &mut retired)
                 };
+                if !retired.is_empty() {
+                    let mut current = state.tracked_groups.lock().unwrap();
+                    for group in retired {
+                        // The same group ID (even the same PID) may have been
+                        // registered again while the OS inventory was collected.
+                        if current
+                            .get(&group.group_id)
+                            .is_some_and(|g| Arc::ptr_eq(&g.guard, &group.guard))
+                        {
+                            current.remove(&group.group_id);
+                        }
+                    }
+                }
+                drop(groups);
                 if root_pids.is_some() {
+                    if let Some(hints) = &state.script_hints {
+                        hints
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .identify(&mut usage.samples);
+                    }
                     #[cfg(windows)]
                     crate::metrics::private_memory::enrich(&mut usage.samples);
                     #[cfg(target_os = "linux")]

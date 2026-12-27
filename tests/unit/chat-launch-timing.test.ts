@@ -2,7 +2,7 @@
 import { channel } from 'node:diagnostics_channel'
 import { expect, it } from 'vitest'
 import { THREAD_PROVIDERS } from '../../shared/threadProviders'
-import { markProvider, observeLaunch } from '../../electron/main/services/conversation/chat-timing'
+import { markChat, markConnection, markProvider, observeLaunch, traceConnection } from '../../electron/main/services/conversation/chat-timing'
 
 it('correlates concurrent launches without thread data and ignores late completions', () => {
   const records: unknown[] = []
@@ -18,6 +18,41 @@ it('correlates concurrent launches without thread data and ignores late completi
     second('checked')
     const sample = (id: number, sequence: number, stage: string) => ({ id, sequence, stage, elapsedMs: expect.any(Number) })
     expect(records).toEqual([sample(1, 1, 'prepared'), sample(2, 1, 'failed'), sample(1, 2, 'persisted'), sample(1, 3, 'acknowledged')])
+  } finally {
+    stream.unsubscribe(capture)
+  }
+})
+
+it('separates interleaved connection phases and ignores detached or cancelled work', async () => {
+  const records: Array<{ id: number; stage: string; sequence: number }> = []
+  const stream = channel('oxespace.chat.launch')
+  const capture = (value: unknown) => { records.push(value as typeof records[number]) }
+  stream.subscribe(capture)
+  try {
+    const first = observeLaunch('codex'), second = observeLaunch('claude')
+    const connecting = traceConnection(first, async () => {
+      markConnection('factoryStart')
+      await Promise.resolve()
+      markConnection('factoryEnd')
+      markChat('initializing')
+    })
+    const sending = traceConnection(second, async () => {
+      markConnection('spawnStart')
+      markConnection('spawnReturn')
+      await Promise.resolve()
+      second('cancelled')
+      markChat('initialized')
+    })
+    markChat('session')
+    await Promise.all([connecting, sending])
+    first('acknowledged')
+    const ids = [...new Set(records.map(r => r.id))]
+    expect(ids).toHaveLength(2)
+    const phases = ids.map(id => records.filter(r => r.id === id).map(r => [r.sequence, r.stage]))
+    expect(phases).toEqual([
+      [[1, 'factoryStart'], [2, 'factoryEnd'], [3, 'initializing'], [4, 'acknowledged']],
+      [[1, 'spawnStart'], [2, 'spawnReturn'], [3, 'cancelled']]
+    ])
   } finally {
     stream.unsubscribe(capture)
   }

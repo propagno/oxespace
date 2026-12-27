@@ -72,6 +72,14 @@ const extensionFields = {
   destinationRef: { type: 'string' },
   condition: { enum: ['visible', 'hidden', 'enabled'] }
 }
+export const previewStatusNext = {
+  closed: 'Use oxespace_open_web_preview with the requested URL, then check status.',
+  access_required: 'Wait for the user to enable Agent access in the Browser.',
+  paused: 'The user has control. Wait until they resume automation, then inspect again.',
+  covered: 'Wait for the current dialog to close, then check status.',
+  ambiguous: 'Ask the user to select a single Browser window for this task.'
+}
+
 export function previewSchema() {
   const enabled = enabledActions()
   return {
@@ -108,6 +116,18 @@ const specific: Record<ExtendedAction, string[]> = {
   scrollElement: ['ref', 'deltaY'],
   drag: ['ref', 'destinationRef']
 }
+function supportsReceipt(action: string): boolean {
+  return enabledActions().includes('waitFor') &&
+    ['click', 'hover', 'fill', 'navigate', 'scroll', 'pressKey', 'uploadFile'].includes(action)
+}
+
+export function previewReceiptHint(action: unknown): string {
+  if (typeof action !== 'string' || !supportsReceipt(action))
+    return 'Omit targetToken, operationId and postconditions for this action.'
+  return 'Use inspect. Copy the current url into expectedUrl, copy targetToken and provide a fresh operationId.' +
+    (action === 'navigate' ? ' For navigate, url is the destination.' : '')
+}
+
 export function validatePreview(input: Record<string, unknown>): void {
   const action = input.action
   const props = previewSchema()
@@ -130,7 +150,7 @@ export function validatePreview(input: Record<string, unknown>): void {
       return
     }
     if (post || input.operationId!==undefined || input.targetToken!==undefined) {
-      if (!enabledActions().includes('waitFor') || !['click','hover','fill','navigate','scroll','pressKey','uploadFile'].includes(action) ||
+      if (!supportsReceipt(action) ||
         typeof input.targetToken!=='string' || !/^[a-f0-9-]{36}$/.test(input.targetToken) ||
         typeof input.operationId!=='string' || !/^[\w.-]{1,80}$/.test(input.operationId) ||
         typeof input.expectedUrl!=='string' || !input.expectedUrl || input.expectedUrl.length>4096) throw Error('Invalid preview receipt')

@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os'
 import { batchKind, type BatchKind } from '../../../shared/batch-command'
 import { assessBuild, buildBudget, observeBuildStart } from './build-admission'
 import { recordRuntime } from './runtime-diagnostics'
@@ -35,6 +36,7 @@ interface JobRow {
 interface RuntimeJob {
   job: BackgroundJob
   batch?: BatchKind
+  budget?: number
   persisted: boolean
   process: ChildProcessWithoutNullStreams | null
   /** Ring buffer of the last N lines of stdout/stderr. */
@@ -250,8 +252,9 @@ export class BackgroundManager {
     const batch = !reviewed && input.allowQueue === true && !input.workspaceId.startsWith('thread:')
       ? batchKind(input.command) : undefined
     const queue = batch ? this.builds : undefined
-    const pilot = process.env.OXESPACE_BUILD_ADMISSION === 'pilot'
-    const budget = batch && pilot ? buildBudget(batch) : undefined
+    const mode = process.env.OXESPACE_BUILD_ADMISSION
+    const pilot = mode === 'pilot' || mode === 'adaptive'
+    const budget = batch && ((queue && pilot) || mode === 'observe') ? buildBudget(batch) : undefined
     if (queue && (resolve(input.workspaceRootPath) !== workspaceRoot || (requestedPaneRoot && requestedPaneRoot !== cwd))) {
       throw new Error('Workspace or working directory changed before queueing.')
     }
@@ -278,6 +281,7 @@ export class BackgroundManager {
     const runtime: RuntimeJob = {
       job,
       batch,
+      budget,
       persisted,
       process: null,
       ringBuffer: [],
@@ -298,7 +302,8 @@ export class BackgroundManager {
       }
       queue.enqueue({
         id, workspaceId: storedWorkspaceId, expire: fail,
-        fits: budget ? () => assessBuild(budget) !== 'wait' : undefined,
+        parallelRoot: mode === 'adaptive' && budget && availableParallelism() >= 4 ? checkLocation.root : undefined,
+        fits: budget ? () => assessBuild(budget) === 'fit' : undefined,
         waiting: !pilot ? undefined : reason => {
           if (runtime.job.status !== 'pending' || runtime.job.queueReason === reason) return
           runtime.job = { ...runtime.job, queueReason: reason }
@@ -306,7 +311,7 @@ export class BackgroundManager {
         },
         launch: () => {
           try {
-            if (this.closing || !checkLocation()) throw new Error('Build context changed')
+            if (this.closing || !checkLocation.valid()) throw new Error('Build context changed')
             this.launch(runtime)
           } catch {
             queue.release(id)
@@ -327,7 +332,7 @@ export class BackgroundManager {
     return runtime.job
   }
 
-  private buildLocation(workspaceId: string, root: string, cwd: string): () => boolean {
+  private buildLocation(workspaceId: string, root: string, cwd: string) {
     const originalRoot = realpathSync(root)
     const originalCwd = realpathSync(cwd)
     const path = relative(originalRoot, originalCwd)
@@ -341,14 +346,14 @@ export class BackgroundManager {
         resolve(row.root_path) === root && realpathSync(root) === originalRoot && realpathSync(cwd) === originalCwd
     }
     if (!valid()) throw new Error('Workspace unavailable for queued builds.')
-    return valid
+    return { root: originalRoot, valid }
   }
 
   private launch(runtime: RuntimeJob): void {
     const { job } = runtime
     const { id, cwd } = job
     const observe = runtime.batch && process.env.OXESPACE_BUILD_ADMISSION === 'observe'
-    const budget = runtime.batch && observe ? buildBudget(runtime.batch) : undefined
+    const { budget } = runtime
     if (observe) {
       try {
         recordRuntime('build-admission', { task: id, kind: runtime.batch, state: assessBuild(budget) })
@@ -356,11 +361,17 @@ export class BackgroundManager {
     }
     const child = spawn(job.command, [], { cwd, shell: true, windowsHide: true })
     runtime.process = child
+    const queueMs = Math.max(0, Date.now() - job.startedAtMs)
     const releaseObservation = budget ? observeBuildStart(id, budget) : undefined
     child.once('close', () => {
-      releaseObservation?.()
+      const metrics = releaseObservation?.()
       runtime.process = null
       this.builds?.release(id)
+      if (metrics) {
+        try {
+          recordRuntime('build-admission', { task: id, kind: runtime.batch, state: 'closed', queueMs, ...metrics })
+        } catch { /* Diagnostics never affect the lifecycle. */ }
+      }
     })
     const pid = child.pid
     if (pid) {

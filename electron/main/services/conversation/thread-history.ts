@@ -46,6 +46,8 @@ async function historyCandidates(rows: DebugRecord[], filter: string): Promise<D
 export interface ThreadHistoryWriteOptions {
   /** Create the operation in the same transaction as its first message. */
   startTurnId?: string
+  queueReservation?: string
+  queueReceipt?: string
   queuedInputId?: string
   /** Only the explicit person-initiated Continue command sets these occurrence references or unambiguous legacy IDs. */
   continuedToolIds?: ReadonlySet<string>
@@ -490,6 +492,11 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     })()
   }
 
+  isQueueReservation(threadId: string, operationId: string, generation: number): boolean {
+    return !!this.prepare("SELECT 1 FROM conversation_operations WHERE thread_id = ? AND id = ? AND kind = 'queue' AND generation = ? AND state = 'created'")
+      .get(threadId, operationId, generation)
+  }
+
   beginOperation(input: ThreadOperationInput): ThreadOperation {
     const now = input.createdAt ?? Date.now()
     const operation: ThreadOperation = { id: input.id ?? randomUUID(), threadId: input.threadId, ...(input.turnId ? { turnId: input.turnId } : {}), generation: input.generation, kind: input.kind, state: input.state ?? 'created', createdAt: now, updatedAt: now }
@@ -502,6 +509,8 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     const row = this.prepare('SELECT * FROM conversation_operations WHERE thread_id = ? AND id = ?').get(threadId, operationId) as {
       id: string; thread_id: string; turn_id: string | null; generation: number; kind: ThreadOperationKind; state: ThreadOperationState; error: string | null; created_at: number; updated_at: number
     } | undefined
+    // Local preparation and connection progress are not a provider receipt.
+    if (row && operationId.startsWith('review:') && state === 'running' && (row.state === 'created' || row.state === 'sent')) return this.operationFromRow(row)
     if (!row || !canTransitionThreadOperation(row.state, state)) return row ? this.operationFromRow(row) : undefined
     // Save the delivery evidence in the owning turn JSON before the terminal
     // outcome replaces the operation state. A rejected launch never reached ACK.
@@ -573,6 +582,19 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
     this.db.transaction(() => {
       // Resolve external edits before this write can acknowledge them with a new head.
       this.journal.reconcile(snapshot.thread)
+      const queueId = options.queueReservation ?? options.queueReceipt
+      if (queueId) {
+        const item = snapshot.thread.queue?.find(entry => entry.operationId === queueId)
+        const generation = snapshot.thread.generation ?? 1
+        if (!item) throw Error('Missing queue reservation')
+        if (options.queueReservation) {
+          this.beginOperation({ id: queueId, threadId: snapshot.thread.id, generation, kind: 'queue' })
+        } else {
+          if (!this.isQueueReservation(snapshot.thread.id, queueId, generation)) throw Error('Stale queue receipt')
+          if (item.state === 'unknown') this.transitionOperation(snapshot.thread.id, queueId, 'unknown', item.error)
+          else if (item.nativeId) this.transitionOperation(snapshot.thread.id, queueId, 'acknowledged')
+        }
+      }
       if (options.startTurnId) {
         if (!options.operationId) throw Error('Missing turn operation id')
         if (options.queuedInputId) {

@@ -29,6 +29,11 @@ if (process.env.OXE_RESOURCE_LOAD) {
   const delay = monitorEventLoopDelay({ resolution: 20 })
   const providers = []
   const monitorMs = []
+  const launches = []
+  let cpu
+  channel('oxespace.chat.launch').subscribe(({ id, sequence, stage, elapsedMs }) => {
+    if (cpu && launches.length < 128) launches.push({ id, sequence, stage, elapsedMs })
+  })
   channel('oxespace.chat.provider').subscribe(({ id, localMs, firstDeltaMs }) => {
     if (providers.length < 8) providers.push({ id, localMs, firstDeltaMs })
   })
@@ -37,13 +42,17 @@ if (process.env.OXE_RESOURCE_LOAD) {
   })
   globalThis.resourceProbe = {
     start() {
-      providers.length = monitorMs.length = 0
+      providers.length = monitorMs.length = launches.length = 0
+      cpu = process.cpuUsage()
       delay.reset()
       delay.enable()
     },
     finish() {
       delay.disable()
-      return { providers, monitorMs, mainMaxDelayMs: delay.count ? delay.max / 1e6 : null }
+      const used = process.cpuUsage(cpu)
+      cpu = undefined
+      return { providers, launches, mainCpuMs: (used.user + used.system) / 1000,
+        monitorMs, mainMaxDelayMs: delay.count ? delay.max / 1e6 : null }
     }
   }
 }

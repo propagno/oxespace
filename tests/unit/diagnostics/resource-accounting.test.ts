@@ -14,6 +14,36 @@ const roots = new Map<number, Root>([
 ])
 
 describe('resource attribution', () => {
+  it('keeps scoped MCP counters within their owner and excludes nested jobs', () => {
+    const rows: Sample[] = [
+      { ...proc(4, 2), agentRole: 'provider', privateResidentBytes: 100 },
+      { ...proc(5, 4), agentRole: 'mcpOxeSpace', privateResidentBytes: 80 },
+      { ...proc(8, 5), agentRole: 'mcpOxeSpace', privateResidentBytes: 20 },
+      { ...proc(6, 4), agentRole: 'compiler', privateResidentBytes: 10 }
+    ]
+    const account = (list: Sample[]) => accountResources(frame(5000, ...list), undefined, roots, new Map(), 1, 1, false)
+    const result = account(rows)
+    expect(result).toMatchObject({ processes: 4, privateResidentBytes: 210, memoryBytes: 2048 })
+    const owner = result.groups.find(g => g.threadId === 'chat')!
+    expect(owner).toMatchObject({ processes: 3, privateResidentBytes: 200, agentRoles: [
+      { role: 'provider', processes: 1, privateResidentBytes: 100 },
+      { role: 'mcpOxeSpace', processes: 2, privateResidentBytes: 100, memoryBytes: 1024 }
+    ] })
+    expect(result.groups.find(g => g.kind === 'job')?.agentRoles).toBeUndefined()
+    delete rows[2].privateResidentBytes
+    expect(account(rows).groups[0].agentRoles?.[1].privateResidentBytes).toBeUndefined()
+    delete rows[2].agentRole
+    expect(account(rows).groups[0].agentRoles).toBeUndefined()
+  })
+
+  it('does not forward unknown native strings or manufacture coverage on legacy samples', () => {
+    const account = (row: Sample) => accountResources(frame(5000, row), undefined, roots, new Map(), 1, 1, false)
+    expect(account(proc(4, 2)).groups[0].agentRoles).toBeUndefined()
+    const result = account({ ...proc(4, 2), agentRole: 'private-value' as Sample['agentRole'] })
+    expect(result.groups[0].agentRoles?.[0].role).toBe('unknown')
+    expect(JSON.stringify(result)).not.toContain('private-value')
+  })
+
   it('includes the daemon once and attributes overlapping process trees to the nearest owner', () => {
     const now = frame(5000, proc(7, 6), proc(6, 4), proc(5, 4), proc(4, 2), proc(2, 0), proc(3, 2), proc(99, 0))
     const result = accountResources(now, undefined, roots, new Map([[7, agent], [6, agent]]), 10000, 3000, false)

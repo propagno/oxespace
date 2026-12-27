@@ -97,16 +97,33 @@ export class ExecutionRegistry {
       OXESPACE_EXECUTION_GENERATION: String(generation), OXESPACE_WORKSPACE_ID: input.workspaceId }
   }
 
+  /** A delayed daemon snapshot cannot revoke an execution launched after the query. */
+  async reconcileDaemonSessions(query: () => Promise<string[]>): Promise<void> {
+    const known = new Set(this.executions.keys())
+    const bindings = this.store?.load() ?? []
+    const live = await Promise.resolve().then(query).catch(() => [])
+    this.reconcile(live, known, bindings)
+  }
+
   /**
    * OXE-447 · Re-hydrates ONLY persisted pane bindings whose `paneId` is confirmed live by the PTY daemon,
    * purging stale/dead entries immediately from memory and disk. Idempotent across repeated reconciliations.
    */
   async reconcileWithLiveSessions(liveSessionIds: Iterable<string>): Promise<{ restored: string[]; purged: string[] }> {
+    return this.reconcile(liveSessionIds, new Set(this.executions.keys()), this.store?.load() ?? [])
+  }
+  private reconcile(liveSessionIds: Iterable<string>, known: ReadonlySet<string>, stored: PersistedExecutionBinding[]) {
     const live = new Set(liveSessionIds)
-    const stored = this.store?.load() ?? []
     const restored: string[] = []
     const purged: string[] = []
-    const kept: PersistedExecutionBinding[] = []
+    // A pane name can be reused. Never pick an arbitrary credential from conflicting records.
+    const panes = new Set<string>(), ids = new Set<string>(), duplicatePanes = new Set<string>(), duplicateIds = new Set<string>()
+    for (const binding of stored) {
+      if (panes.has(binding.paneId)) duplicatePanes.add(binding.paneId)
+      if (ids.has(binding.id)) duplicateIds.add(binding.id)
+      panes.add(binding.paneId)
+      ids.add(binding.id)
+    }
 
     for (const binding of stored) {
       if (binding.owner.kind !== 'pane' || !live.has(binding.paneId)) {
@@ -114,15 +131,18 @@ export class ExecutionRegistry {
         continue
       }
       const existing = this.executions.get(binding.id)
-      if (existing && existing.paneId === binding.paneId) {
-        kept.push(binding)
+      if (existing?.owner.kind === 'pane' && existing.owner.id === binding.paneId) {
         restored.push(binding.paneId)
         continue
       }
       const owner: ExecutionOwner = { kind: 'pane', id: binding.paneId }
       const ownerKey = this.key(owner)
-      const prevGen = this.generations.get(ownerKey) ?? 0
-      this.generations.set(ownerKey, Math.max(prevGen, binding.generation))
+      // Once registered or revoked locally, the runtime owns this pane's lifecycle.
+      if (existing || this.generations.has(ownerKey) || duplicatePanes.has(binding.paneId) || duplicateIds.has(binding.id)) {
+        if (!purged.includes(binding.paneId)) purged.push(binding.paneId)
+        continue
+      }
+      this.generations.set(ownerKey, binding.generation)
       const execution: AgentExecution = {
         id: binding.id,
         paneId: binding.paneId,
@@ -138,18 +158,15 @@ export class ExecutionRegistry {
         purged.push(binding.paneId)
         continue
       }
-      kept.push(binding)
       this.executions.set(execution.id, execution)
       executionSignals.set(owner, new AbortController())
       restored.push(binding.paneId)
     }
 
     // Purge any in-memory pane execution whose daemon session is no longer live.
-    for (const [id, execution] of [...this.executions.entries()]) {
-      if (execution.owner.kind === 'pane' && !live.has(execution.paneId)) {
-        this.executions.delete(id)
-        this.budget?.ended(execution)
-        executionSignals.get(execution.owner)?.abort()
+    for (const execution of [...this.executions.values()]) {
+      if (execution.owner.kind === 'pane' && known.has(execution.id) && !live.has(execution.paneId)) {
+        this.revokeOwner(execution.owner, false)
         if (!purged.includes(execution.paneId)) purged.push(execution.paneId)
       }
     }
@@ -158,7 +175,7 @@ export class ExecutionRegistry {
       this.budget?.reconcile(new Set(this.executions.keys()))
       this.bootReconciled = true
     }
-    this.store?.save(this.currentPaneBindings(kept))
+    this.persistPaneBindings()
     return { restored, purged }
   }
   authenticate(id?: string, token?: string, workspaceId?: string | null): AgentExecution {
@@ -180,7 +197,8 @@ export class ExecutionRegistry {
   forPane(paneId: string): AgentExecution | undefined { return [...this.executions.values()].find(e => e.paneId === paneId) }
   forOwner(owner: ExecutionOwner): AgentExecution | undefined { return [...this.executions.values()].find(e => this.key(e.owner) === this.key(owner)) }
   end(paneId: string): void { this.endOwner({ kind: 'pane', id: paneId }) }
-  endOwner(owner: ExecutionOwner): void {
+  endOwner(owner: ExecutionOwner): void { this.revokeOwner(owner, true) }
+  private revokeOwner(owner: ExecutionOwner, persist: boolean): void {
     const key = this.key(owner)
     const ended: AgentExecution[] = []
     for (const [id, execution] of this.executions) if (this.key(execution.owner) === key) { this.executions.delete(id); ended.push(execution) }
@@ -192,15 +210,14 @@ export class ExecutionRegistry {
     for (const execution of ended) for (const listener of endedListeners) {
       try { listener(execution) } catch { /* one listener's failure never keeps another's asks alive */ }
     }
-    if (ended.some(execution => execution.owner.kind === 'pane')) this.persistPaneBindings()
+    if (persist && ended.some(execution => execution.owner.kind === 'pane')) this.persistPaneBindings()
   }
   private persistPaneBindings(): void {
     if (!this.store) return
     try { this.store.save(this.currentPaneBindings()) } catch { /* persistence must never block terminal lifecycle */ }
   }
-  private currentPaneBindings(seed: readonly PersistedExecutionBinding[] = []): PersistedExecutionBinding[] {
+  private currentPaneBindings(): PersistedExecutionBinding[] {
     const byPane = new Map<string, PersistedExecutionBinding>()
-    for (const item of seed) byPane.set(item.paneId, item)
     for (const execution of this.executions.values()) {
       if (execution.owner.kind !== 'pane') continue
       byPane.set(execution.paneId, {

@@ -166,7 +166,7 @@ async function registerIpcHandlers(): Promise<() => void> {
   const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
   const workspace = await measureStartup('workspace-services', () => bootstrapWorkspaceServices(core))
   const { registerMediaProtocol } = await import('./services/media/media-protocol')
-  const { buildThreadMediaGalleryAsync, extractThreadMediaFromEvents } = await import('./services/media/thread-media-index')
+  const { buildThreadMediaGalleryAsync } = await import('./services/media/thread-media-index')
   const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
   const readMediaWindow = createThreadMediaWindow(db)
   const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
@@ -202,22 +202,11 @@ async function registerIpcHandlers(): Promise<() => void> {
     const existing = allowedRoots.filter(path => existsSync(path))
     return { searchRoots: searchRoots.filter(path => existing.includes(path)), allowedRoots: existing }
   }
-  const readThreadSnapshotSafe = async (threadId: string) => {
+  const readMediaHints = async (threadId: string) => {
     try {
-      const tm = await workspace.threadManager.manager
-      // Bounded tail read without hydrating or caching the full history in ThreadManager's snapshot cache.
-      const thread = tm.readThread(threadId)
-      const rows = db.prepare(
-        'SELECT data_json FROM conversation_events WHERE thread_id = ? ORDER BY seq DESC LIMIT 200'
-      ).all(threadId) as Array<{ data_json: string }>
-      const events: import('../../shared/types/thread').ThreadEvent[] = []
-      for (let i = rows.length - 1; i >= 0; i--) {
-        try { events.push(JSON.parse(rows[i].data_json) as import('../../shared/types/thread').ThreadEvent) } catch { /* skip malformed */ }
-      }
-      return { thread, events }
-    } catch {
-      return null
-    }
+      const thread = (await workspace.threadManager.manager).readThread(threadId)
+      return { thread, turnPaths: readMediaWindow(threadId)?.turnPaths() }
+    } catch { return null }
   }
   registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
   const { TemporaryImages } = await import('./services/conversation/thread-attachments')
@@ -225,13 +214,13 @@ async function registerIpcHandlers(): Promise<() => void> {
     images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
     hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),
     resolveContext: async input => {
-      const snap = input.threadId ? await readThreadSnapshotSafe(input.threadId) : null
-      const base = collectMediaRoots({
+      const snap = input.threadId ? await readMediaHints(input.threadId) : null
+      const base = await existingMediaRoots(mediaRootCandidates({
         workspaceId: input.workspaceId ?? snap?.thread.workspaceId,
         agentSlug: input.agentSlug,
         extraRoot: snap?.thread.rootPath
-      })
-      const turnPaths = snap ? extractThreadMediaFromEvents(snap.events).turnPaths : undefined
+      }), access)
+      const turnPaths = snap?.turnPaths
       return { ...base, ...(turnPaths?.length ? { turnPaths } : {}) }
     },
     threadGallery: async threadId => {

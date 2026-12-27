@@ -19,3 +19,28 @@ test('Electron still routes before-quit through app.emit, so the close guard can
     await app.close()
   }
 })
+
+test('a stand-in turn confirms the real quit dialog and exits cleanly', async () => {
+  const info = test.info()
+  const { app, page } = await launchApp({ realClock: true, env: {
+    OXESPACE_E2E_MOCK_NATIVE: '0', CLAUDE_CONFIG_DIR: info.outputPath('claude-config'),
+    CODEX_HOME: info.outputPath('codex-home'), ANTHROPIC_API_KEY: '', OPENAI_API_KEY: ''
+  } })
+  const child = app.process()
+  try {
+    await expect(page.locator('.app-shell')).toBeVisible()
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('thread:list')
+      ipcMain.handle('thread:list', () => [{ id: 'stand-in', title: 'Fixture turn', status: 'running' }])
+    })
+    await page.evaluate(() => {
+      document.addEventListener('click', event => {
+        if ((event.target as Element).closest('[data-testid=running-turns-proceed]')) console.log('stand-in confirmed')
+      }, true)
+    })
+  } finally {
+    const confirmed = page.waitForEvent('console', { predicate: m => m.text() === 'stand-in confirmed', timeout: 10_000 })
+    await Promise.all([app.close(), confirmed])
+  }
+  expect(child.exitCode).toBe(0)
+})

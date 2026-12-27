@@ -4,7 +4,7 @@ import { installThreadFixtures, openThreadWithState, registerThreadProject } fro
 
 /**
  * OXE-529: when a turn ends, only its tool calls and thoughts fold. What the agent wrote mid-turn stays where it was
- * read, a failed command stays out of the fold and open with the end of its output and its exit code, in every view,
+ * read, a failed command retains its exit code and keyboard access to its output in Normal,
  * and the folded line says what it holds. The turn is the UX benchmark's agentic one (UXB, live-linux-027 vs -039).
  */
 const MID = 'First I read the session helpers, then I run the auth tests to see what fails before changing anything.'
@@ -71,7 +71,7 @@ test('assistant text written mid-turn stays visible after the turn folds', async
   }
 })
 
-test('a failed command is shown expanded with its output', async () => {
+test('finished failures keep their exit code and reopen with their output', async () => {
   test.setTimeout(150_000)
   const { app, page } = await open()
   try {
@@ -80,9 +80,13 @@ test('a failed command is shown expanded with its output', async () => {
     await expect(workFold).toHaveAttribute('aria-expanded', 'false')
     await expect(workFold).toHaveAttribute('data-has-failure', 'true')
     await workFold.click()
-    // Normal: once opened, the failed command is open with its last lines and exit code.
+    // Normal keeps the exit code visible while the automatic preview retracts.
     const failed = timeline.locator('[data-ui="step"][data-state="failed"]')
     await expect(failed).toHaveCount(1)
+    await expect(failed.locator('.thread-step-toggle')).toHaveAttribute('aria-expanded', 'false')
+    await expect(failed.locator('[data-ui="step-output"]')).toBeHidden()
+    await expect(failed.locator('[data-ui="step-exit"]')).toHaveText('Exit code 1')
+    await failed.locator('.thread-step-toggle').press('Enter')
     await expect(failed).toHaveAttribute('data-open', 'true')
     await expect(failed.locator('[data-ui="step-output"]')).toContainText(FAIL_TAIL)
     await expect(failed.locator('[data-ui="step-exit"]')).toHaveText('Exit code 1')

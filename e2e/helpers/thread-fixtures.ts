@@ -429,3 +429,16 @@ export async function setThreadState(app: ElectronApplication, root: string, sta
   // what the brand scene chat-new-session measures (BRD-05), so this returns once it is on screen and fails if it never is.
   if (state === 'empty') for (const window of app.windows()) await window.getByTestId('thread-empty').waitFor({ timeout: 5_000 })
 }
+
+export const publishBuildFailure = (app: ElectronApplication, done: boolean) => app.evaluate((_context, payload) => {
+  ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
+}, {
+  status: done ? 'idle' : 'running', title: 'Timeline', provider: 'codex',
+  events: [
+    { type: 'message', id: 'ask-build', role: 'user', text: 'Check the build' },
+    { type: 'tool', id: 'build-error', name: 'commandExecution', state: 'failed', exitCode: 1,
+      detail: 'npm run build', output: 'Fixture build failed', startedAt: NOW - 2000, completedAt: NOW - 1000 },
+    ...(done ? [{ type: 'message', role: 'assistant', id: 'report', text: 'Build needs a correction.' },
+      { type: 'completed', status: 'completed' }] : [])
+  ]
+})

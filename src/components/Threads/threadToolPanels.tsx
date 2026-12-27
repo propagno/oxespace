@@ -45,7 +45,14 @@ export function clampToolPanelWidth(width: number, available: number): number {
   return Math.round(Math.min(Math.max(width, REVIEW_MIN_WIDTH), max))
 }
 
+/** Leave room for the conversation while giving desktop pages more of a wide workbench. */
+export function browserPanelWidth(available: number, preferred?: number): number {
+  const initial = Math.max(REVIEW_DEFAULT_WIDTH, Math.min(1080, available * 0.6))
+  return clampToolPanelWidth(preferred !== undefined && Number.isFinite(preferred) ? preferred : initial, available)
+}
+
 export function ToolPanelSplitter(props: {
+  defaultWidth?: number
   width: number
   available: number
   onChange: (width: number) => void
@@ -62,7 +69,7 @@ export function ToolPanelSplitter(props: {
       value={clamped}
       min={REVIEW_MIN_WIDTH}
       max={max}
-      defaultValue={REVIEW_DEFAULT_WIDTH}
+      defaultValue={props.defaultWidth ?? REVIEW_DEFAULT_WIDTH}
       after
       step={24}
       onChange={value => onChange(clampToolPanelWidth(value, available))}

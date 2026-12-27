@@ -5,7 +5,7 @@ import type { InternalMcpWebPreviewEvent } from '../../../shared/types/mcp-inter
 export type PreviewLoadState = 'loaded' | 'failed' | 'loading' | null
 type PreviewLoadProbe = (ownerKey: string, url: string) => PreviewLoadState | Promise<PreviewLoadState>
 
-/** How long the tool waits for the page. The bridge gives oxespace_open_web_preview 10 s in all. */
+/** Maximum page wait after approval, bounded by the bridge deadline. */
 export const PREVIEW_LOAD_WAIT_MS = 8_000
 const POLL_MS = 150
 /** A failure already there when the wait starts may be the last attempt's: the window gets this long to start again. */

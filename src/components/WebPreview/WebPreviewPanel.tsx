@@ -39,6 +39,7 @@ const tc = i18n.getFixedT(null, 'code')
 interface WebPreviewPanelProps {
   workspace: Workspace
   threadId?: string
+  threadAgent?: string
   /** No longer used: the panel starts the project's dev server itself, as a background job. Kept so callers need no change. */
   onRunCommand?: (command: string) => void
   onClose: () => void
@@ -66,8 +67,9 @@ const VIEWPORTS: Record<Viewport, { width: number | null; height: number | null 
   mobile: { width: 390, height: 844 }
 }
 
-export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendToAgent, workspace, threadId }: WebPreviewPanelProps): ReactElement {
-  const agentName = workspace.panes?.find(pane => pane.agentName)?.agentName ?? tc('agentBrowser.defaultAgent')
+export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendToAgent, workspace, threadId, threadAgent }: WebPreviewPanelProps): ReactElement {
+  const agentName = (threadId ? threadAgent : workspace.panes?.find(pane => pane.agentName)?.agentName)
+    ?? tc('agentBrowser.defaultAgent')
   const { t, i18n: activeI18n } = useTranslation('code')
   useEffect(() => { void window.oxe?.featureUsage?.record?.('agentBrowser') }, [])
   const previewKey = threadId ? `thread:${threadId}` : workspace.id

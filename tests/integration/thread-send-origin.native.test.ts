@@ -501,6 +501,30 @@ describe('the window', () => {
     return { manager, id, call }
   }
 
+  it('refuses malformed reviews and never grants desktop command authority', async () => {
+    const w = await windowRuntime()
+    const spy = vi.spyOn(w.manager, 'send')
+    const req = { batchId: '2094d174-44b7-422c-880b-f9a03c6abd48', recipient: 'owner', checkOnly: false }
+    const text = 'Review comments on the current diff (1): test'
+    for (const args of [[RAISE, [], 'typed', req], [RAISE, [], undefined, req],
+      [text, [], 'typed', req], [text, ['file'], undefined, req], [text, [], undefined, { ...req, batchId: 'invalid' }],
+      [text, [], undefined, { ...req, checkOnly: 'true' }], [text, [], undefined, { ...req, extra: true }]]) {
+      await expect(w.call(IPC_CHANNELS.thread.send, w.id, ...args)).rejects.toThrow()
+    }
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('requires an occurrence reference for passive interrupted-turn checks', async () => {
+    const w = await windowRuntime()
+    const spy = vi.spyOn(w.manager, 'observe').mockResolvedValue({ state: 'unknown', source: 'unavailable', observedAt: 1, detail: '' })
+    for (const arg of [null, '', {}, 7, 'other', 'occ:', 'occ:' + 'a'.repeat(65536)]) {
+      await expect(w.call(IPC_CHANNELS.thread.observe, w.id, arg)).rejects.toThrow()
+    }
+    expect(spy).not.toHaveBeenCalled()
+    await w.call(IPC_CHANNELS.thread.observe, w.id, 'occ:example')
+    expect(spy).toHaveBeenCalledWith(w.id, 'occ:example')
+  })
+
   for (const method of ['send', 'steer'] as const) {
     it.each(notTyped)(`${method} with %s is no origin`, async (_name, extra) => {
       const w = await windowRuntime()

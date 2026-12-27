@@ -186,6 +186,23 @@ describe('Web Preview MCP execution scope', () => {
     await expect(openPreview(live.ctx)).rejects.toThrow('live OXESpace terminal')
   })
 
+  test('an incomplete navigation receipt explains the required fields without executing or echoing input', async () => {
+    const { ctx } = context({kind:'thread',id:'thread-a'},'thread:project-a',false)
+    const run = vi.fn()
+    ctx.documentation = async () => ({preview:{run}}) as never
+    const result = await findTool('oxespace_preview_interact')!.handler({
+      action:'navigate', url:'https://example.com/private', targetToken:'private-value'
+    }, ctx)
+    const body = JSON.parse((result.content[0] as { text: string }).text)
+    expect(result.isError).toBe(true)
+    expect(body.error.code).toBe('PREVIEW_ACTION_FAILED')
+    expect(body.error.next).toMatch(/inspect.*expectedUrl.*targetToken.*operationId/)
+    expect(JSON.stringify(body)).not.toContain('private')
+    const read = await findTool('oxespace_preview_interact')!.handler({ action: 'status', operationId: 'test' }, ctx)
+    expect(JSON.parse((read.content[0] as { text: string }).text).error.next).toMatch(/^Omit .*operationId/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   test('a Thread browser action uses its live owner without requiring a Code pane', async () => {
     const {ctx} = context({kind:'thread',id:'thread-a'},'thread:project-a',false)
     const run = vi.fn().mockResolvedValue({sessionId:'browser-session'})
@@ -206,6 +223,24 @@ describe('Web Preview URL level (B15)', () => {
   }
   const open = (ctx: ToolContext, url: string) => findTool('oxespace_open_web_preview')!.handler({ url }, ctx)
   const reply = (result: Awaited<ReturnType<typeof open>>) => JSON.parse((result.content[0] as { text: string }).text) as { code?: string }
+
+  test('a late approval leaves a bounded page wait and dispatches only once', async () => {
+    const { ctx, emitPreview } = context({ kind: 'thread', id: 'thread-a' }, 'thread:project-a', false)
+    const clock = vi.spyOn(Date, 'now')
+    const start = Date.now()
+    try {
+      ctx.agentActions = new AgentActions({ broker: new ApprovalBroker({ ask: async () => {
+        clock.mockReturnValue(start + 12_000)
+        return 'allow-once' as const
+      } }) })
+      const probe = vi.fn(async () => 'loaded' as const)
+      ctx.webPreview.confirmLoad = probe
+      const result = await open(ctx, 'https://example.com')
+      expect(result.isError).not.toBe(true)
+      expect(emitPreview.mock.calls.filter(([e]) => !e.permission)).toHaveLength(1)
+      expect(probe).toHaveBeenCalledWith('thread:thread-a', 'https://example.com/', 8000)
+    } finally { clock.mockRestore() }
+  })
 
   test('an external page raises an approval request and nothing opens until it is approved', async () => {
     const { ctx, emitPreview } = context({ kind: 'thread', id: 'thread-a' }, 'thread:project-a', false)

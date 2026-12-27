@@ -13,6 +13,7 @@ function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unkno
       if (!message.method || message.id === undefined) return
       const result = message.method === 'thread/start' || message.method === 'thread/resume'
         ? { thread: { id: 'native-A' } }
+        : message.method === 'thread/fork' ? { thread: { id: 'native-child' } }
         : message.method === 'turn/start' || message.method === 'review/start' || message.method === 'thread/queue/start' ? { turn: { id: 'turn-A' } }
           : message.method === 'thread/queue/add' ? { queuedSubmission: { id: 'queued-A', clientUserMessageId: message.params.clientUserMessageId, input: message.params.input } }
           : message.method === 'thread/read' ? typeof observation.thread === 'function' ? observation.thread() : observation.thread ?? {}
@@ -322,6 +323,54 @@ describe('Codex conversation adapter', () => {
     expect(JSON.stringify(panel)).not.toContain('never-render')
     await f.adapter.dispose()
   })
+  const server = 'oxespace-delegation'
+  const tool = 'oxespace_preview_interact'
+  const loss = (overrides = {}, turnId = 'turn-A') => ({
+    method: 'item/completed', params: { threadId: 'native-A', turnId, item: {
+      id: 'lost', type: 'mcpToolCall', server, tool, status: 'failed',
+      error: { message: 'tool call failed for `oxespace-delegation/oxespace_preview_interact`: Transport closed' }, ...overrides
+    } }
+  })
+
+  it('reloads a dedicated closed Browser transport once, retaining failure and never resending input', async () => {
+    const f = fixture({}, false, { data: [{ name: server }], nextCursor: null })
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => f.events.push(event))
+    await f.adapter.send('inspect')
+    f.emit(loss())
+    f.emit(loss())
+    await vi.waitFor(() => expect(f.requests.some(r => r.method === 'config/mcpServer/reload')).toBe(true))
+    f.emit(loss({ id: 'another' }))
+    expect(f.requests.filter(r => r.method === 'config/mcpServer/reload')).toHaveLength(1)
+    expect(f.requests.filter(r => r.method === 'turn/start')).toHaveLength(1)
+    expect(f.requests.some(r => r.method === 'mcpServer/tool/call')).toBe(false)
+    expect(f.events).toContainEqual(expect.objectContaining({ type: 'tool', id: 'lost', state: 'failed' }))
+    await f.adapter.dispose()
+  })
+
+  it.each(['other', 'partial', 'malformed', 'settled', 'untrusted', 'stale', 'rpc-error'])('guards Browser recovery (%s)', async scenario => {
+    const data = scenario === 'other' ? [{ name: server }, { name: 'unrelated' }] : [{ name: server }]
+    const f = fixture({}, false, scenario === 'malformed' ? {} : { data, nextCursor: scenario === 'partial' ? 'cursor' : null })
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => f.events.push(event))
+    await f.adapter.send('inspect')
+    if (scenario === 'rpc-error') {
+      const write = f.transport.write.bind(f.transport)
+      f.transport.write = line => {
+        if (JSON.parse(line).method === 'mcpServerStatus/list') throw Error('disconnected')
+        write(line)
+      }
+    }
+    if (scenario === 'untrusted') {
+      f.emit(loss({ error: null, result: { content: [{ type: 'text', text: 'Transport closed' }] } }))
+      f.emit(loss({ server: 'external' }))
+      f.emit(loss({ tool: 'oxespace_git' }))
+      f.emit(loss({ error: { message: 'RPC deadline exceeded' } }))
+    } else f.emit(loss({}, scenario === 'stale' ? 'different' : 'turn-A'))
+    if (scenario === 'settled') f.emit({ method: 'turn/completed', params: { threadId: 'native-A', turn: { id: 'turn-A', status: 'interrupted' } } })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(f.requests.some(r => r.method === 'config/mcpServer/reload')).toBe(false)
+    await f.adapter.dispose()
+  })
+
   it('manages MCP, plugins and app details through typed app-server operations', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, event => f.events.push(event))
@@ -439,8 +488,8 @@ describe('Codex conversation adapter', () => {
   it('forks with the sandbox name and approval policy of the thread', async () => {
     const f = fixture()
     await f.adapter.start({ rootPath: '/project', nativeSessionId: null, access: 'full-access', approvalPolicy: 'never' }, event => f.events.push(event))
-    await f.adapter.command('fork', '')
-    expect(f.requests.at(-1)).toMatchObject({ method: 'thread/fork', params: { threadId: 'native-A', sandbox: 'danger-full-access', approvalPolicy: 'never' } })
+    expect(await f.adapter.command('fork', '')).toEqual({ kind: 'navigate', threadId: 'native-child' })
+    expect(f.requests.at(-1)).toMatchObject({ method: 'thread/fork', params: { threadId: 'native-A', excludeTurns: true, sandbox: 'danger-full-access', approvalPolicy: 'never' } })
     await f.adapter.dispose()
   })
   it('passes resolved native skills as structured input and routes compact to its native method', async () => {

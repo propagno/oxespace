@@ -1,4 +1,5 @@
 import { parseRecord } from './ipc-guards'
+import { installBuildSampler } from '../services/build-admission'
 import { IPC_SENDER_REFUSED, measureIpcWith } from './ipc-sender-guard'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
@@ -162,10 +163,16 @@ export function registerDiagnosticsIpc(
     const request = agentProcessRequestInput(args)
     return (await load()).handleAgentProcesses(request)
   })
+  const readResources = async () => {
+    const { resourceSnapshot } = await import('../services/diagnostics/resource-monitor')
+    return resourceSnapshot(sources.terminals?.liveShellProcesses?.() ?? [])
+  }
+  if (['observe', 'pilot', 'adaptive'].includes(process.env.OXESPACE_BUILD_ADMISSION ?? '')) {
+    app.once('will-quit', installBuildSampler(readResources))
+  }
   ipcMain.handle(IPC_CHANNELS.diagnostics.resourceUsage, async (_event, ...args: unknown[]) => {
     noInput(args)
-    const { resourceSnapshot } = await import('../services/diagnostics/resource-monitor')
-    const snapshot = await resourceSnapshot(sources.terminals?.liveShellProcesses?.() ?? [])
+    const snapshot = await readResources()
     if (!sources.idleDiagnostics || !snapshot.groups.some(g => g.kind === 'agent' && g.threadId)) return snapshot
     // Annotate registered roots only. Never expose unrelated conversations or mutate the shared snapshot.
     const reasons = new Map(sources.idleDiagnostics().map(row => [row.threadId, row.reason]))

@@ -1,4 +1,5 @@
 import type { AgentConversationAdapter, ConversationThread, ThreadProviderObservation, ThreadSnapshot, ThreadTurn } from '../../../../shared/types/thread'
+import { selectInterruptedTools } from './thread-crash-recovery'
 import type { NativeStateResult } from './codex-state-reader'
 import type { ThreadHistory, ThreadHistoryWriteOptions } from './thread-history'
 import { hasUnconfirmedTurnTools, recoverPublicTurn } from './thread-result-recovery'
@@ -29,7 +30,7 @@ export interface ObserveHost {
 
 function observationKey({ thread, turns }: ThreadSnapshot): string {
   const turn = turns?.at(-1)
-  return JSON.stringify([thread.generation, thread.provider, thread.nativeSessionId, thread.rootPath, thread.status,
+  return JSON.stringify([thread.generation, thread.provider, thread.accountId, thread.nativeSessionId, thread.rootPath, thread.status,
     turn?.id, turn?.nativeId, turn?.status, thread.connection?.state, thread.connection?.lastNativeSignalAt])
 }
 
@@ -56,23 +57,51 @@ export class ThreadObservations {
     return Promise.allSettled(operations.map(item => item.operation))
   }
 
-  observe(host: ObserveHost, id: string): Promise<ThreadProviderObservation> {
-    const key = observationKey(host.read(id))
+  observe(host: ObserveHost, id: string, reference?: string): Promise<ThreadProviderObservation> {
+    const key = JSON.stringify([observationKey(host.read(id)), reference])
     const previous = this.pending.get(id)
     if (previous?.key === key && !previous.controller.signal.aborted) return previous.operation
+    // A passive check must never supersede an automatic reconciliation.
+    if (reference !== undefined && previous) return Promise.resolve(unavailable())
     previous?.controller.abort(Error(changed))
     const controller = new AbortController()
     const cancelled = new Promise<never>((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
     })
     const timer = setTimeout(() => controller.abort(Error('Provider state check timed out')), 30_000)
-    const operation = Promise.race([observeThread(host, id, controller.signal), cancelled]).finally(() => {
+    const query = reference === undefined ? observeThread(host, id, controller.signal)
+      : inspectInterruptedTurn(host, id, reference, controller.signal)
+    const operation = Promise.race([query, cancelled]).finally(() => {
       clearTimeout(timer)
       if (this.pending.get(id)?.controller === controller) this.pending.delete(id)
     })
     this.pending.set(id, { key, controller, operation })
     return operation
   }
+}
+
+function unavailable(): ThreadProviderObservation {
+  return { state: 'unknown', source: 'unavailable', observedAt: Date.now(), detail: 'No verified interrupted turn is available.' }
+}
+
+/** Only the turn status is evidence. It cannot confirm the effects of a particular tool. */
+async function inspectInterruptedTurn(host: ObserveHost, id: string, reference: string, signal: AbortSignal): Promise<ThreadProviderObservation> {
+  const requested = new Set([reference])
+  const snapshot = host.read(id)
+  const key = observationKey(snapshot)
+  const turn = snapshot.turns?.at(-1)
+  const nativeId = turn?.nativeId
+  const matches = (current: ThreadSnapshot) => {
+    const selected = selectInterruptedTools(current, requested)
+    return selected.length === 1 && selected[0].turnId === turn?.id
+  }
+  if (!nativeId || !turn?.id || !snapshot.thread.nativeSessionId || !host.stateReader || !matches(snapshot)) return unavailable()
+  const result = await host.stateReader.observe({ ...snapshot.thread }, nativeId)
+  signal.throwIfAborted()
+  const current = host.read(id)
+  if (host.isStopping() || observationKey(current) !== key || !matches(current) || result.nativeTurnId !== nativeId) throw Error(changed)
+  const { state, source, observedAt, detail } = result
+  return { state, source, observedAt, detail, nativeTurnId: nativeId }
 }
 
 /**

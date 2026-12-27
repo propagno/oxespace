@@ -27,6 +27,94 @@ import org.junit.Test
 class DesktopSessionControllerTest {
     private val paired = PairedDesktop("dev-1", "192.168.0.12", 7443, "d".repeat(64), "Studio", "alias-1")
 
+    private val ready = DesktopStatus.Connected(paired, "Studio")
+
+    @Test
+    fun retriesKeepTheDestinationOnlyAfterSignIn() {
+        assertEquals(paired, ready.liveDestination(false))
+        for (retry in listOf(
+            DesktopStatus.Connecting(paired),
+            DesktopStatus.Reconnecting(paired),
+            DesktopStatus.Unreachable(paired, 3000),
+            DesktopStatus.OffNetwork(paired),
+        )) {
+            assertNull(retry.liveDestination(false))
+            assertEquals(paired, retry.liveDestination(true))
+        }
+        assertNull(DesktopStatus.Unpaired(revoked = true).liveDestination(true))
+        assertNull(DesktopStatus.NotAccepted(paired).liveDestination(true))
+        assertNull(DesktopStatus.Incompatible(paired).liveDestination(true))
+        assertTrue(DesktopStatus.OffNetwork(paired).showConnectionWarning(false))
+    }
+
+    @Test
+    fun aStoppedOrRejectedSessionCannotRestoreThePreviousDestination() = runTest {
+        val continuity = SessionContinuity(backgroundScope)
+        val next = DesktopStatus.Connecting(paired)
+        for (end in listOf(DesktopStatus.Incompatible(paired), DesktopStatus.NotAccepted(paired), DesktopStatus.Unpaired())) {
+            continuity.record(ready)
+            assertEquals(paired, next.liveDestination(continuity.previouslyConnected))
+            continuity.record(end)
+            continuity.record(next)
+            assertNull(next.liveDestination(continuity.previouslyConnected))
+        }
+        continuity.record(ready)
+        continuity.stop()
+        assertNull(next.liveDestination(continuity.previouslyConnected))
+    }
+
+    @Test
+    fun aQuickRecoveryCancelsThePendingWarning() = runTest {
+        val continuity = SessionContinuity(backgroundScope)
+        continuity.record(ready)
+        val retry = DesktopStatus.Connecting(paired)
+        continuity.record(retry)
+        advanceTimeBy(900)
+        assertFalse(retry.showConnectionWarning(continuity.showRetryNotice.value))
+        continuity.record(ready)
+        advanceTimeBy(2000)
+        assertFalse(continuity.showRetryNotice.value)
+    }
+
+    @Test
+    fun aRetryLoopCannotKeepDelayingTheWarningOrResurrectItAfterRevocation() = runTest {
+        val continuity = SessionContinuity(backgroundScope)
+        continuity.record(ready)
+        continuity.record(DesktopStatus.Unreachable(paired, 1000))
+        advanceTimeBy(1000)
+        val retry = DesktopStatus.Connecting(paired)
+        continuity.record(retry)
+        advanceTimeBy(200)
+        runCurrent()
+        assertTrue(retry.showConnectionWarning(continuity.showRetryNotice.value))
+        continuity.record(ready)
+        continuity.record(retry)
+        continuity.record(DesktopStatus.Unpaired(revoked = true))
+        advanceTimeBy(2000)
+        assertFalse(continuity.showRetryNotice.value)
+        assertFalse(continuity.previouslyConnected)
+    }
+
+    @Test
+    fun disconnectAndRevocationTakeEffectBeforeTheRetryBanner() = runTest {
+        val h = harness()
+        val continuity = h.controller.continuity
+        h.controller.start()
+        h.link.state.value = SessionState.Ready("Studio")
+        advanceTimeBy(11_000)
+        h.link.state.value = SessionState.Ended(SessionEnd.CLOSED)
+        val retry = h.controller.status.value
+        assertTrue(retry is DesktopStatus.Reconnecting)
+        assertEquals(paired, retry.liveDestination(continuity.previouslyConnected))
+        assertFalse(continuity.showRetryNotice.value)
+        advanceTimeBy(1_201)
+        assertTrue(continuity.showRetryNotice.value)
+        h.link.state.value = SessionState.Ended(SessionEnd.REVOKED)
+        assertTrue(h.controller.status.value is DesktopStatus.Unpaired)
+        assertFalse(continuity.previouslyConnected)
+        assertFalse(continuity.showRetryNotice.value)
+    }
+
     private class FakeLink(val target: DesktopTarget) : SessionLink {
         override val state = MutableStateFlow<SessionState>(SessionState.Opening)
         override var connectedHost: String? = null

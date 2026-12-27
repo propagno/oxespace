@@ -19,6 +19,14 @@ export function daemonQuit(state: DaemonQuit, line: string): DaemonQuit {
 export function daemonTiming() {
   let start: number | undefined
   let ackMs: number | null = null, detachedMs: number | null = null
+  // All spans use the main process clock. Its exit callback is not the OS exit time.
+  const phases = new Map<string, number>()
+  const allowed = new Set(['probe', 'accepted', 'window-closed', 'daemon-request', 'shell-drain',
+    'daemon-timeout', 'daemon-reply', 'sequence-end'])
+  const elapsed = (from: string, to: string) => {
+    const a = phases.get(from), b = phases.get(to)
+    return a === undefined || b === undefined || b < a ? null : b - a
+  }
   return {
     observe(line: string) {
       if (!line.startsWith('[quit] {')) return
@@ -26,12 +34,22 @@ export function daemonTiming() {
       try { mark = JSON.parse(line.slice(7)) } catch { return }
       const at = mark.atMs
       if (at === undefined || !Number.isSafeInteger(at) || at < 0) return
+      if (mark.phase && allowed.has(mark.phase) && !phases.has(mark.phase)) phases.set(mark.phase, at)
       if (mark.phase === 'daemon-request') start = at
       if (start === undefined || at < start) return
       if (mark.phase === 'daemon-reply') ackMs = at - start
       if (mark.phase === 'daemon-detached' && ackMs !== null && at - start >= ackMs) detachedMs = at - start
     },
-    result: () => ({ ackMs, detachedMs })
+    result: () => ({ ackMs, detachedMs }),
+    spans: () => ({
+      acceptMs: elapsed('probe', 'accepted'),
+      windowMs: elapsed('accepted', 'window-closed'),
+      drainMs: elapsed('daemon-request', 'shell-drain'),
+      timeoutMs: elapsed('daemon-request', 'daemon-timeout'),
+      afterDrainToReplyMs: elapsed('shell-drain', 'daemon-reply'),
+      afterDrainToTimeoutMs: elapsed('shell-drain', 'daemon-timeout'),
+      sequenceEndMs: elapsed('probe', 'sequence-end')
+    })
   }
 }
 

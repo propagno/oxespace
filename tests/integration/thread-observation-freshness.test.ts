@@ -1,3 +1,5 @@
+import { ThreadObservations, type ObserveHost } from '../../electron/main/services/conversation/thread-observe'
+import { recoveryReference } from '../../shared/threadRecoveryIdentity'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { AgentConversationAdapter, ThreadEvent, ThreadProviderObservation } from '../../shared/types/thread'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
@@ -72,4 +74,38 @@ it('blocks a stale terminal observation after the local turn has already ended',
   f.finish()
   await pending
   expect(manager.read(f.id).thread.providerObservation).toBeUndefined()
+})
+
+it('only checks the acknowledged interrupted turn, keeping the queue and all prior evidence intact', async () => {
+  const f = await fixture()
+  const snapshot = structuredClone(manager.read(f.id))
+  const turn = snapshot.turns!.at(-1)!
+  const tool = { type: 'tool', name: 'Bash', id: 'cmd', state: 'unknown', turnId: turn.id, interrupted: true, detail: 'inspect' } as const
+  snapshot.thread.queue = [{ id: 'draft', text: 'pending message', createdAt: 1, state: 'unknown' }]
+  snapshot.events.push(tool)
+  const reference = recoveryReference(tool, snapshot.thread.generation)
+  const before = structuredClone(snapshot)
+  const reader = vi.fn().mockResolvedValue(terminal)
+  const observations = new ThreadObservations()
+  const host = { read: () => snapshot, isStopping: () => false,
+    stateReader: { observe: reader }, save: vi.fn() } as unknown as ObserveHost
+  const check = () => observations.observe(host, f.id, reference)
+  await expect(Promise.all([check(), check()])).resolves.toEqual([terminal, terminal])
+  expect(reader).toHaveBeenCalledTimes(1)
+  expect(host.save).not.toHaveBeenCalled()
+  expect(snapshot).toEqual(before)
+  reader.mockResolvedValueOnce({ ...terminal, nativeTurnId: 'wrong' })
+  await expect(check()).rejects.toThrow('changed')
+  const pending = check()
+  snapshot.events.push({ ...tool })
+  await expect(pending).rejects.toThrow('changed')
+  await expect(check()).resolves.toMatchObject({ state: 'unknown' })
+  snapshot.events.pop()
+  const previousAccount = check()
+  snapshot.thread.accountId = 'replacement'
+  await expect(previousAccount).rejects.toThrow('changed')
+  turn.nativeId = undefined
+  await expect(check()).resolves.toMatchObject({ state: 'unknown' })
+  expect(reader).toHaveBeenCalledTimes(4)
+  expect(f.adapter.send).toHaveBeenCalledTimes(1)
 })

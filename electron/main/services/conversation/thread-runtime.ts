@@ -143,7 +143,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
           : managed
         const argv = threadMcpArguments(thread.provider, args, mcp.bridge, launch, denied, tools, deniedTools, enableable)
         return new AgentProcessTransport(profile.command, argv, cwd, launch === managed ? env : { ...launch.env, ...appEnv },
-          { thread: thread.id, generation: thread.generation }, accountEnv)
+          { thread: thread.id, generation: thread.generation }, accountEnv, 'thread')
       }
       const claudeFork = thread.provider === 'claude' && !thread.nativeSessionId && thread.forkFromNativeSessionId
         ? { sessionId: randomUUID(), args: [] as const }

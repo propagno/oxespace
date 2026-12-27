@@ -67,6 +67,55 @@ describe('native session history import', () => {
     await expect(reader.read(thread, id)).rejects.toThrow('different project')
     expect(transport.close).toHaveBeenCalledTimes(2)
   })
+  it('requests Codex history in bounded pages and restores public messages in chronological order', async () => {
+    const requests: { method: string; params: Record<string, unknown> }[] = []
+    let receive: (chunk: Uint8Array) => void = () => {}
+    const transport: ConversationTransport = { onData: listener => { receive = listener }, onClose: () => {}, close: vi.fn(async () => {}), write: line => {
+      const request = JSON.parse(line)
+      if (request.id === undefined) return
+      requests.push(request)
+      const older = request.params.cursor === 'previous'
+      const result = request.method === 'thread/read' ? { thread: { id, cwd: process.cwd(), turns: [] } }
+        : request.method === 'thread/turns/list' ? { data: [{ id: older ? 'first' : 'last', status: 'completed',
+          items: [{ id: older ? '1' : '2', type: 'agentMessage', text: older ? 'Before' : 'After' },
+            { id: 'hidden', type: 'commandExecution', output: 'x'.repeat(600_000) }] }], nextCursor: older ? null : 'previous' } : {}
+      queueMicrotask(() => receive(Buffer.from(JSON.stringify({ id: request.id, result }) + '\n')))
+    } }
+    const reader = new NativeSessionReader(() => 'codex', { transport: () => transport })
+    const history = await reader.read({ provider: 'codex', rootPath: process.cwd() } as ConversationThread, id)
+    expect(requests[1].params.includeTurns).toBe(false)
+    expect(requests[2].params).toMatchObject({ threadId: id, sortDirection: 'desc', limit: 1 })
+    expect(history.events).toMatchObject([{ text: 'Before' }, { type: 'completed' }, { text: 'After' }, { type: 'completed' }])
+    expect(transport.close).toHaveBeenCalledOnce()
+  })
+  it.each(['oversize', 'loop', 'legacy', 'limit'])('bounds the Codex RPC fallback under %s', async scenario => {
+    let receive: (chunk: Uint8Array) => void = () => {}
+    let pages = 0
+    const transport: ConversationTransport = { onData: listener => { receive = listener }, onClose: () => {}, close: vi.fn(async () => {}), write: line => {
+      const request = JSON.parse(line)
+      if (request.id === undefined) return
+      let result: unknown = {}, error
+      if (request.method === 'thread/read') {
+        result = { thread: { id, cwd: process.cwd(), turns: request.params.includeTurns ? [{ status: 'completed', items: [] }] : [] } }
+      } else if (request.method === 'thread/turns/list') {
+        pages++
+        if (scenario === 'legacy') error = { code: -32601, message: 'Method not found' }
+        result = { data: [{ id: String(pages), status: 'completed', items: [] }], nextCursor: scenario === 'loop' ? 'loop' : String(pages),
+          ...(scenario === 'oversize' ? { padding: 'x'.repeat(1024 * 1024) } : {}) }
+      }
+      queueMicrotask(() => receive(Buffer.from(JSON.stringify({ id: request.id, result, error }) + '\n')))
+    } }
+    const reader = new NativeSessionReader(() => 'codex', { transport: () => transport })
+    const reading = reader.read({ provider: 'codex', rootPath: process.cwd() } as ConversationThread, id)
+    if (scenario === 'oversize') await expect(reading).rejects.toThrow('exceeds size limit')
+    if (scenario === 'loop') await expect(reading).rejects.toThrow('cursor')
+    if (scenario === 'legacy') await expect(reading).resolves.toMatchObject({ events: [{ status: 'completed' }] })
+    if (scenario === 'limit') {
+      expect((await reading).truncated).toBe(true)
+      expect(pages).toBe(50)
+    }
+    expect(transport.close).toHaveBeenCalledOnce()
+  })
   it('opens a large Claude history from its recent public messages without buffering tool output', async () => {
     const root = await mkdtemp(join(tmpdir(), 'oxe-native-history-')); roots.push(root)
     const thread = { provider: 'claude', rootPath: join(root, 'repo') } as ConversationThread

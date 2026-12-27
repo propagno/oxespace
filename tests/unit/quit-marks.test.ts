@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { exitSpans } from '../../e2e/helpers/quit-exits'
 import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from '../../e2e/helpers/quit-lines'
 import { quitStepDetail } from '../../electron/main/quit-shutdown'
 import { quitMark } from '../../electron/main/quit-marks'
@@ -136,6 +137,32 @@ describe('bounded quit diagnostics', () => {
     times.observe('[quit] {"phase":"daemon-reply","atMs":824}')
     times.observe('[quit] {"phase":"daemon-detached","atMs":825}')
     expect(times.result()).toEqual({ ackMs: 814, detachedMs: 815 })
+  })
+
+  it('separates the shell drain from a later daemon timeout without inventing a reply', () => {
+    const times = daemonTiming()
+    for (const [phase, atMs] of [['probe', 14795], ['accepted', 14821], ['daemon-request', 14859],
+      ['shell-drain', 15169], ['daemon-timeout', 15669], ['sequence-end', 15672]]) {
+      times.observe('[quit] ' + JSON.stringify({ phase, atMs }))
+    }
+    expect(times.spans()).toEqual({
+      acceptMs: 26, windowMs: null, drainMs: 310, timeoutMs: 810,
+      afterDrainToReplyMs: null, afterDrainToTimeoutMs: 500, sequenceEndMs: 877
+    })
+    expect(times.result()).toEqual({ ackMs: null, detachedMs: null })
+  })
+
+  it('separates the last shell, daemon and Chromium exits without mixing clocks', () => {
+    const samples = [{ role: 'shell', ms: 422 }, { role: 'shell', ms: 222 },
+      { role: 'PTY owner', ms: 967 }, { role: 'Browser', ms: 2801 }, { role: 'launcher', ms: 2925 }]
+    expect(exitSpans(samples)).toEqual({
+      lastShellMs: 422, lastShellToOwnerMs: 545, ownerToBrowserMs: 1834, browserToLauncherMs: 124
+    })
+    expect(exitSpans(samples.slice(3))).toEqual({
+      lastShellMs: null, lastShellToOwnerMs: null, ownerToBrowserMs: null, browserToLauncherMs: 124
+    })
+    expect(exitSpans([...samples, { role: 'shell', ms: null }, { role: 'PTY owner', ms: 3011 }]))
+      .toMatchObject({ lastShellMs: null, lastShellToOwnerMs: null, ownerToBrowserMs: null })
   })
 
   it('reassembles fragmented records and recovers after oversized output', () => {

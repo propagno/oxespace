@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { markConnection } from './chat-timing'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { constants as osConstants, setPriority } from 'node:os'
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path'
@@ -160,7 +161,9 @@ export class AgentProcessTransport implements ConversationTransport {
 
   get exitCode(): number | null { return this.child.exitCode }
 
-  constructor(command: string, args: string[], cwd: string, mcpEnvironment: Record<string, string> = {}, private readonly diagnosticContext: RuntimeDetail = {}, accountEnv?: AccountConfigEnv) {
+  constructor(command: string, args: string[], cwd: string, mcpEnvironment: Record<string, string> = {},
+    private readonly diagnosticContext: RuntimeDetail = {}, accountEnv?: AccountConfigEnv,
+    private readonly idleOwner?: 'thread') {
     const env = subscriptionEnvironment()
     // Only main may supply a fresh project-bound MCP lease. Never restore the
     // parent's OXESPACE context or provider/API credentials.
@@ -186,8 +189,10 @@ export class AgentProcessTransport implements ConversationTransport {
     }
     let resolved: ReturnType<typeof interactiveConversationCommand>
     try { resolved = interactiveConversationCommand(command, args, env) } catch (error) { recordIncident('incident.agent.startFailed', agentName(command)); throw error }
+    markConnection('spawnStart')
     this.child = spawn(resolved.executable, resolved.args, { cwd, env: resolved.env, windowsHide: true, stdio: 'pipe',
       detached: process.platform !== 'win32' })
+    markConnection('spawnReturn')
     this.startedAt = Date.now()
     this.provider = agentName(command)
     this.registerManagedProcess()
@@ -237,6 +242,7 @@ export class AgentProcessTransport implements ConversationTransport {
       contextId: threadId ? `thread:${threadId}` : `process:${pid}`,
       label: `${this.provider} ${kind}`,
       startedAt: this.startedAt,
+      idleOwner: this.idleOwner,
       state: 'active',
       stop: this.stopOwnedProcess
     })

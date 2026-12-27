@@ -81,7 +81,7 @@ function isTaskNotificationMessage(event: ActivityGroup | ThreadEvent): event is
 const isBackgroundShell = (event: ThreadEvent): boolean => event.type === 'subagent' && event.action === 'Background command'
 
 /** The turn's final completion event, ignoring trailing metadata; undefined if work continued after an earlier completion. */
-function turnCompletion(events: ThreadEvent[]): Extract<ThreadEvent, { type: 'completed' }> | undefined {
+export function turnCompletion(events: readonly ThreadEvent[]): Extract<ThreadEvent, { type: 'completed' }> | undefined {
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]
     if (event.type === 'turn-diff' || isBackgroundShell(event)) continue

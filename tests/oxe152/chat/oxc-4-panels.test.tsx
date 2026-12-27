@@ -30,6 +30,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAccountStore } from '../../../src/store/account.store'
 import { useThreadStore } from '../../../src/store/thread.store'
+import { browserPanelWidth } from '../../../src/components/Threads/threadToolPanels'
 import { useThreadWorkbenchStore } from '../../../src/store/thread-workbench.store'
 import { useWorkspaceStore } from '../../../src/store/workspace.store'
 import { ThreadView } from '../../../src/components/Threads/ThreadView'
@@ -152,6 +153,20 @@ describe('OXE-169 OXC-4 panels from the header (A14)', () => {
     }
     expect(pair('en')).toMatchObject({ one: 'Changes, {{count}} file', other: 'Changes, {{count}} files' })
     expect(pair('pt-BR')).toEqual({ one: 'Alterações, {{count}} arquivo', other: 'Alterações, {{count}} arquivos', many: 'Alterações, {{count}} arquivos' })
+  })
+
+  it('sizes the Browser independently and respects the conversation minimum', () => {
+    expect(browserPanelWidth(1600)).toBe(960)
+    expect(browserPanelWidth(920, 850)).toBe(560)
+    expect(browserPanelWidth(1600, 583)).toBe(583)
+    expect(browserPanelWidth(680)).toBe(320)
+    const store = useThreadWorkbenchStore
+    store.getState().setView('browser-one', { panel: 'preview', browserWidth: 583 })
+    store.getState().setView('browser-one', { panel: 'changes', width: 510 })
+    store.getState().setView('browser-two', { panel: 'preview', browserWidth: 720 })
+    const saved = JSON.parse(localStorage.getItem('oxespace-thread-workbench')!).state.views
+    expect(saved['browser-one']).toEqual({ panel: null, width: 510, browserWidth: 583 })
+    expect(saved['browser-two']).toEqual({ panel: null, browserWidth: 720 })
   })
 
   it('remembers the panel width per conversation, persisted', () => {

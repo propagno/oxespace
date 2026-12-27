@@ -109,6 +109,14 @@ describe('OXE-552 · calm conversation rows', () => {
     expect(SIDEBAR_CSS).not.toMatch(/(^|[}\s])\.branch\s*\{[^}]*font-family/)
   })
 
+  it('keeps the working tooltip free of line counts and preserves the accessible summary', () => {
+    const { wrap, row } = renderRow({ status: 'running' }, { changes: { additions: 100, deletions: 100 }, time: '15 min' })
+    expect(wrap.title).toContain('Working')
+    expect(wrap.title).toContain('15 min')
+    expect(wrap.title).not.toContain('100')
+    expect(row).toHaveAccessibleDescription(/\+100 −100/)
+  })
+
   it('interrupted, unconfirmed and read-only stay in the tooltip and the accessible description', async () => {
     const { wrap, row } = renderRow({ status: 'interrupted', lastTurnStatus: 'interrupted', access: 'read-only',
       providerObservation: { state: 'unknown', observedAt: NOW, source: 'unavailable', detail: 'restart' } } as Partial<ConversationThread>, { time: '38d' })

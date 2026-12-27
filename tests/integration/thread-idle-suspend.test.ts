@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
+import { pressureSweep, suspendIdle, type IdleHost } from '../../electron/main/services/conversation/thread-idle'
 import { ThreadManager } from '../../electron/main/services/conversation/thread-manager'
 import type { AgentConversationAdapter, ThreadEvent } from '../../shared/types/thread'
 
@@ -18,7 +19,7 @@ function fixture(db = openInMemoryDatabase()) {
     const adapter: AgentConversationAdapter = {
       evidence: { transport: 'idle-test', verified: 'fixture' },
       capabilities: { resume: true, approvals: true, attachments: false, modelSelection: false },
-      start: vi.fn(async (context, emit) => { starts.push(context.nativeSessionId); callbacks.push(emit); if (!context.nativeSessionId) emit({ type: 'session', nativeSessionId: 'native-1' }) }),
+      start: vi.fn(async (context, emit) => { starts.push(context.nativeSessionId); callbacks.push(emit); if (!context.nativeSessionId) emit({ type: 'session', nativeSessionId: 'native-' + starts.length }) }),
       send: vi.fn(async () => {}), interrupt: vi.fn(async () => {}), approve: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }
     adapters.push(adapter); return adapter
   })
@@ -36,6 +37,39 @@ function fixture(db = openInMemoryDatabase()) {
 }
 
 describe('idle conversation suspension', () => {
+  it('requires two consecutive low samples and forgets a recovery or a long pause', () => {
+    const sweep = pressureSweep()
+    expect(sweep(0, true)).toBe(false)
+    expect(sweep(60_000, true)).toBe(true)
+    expect(sweep(120_000, false)).toBe(false)
+    expect(sweep(180_000, true)).toBe(false)
+    expect(sweep(360_000, true)).toBe(false)
+    expect(sweep(420_000, true)).toBe(true)
+  })
+
+  it('under pressure releases one resumable idle agent and respects holds and explicit settings', async () => {
+    const f = fixture()
+    const host = (f.manager as unknown as { idleHost(): IdleHost }).idleHost()
+    const ids = [f.create(), f.create(), f.create(), f.create()]
+    try {
+      for (const id of ids) await f.turn(id)
+      f.adapters[0].hasPendingBackground = () => true
+      f.adapters[1].capabilities.resume = false
+      const now = Date.now()
+      expect(await suspendIdle(host, now + 240_000, true)).toEqual([])
+      expect(await suspendIdle(host, now + 360_000)).toEqual([])
+      expect(await suspendIdle(host, now + 360_000, true)).toEqual([ids[2]])
+      expect(f.adapters[2].dispose).toHaveBeenCalledOnce()
+      expect(f.adapters[3].dispose).not.toHaveBeenCalled()
+      f.manager.setIdleSuspendMinutes(15)
+      expect(await suspendIdle(host, now + 420_000, true)).toEqual([])
+      f.manager.setIdleSuspendMinutes(0)
+      expect(await suspendIdle(host, now + LATER, true)).toEqual([])
+      await f.turn(ids[2])
+      expect(f.starts.at(-1)).toBe('native-3')
+    } finally { await f.manager.stop() }
+  })
+
   it('does not keep a CLI alive through native heartbeats, monitor polls or a read', async () => {
     const f = fixture(), id = f.create()
     await f.turn(id)

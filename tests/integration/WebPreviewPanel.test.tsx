@@ -526,6 +526,27 @@ describe('OXE-442 · OxeChat WebPreview preserves access and settings across cha
     }
   })
 
+  test('Chat identifies the thread agent and reports authorization without claiming a live connection', async () => {
+    const bridge = installStatefulPreviewBridge()
+    try {
+      const view = (threadAgent?: string) => <WebPreviewPanel workspace={workspace} threadId="thread-access"
+        threadAgent={threadAgent} embedded onClose={() => {}} />
+      const ui = render(view('Codex'))
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Preview address' })).not.toBeDisabled())
+      fireEvent.click(screen.getByRole('checkbox', { name: agentToggleLabel() }))
+      await act(async () => { fireEvent.click(await screen.findByRole('button', { name: agentAllowLabel() })) })
+      const bar = await screen.findByTestId('browser-automation-bar')
+      expect(bar).toHaveTextContent('Codex · Access enabled')
+      ui.rerender(view('Antigravity'))
+      expect(bar).toHaveTextContent('Antigravity · Access enabled')
+      ui.rerender(view())
+      expect(bar).toHaveTextContent('Agent · Access enabled')
+    } finally {
+      cleanup()
+      bridge.restore()
+    }
+  })
+
   test('explicitly turning off agent access persists off across unmount/remount (T43)', async () => {
     const bridge = installStatefulPreviewBridge()
     try {

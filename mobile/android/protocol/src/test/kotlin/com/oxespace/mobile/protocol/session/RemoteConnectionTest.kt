@@ -29,6 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -37,6 +38,8 @@ import okhttp3.tls.HeldCertificate
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,17 +123,72 @@ class RemoteConnectionTest {
         return server
     }
 
-    private fun connection(port: Int, hosts: List<String> = listOf("127.0.0.1"), tokens: TokenHolder = TokenHolder()) = RemoteConnection(
+    private fun connection(
+        port: Int,
+        hosts: List<String> = listOf("127.0.0.1"),
+        tokens: TokenHolder = TokenHolder(),
+        client: (String) -> OkHttpClient = { PinnedTls.client(it, 5_000) },
+    ) = RemoteConnection(
         target = DesktopTarget("dev-1", fp, port, hosts),
         sign = { data -> Signature.getInstance("SHA256withECDSA").run { initSign(deviceKey.private); update(data); sign() } },
         tokens = tokens,
         scheduler = scheduler,
-        clientFor = { PinnedTls.client(it, 5_000) },
+        clientFor = client,
         hostAllowed = { it.startsWith("127.0.0.") },
     )
 
     private fun RemoteConnection.awaitState(timeoutMs: Long = 5_000, predicate: (SessionState) -> Boolean): SessionState =
         runBlocking { withTimeout(timeoutMs) { state.first(predicate) } }
+
+    @Test
+    fun authenticatesAndRevokesOverAFragmentedPreconnectedStream() {
+        val desktop = FakeGateway()
+        val server = gateway(desktop)
+        val tokens = TokenHolder()
+        RelaySocketFixture(server.port).use { stream ->
+            val link = connection(RelaySocketFixture.PORT, tokens = tokens, client = stream::client)
+            try {
+                link.connect()
+                assertEquals(SessionState.Ready("Studio"), link.awaitState { it is SessionState.Ready || it is SessionState.Ended })
+                val request = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+                assertEquals(REMOTE_WS_PATH, request.url.encodedPath)
+                assertEquals(RelaySocketFixture.HOST, request.url.host)
+                assertEquals("tok-1", tokens.token?.value)
+                assertEquals(1, desktop.refreshes.get())
+                desktop.revoke()
+                assertEquals(SessionState.Ended(SessionEnd.REVOKED), link.awaitState { it is SessionState.Ended })
+                assertEquals(null, tokens.token)
+                for (sample in stream.captured()) {
+                    assertTrue(sample.isNotEmpty())
+                    for (marker in listOf("Sec-WebSocket-Key", REMOTE_WS_PATH, "tok-1", "accessToken")) {
+                        assertFalse(sample.contains(marker))
+                    }
+                }
+                assertThrows(java.net.SocketException::class.java) { stream.createSocket() }
+            } finally {
+                link.close()
+            }
+        }
+    }
+
+    @Test
+    fun anUnexpectedCertificateNeverReachesC5OnTheStream() {
+        val desktop = FakeGateway()
+        val server = gateway(desktop, HeldCertificate.Builder().commonName("different desktop").build())
+        val tokens = TokenHolder()
+        RelaySocketFixture(server.port).use { stream ->
+            val link = connection(RelaySocketFixture.PORT, tokens = tokens, client = stream::client)
+            try {
+                link.connect()
+                assertTrue(link.awaitState { it is SessionState.Ended || it is SessionState.Ready } is SessionState.Ended)
+                assertTrue(desktop.received.isEmpty())
+                assertEquals(null, tokens.token)
+                assertEquals(null, link.connectedHost)
+            } finally {
+                link.close()
+            }
+        }
+    }
 
     @Test
     fun connectsOnTheVersionedPathAndAuthenticatesWithTheDeviceKey() {

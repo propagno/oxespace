@@ -62,6 +62,32 @@ function rendererResync(service: InstanceType<typeof BrowserPreviewService>, age
 describe('T43 · agent access to the preview: main decides, the window asks or reflects', () => {
   beforeEach(() => { sent.length = 0; rendererSaysOn = true })
 
+  it('reports an authorized empty tab without closing or disclosing the previous page', async () => {
+    const service = browserPreviewService
+    const owner = { kind: 'thread' as const, id: 'empty-tab' }
+    const ownerKey = 'thread:' + owner.id
+    const workspace = 'thread:project'
+    const initial = service.session(window, { ownerKey, action: 'open' }, 'panel')
+    const tabId = initial.activeTabId
+    await service.mount(window, { ownerKey, threadId: owner.id, workspaceId: workspace,
+      tabId, agentAccess: true, allowExternal: false, url: URL })
+    service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 400, height: 300, visible: true })
+    const automation = new PreviewAutomation()
+    const status = () => automation.run(workspace, { action: 'status' }, () => undefined, owner)
+    const result = await automation.run(workspace, { action: 'newTab' }, () => undefined, owner)
+    const blank = service.tabsFor(window, ownerKey).find(tab => tab.active)!
+    expect(blank.id).not.toEqual(tabId)
+    expect(result).toMatchObject({ tabId: blank.id, dispatched: true })
+    const state = await status()
+    expect(state).toMatchObject({ availability: 'blank', tabId: blank.id, next: expect.stringContaining('selectTab') })
+    expect(JSON.stringify(state)).not.toContain(URL)
+    rendererSaysOn = false
+    await expect(status()).resolves.toMatchObject({ availability: 'closed', tabId: null })
+    rendererSaysOn = true
+    await automation.run(workspace, { action: 'selectTab', tabId }, () => undefined, owner)
+    expect(service.tabsFor(window, ownerKey).find(tab => tab.active)?.id).toBe(tabId)
+  })
+
   it('isolates native visibility, background consent and stale operations across two windows', async () => {
     const { BrowserWindow } = await import('electron')
     const ownerKey = 'native-window-test'

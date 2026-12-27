@@ -74,10 +74,10 @@ function project(stateless = false) {
   return { log: () => readFileSync(log, 'utf8'), schema, profile, managed, plan, launch }
 }
 
-async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dynamic: false }) {
+async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dynamic: false }, realIdle = false) {
   const server = launch.servers[0]
   let args = server.args
-  if (launch.statelessServers?.length) {
+  if (launch.statelessServers?.length && !realIdle) {
     // Accelerate only the relay's five-minute timer. The product exposes no timeout override.
     const hook = join(root, 'accelerate.cjs')
     writeFileSync(hook, 'const timer = setTimeout;global.setTimeout=(fn, ms, ...args)=>timer(fn,ms===300000?300:ms,...args)')
@@ -205,6 +205,42 @@ describe('opt-in lazy managed MCP discovery', () => {
     }
   })
 
+  it.runIf(process.env.OXE_MCP_REAL_IDLE === '1')('releases a polled server after the real idle interval and resumes once', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch, undefined, true)
+    const start = performance.now()
+    for (let id = 3; id <= 12; id++) {
+      session.send({ id, method: 'tools/list' })
+      expect(await session.read()).toMatchObject({ id, result: { tools: [{ name: session.name }] } })
+      expect(log()).toBe('boot\n')
+      await new Promise(resolve => setTimeout(resolve, 28_000))
+    }
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 45_000, interval: 250 })
+    const retiredMs = performance.now() - start
+    expect(retiredMs).toBeGreaterThan(299_000)
+    const resume = performance.now()
+    session.send({ id: 13, method: 'tools/call', params: { name: 'quick' } })
+    expect((await session.read()).id).toBe(13)
+    const resumedMs = performance.now() - resume
+    await session.end()
+    expect(log()).toBe('boot\nend\nboot\ntools/call:13\nend\n')
+    console.log('[mcp-real-idle]', JSON.stringify({ retiredMs, resumedMs }))
+  }, 360_000)
+
+  it('resumes ten times without duplicating requests or leaving an extra backend', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    let expected = 'boot\nend\n'
+    for (let id = 3; id <= 12; id++) {
+      await vi.waitFor(() => expect(log()).toBe(expected), { timeout: 4000 })
+      session.send({ id, method: 'tools/call', params: { name: 'quick' } })
+      expect((await session.read()).id).toBe(id)
+      expected += `boot\ntools/call:${id}\nend\n`
+    }
+    await session.end()
+    expect(log()).toBe(expected)
+  }, 60_000)
+
   it('releases idle backends, wakes once per burst and never interrupts pending calls', async () => {
     const { launch, log } = project(true)
     const session = await connect(launch)
@@ -219,6 +255,38 @@ describe('opt-in lazy managed MCP discovery', () => {
     await session.end()
     expect(log().split('boot\n')).toHaveLength(4)
   }, 15000)
+
+  it('forwards repeated discovery without pinning an unchanged stateless server', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    for (const id of [3, 'repeat']) {
+      session.send({ id, method: 'tools/list', params: {} })
+      expect(await session.read()).toMatchObject({ id, result: { tools: [{ name: session.name }] } })
+    }
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 2500 })
+    session.send({ id: 5, method: 'tools/list' })
+    expect((await session.read()).id).toBe(5)
+    expect(log()).toBe('boot\nend\n')
+    session.send({ id: 6, method: 'tools/call', params: { name: 'quick' } })
+    expect((await session.read()).id).toBe(6)
+    await session.end()
+    expect(log()).toBe('boot\nend\nboot\ntools/call:6\nend\n')
+  }, 10000)
+
+  it('invalidates the warm catalog and pins the live session after a silent schema change', async () => {
+    const { launch, log, schema } = project(true)
+    const session = await connect(launch)
+    writeFileSync(schema, 'replacement')
+    session.send({ id: 3, method: 'tools/list' })
+    expect(await session.read()).toMatchObject({ id: 3, result: { tools: [{ name: 'replacement' }] } })
+    await new Promise(resolve => setTimeout(resolve, 550))
+    expect(log()).toBe('boot\n')
+    await session.end()
+    const next = await connect(launch)
+    expect(next.name).toBe('replacement')
+    await next.end()
+    expect(log()).toBe('boot\nend\nboot\nend\n')
+  }, 10000)
 
   it('answers keepalives without pinning a stateless backend or waking it again', async () => {
     const { launch, log } = project(true)
