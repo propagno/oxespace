@@ -36,6 +36,49 @@ describe('OxeChat virtualizer & scroll anchor stability regressions', () => {
     expect(scroll.scrollTop).toBe(moved ? 75 : 140)
   })
 
+  it('keeps streaming growth out of React until the reader leaves the last row or a new row arrives', () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const flush = () => act(() => { for (const cb of frames.splice(0)) cb(0) })
+    const scroll = document.createElement('div')
+    const space = document.createElement('div')
+    let height = 500
+    Object.defineProperty(scroll, 'clientHeight', { value: 100 })
+    Object.defineProperty(scroll, 'scrollHeight', { get: () => height })
+    const ref = { current: scroll }, following = { current: true }
+    const { result, rerender } = renderHook((keys: string[]) =>
+      useThreadVirtualizer(keys, ref, following, 100, false, 100, true),
+    { initialProps: ['a', 'b'] })
+    act(() => {
+      result.current.spaceRef.current = space
+      result.current.measure('b', 1, 400, true)
+      scroll.scrollTop = 400
+      result.current.updateViewport()
+    })
+    flush()
+    flush()
+    const initial = result.current
+    act(() => {
+      height = 600
+      result.current.measure('b', 1, 500)
+    })
+    flush()
+    expect(result.current).toBe(initial)
+    expect(scroll.scrollTop).toBe(600)
+    following.current = false
+    scroll.scrollTop = 0
+    act(() => result.current.updateViewport())
+    expect(result.current.totalSize).toBe(600)
+    following.current = true
+    scroll.scrollTop = 500
+    act(() => result.current.updateViewport())
+    height = 650
+    act(() => result.current.measure('b', 1, 550))
+    rerender(['a', 'b', 'c'])
+    expect(result.current.items.at(-1)?.start).toBe(650)
+  })
+
   it('following at bottom: measuring an overscan row shorter than estimateSize does NOT yank scrollTop up', () => {
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length })

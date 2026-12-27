@@ -58,7 +58,10 @@ export function useThreadVirtualizer(
   estimateSize: number | ((index: number) => number) = 132,
   listenToScroll = true,
   // A row estimator is stable across different index bindings after an append.
-  estimatorIdentity: unknown = estimateSize
+  estimatorIdentity: unknown = estimateSize,
+  // TimelineWindow consumes padding and row keys only. Consumers needing
+  // exact totalSize or item.size on every resize keep eager measurements.
+  deferTailGrowth = false
 ) {
   const spaceRef = useRef<HTMLDivElement>(null)
   const sizesRef = useRef(new Map<string, number>())
@@ -69,6 +72,7 @@ export function useThreadVirtualizer(
     estimatesRef.current.clear()
   }
   const measurementFrame = useRef<number | null>(null)
+  const deferredTail = useRef(false)
   // SCROLL-PERF-FIX: coalesce bursty wheel/trackpad scroll events into one viewport check per animation frame.
   const scrollFrame = useRef<number | null>(null)
   const pendingCompensationRef = useRef(0)
@@ -172,6 +176,15 @@ export function useThreadVirtualizer(
       }
     }
     if (width) layoutWidth.current = width
+    if (deferredTail.current && prior) {
+      const last = prior.keys.length - 1
+      // Refresh before scrolling into the prefix can unmount the last row,
+      // since its height would then contribute to bottom padding.
+      if (!followingRef.current || scroll.scrollTop - space.offsetTop <= prior.offsets[last]) {
+        deferredTail.current = false
+        setMeasurementVersion(version => version + 1)
+      }
+    }
     setViewport(current => {
       const next = { start: Math.max(0, scroll.scrollTop - space.offsetTop), size: scroll.clientHeight || current.size }
       if (next.start === current.start && next.size === current.size) return current
@@ -210,6 +223,7 @@ export function useThreadVirtualizer(
     for (const index of dirty.current) {
       if (index >= keys.length || !sizesRef.current.has(keys[index]) || geometry.sizes[index] === sizesRef.current.get(keys[index])) dirty.current.delete(index)
     }
+    if (!dirty.current.size) deferredTail.current = false
     const previous = committed.current
     const scroll = scrollRef.current
     const top = spaceRef.current?.offsetTop ?? 0
@@ -296,6 +310,19 @@ export function useThreadVirtualizer(
     if (!hasPrevious && normalized === previous) return
     dirty.current.add(index)
     const delta = normalized - previous
+    // While following a long answer that already fills the viewport, an
+    // append cannot move a prefix offset or either spacer. Keep the new size
+    // dirty for the next geometry change instead of copying the full history
+    // and committing a no-op React update for every streamed line.
+    const prior = committed.current
+    if (deferTailGrowth && !sync && hasPrevious && delta > 0 && followingRef.current &&
+        !prependAnchor.current && prior && index === prior.keys.length - 1 && prior.keys[index] === key &&
+        index === firstVisibleRef.current && dirty.current.size === 1 && measurementFrame.current === null) {
+      deferredTail.current = true
+      if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 1.5) scroll.scrollTop = scroll.scrollHeight
+      return
+    }
+    deferredTail.current = false
     // SCROLL-PERF-FIX (anti-tremedeira): when an unmeasured row mounts above the visible viewport during upward
     // scroll, its real DOM height pushes visible rows down immediately before paint. Compensating scrollTop
     // synchronously inside mount useLayoutEffect (sync=true) prevents the 1-frame downward snap/rebound shake.
@@ -313,7 +340,7 @@ export function useThreadVirtualizer(
         setMeasurementVersion(value => value + 1)
       })
     }
-  }, [estimateAt, followingRef, scrollRef])
+  }, [estimateAt, followingRef, scrollRef, deferTailGrowth])
   const items = useMemo(() => keys.slice(range.start, range.end).map((key, offset) => {
     const index = range.start + offset
     return { index, key, start: geometry.offsets[index], size: geometry.sizes[index] } satisfies ThreadVirtualItem
