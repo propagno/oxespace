@@ -25,6 +25,7 @@ import { securePreviewGuest, securePreviewSession, WEB_PREVIEW_PARTITION_PREFIX 
 import { configureExperimentalFeatures } from './services/experimental-features'
 import { redactLogMessage } from './services/log-redaction'
 import { recordRuntime, startRuntimeDiagnostics, stopRuntimeDiagnostics } from './services/runtime-diagnostics'
+import { describeStartupFailure, registerStartupFailureIpc } from './startup-failure'
 import { markAppReady, measureStartup, trackWindowStartup } from './startup-timing'
 import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
@@ -136,6 +137,11 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     return noop
   }
 
+  // The packaged renderer can parse its own modules while SQLite opens.
+  // Register the answer first, even on a slow migration or a database failure.
+  const reportStartupFailure = registerStartupFailureIpc(ready)
+  beginNavigation()
+
   // R0b: capture pre-migration version from the single SQLite open so export knows a 1.4 upgrade (1–91) from a fresh install (0).
   let db: AppDatabase
   let previousDbVersion: number
@@ -144,16 +150,10 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
   } catch (error) {
     log.error('Native startup failed', error)
     // T87: one blocking screen with the reason, and no other handler behind it (startup-failure.ts).
-    const { describeStartupFailure, registerStartupFailureIpc } = await import('./startup-failure')
-    registerStartupFailureIpc(describeStartupFailure(error, resolveAppDatabasePath()))
+    reportStartupFailure(describeStartupFailure(error, resolveAppDatabasePath()))
     ipcRegistered = true
     return noop
   }
-  // The window asks before it renders; a normal start answers that nothing failed.
-  // Start reading the packaged renderer while the PTY and workspace modules load.
-  // The first preload waits on this existing, sender-guarded channel before any other invoke.
-  ipcMain.handle(IPC_CHANNELS.app.startupFailure, async () => { await ready; return null })
-  beginNavigation()
 
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}

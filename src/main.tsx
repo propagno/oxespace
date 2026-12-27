@@ -43,13 +43,19 @@ installCloseGuard()
 
 /**
  * T87: main could not open the database; ask before anything renders, so the normal interface never mounts empty.
- * Main answers once services are registered or the failure screen is available. A main that never answers must not leave
- * the window blank, so after 1.5 s the normal start goes on (FE review on #597).
+ * Only the first packaged page can load before the database opens. Its window
+ * stays hidden until services are ready. Never treat a slow migration as success.
+ * Keep the existing fallback for older bridges and ordinary windows.
  */
-const startupFailure = (): Promise<import('../shared/types/app').StartupFailure | null> => Promise.race([
-  (window.oxe?.app?.startupFailure?.() ?? Promise.resolve(null)).catch(() => null),
-  new Promise<null>(resolve => { setTimeout(() => resolve(null), 1_500) })
-])
+function startupFailure(): Promise<import('../shared/types/app').StartupFailure | null> {
+  const app = window.oxe?.app
+  const answer = app?.startupFailure?.() ?? Promise.resolve(null)
+  if (app?.waitForStartup) return answer
+  return Promise.race([
+    answer.catch(() => null),
+    new Promise<null>(resolve => { setTimeout(() => resolve(null), 1_500) })
+  ])
+}
 
 /** The screen's own chunk failed to load: the reason still shows, as plain text. */
 function plainFailure(failure: import('../shared/types/app').StartupFailure): void {
