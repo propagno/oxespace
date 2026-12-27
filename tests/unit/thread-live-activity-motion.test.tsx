@@ -1,5 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as gallery from '../../src/components/Media/ThreadMediaGalleryContext'
+import { markTailExtension } from '../../src/store/threadStreamIdentity'
 import { changeLanguage } from '../../src/i18n'
 import { ThreadTimelineEntry } from '../../src/components/Threads/ThreadTimelineEntry'
 import { ThreadLiveActivity } from '../../src/components/Threads/ThreadLiveActivity'
@@ -92,10 +94,42 @@ describe('ThreadLiveActivity OXESpace motion indicator', () => {
     expect(document.querySelector('.thread-live-activity-tool')).toHaveTextContent(/5s/)
   })
 
+  it('reuses gallery membership only for proven text appends in the same turn', () => {
+    const items = [{ eventId: 'old', turnId: 'old', source: 'tool' as const, id: 'image', name: 'pic.png',
+      mediaUrl: '', thumbUrl: '', previewUrl: '', kind: 'image' as const }]
+    const filter = vi.spyOn(items, 'filter')
+    const mock = vi.spyOn(gallery, 'useThreadMediaGallery').mockReturnValue({
+      threadId: 'thread-motion', items, openAt: vi.fn(), openItem: vi.fn(), refresh: vi.fn()
+    })
+    try {
+      const snapshot = runningSnapshot()
+      const first = { type: 'message' as const, role: 'assistant' as const, id: 'a', text: 'hi' }
+      snapshot.events.push(first)
+      const events = [...snapshot.events.slice(0, -1), { ...first, text: 'hi!' }]
+      markTailExtension(snapshot.events, events)
+      const view = render(<ThreadLiveActivity snapshot={snapshot} />)
+      expect(filter).toHaveBeenCalled()
+      filter.mockClear()
+      view.rerender(<ThreadLiveActivity snapshot={{ ...snapshot, events }} />)
+      expect(filter).not.toHaveBeenCalled()
+      view.rerender(<ThreadLiveActivity snapshot={{ ...snapshot, events: events.slice() }} />)
+      expect(filter).toHaveBeenCalled()
+    } finally { mock.mockRestore() }
+  })
+
   it('pauses offscreen motion without hiding status and releases the observer on completion', () => {
     vi.useFakeTimers()
     vi.setSystemTime(10_000)
     const observe = vi.fn(), disconnect = vi.fn()
+    const visibility = new Set<(shown: boolean) => void>()
+    Object.defineProperty(window, 'oxe', { configurable: true, value: {
+      thread: {},
+      diagnostics: { onWindowVisible(listener: (shown: boolean) => void) {
+        visibility.add(listener)
+        return () => visibility.delete(listener)
+      } }
+    } })
+    const show = (shown: boolean) => act(() => { visibility.forEach(listener => listener(shown)) })
     let intersect!: (shown: boolean) => void
     vi.stubGlobal('IntersectionObserver', class {
       observe = observe
@@ -109,7 +143,11 @@ describe('ThreadLiveActivity OXESpace motion indicator', () => {
       const view = render(<ThreadLiveActivity snapshot={snapshot} />)
       const indicator = view.container.querySelector('[data-ui="live-activity"]')!
       expect(observe).toHaveBeenCalledWith(indicator)
+      show(false)
+      intersect(true)
+      expect(indicator).toHaveAttribute('data-motion-paused')
       intersect(false)
+      show(true)
       expect(indicator).toHaveAttribute('data-motion-paused')
       act(() => { vi.advanceTimersByTime(1000) })
       expect(indicator).toHaveAttribute('data-motion-paused')
