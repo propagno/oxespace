@@ -30,6 +30,7 @@ import {
   launchApp,
   longThread,
   MAIN_MEMORY_BUDGETS_MB,
+  mainMemoryStable,
   MAX_RENDERER_HEAP_MB,
   MAX_WORKING_SET_MB,
   measureThreadScrollFrames,
@@ -502,6 +503,7 @@ async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
   }
   test.setTimeout(150_000)
   const { app, page, pid } = await launchApp()
+  const child = app.process()
   const repo = join(tmpdir(), `oxe-thread-perf-${Date.now()}`, 'repo')
   try {
     mkdirSync(repo, { recursive: true })
@@ -627,14 +629,21 @@ async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
       expect(p95).toBeLessThanOrEqual(PERF_BUDGETS_MS[label + ': keystroke→paint while streaming'])
     }
   } finally {
-    await closeSyntheticStream(app, page, pid)
+    await closeSyntheticStream(app, page, child, pid)
   }
 }
 
 // Only this disposable fixture leaves a simulated turn running. Confirm its dialog
 // explicitly so a forced exit after the harness timeout cannot look like a clean close.
-async function closeSyntheticStream(app: Awaited<ReturnType<typeof launchApp>>['app'], page: Page, pid?: number) {
-  const child = app.process()
+async function closeSyntheticStream(
+  app: Awaited<ReturnType<typeof launchApp>>['app'], page: Page, child: import('node:child_process').ChildProcess, pid?: number
+) {
+  // Playwright drops its process handle on disconnect. Keep the original handle
+  // and report an unexpected exit alongside the failing operation.
+  if (child.exitCode !== null || child.signalCode !== null) {
+    expect.soft(child.exitCode ?? child.signalCode, 'synthetic stream exited before teardown').toBeNull()
+    return
+  }
   const closing = killApp(app, pid)
   const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 }).catch(error => {
     if (!page.isClosed()) throw error
@@ -649,6 +658,7 @@ test('thread: fixed code stream CPU', async () => {
   test.skip(process.env.OXE_CODE_STREAM_CPU !== '1', 'Opt in with OXE_CODE_STREAM_CPU=1')
   test.setTimeout(150_000)
   const { app, page, pid } = await launchApp()
+  const child = app.process()
   const repo = join(tmpdir(), `oxe-code-stream-${Date.now()}`, 'repo')
   try {
     mkdirSync(repo, { recursive: true })
@@ -686,8 +696,19 @@ test('thread: fixed code stream CPU', async () => {
     })
     console.log('[fixed]', JSON.stringify({ duration, times }))
   } finally {
-    await closeSyntheticStream(app, page, pid)
+    await closeSyntheticStream(app, page, child, pid)
   }
+})
+
+test('memory sampling waits for both resident and adjusted growth to settle', () => {
+  const busy = { rss: 186, young: 26 }
+  const released = { rss: 186, young: 1 }
+  const reflected = { rss: 161, young: 1 }
+  expect(mainMemoryStable(busy, released)).toBe(false)
+  expect(mainMemoryStable(busy, reflected)).toBe(false)
+  expect(mainMemoryStable(released, reflected)).toBe(false)
+  expect(mainMemoryStable(reflected, { rss: 161.25, young: 1 })).toBe(false)
+  expect(mainMemoryStable(reflected, { rss: 161.1, young: 1 })).toBe(true)
 })
 
 async function createMemoryThreads(page: Page, projectId: string): Promise<void> {
@@ -803,8 +824,10 @@ test('memory: sustained conversation switching', async () => {
     await page.locator('.thread-host').waitFor({ state: 'visible' })
     let visits = 0
     const record = async (stage: string, sample: Awaited<ReturnType<typeof sampleMainProcessMemory>>) => {
+      // A shrinking V8 nursery can inflate the adjusted RSS delta. Record private
+      // bytes independently where available, without changing the RSS assertion.
       const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) =>
-        ({ type, workingSetKiB: memory.workingSetSize })))
+        ({ type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null })))
       console.log('[thread-soak]', JSON.stringify({ at: Date.now(), stage, visits, ...sample, processes }))
     }
     await record('before', await waitForSettledMainMemory(app, page))
@@ -834,6 +857,18 @@ test('memory: sustained conversation switching', async () => {
     }
     const last = await waitForSettledMainMemory(app, page)
     await record('settled', last)
+    console.log('[thread-soak-growth]', JSON.stringify({
+      visits, rssMiB: last.rss - first.rss, heapMiB: last.heap - first.heap,
+      youngMiB: last.young - first.young, outsideYoungMiB: last.rss - first.rss - (last.young - first.young)
+    }))
+    // Observe delayed page release without substituting a later, lower
+    // reading for the end-of-load sample used by the gate.
+    if (process.env.OXE_THREAD_SOAK_IDLE === '1') {
+      for (const delay of [5_000, 10_000, 15_000]) {
+        await page.waitForTimeout(delay)
+        await record('idle', await sampleMainProcessMemory(app))
+      }
+    }
     expect(visits).toBeGreaterThan(THREAD_COUNT)
     if (ENFORCE_BUDGETS) {
       expect(last.heap).toBeLessThanOrEqual(budget.heap)

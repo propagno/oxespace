@@ -536,6 +536,15 @@ export async function sampleMainProcessMemory(app: ElectronApplication): Promise
   })
 }
 
+// Windows can report an unchanged working set in the same sample that
+// V8 drops a semi-space. Require the gated quantity to settle as well.
+type ResidentSample = Pick<MainMemorySample, 'rss' | 'young'>
+export function mainMemoryStable(last: ResidentSample, next: ResidentSample): boolean {
+  const rssChange = next.rss - last.rss
+  const outsideChange = rssChange - (next.young - last.young)
+  return Math.abs(rssChange) < 0.25 && Math.abs(outsideChange) < 0.25
+}
+
 /**
  * The app's deferred start (index.ts "deferred-init": the internal MCP server, config sync, policy) is still
  * allocating when the window shows. A fixed wait left part of it inside the measured growth, which is meant to be
@@ -549,7 +558,7 @@ export async function waitForSettledMainMemory(
   for (let waits = 1; waits <= 16; waits++) {
     await page.waitForTimeout(750)
     const next = await sampleMainProcessMemory(app)
-    if (Math.abs(next.rss - last.rss) < 0.25) return { ...next, waits }
+    if (mainMemoryStable(last, next)) return { ...next, waits }
     last = next
   }
   return { ...last, waits: 17 }
