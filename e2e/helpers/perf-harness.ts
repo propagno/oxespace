@@ -109,6 +109,7 @@ export interface WorkspaceCreateTiming {
 export type AppMode = 'code' | 'thread' | 'data'
 
 export interface MainMemorySample {
+  beforeGc?: { rss: number; heap: number; young: number; external: number }
   rss: number
   heap: number
   gc: boolean
@@ -502,7 +503,17 @@ export async function measureThreadScrollFrames(page: Page): Promise<number[]> {
  * `young` is what V8's young generation holds resident (its semi-spaces and its large objects), in MB.
  */
 export async function sampleMainProcessMemory(app: ElectronApplication): Promise<MainMemorySample> {
-  return app.evaluate(() => {
+  return app.evaluate((_, trace) => {
+    // Keep the ordinary post-GC assertions. Capture the same process before
+    // collection to distinguish discarded V8 pages from live data.
+    let beforeGc
+    if (trace) {
+      const memory = process.memoryUsage()
+      const spaces = process.getBuiltinModule('node:v8').getHeapSpaceStatistics()
+      const young = spaces.filter(space => space.space_name === 'new_space' || space.space_name === 'new_large_object_space')
+        .reduce((sum, space) => sum + space.physical_space_size, 0)
+      beforeGc = { rss: memory.rss / 1048576, heap: memory.heapUsed / 1048576, young: young / 1048576, external: memory.external / 1048576 }
+    }
     let gc = false
     try {
       // evaluate() has no require; the builtin loader is on process.
@@ -532,8 +543,8 @@ export async function sampleMainProcessMemory(app: ElectronApplication): Promise
     const young = all.filter(space => space.space_name === 'new_space' || space.space_name === 'new_large_object_space')
       .reduce((sum, space) => sum + space.physical_space_size, 0) / 1024 / 1024
     const detail = `v8 resident=${mb(heap.total_physical_size)} (${spaces}) malloced=${mb(heap.malloced_memory)} external=${mb(usage.external)} buffers=${mb(usage.arrayBuffers)}`
-    return { rss: usage.rss / 1024 / 1024, heap: usage.heapUsed / 1024 / 1024, gc, anon, file, detail, young }
-  })
+    return { rss: usage.rss / 1024 / 1024, heap: usage.heapUsed / 1024 / 1024, gc, anon, file, detail, young, beforeGc }
+  }, process.env.OXE_MAIN_MEMORY_TRACE === '1')
 }
 
 // Windows can report an unchanged working set in the same sample that
@@ -558,6 +569,7 @@ export async function waitForSettledMainMemory(
   for (let waits = 1; waits <= 16; waits++) {
     await page.waitForTimeout(750)
     const next = await sampleMainProcessMemory(app)
+    if (next.beforeGc) console.log('[memory-settling]', JSON.stringify({ waits, rss: next.rss, young: next.young, beforeGc: next.beforeGc }))
     if (mainMemoryStable(last, next)) return { ...next, waits }
     last = next
   }
