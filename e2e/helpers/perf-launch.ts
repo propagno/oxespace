@@ -41,15 +41,17 @@ async function installFirstRunExit(app: ElectronApplication): Promise<void> {
   }, leaveFirstRunScript)
 }
 
-export async function launchForPerf(processEnv: NodeJS.ProcessEnv, fixtureRoot?: string, traceStartup = false): Promise<ElectronApplication> {
+export async function launchForPerf(processEnv: NodeJS.ProcessEnv, fixtureRoot?: string, traceStartup = false, quitDiagnostic?: 'disable-gpu'): Promise<ElectronApplication> {
   const env = syntheticPerfEnv(processEnv, fixtureRoot)
   const executablePath = packagedExecutable()
+  if (quitDiagnostic && !executablePath) throw Error('Quit GPU diagnostic needs a packaged inspection copy')
   if (!executablePath) {
     const app = await electron.launch({ args: [join(process.cwd(), 'e2e', 'electron-main.cjs')], env })
     return withRevealDiagnostics(app)
   }
   const profile = preparePerfProfile(env.OXESPACE_DB_PATH)
   const args = [`--user-data-dir=${profile}`]
+  if (quitDiagnostic === 'disable-gpu') args.push('--disable-gpu')
   if (traceStartup) args.push(
     '--trace-startup=devtools.timeline,blink.user_timing,cc,loading,v8,disabled-by-default-devtools.timeline.frame',
     '--trace-startup-file=' + join(profile, 'startup-events.json'), '--trace-startup-format=json', '--trace-startup-duration=5'
