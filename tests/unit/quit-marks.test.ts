@@ -66,6 +66,36 @@ describe('bounded quit diagnostics', () => {
     expect(quitStepDetail(await result)).toBe('2 exited, 0 pending, daemon error')
   })
 
+  it.each([
+    ['win32', 16, 16, undefined, 900, true],
+    ['win32', 16, 16, undefined, 1100, false],
+    ['win32', 16, 15, undefined, 900, false],
+    ['win32', 15, 15, undefined, 900, false],
+    ['win32', 16, 16, 800, 900, false],
+    ['linux', 16, 16, undefined, 900, false]
+  ] as const)('bounds the post-drain RPC on %s with %i shells, %i exits, deadline %s and reply %i', async (os, count, exited, deadlineMs, replyMs, ok) => {
+    vi.useFakeTimers()
+    vi.stubEnv('OXESPACE_QUIT_TRACE', '1')
+    const lines = capture()
+    const drain: Parameters<typeof drainTerminalProcesses>[0] = new PtyExitDrain()
+    const shells = Array.from({ length: count }, (_, pid) => ({ pid }) as Parameters<typeof drain.track>[0])
+    shells.forEach(pty => drain.track(pty))
+    const shutdown = vi.fn(() => new Promise<void>(resolve => setTimeout(resolve, replyMs)))
+    const daemon = { shutdown, dispose: vi.fn() } as unknown as DaemonPtyModule
+    const stop = drainTerminalProcesses(drain, daemon, os, { deadlineMs, forceKill: vi.fn(), warn: vi.fn() })
+    shells.slice(0, exited).forEach(pty => drain.settle(pty))
+    const tail = count === 16 && count === exited && os === 'win32' && !deadlineMs
+    await vi.advanceTimersByTimeAsync(800)
+    expect(lines.some(line => line.phase === 'daemon-tail')).toBe(tail)
+    expect(daemon.dispose).toHaveBeenCalledTimes(tail ? 0 : 1)
+    await vi.advanceTimersByTimeAsync(200)
+    const result = await stop
+    expect(result.pending).toBe(count - exited)
+    expect(Boolean(result.daemonTimeout)).toBe(!ok)
+    expect(shutdown).toHaveBeenCalledOnce()
+    expect(daemon.dispose).toHaveBeenCalledTimes(ok ? 0 : 1)
+  })
+
   it('separates an expired local deadline from receipt of a daemon reply', async () => {
     vi.stubEnv('OXESPACE_QUIT_TRACE', '1')
     vi.useFakeTimers()

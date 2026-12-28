@@ -461,7 +461,7 @@ export class TerminalManager {
   }
 
   status(paneId: string): TerminalStatusResult {
-    if (this.branches.isTracked(paneId)) void this.refreshBranch(paneId)
+    // Status polling (including shutdown verification) must not start Git processes.
     const session = this.sessions.get(paneId)
     const resumed = this.agentResumes.get(paneId)
     const agentResume = resumed ? { agentResume: resumed } : {}

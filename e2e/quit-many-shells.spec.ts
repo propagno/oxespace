@@ -125,7 +125,7 @@ async function terminalOwner(app: ElectronApplication): Promise<number | null> {
   return pid
 }
 
-interface QuitResult { daemon: DaemonQuit; ackMs: number | null; detachedMs: number | null; pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
+interface QuitResult { tail?: { drainMs: number | null; startMs: number | null }; daemon: DaemonQuit; ackMs: number | null; detachedMs: number | null; pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
 /** Measure from the selected quit action through process exit, pipe release and survivor checks. */
 async function quitTimed({ app, page, child, observer, early }: Launched, pids: number[], owner: number | null): Promise<QuitResult> {
@@ -310,8 +310,17 @@ function expectQuick(result: QuitResult, what: string): void {
     expect(result.daemon, said).toBe('confirmed')
     expect(result.ackMs, said).not.toBeNull()
     expect(result.detachedMs, said).not.toBeNull()
-    expect(result.ackMs!, said).toBeLessThanOrEqual(800)
-    expect(result.detachedMs!, said).toBeLessThanOrEqual(800)
+    if (result.tail) {
+      expect(process.platform, said).toBe('win32')
+      expect(result.observed, said).toBeGreaterThanOrEqual(17) // 16 shells plus the owner
+      expect(result.tail.drainMs, said).not.toBeNull()
+      expect(result.tail.drainMs!, said).toBeLessThanOrEqual(800)
+      expect(result.tail.startMs, said).not.toBeNull()
+      expect(result.tail.startMs!, said).toBeGreaterThanOrEqual(result.tail.drainMs!)
+    }
+    const replyBudget = result.tail ? 1_000 : 800
+    expect(result.ackMs!, said).toBeLessThanOrEqual(replyBudget)
+    expect(result.detachedMs!, said).toBeLessThanOrEqual(replyBudget)
   }
 }
 

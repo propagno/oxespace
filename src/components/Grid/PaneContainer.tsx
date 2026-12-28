@@ -135,6 +135,14 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
   // BRD-14: the focused pane's header is the primitive's `focused`; the grid says which, else the terminal store.
   const storeActive = useTerminalStore((s) => s.activePaneId === pane.id)
   const focused = isActive ?? storeActive
+  // Start and cwd changes are tracked by main. Refresh a previously mounted
+  // pane on focus so polling terminal health can stay side-effect free.
+  const wasFocused = useRef(focused)
+  useEffect(() => {
+    const gainedFocus = focused && !wasFocused.current
+    wasFocused.current = focused
+    if (isTerminalPane && gainedFocus) void window.oxe?.terminal?.branch?.(pane.id).catch(() => undefined)
+  }, [focused, isTerminalPane, pane.id])
   // OXE-272: plain shell panes track command duration & exit outcome via OSC 633/133; agent panes omit header elapsed timers (OXE-428).
   const hasAgent = Boolean(pane.agentProfileId || agentProfile)
   const setShellCommand = useTerminalStore((s) => s.setShellCommand)
