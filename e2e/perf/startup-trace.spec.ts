@@ -3,13 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, statSync, unlinkSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchForPerf, packagedExecutable } from '../helpers/perf-launch'
-
-type Span = { name: string; ph: string; pid: number; ts: number; dur?: number }
+import { moduleSamples, type StartupEvent } from '../helpers/startup-module-samples'
 
 // Only report aggregate data. Omit URLs, module paths, arguments or process identifiers. Renderer
 // module spans have no name in the production trace. Keep individual timings
 // and offsets instead. Spans may be nested, including across multiple threads.
-function startupWork(events: Span[]) {
+function startupWork(events: StartupEvent[]) {
   const commit = events.find(e => e.name === 'oxe:first-commit')
   if (!commit) throw Error('Renderer did not commit within the trace window')
   const renderer = events.filter(e => e.pid === commit.pid).sort((a, b) => a.ts - b.ts)
@@ -33,7 +32,8 @@ function startupWork(events: Span[]) {
     }
   }
   for (const span of Object.values(totals)) span.ms = Math.round(span.ms * 100) / 100
-  return { commitToDrawMs: ms(frame.ts - commit.ts), commitToFcpMs: ms(paint.ts - commit.ts),
+  const samples = process.env.OXE_BOOT_CPU_PROFILE === '1' ? moduleSamples(renderer, commit, end) : undefined
+  return { samples, commitToDrawMs: ms(frame.ts - commit.ts), commitToFcpMs: ms(paint.ts - commit.ts),
     commitToInteractiveMs: ms(interactive.ts - commit.ts), totals, modules }
 }
 
@@ -57,6 +57,7 @@ test('capture first composition and module evaluation on a fresh profile', async
     } finally { await app.close() }
     if (statSync(trace).size > 64 * 1024 ** 2) throw Error('Startup trace too large')
     const result = startupWork(JSON.parse(readFileSync(trace, 'utf8')).traceEvents)
+    if (result.samples) expect(Object.values(result.samples).some(n => n > 0)).toBe(true)
     expect(result.modules.length).toBeGreaterThan(0)
     expect(result.totals.Layout.count).toBeGreaterThan(0)
     expect(result.totals.Paint.count).toBeGreaterThan(0)

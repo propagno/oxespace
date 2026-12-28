@@ -53,7 +53,8 @@ export async function launchForPerf(processEnv: NodeJS.ProcessEnv, fixtureRoot?:
   const args = [`--user-data-dir=${profile}`]
   if (quitDiagnostic === 'disable-gpu') args.push('--disable-gpu')
   if (traceStartup) args.push(
-    '--trace-startup=devtools.timeline,blink.user_timing,cc,loading,v8,disabled-by-default-devtools.timeline.frame',
+    '--trace-startup=devtools.timeline,blink.user_timing,cc,loading,v8,disabled-by-default-devtools.timeline.frame' +
+      (process.env.OXE_BOOT_CPU_PROFILE === '1' ? ',disabled-by-default-v8.cpu_profiler' : ''),
     '--trace-startup-file=' + join(profile, 'startup-events.json'), '--trace-startup-format=json', '--trace-startup-duration=5'
   )
   // e2e/electron-main.cjs pins the locale for the unpackaged run; the specs read English text.
