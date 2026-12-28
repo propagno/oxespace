@@ -121,3 +121,57 @@ npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'memory: sustained c
 ```
 
 Para a coleta separada de alocadores em V foram usados cinco minutos com `OXE_ALLOCATOR_PROFILE=1`. A execução de diagnóstico do Chromium usou `OXE_BOOT_TRACE=1` em `e2e/perf/startup-trace.spec.ts`. Os 71 testes dirigidos passaram, incluindo suspensão de agentes e descarte de processos ociosos. Passaram a checagem de tamanho, o lint dos quatro arquivos TypeScript e a verificação de tipos com as opções estritas do projeto E2E aplicada aos quatro arquivos e suas dependências. A rodada não qualifica providers reais, Linux, macOS ou estabilidade prolongada.
+
+## Retenção de conversas e SQLite · Candidata X
+
+Base `d2662888c`. Controle U e pacote X no Windows x64, versão 1.6.30. Main e preload produzidos com electron-vite, renderer e componentes nativos da mesma instalação. A alteração de produção fica em `electron/main/services/conversation/thread-retention.ts`. As transações e a ordem da recuperação foram preservadas. A limpeza continua respeitando as mesmas regras de retenção de checkpoints e operações. Quando a transação não exclui nada, ela deixa de executar `wal_checkpoint(TRUNCATE)` e `optimize`. Se qualquer uma das tabelas tiver exclusões, a manutenção anterior continua ativa. SQLite conserva o checkpoint automático e o fechamento normal. Não há mudança de schema, formato, IPC ou código Rust. Para reverter, remover a condição de saída antecipada e reconstruir o pacote.
+
+### Causa e custo de fechamento
+
+O gerenciador executa a retenção ainda no construtor de `ThreadOrchestrator`, antes de recuperar operações interrompidas. Uma limpeza vazia podia forçar, na thread principal, a consolidação de todo o log gerado pela criação do banco. A medição do componente usou Electron, a versão do better-sqlite3 do projeto e arquivos temporários em disco. Foram medidos os pragmas diretamente, em três processos com quatro criações e quatro reaberturas cada. Na criação, só a consolidação levou de 247 a 413 ms, mediana de 299 ms naquele lote. Na reabertura, mediana de 0,15 ms. O custo varia com o disco e a carga.
+
+Em outra rodada, dez pares em ordem alternada, cada banco foi fechado, reaberto e conferido com `integrity_check` e versão 123. Medianas em ms.
+
+| Etapa | Controle | X |
+|---|---:|---:|
+| Criação e migrações | 226,60 | 230,93 |
+| Retenção vazia após criar | 14,45 | 0,40 |
+| Fechamento do banco novo | 3,89 | 15,05 |
+| Soma por execução de criação, retenção e fechamento | 244,08 | 246,71 |
+| Retenção vazia na reabertura | 1,54 | 0,46 |
+
+A mudança tira trabalho da inicialização. Parte do custo reaparece ao fechar a última conexão. Não se demonstrou redução de tempo total no microbenchmark. Outra hipótese, agrupar o SQL de migração, reduziu a leitura mediana de 11,91 para 1,23 ms em oito bancos por variante. A abertura caiu apenas de 265,15 para 260,18 ms, sem controlar diferenças entre ASAR e arquivo solto. Essa alteração ficou fora do pacote.
+
+### Validação integrada e decisão
+
+X fica isolada em `perf/1631-wal-experiment`. A branch de integração mantém a política SQLite anterior. O objetivo era reduzir o tempo de abertura sem transferir o problema para o encerramento. Os ganhos locais não se traduziram em resultados suficientes para ativação.
+
+Duas séries independentes de dez pares por série, perfis novos, ordem alternada e ordem inicial invertida na segunda série. Medianas em ms. As diferenças são calculadas por par, X menos U. Na primeira série houve build concorrente. A segunda iniciou com verificação de CPU e RAM, mas a CPU chegou a 99% durante a carga. Resultados nessa máquina compartilhada não isolam causalidade.
+
+| Série | Criação do gerenciador U → X | Interação U → X | Diferença pareada de interação | Pares mais rápidos até interação |
+|---|---:|---:|---:|---:|
+| Primeira | 21 → 8 | 2.018,5 → 2.215,5 | +222,5 | 4/10 |
+| Segunda | 19,5 → 7 | 1.821 → 1.849,5 | +65 | 4/10 |
+
+X reduziu a criação do gerenciador nos 20 pares. Na segunda série, o encerramento observado pelo lançador de testes teve mediana de 566,5 ms com U e 667 ms com X, diferença pareada de +80 ms. Esse intervalo inclui o Playwright e difere do fechamento pelo sistema operacional.
+
+Os quatro lotes oficiais de X reprovaram a meta de 1.500 ms. Os tempos de interação pelo critério do projeto foram 2.501,9, 2.615,3, 2.221,1 e 2.114,3 ms. A janela nativa com 16 shells encerrou em 1.130 e 1.280 ms. O daemon respondeu em 652 e 740 ms. Cada teste acompanhou 17 processos sem sobreviventes. Recuperação após interrupção e as três configurações de workspace passaram. Foram aprovados 91 testes dirigidos em oito arquivos, lint dos arquivos alterados, tamanho, verificação de tipos dirigida, limites de bundle e verificação da distribuição nativa. Não houve qualificação de outras plataformas, uso de providers reais nem suíte global.
+
+### Renderer
+
+O novo teste opcional `memory: renderer retention across a fixed set of conversations` cria dez conversas sem executar providers. Faz uma primeira abertura seguida de seis passagens pelas dez conversas. A contagem expressa seleções, incluindo a repetição inicial. Captura contadores de DOM, tamanho do heap antes e depois da coleta explícita e contadores de processos sem capturar texto. O último ponto inclui 15 segundos de repouso. A coleta altera o perfil de alocação, por isso o teste é separado do orçamento de latência e da medição sem GC no renderer.
+
+Em X, entre as seleções 11 e 61, os nós se mantiveram em 968 e 969 nas duas execuções. Os ouvintes de eventos passaram de 382 para 387 em ambas. O heap pós-coleta passou de 16,63 para 17,34 MiB e de 16,69 para 17,41 MiB. Após repouso restaram 17,37 e 17,15 MiB. Esse recorte não demonstra crescimento de árvores DOM, nem exclui retenção lenta em chats extensos.
+
+No controle U, nas mesmas seleções, 968 nós estáveis, 382 a 387 ouvintes e 16,59 a 17,32 MiB de heap pós-coleta. Após repouso, 17,35 MiB e 84,9 MiB privados no renderer. Esses contadores não isolam classes ou origens de alocação. Investigar os cinco ouvintes e comparar com históricos preenchidos antes de alterar caches ou árvores React.
+
+Para reproduzir, usar o ambiente de inspeção isolado da seção de reprodução deste relatório, sem rodar builds simultâneos. Os comandos abaixo pressupõem `$settings` já definido. As amostras locais estão em `dist/results-1630-X.json`. Os benchmarks de componente nesse arquivo usam `k=0` para controle e `k=1` para X.
+
+```powershell
+$env:OXE_RENDERER_RETENTION='1'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'memory: renderer retention'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'boot: window interactive' --repeat-each=2
+npx playwright test @settings e2e/quit-many-shells.spec.ts -g 'Windows window close' --repeat-each=2
+npx playwright test @settings e2e/packaged-recovery.spec.ts
+node scripts/test-electron.mjs tests/integration/thread-retention.test.ts tests/integration/db-fresh-migration-transaction.native.test.ts --maxWorkers=1
+```
