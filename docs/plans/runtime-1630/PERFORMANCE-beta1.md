@@ -230,6 +230,139 @@ TypeScript de aplicação e E2E, ESLint dos arquivos tocados, ABI nativa, build 
 
 Resultados de diagnóstico locais em `dist/qualificacao-1630-Q.json`. Os registros individuais ficam na worktree de laboratório e fora do artefato distribuído. Os scripts de comparação locais usam somente perfis de teste. Os comandos abaixo usam os testes do repositório.
 
+## Rodada R sobre f952cc353
+
+**Decisão de engenharia. Manter em qualificação.** Comparar a candidata local R com Q, ambas 1.6.30-beta.1, Windows x64, no mesmo computador com outros aplicativos e builds em execução. Produção, cópias de inspeção separadas do executável distribuível, perfis descartáveis e dados sintéticos. Não extrapolar para uma estação ociosa ou para a instalação do usuário. As rodadas Q acima continuam como histórico. A identificação R abrange mudanças posteriores àquela revisão, inclusive nos testes.
+
+### Inicialização e primeira mensagem
+
+O bootstrap importa em paralelo módulos independentes do núcleo e de mídia. A ordem de criação dos serviços, permissões e registro de IPC permanece explícita. O teste de workspace mede main e renderer no mesmo eixo temporal. O primeiro lançamento com banco novo registrou 281 ms para o banco, 130 ms de imports do núcleo e 6 ms de mídia, dentro dos 1.256 ms do registro. Da navegação à entrada do JS foram 1.430 ms. Internacionalização levou 26 ms e a espera pelos serviços 3 ms. FCP em 2.392 ms, interação em 2.401 ms. Com 30 projetos registrados a interação veio em 1.332 ms e com uma raiz indisponível em 1.261 ms. Não somar fases sobrepostas. Resource Timing não expôs os scripts individuais no protocolo local. Em outra abertura instrumentada, o trace do renderer até o último marco entre interação, FCP e primeiro DrawFrame após o commit registrou cinco avaliações de módulos em 176,9 ms acumulados. Foram 12 layouts em 57,4 ms e 11 pinturas em 1,5 ms. A partir do commit, o primeiro DrawFrame veio em 66,6 ms, a interação em 178,9 ms e o FCP em 183,8 ms. O primeiro DrawFrame pode não conter o conteúdo final.
+
+Em 12 aberturas de R, mediana de 2.145 ms para interação e 2.084 ms para FCP. As três medianas aquecidas de interação foram 1.990, 2.455 e 2.068 ms. Nenhuma cumpriu 1.500 ms. Em experimento separado de seis pares intercalados Q/R, a mediana de interação passou de 2.904 para 2.524 ms, com mediana da diferença pareada de −162,5 ms e vantagem em três pares. FCP de 2.721 para 2.424 ms, vantagem em quatro pares. Ganho inconsistente.
+
+O diagnóstico de conexão separa a verificação de conta, a sessão e o catálogo de modelos. Com modelo configurado, o Codex pode consultar o catálogo na conexão autenticada em paralelo ao pedido de sessão. A decisão sobre o modelo continua depois de uma sessão válida. Com modelo implícito continua aguardando o servidor.
+
+| Codex real, ms | Q | R |
+|---|---:|---:|
+| Pré-requisitos | 1.388 | 1.140 |
+| Conexão ainda pendente | 1.767 | 1.005 |
+| Preparação local | 3.168 | 2.158 |
+| Envio ao provider até primeiro delta | 8.796 | 10.124 |
+| Primeiro conteúdo visível | 12.014 | 12.343 |
+
+Uma conversa por revisão, sem ferramentas, com 300 arquivos irmãos e modelo implícito. Em R o resumo terminou em 620 ms, as verificações em 1.145 ms, a inicialização do adaptador em 1.662 ms, a sessão em 2.149 ms e o catálogo em 2.156 ms. A espera de sessão foi de cerca de 487 ms. O custo de catálogo foi de 7 ms. A melhora local observada não comprova ganho por paralelismo do catálogo nem melhora na latência final.
+
+### Streaming
+
+A última linha pode crescer durante o acompanhamento automático sem disparar uma nova medição React a cada modificação. O controle de rolagem conserva a âncora de leitura. O catálogo de comandos reutiliza respostas válidas durante dez segundos por contexto, com até 24 entradas e redução sob pressão. Atualização explícita ignora a reutilização.
+
+| Fluxo fixo, uma execução por versão | Q | R |
+|---|---:|---:|
+| Commits React | 647 | 542 |
+| Layouts | 699 | 649 |
+| Layout acumulado, ms | 1.501 | 1.677 |
+| Pintura acumulada, ms | 705 | 716 |
+| Rasterização acumulada, ms | 439 | 494 |
+| DrawFrame, eventos | 608 | 678 |
+| CPU do renderer sem trace, ms | 8.761 | 8.559 |
+| CPU do processo gráfico sem trace, ms | 2.873 | 2.823 |
+
+Os eventos Chromium podem se sobrepor. DrawFrame informa contagem. CPU do processo gráfico não mede ocupação do hardware. O hook de produção mede commits, sem duração por componente. A queda de 16,2% nos commits não garante queda de CPU. Com 5 mil eventos, p95 de digitação de 22,2 para 20,3 ms e de digitação durante streaming de 32,4 para 39,8 ms. Repetir em máquina controlada antes de promover a mudança da última linha.
+
+### Alternância de conversas e alocadores
+
+A medição de liberação após as trocas usa dez conversas, cinco minutos de carga e mais 30 s de repouso. A amostra de encerramento da carga continua valendo para aprovação. O diagnóstico optativo coleta apenas tamanhos de alocadores do processo principal via CDP e contadores do V8. Não há GC forçado no produto.
+
+| Série e ponto, diferenças em MiB | Visitas | RSS | Privada | Heap usado | Geração jovem | RSS ajustado | V8 no trace | malloc |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| R com coleta, fim | 1.280 | −5,17 | −7,62 | +1,00 | −14,75 | +9,58 | −14,95 | −1,11 |
+| R com coleta, repouso | 1.280 | −20,74 | −23,14 | +1,03 | −14,75 | −5,99 | −14,95 | −2,51 |
+| Q natural, fim | 1.300 | +13,70 | +10,09 | −3,81 | +12,00 | +1,70 | +16,38 | −1,78 |
+| Q natural, repouso | 1.300 | +13,75 | +10,19 | −3,02 | +12,00 | +1,75 | +16,38 | −1,70 |
+| R natural, fim | 1.350 | +10,17 | +7,49 | −6,47 | +9,50 | +0,67 | +14,03 | −1,57 |
+| R natural, repouso | 1.350 | +10,32 | +7,67 | −5,71 | +9,50 | +0,82 | +14,03 | −2,32 |
+
+R com coleta reprovou em 9,58 MiB ajustados, acima de 8 MiB. Duas tentativas anteriores pararam por menos de 1 GiB livre. Nas duas séries naturais houve leituras acima do teto de 22 MiB para heap pós-coleta, mantido para não transformar um controle em aprovação. O dump é uma intervenção adicional e os contadores de memória são coletados em sequência. A taxa de visitas e a ocupação inicial diferem. Um único par permite investigar, sem afirmar uma economia recorrente.
+
+Em Q natural após repouso, o heap físico do V8 cresceu 16 MiB, incluindo 12 MiB na geração jovem. Em R natural passou de 43,7 a 57,5 MiB, com +9,5 MiB na geração jovem e cerca de +3,5 MiB na antiga. O heap usado diminuiu nas duas execuções e o malloc agregado também. Os dados são compatíveis com capacidade mantida pelo V8. Não somar reservas do V8, contadores filhos do malloc, RSS e bytes privados. O contador SQLite do Chromium não cobre necessariamente o banco nativo da aplicação. Sem um dump da execução histórica, não há como atribuir seus 17,18 MiB exatos a uma pilha de alocação.
+
+### Providers e MCP
+
+Dois chats simultâneos por provider, com contas reais, um provider por execução e perfis temporários. A primeira tentativa de cada um retornou as mensagens esperadas e parou por memória disponível insuficiente no repouso. Foram repetidos quatro braços completos, com 83 amostras válidas por braço, uma janela de sete minutos e 416 s até a última amostra. Cada braço usa um par de conversas diferente. Suspensão aos cinco minutos configurada nos perfis de teste. O controle tem suspensão desativada. A política de produção continua inalterada.
+
+| Provider | Ativo no repouso a 240 s, antes da suspensão | Primeira amostra com zero | Com suspensão no fim | Controle no fim | Retomada até a resposta |
+|---|---:|---:|---:|---:|---:|
+| Codex | 22 PID, 291,5 MiB | 346 s | 0 PID | 22 PID, 300,3 MiB | 10.760 e 11.280 ms |
+| Claude | 8 PID, 132,7 MiB | 356 s | 0 PID | 8 PID, 124,8 MiB | 2.652 e 2.652 ms |
+
+Os MiB da tabela representam memória privada residente atribuída às árvores das conversas. O aplicativo e o sistema continuam em execução. Todas as quatro retomadas completaram dois turnos por conversa, repetindo a marca correta sem fornecê-la de novo. Não utilizar os totais dos dois providers como uma medição simultânea.
+
+| MCP no controle, por conversa | PID | RSS no pico ativo, MiB | Privada no mesmo instante, MiB | Privada a 416 s, MiB |
+|---|---:|---:|---:|---:|
+| Codex, OxeSpace | 2 | 82,5 / 82,5 | 20,0 / 20,0 | 18,0 / 18,2 |
+| Codex, Playwright | 1 | 90,9 / 91,1 | 58,1 / 58,2 | 42,7 / 43,1 |
+| Claude, OxeSpace | 1 | 41,6 / 41,6 | 10,3 / 10,3 | 9,2 / 9,1 |
+
+Cada célula separa as conversas 0 e 1. O controle teve cinco amostras completas na fase ativa para Codex e uma para Claude. Reportar por papel e árvore. Não dividir totais de dois PID nem somar picos assíncronos. As consultas não exercitaram ferramentas ou navegadores. Não foi observado MCP Azure DevOps. O teste valida a liberação e a retomada na configuração medida. Não certifica uso simultâneo dos dois providers ou cargas de oito agentes.
+
+### Encerramento e recuperação
+
+Duas saídas de R com 16 shells ficaram em 4.537 e 11.028 ms. A primeira excedeu o prazo da resposta do daemon. Na segunda houve resposta em 716 ms. Na comparação sequencial seguinte Q levou 3.431 ms e R 3.502 ms. As duas reprovaram no limite de 2.000 ms. Q confirmou o daemon em 590 ms, R excedeu o prazo. Os 16 shells saíram e nenhum PID observado permaneceu vivo. A falha nos shells criados impediu a etapa de restaurados na mesma bateria.
+
+No par Q/R o último shell observado saiu em aproximadamente 100 ms. O processo gráfico saiu em 3.053/2.640 ms e o principal em 3.249/3.333 ms na linha de tempo dos processos. Em R a sequência de encerramento já havia terminado em menos de um segundo. O intervalo posterior à sequência excede o custo do encerramento do PTY. A simultaneidade com a saída gráfica ainda não demonstra causalidade. Não estender o prazo do daemon como substituto para diagnóstico. Recuperação empacotada e abertura de base futura passaram separadamente.
+
+### Estabilidade do gerenciador
+
+O teste de ciclos usa SQLite em memória e dois filhos Node de teste, simulando os protocolos de Codex e Claude. Não executa o Electron empacotado com sessões reais por oito horas. O teste rápido de três ciclos passou após uma tentativa sem os 4 GiB livres exigidos para o envio. A qualificação de oito horas com suspensão padrão de 15 minutos exige 28 ciclos, com ao menos 4 GiB livres no início de cada ciclo e 3 GiB durante a observação.
+
+| Tentativa em 27/12/2026, Brasília | Carga observada | Envios e confirmações | Ciclos encerrados | Memória disponível na interrupção |
+|---|---:|---:|---:|---:|
+| 21h13 | 58 min 06 s | 8 de 8 | 3 | 2,69 GiB |
+| 22h32 | 11 min 03 s | 2 de 2 | 0 | 2,84 GiB |
+
+As duas execuções pararam por memória disponível insuficiente na máquina. O RSS do processo de teste era de 55,5 e 90,6 MiB, respectivamente, na última amostra. Isso não atribui a pressão global a um aplicativo. Não somar durações, não reutilizar um ciclo parcial e não reduzir limites. Reexecutar em host dedicado. Os resultados das duas tentativas e os controles de MCP estão no agregado local `dist/qualificacao-1630-R.json`, gerado por `python dist/sumR.py` a partir dos logs locais. Esses artefatos não são distribuídos com a aplicação.
+
+### Evidência e repetição de R
+
+Os commits locais `7bfd5048a`, `cc519ebac`, `d81788b47` e `8f35654d5` separam inicialização, conexão, comandos e virtualização. Os testes estão em `231be3618`, `66f21a47b` e `093d24fb8`. Para reverter, retirar apenas a alteração da área em uma worktree de integração, reconciliar seus testes e reconstruir o pacote. Não há mudança de esquema ou protocolo.
+
+A compilação de produção foi feita em etapas com Electron Vite. Renderer de entrada de 1.131 kB e daemon de 7.808 kB. Verificação de bundle e dos workers aprovada. Aplicativo Windows x64 gerado em diretório, dependências de produção preparadas a partir do lockfile. A cópia de inspeção difere em um byte do executável no pacote para permitir o Playwright. A validação não inclui instalador assinado nem atualização. Os testes Vitest do recorte passaram em 197 de 198 na primeira tentativa. O caso de `/resume` passou sem alterar código ao repetir a suíte de 53 casos. TypeScript da aplicação e dos testes E2E passou. ESLint direcionado sem erros, com 64 avisos. Verificação de tamanho dos arquivos aprovada. Suíte global e matriz Linux/macOS da candidata não executadas.
+
+A partir das configurações de pacote e de `$settings` da seção seguinte, executar as variantes em série. A coleta de composição requer um perfil novo. O arquivo do Chromium é temporário. Apenas as durações, contagens e deslocamentos relativos ficam no relatório. Os ensaios reais exigem conta autorizada por provider e consomem cota.
+
+```powershell
+$env:OXE_BOOT_PAINT='1'
+$env:OXE_BOOT_TRACE='1'
+npx playwright test @settings e2e/perf/workspace-startup.spec.ts e2e/perf/startup-trace.spec.ts
+$env:OXE_STREAM_TRACE='1'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'thread: fixed code stream CPU'
+$env:OXE_STREAM_TRACE='0'
+$env:OXE_MAIN_MEMORY_TRACE='1'
+$env:OXE_THREAD_SOAK_IDLE='1'
+$env:OXE_THREAD_SOAK_MINUTES='5'
+$env:OXE_ALLOCATOR_PROFILE='1'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'memory: sustained conversation switching'
+$env:OXE_MAIN_MEMORY_TRACE='0'
+$env:OXE_ALLOCATOR_PROFILE='natural'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'memory: sustained conversation switching'
+$env:OXE_ALLOCATOR_PROFILE='0'
+$env:OXESPACE_AGENT_ROLES='1'
+$env:OXE_RUST_CHAT='resources'
+$env:OXE_RESOURCE_COUNT='2'
+# Selecionar codex ou claude. Para controle, usar short-control e OXE_RESOURCE_RESUME=0.
+$env:OXE_RESOURCE_LOAD='codex'
+$env:OXE_RESOURCE_IDLE_WINDOW='short'
+$env:OXE_RESOURCE_RESUME='1'
+npx playwright test @settings e2e/resource-live-load.spec.ts -g "resource live load $env:OXE_RESOURCE_LOAD"
+```
+
+Para a estabilidade do gerenciador, usar uma sessão separada sem variáveis de provider ou do pacote.
+
+```powershell
+$env:OXE_PROCESS_CYCLES='8h'
+node scripts/test-electron.mjs tests/integration/thread-process-cycles.test.ts --maxWorkers=1 --reporter=verbose
+```
+
 ## Reprodução e reversão
 
 1. Usar o commit de referência e a candidata em worktrees diferentes. Aplicar o mesmo harness de teste a ambas. Compilar o app em modo de produção, executar `npm run verify:native` e montar o pacote com as dependências de produção do lockfile. Para o daemon, executar `cargo build --release --locked --offline -j1 -p oxe-pty-daemon` na pasta `native`. No Windows manter o addon de chat e o par ConPTY de mesma versão. Verificar a integridade e usar o procedimento de cópia de teste do CI.
