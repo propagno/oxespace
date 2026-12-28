@@ -363,6 +363,67 @@ $env:OXE_PROCESS_CYCLES='8h'
 node scripts/test-electron.mjs tests/integration/thread-process-cycles.test.ts --maxWorkers=1 --reporter=verbose
 ```
 
+## Rodada S sobre c7e824996
+
+Candidata local `05673d65b`, 1.6.30-beta.1, Windows x64, i7-11370H, 16 GiB, Electron 44.12.2. Máquina compartilhada, build de produção em diretório, um worker, zero retries, perfis descartáveis e atualizações desativadas. Cópia com inspeção habilitada para Playwright, exceto quando indicado. O teste compara com R do mesmo equipamento. Os níveis de contenção variaram. Resultados locais consolidados em `dist/qualificacao-1630-S.json`. O bundle inicial do renderer mediu 1.131 kB para limite de 1.600 kB. A instalação de uso diário ficou intacta.
+
+### Saída e confirmação
+
+Em `e9b02d6e6`, após liberar os terminais, o daemon desliga assinaturas e aguarda a escrita FIFO da resposta e a desconexão do cliente dentro de 250 ms conjuntos. Isso remove a espera fixa de 25 ms. Continuam valendo 800 ms para a confirmação no cliente e 2 s para a saída. Em `ee69faf70` o observador acompanha a saída real no Windows e o teste de fechamento pela janela valida o executável sem depurador.
+
+- Com GPU padrão e 16 shells vivos, 30/33 passaram, 32/33 receberam confirmação. Todos terminaram com código zero e sem sobreviventes entre os 17 PIDs observados. As três saídas lentas do processo Browser levaram 3.814, 8.121 e 4.757 ms. A primeira excedeu também o prazo do daemon.
+- No caso de 8.121 ms houve confirmação. O último shell saiu em 216 ms, JS em 873 ms, o dono dos PTYs em 910 ms, Utility em 7.840 ms e GPU em 8.006 ms. Dos 8.121 ms, 7.248 ms transcorreram depois da saída interna de JS. A ordem não determina qual componente esperava pelo outro. Desativar GPU apenas no diagnóstico também falhou duas vezes. A aceleração continua habilitada.
+- Na série final de 20 aberturas com 16 shells confirmados, 20/20 passaram. Medianas de 498,5 ms até a saída de JS e 415,5 ms adicionais até Browser. Browser p50/p95/máximo de 939/1.066/1.197 ms e launcher de 969/1.096/1.226 ms, por handles do Windows. P95 pela posição 19 em 20.
+- Controle separado com fechamento da janela pelo Windows, um workspace restaurado com 16 shells no executável original, sem inspeção. Duas saídas em 654 e 609 ms, 17 PIDs vivos antes, nenhum restante, duas confirmações e código zero. As tentativas iniciais com erro no observador e com apenas parte dos shells restaurados foram descartadas por configuração inválida.
+
+### Conversa, inicialização e memória
+
+`8b50240d2` reduz leituras redundantes de SQLite e de diretórios de agentes. `e41b60812` adia o aquecimento opcional do editor, barra lateral, painel MCP e aviso de voz até a janela ter oportunidade de pintar. A abertura direta continua disponível. `e39dfc783` evita leituras duplicadas de geometria ao seguir a resposta crescente.
+
+| Medianas, ms | R | S | Observação |
+|---|---:|---:|---|
+| Interação sob carga | 3.268,5 | 2.491,5 | S à frente em 4/6 pares |
+| Primeira pintura de conteúdo sob carga | 3.057 | 2.296,5 | 4/6 |
+| Interação com menor disputa | 1.228,5 | 1.229,5 | 3/6 |
+| Primeira pintura de conteúdo com menor disputa | 1.214 | 1.208,5 | 4/6 |
+| Layout acumulado no fluxo fixo | 903,56 | 905,54 | Três pares |
+| Pintura acumulada no fluxo fixo | 459,53 | 459,74 | Três pares |
+
+Inicializações alternadas R/S e S/R em cada lote. Separadamente, as três medianas aquecidas de S sob carga falharam em 2.806,7, 2.503,2 e 2.411,4 ms. Em menor disputa as duas passaram em 1.279,6 e 1.301,3 ms. Meta de 1.500 ms inconsistente. Nos três pares de streaming R/S, S/R e R/S, as medianas foram de 612 para 602 commits React, 689 para 689 layouts, CPU da aba de 8.025 para 7.969 ms e GPU de 2.308 para 2.325 ms. Sem redução consistente de layout ou CPU. No teste de 5 mil eventos houve falha no encerramento e depois 2/150 quadros acima de 50 ms contra o máximo de um. Última repetição aprovada com p95 de 27,8 ms ao digitar durante streaming. Recuperação empacotada passou após uma falha no encerramento em 15 s.
+
+A métrica ajustada subtrai do crescimento do RSS a variação de capacidade da geração jovem do V8. Não mede diretamente alocações nativas. Na série curta, os três ensaios passaram. Na série de cinco minutos, a primeira tentativa de S parou por menos de 1 GiB livre. A referência R anterior teve +9,58 MiB ajustados em 1.280 visitas, acima dos 8 MiB. Em S, diferenças desde a abertura em MiB com coleta explícita.
+
+| Visitas | Geração jovem ao final | RSS ajustado ao final | Privada ao final | Privada após 30 s |
+|---:|---:|---:|---:|---:|
+| 1.220 | −15,50 | +6,58 | −13,75 | −18,82 |
+| 1.430 | −15,25 | +32,04 | +12,32 | −17,86 |
+
+Uma execução passou e outra reprovou. Na segunda, a geração jovem física caiu de 29,50 para 0,25 MiB entre a última amostra em atividade e a final. O RSS caiu apenas 3,11 MiB no intervalo. Cinco segundos depois o RSS ainda marcava 185,29 MiB antes da coleta e 156,14 MiB após coleta. O crescimento ajustado então ficou em 2,08 MiB. O heap usado pós-coleta permaneceu +1,05 MiB. A diferença temporal entre os contadores importa. Não há evidência para classificar os 32,04 MiB como vazamento persistente nem para substituir a amostra final pela de repouso. O controle sem coleta forçada teve 1.260 visitas e −18,96 MiB privados após repouso. Houve leituras acima de 22 MiB de heap nesse controle. Preservamos a reprovação. A ocupação inicial e a cadência variam, portanto não se pode atribuir a variação exclusivamente à mudança no código.
+
+### Providers e qualificação
+
+`05673d65b` exige amostra completa com ambos os providers simultaneamente. Primeira coleta interrompida por menos de 3 GiB livres. Na segunda, 84 amostras, janela de sete minutos e suspensão configurada para cinco, com contas reais. Aos 230,4 s o Codex tinha 11 PIDs e 149,3 MiB privados e o Claude 4 PIDs e 59,5 MiB. Incluídos nesses números estavam Playwright (42,9 MiB) e MCP OXESpace (18,0 e 9,2 MiB). Primeira amostra sem PIDs atribuídos às conversas aos 350,6 s. Ambas retomaram com seus marcadores corretos em 8.231 e 2.694 ms respectivamente, incluindo a resposta externa. O padrão de produção permanece em 15 minutos.
+
+- Rust do daemon com 155 testes aprovados e dois ignorados. Electron com 121 testes dirigidos aprovados, resumo de recursos com oito, digitação com três. Typecheck do app e E2E, tamanho de arquivos, verificação de bundle e lint dirigido sem erros, com 14 avisos de lint. Um teste adicional passou com três ciclos acelerados de duas sessões sintéticas, verificando seis respostas, liberação dos PIDs e retomada.
+- Sem suíte global completa, instalador assinado ou promoção. Requalificação Linux/macOS depende de referência remota autorizada para a candidata e de fluxo elegível. Em `ci.yml`, o Linux empacotado exige `packaged_smoke_only` e `qualify_desktop`. Em `nightly.yml`, a matriz Rust incluindo macOS aceita a revisão de `main` ou a ponta de `integration/stable-1619` sob o ator autorizado. Nenhuma corresponde à candidata local. Não havia runner dedicado registrado. O host compartilhado acionou proteções de memória. A sessão de oito horas continua pendente em ambiente dedicado. Executar separadamente o ciclo de processos acima e o teste empacotado de alternância abaixo com `OXE_THREAD_SOAK_MINUTES=480` e `OXE_THREAD_SOAK_IDLE=1`, preservando os checkpoints.
+- Antes de promover, repetir sob carga controlada com rastreamento de espera nativa no Windows, mantendo as verificações de confirmação e sobreviventes. Reverter por commit da área e reconstruir pacote e daemon juntos.
+
+Complemento à reprodução abaixo, com `$settings` e cópia inspecionável já configurados. A última chamada usa contas reais autorizadas. Para o controle separado sem GPU, usar apenas no teste de diagnóstico `OXE_QUIT_GPU_DIAG=1` com o filtro `diagnostic quit without GPU`. Executar em série.
+
+```powershell
+$env:OXE_QUIT_NATIVE_EXECUTABLE=(Resolve-Path 'dist/qaS-package/win-unpacked/OXESpace.exe').Path
+npx playwright test @settings e2e/quit-many-shells.spec.ts -g 'Windows window close' --repeat-each=2
+$env:OXE_STREAM_TRACE='1'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'thread: fixed code stream CPU'
+$env:OXESPACE_AGENT_ROLES='1'
+$env:OXE_RUST_CHAT='resources'
+$env:OXE_RESOURCE_COUNT='2'
+$env:OXE_RESOURCE_LOAD='codex-claude'
+$env:OXE_RESOURCE_IDLE_WINDOW='short'
+$env:OXE_RESOURCE_RESUME='1'
+npx playwright test @settings e2e/resource-live-load.spec.ts -g 'resource live load codex-claude'
+```
+
 ## Reprodução e reversão
 
 1. Usar o commit de referência e a candidata em worktrees diferentes. Aplicar o mesmo harness de teste a ambas. Compilar o app em modo de produção, executar `npm run verify:native` e montar o pacote com as dependências de produção do lockfile. Para o daemon, executar `cargo build --release --locked --offline -j1 -p oxe-pty-daemon` na pasta `native`. No Windows manter o addon de chat e o par ConPTY de mesma versão. Verificar a integridade e usar o procedimento de cópia de teste do CI.
