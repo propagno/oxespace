@@ -431,10 +431,23 @@ where
 
         let should_shutdown = handle_authenticated_request(req, &tx, state, &mut attached_sessions);
         if should_shutdown {
-            // Allow response frame to flush before triggering global shutdown.
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            // The reply is queued only after the final local PTY release. A
+            // fixed sleep here could stop the runtime before the writer ran.
+            // Disconnect subscriptions, finish FIFO writes even on half-close,
+            // then give the normal client time to detach after reading the ACK.
+            // Bound both waits together for stalled peers or pending job senders.
+            attached_sessions.disconnect();
+            drop(tx);
+            let drained = tokio::time::timeout(Duration::from_millis(250), async {
+                let _ = (&mut writer_task).await;
+                let _ = tokio::io::AsyncBufReadExt::fill_buf(&mut reader).await;
+            })
+            .await;
+            if drained.is_err() {
+                writer_task.abort();
+            }
             state.signal_shutdown();
-            break;
+            return;
         }
     }
 

@@ -113,3 +113,53 @@ async fn eof_drena_em_ordem_sem_bloquear_outro_cliente() {
     .await
     .expect("a conexão lenta impediu a entrega das respostas");
 }
+
+#[tokio::test]
+async fn shutdown_drains_reply_before_stopping_even_after_client_half_close() {
+    use tokio::io::AsyncBufReadExt;
+    let state = estado();
+    let (client, pipe) = duplex(1);
+    let task = tokio::spawn(handle_connection(pipe, state.clone()));
+    let mut client = BufReader::new(client);
+    let mut line = String::new();
+    let batch = pedidos(&state).replace("listSessions", "shutdown");
+    client.write_all(batch.as_bytes()).await.unwrap();
+    client.shutdown().await.unwrap();
+    client.read_line(&mut line).await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&line).unwrap()["id"],
+        1
+    );
+    // Only one byte fits. Even after the old 25 ms sleep the second frame
+    // cannot have finished until the client starts reading again.
+    assert!(
+        timeout(Duration::from_millis(45), state.shutdown_notify.notified())
+            .await
+            .is_err()
+    );
+    line.clear();
+    client.read_line(&mut line).await.unwrap();
+    let reply = serde_json::from_str::<serde_json::Value>(&line).unwrap();
+    assert_eq!(reply["id"], 2);
+    assert_eq!(reply["ok"], true);
+    assert_eq!(reply["result"]["terminated"], 0);
+    timeout(Duration::from_secs(2), state.shutdown_notify.notified())
+        .await
+        .unwrap();
+    task.await.unwrap();
+    assert!(!state.has_active_clients());
+}
+
+#[tokio::test]
+async fn shutdown_cannot_be_held_open_by_a_stalled_client() {
+    let state = estado();
+    let (mut client, pipe) = duplex(1);
+    let task = tokio::spawn(handle_connection(pipe, state.clone()));
+    let batch = pedidos(&state).replace("listSessions", "shutdown");
+    client.write_all(batch.as_bytes()).await.unwrap();
+    timeout(Duration::from_secs(2), state.shutdown_notify.notified())
+        .await
+        .unwrap();
+    task.await.unwrap();
+    assert!(!state.has_active_clients());
+}
