@@ -547,6 +547,15 @@ export async function sampleMainProcessMemory(app: ElectronApplication, naturalG
   }, { trace: process.env.OXE_MAIN_MEMORY_TRACE === '1', naturalGc })
 }
 
+/** Electron counters only, without PIDs, command lines or window titles. */
+export function processFootprints(app: ElectronApplication) {
+  return app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) => ({
+    type,
+    workingSetKiB: memory.workingSetSize,
+    privateKiB: memory.privateBytes ?? null
+  })))
+}
+
 // Windows can report an unchanged working set in the same sample that
 // V8 drops a semi-space. Require the gated quantity to settle as well.
 type ResidentSample = Pick<MainMemorySample, 'rss' | 'young'>

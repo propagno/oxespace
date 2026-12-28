@@ -41,10 +41,17 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
         }))
         const renderer = await page.evaluate(origin => {
           const navigation = performance.timeOrigin - origin
+          const [navigationEntry] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
           const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
             .filter(entry => entry.initiatorType === 'script')
           return {
             navigation,
+            // file: can omit resource entries. Keep document milestones on
+            // the same process clock as main, without logging the URL.
+            responseStart: navigation + navigationEntry.responseStart,
+            responseEnd: navigation + navigationEntry.responseEnd,
+            domInteractive: navigation + navigationEntry.domInteractive,
+            domContentLoaded: navigation + navigationEntry.domContentLoadedEventEnd,
             scripts: scripts.map(entry => ({ start: navigation + entry.startTime, end: navigation + entry.responseEnd })),
             phases: performance.getEntriesByType('measure')
               .filter(entry => ['oxe:navigation-to-entry', 'oxe:entry-to-render', 'oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness'].includes(entry.name))
@@ -58,6 +65,10 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
         const manager = main.phases.find(entry => entry.phase === 'oxe:thread-manager-create')
         if (!runtime || !manager) throw Error('Missing conversational startup measurements')
         expect(manager.start).toBeGreaterThanOrEqual(runtime.start + runtime.ms)
+        expect(renderer.responseStart).toBeGreaterThanOrEqual(renderer.navigation)
+        expect(renderer.responseEnd).toBeGreaterThanOrEqual(renderer.responseStart)
+        expect(renderer.domInteractive).toBeGreaterThanOrEqual(renderer.responseEnd)
+        expect(renderer.domContentLoaded).toBeGreaterThanOrEqual(renderer.domInteractive)
         expect(renderer.phases.map(entry => entry.phase)).toEqual(expect.arrayContaining(['oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness']))
         expect(renderer.marks.map(entry => entry.phase)).toContain('oxe:first-commit')
         console.log('[startup-breakdown]', JSON.stringify({ scenario, main: main.phases, renderer }))

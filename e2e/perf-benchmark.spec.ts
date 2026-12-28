@@ -37,6 +37,7 @@ import {
   measureThreadScrollFrames,
   PERF_BUDGETS_MS,
   pressShellShortcut,
+  processFootprints,
   readKeystrokeDiagnostics,
   REPEATS,
   sampleMainProcessMemory,
@@ -442,7 +443,7 @@ test('boot: window interactive', async () => {
           const entry = window.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
           const fcp = performance.getEntriesByName('first-contentful-paint')[0].startTime
           return {
-            navigation, response: navigation + entry.responseEnd,
+            navigation, responseStart: navigation + entry.responseStart, response: navigation + entry.responseEnd,
             parsed: navigation + entry.domInteractive,
             dom: navigation + entry.domContentLoadedEventEnd, fcp: navigation + fcp
           }
@@ -454,8 +455,17 @@ test('boot: window interactive', async () => {
       await killApp(app, pid)
     }
   }
-  report('boot: process→ready-to-show', readyToShow)
-  report('boot: process→interactive', interactive)
+  // Both samples already exist. A missed first-frame budget must not hide
+  // the interactive result, including when both budgets fail.
+  const failures: unknown[] = []
+  for (const [metric, samples] of [
+    ['boot: process→ready-to-show', readyToShow],
+    ['boot: process→interactive', interactive]
+  ] as const) {
+    try { report(metric, samples) } catch (error) { failures.push(error) }
+  }
+  if (failures.length === 1) throw failures[0]
+  if (failures.length) throw new AggregateError(failures, failures.map(String).join('\n'))
 })
 
 /**
@@ -771,12 +781,21 @@ test('memory: main process with 10 Threads open', async () => {
     await modeButton(page, 'thread').click()
     await page.locator('.thread-host').waitFor({ state: 'visible' })
     await page.waitForTimeout(1_500)
-    const before = await waitForSettledMainMemory(app, page)
+    // Keep diagnostics out of the uninstrumented gate. A change in physical
+    // nursery size can magnify adjusted RSS without matching private growth.
+    const snapshot = async (stage: 'before' | 'opened' | 'again') => {
+      const sample = await waitForSettledMainMemory(app, page)
+      if (process.env.OXE_MAIN_MEMORY_TRACE === '1') {
+        console.log('[thread-memory]', JSON.stringify({ stage, ...sample, processes: await processFootprints(app) }))
+      }
+      return sample
+    }
+    const before = await snapshot('before')
 
     await createMemoryThreads(page, project.projectId)
     await visitMemoryThreads(page)
     await page.waitForTimeout(1_500)
-    const after = await waitForSettledMainMemory(app, page)
+    const after = await snapshot('opened')
     const total = after.rss - before.rss
     const youngGrowth = after.young - before.young
     const growth = total - youngGrowth
@@ -799,7 +818,7 @@ test('memory: main process with 10 Threads open', async () => {
         await page.locator('.thread-timeline').waitFor()
       }
       await page.waitForTimeout(1_500)
-      const again = await waitForSettledMainMemory(app, page)
+      const again = await snapshot('again')
       console.log(`[RESULT] memory main process, ${THREAD_COUNT} more Threads   rss=${again.rss.toFixed(1)}MB heap=${again.heap.toFixed(1)}MB${formatLinuxRssSplit(again)} rssGrowth=${(again.rss - after.rss).toFixed(1)}MB (young generation ${(again.young - after.young).toFixed(1)}MB, outside it ${(again.rss - after.rss - (again.young - after.young)).toFixed(1)}MB)`)
       console.log(`[RESULT] memory main process, where: again  ${again.detail}`)
     } catch (error) {
@@ -841,8 +860,7 @@ test('memory: sustained conversation switching', async () => {
     const record = async (stage: string, sample: Awaited<ReturnType<typeof sampleMainProcessMemory>>) => {
       // A shrinking V8 nursery can inflate the adjusted RSS delta. Record private
       // bytes independently where available, without changing the RSS assertion.
-      const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) =>
-        ({ type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null })))
+      const processes = await processFootprints(app)
       console.log('[thread-soak]', JSON.stringify({ at: Date.now(), stage, visits, ...sample, processes }))
       if (profile && (stage !== 'switching' || performance.now() >= nextDump)) {
         nextDump = performance.now() + 60_000
