@@ -214,6 +214,30 @@ it('expires scoped misses, explicitly refreshes new files and cancels obsolete s
   try { expect(await read()).toHaveLength(1) } finally { clock.mockRestore() }
 })
 
+it('keeps root priority and scope across gallery lookup batches and drops cancelled work', async () => {
+  const { root } = fixture()
+  const dirs = Array.from({ length: 11 }, (_, i) => join(root, String(i)))
+  for (const dir of dirs) mkdirSync(dir)
+  const [first, earlier, later, outside] = [dirs[0], dirs[4], dirs[5], dirs[10]]
+  const roots = dirs.slice(0, 10)
+  const context = { allowedRoots: [...roots].reverse(), searchRoots: roots }
+  writeFileSync(join(earlier, 'found.png'), 'first match')
+  writeFileSync(join(later, 'found.png'), 'second match')
+  writeFileSync(join(outside, 'private.png'), 'private')
+  symlinkSync(outside, join(later, 'shots'), process.platform === 'win32' ? 'junction' : 'dir')
+  const names = ['missing.png', 'found.png', 'private.png', 'other.png']
+  const controller = new AbortController()
+  const pending = resolveBatchAsync(names, context, controller.signal)
+  controller.abort()
+  await expect(pending).rejects.toThrow()
+  const batch = await resolveBatchAsync(names, context)
+  expect(batch.get('found.png')?.fullPath).toBe(join(earlier, 'found.png'))
+  expect(batch.get('private.png')?.ok).toBe(false)
+  expect(batch.get('missing.png')?.reason).toBe('not-found')
+  writeFileSync(join(first, 'found.png'), 'new match')
+  expect((await resolveBatchAsync(names, context)).get('found.png')?.fullPath).toBe(join(first, 'found.png'))
+})
+
 it('prefers the current workspace, preserves screenshot fallback and rejects escaping links', async () => {
   const { root } = fixture()
   const a = join(root, 'a')

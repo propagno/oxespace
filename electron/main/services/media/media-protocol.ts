@@ -195,11 +195,14 @@ export async function resolveBatchAsync(
   const results = new Map<string, MediaResolveResult>()
   const within = directoryScope(context.allowedRoots)
   const listings = new Map<string, ReturnType<typeof mediaDirectoryNames>>()
+  const allowed = new Set(context.allowedRoots)
   // Directory hints must follow the same access rules as the resulting file.
   // In particular, a screenshots junction may point outside the project.
   const listAllowed = async (dir: string) => {
     const real = await realpath(dir).catch(() => undefined)
-    if (!real || !await within(real)) return new Set<string>()
+    // An explicit root only needs to match its own canonical path. Nested
+    // directories (including junctions) still need the full scope check.
+    if (!real || !await within(real, allowed.has(dir) ? [dir] : undefined)) return new Set<string>()
     return mediaDirectoryNames(real, signal)
   }
   const listingFor = (dir: string) => {
@@ -239,11 +242,18 @@ export async function resolveBatchAsync(
       }
     }
     const bare = !/[\\/]/.test(path)
-    for (const root of context.searchRoots) {
+    const simple = bare && /^[\w.@+-]+$/.test(path)
+    for (const [index, root] of context.searchRoots.entries()) {
+      // Keep the current project first. After a miss, share a small batch of
+      // directory hints across workers but consume candidates in search order.
+      if (simple && index % 4 === 1) {
+        signal?.throwIfAborted()
+        await Promise.all(context.searchRoots.slice(index, index + 4).map(listingFor))
+      }
       for (const sub of bare ? ['', 'shots', 'screenshots', 'renders', 'artifacts', 'output', 'tmp'] : ['']) {
         signal?.throwIfAborted()
         const dir = sub ? join(root, sub) : root
-        if (bare && /^[\w.@+-]+$/.test(path)) {
+        if (simple) {
           const parent = await listingFor(root)
           if (sub && parent && !parent.has(sub)) continue
           const entries = sub ? await listingFor(dir) : parent
