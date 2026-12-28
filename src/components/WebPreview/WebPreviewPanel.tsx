@@ -57,16 +57,6 @@ const NO_CONTEXT: DesignGrabContext = { source: null, candidates: [], components
 /** What was picked in each Browser, kept while the app runs: in a conversation the tool area shows one tool at a time, and opening the source in Files must not lose the selection. */
 const keptGrabs = new Map<string, DesignGrabItem[]>()
 const NO_GRABS: DesignGrabItem[] = []
-
-
-type Viewport = 'desktop' | 'tablet' | 'mobile'
-
-const VIEWPORTS: Record<Viewport, { width: number | null; height: number | null }> = {
-  desktop: { width: null, height: null },
-  tablet: { width: 768, height: 1024 },
-  mobile: { width: 390, height: 844 }
-}
-
 export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendToAgent, workspace, threadId, threadAgent }: WebPreviewPanelProps): ReactElement {
   const agentName = (threadId ? threadAgent : workspace.panes?.find(pane => pane.agentName)?.agentName)
     ?? tc('agentBrowser.defaultAgent')
@@ -598,7 +588,6 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const openExternal = (): void => { if (url) void openExternalLink(url, { source: 'preview' }) }
   const activeDevice = PREVIEW_DEVICES.find(item => item.id === (deviceChoice.deviceId ?? 'desktop')) ?? PREVIEW_DEVICES[0]
   const deviceFrame = activeDevice.id !== 'desktop' ? fitDeviceFrame(activeDevice, deviceChoice.rotated, { width: 420, height: 560 }) : null
-  const viewportConfig = deviceFrame ? { width: deviceFrame.width, height: deviceFrame.height } : VIEWPORTS.desktop
   const handleCapture = async (): Promise<void> => {
     if (!url || capturing) return
     setCapturing(true)
@@ -922,8 +911,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             <div
               className={`web-preview-device viewport-${activeDevice.id === 'desktop' ? 'desktop' : activeDevice.id === 'ipad-mini' ? 'tablet' : 'mobile'}`}
               style={{
-                width: viewportConfig.width ? `${viewportConfig.width}px` : '100%',
-                height: viewportConfig.height ? `${viewportConfig.height}px` : '100%',
+                width: deviceFrame?.width ? `${deviceFrame.width}px` : '100%',
+                height: deviceFrame?.height ? `${deviceFrame.height}px` : '100%',
                 maxHeight: '100%',
                 borderRadius: deviceFrame ? `${deviceFrame.radius}px` : undefined
               }}
