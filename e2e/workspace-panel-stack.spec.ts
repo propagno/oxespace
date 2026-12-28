@@ -21,7 +21,7 @@ test('workspace panels remain readable when several tools are open', async () =>
     await expect(page.getByTestId('terminal-pane')).toHaveCount(4)
     await page.getByTestId('terminal-pane').first().evaluate(el => el.setAttribute('data-preserved', 'yes'))
     for (const name of ['Commit & pull request', 'Files', 'Browser'] as const) await togglePanel(page, name)
-    const bgItem = page.getByRole('menuitemcheckbox', { name: 'Background tasks', exact: true })
+    const bgItem = page.getByRole('menuitemcheckbox', { name: 'Background activity', exact: true })
     const toolsTrigger = page.locator('[data-testid="btn-open-tools"]:visible').first()
     for (let attempt = 0; attempt < 3; attempt++) {
       await toolsTrigger.click()
@@ -37,7 +37,7 @@ test('workspace panels remain readable when several tools are open', async () =>
     await expect(page.getByTestId('workspace-review-panel')).toBeVisible()
     await page.getByTestId('workspace-review-panel').evaluate(el => el.setAttribute('data-preserved', 'yes'))
     await page.screenshot({ path: test.info().outputPath('panel-stack.png') })
-    for (const name of ['Git', 'Editor', 'Browser', 'Background tasks', 'Changes']) {
+    for (const name of ['Git', 'Editor', 'Browser', 'Background activity', 'Changes']) {
       if (!await tabs.getByRole('tab', { name }).isVisible()) {
         await stack.getByRole('button', { name: /^More panels/ }).click()
         await page.getByRole('menuitem', { name, exact: true }).click()
@@ -51,7 +51,7 @@ test('workspace panels remain readable when several tools are open', async () =>
         overflow: document.querySelector('.workspace-panel-stack')!.scrollWidth - document.querySelector('.workspace-panel-stack')!.clientWidth
       }))
       expect(geometry.panel).toBeGreaterThan(270)
-      if (name === 'Background tasks') expect(geometry.panel).toBeGreaterThan(330)
+      if (name === 'Background activity') expect(geometry.panel).toBeGreaterThan(330)
       expect(geometry.grid).toBeGreaterThan(450)
       expect(geometry.overflow).toBeLessThanOrEqual(1)
       await expect(page.locator('.terminal-pane[data-preserved="yes"]')).toHaveCount(1)
