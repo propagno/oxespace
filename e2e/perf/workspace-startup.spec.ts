@@ -30,10 +30,13 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
         // paint the splash before React commits, so count those independently.
         await expect.poll(() => page.evaluate(() => performance.getEntriesByType('paint')
           .some(entry => entry.name === 'first-contentful-paint'))).toBe(true)
+        // The manager can finish after the first frame. Only the diagnostic
+        // probe waits, outside the app's startup timings.
+        await expect.poll(() => app.evaluate(() => performance.getEntriesByName('oxe:thread-manager-create').length)).toBe(1)
         const main = await app.evaluate(() => ({
           origin: performance.timeOrigin,
           phases: performance.getEntriesByType('measure')
-            .filter(entry => ['oxe:database', 'oxe:core-imports', 'oxe:media-imports', 'oxe:ipc-handlers', 'oxe:interactive'].includes(entry.name))
+            .filter(entry => ['oxe:database', 'oxe:core-imports', 'oxe:media-imports', 'oxe:thread-runtime-import', 'oxe:thread-manager-create', 'oxe:ipc-handlers', 'oxe:interactive'].includes(entry.name))
             .map(entry => ({ phase: entry.name, start: entry.startTime, ms: entry.duration }))
         }))
         const renderer = await page.evaluate(origin => {
@@ -51,6 +54,10 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
           }
         }, main.origin)
         expect(main.phases.map(entry => entry.phase)).toEqual(expect.arrayContaining(['oxe:database', 'oxe:core-imports', 'oxe:media-imports']))
+        const runtime = main.phases.find(entry => entry.phase === 'oxe:thread-runtime-import')
+        const manager = main.phases.find(entry => entry.phase === 'oxe:thread-manager-create')
+        if (!runtime || !manager) throw Error('Missing conversational startup measurements')
+        expect(manager.start).toBeGreaterThanOrEqual(runtime.start + runtime.ms)
         expect(renderer.phases.map(entry => entry.phase)).toEqual(expect.arrayContaining(['oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness']))
         expect(renderer.marks.map(entry => entry.phase)).toContain('oxe:first-commit')
         console.log('[startup-breakdown]', JSON.stringify({ scenario, main: main.phases, renderer }))

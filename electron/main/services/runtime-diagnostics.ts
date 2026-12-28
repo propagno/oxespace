@@ -29,6 +29,7 @@ const workspacePhases = [
 export type WorkspacePhase = typeof workspacePhases[number]
 export const STARTUP_PHASES = [
   'app-ready', 'ipc-handlers', 'database', 'core-imports', 'core-services', 'pty-host', 'workspace-services', 'media-imports',
+  'thread-runtime-import', 'thread-manager-create',
   ...workspacePhases, 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'
 ] as const
 const phases = new Set<string>(STARTUP_PHASES)
