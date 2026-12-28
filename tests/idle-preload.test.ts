@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { preloadDisabled, preloadTargets, recentView, rememberView, runIdlePreload, viewSkipReason, type PreloadTarget } from '../src/lib/idlePreload'
-import { scheduleIdle } from '../src/lib/preloadSchedule'
+import { scheduleIdle, warmAfterPaint } from '../src/lib/preloadSchedule'
 import { chunk } from '../src/lib/chunk'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
@@ -60,6 +60,29 @@ describe('idle preload', () => {
     const { calls, loaders } = fakeLoaders()
     expect(await runIdlePreload(() => false, { recent: 'data', env: big, loaders: { ...loaders, data: () => Promise.reject(new Error('offline')) } })).toEqual(['data', 'settings'])
     expect(calls).toEqual(['settings'])
+  })
+
+  it('waits for a paint opportunity before idle work and cancels both stages', () => {
+    const frames = new Map<number, () => void>()
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => { frames.set(1, fn); return 1 })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
+    vi.stubGlobal('requestIdleCallback', undefined)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const task = vi.fn()
+    warmAfterPaint(task)()
+    expect(frames.size).toBe(0)
+    const stop = warmAfterPaint(task)
+    vi.advanceTimersByTime(2_000)
+    expect(task).not.toHaveBeenCalled()
+    frames.get(1)!()
+    stop()
+    vi.advanceTimersByTime(2_000)
+    expect(task).not.toHaveBeenCalled()
+    warmAfterPaint(task)
+    frames.get(1)!()
+    expect(task).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(2_000)
+    expect(task).toHaveBeenCalledOnce()
   })
 
   it('schedules at idle with a 2 s deadline, falls back to a timer, and cancels', () => {

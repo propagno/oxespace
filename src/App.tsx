@@ -11,6 +11,7 @@ import { setShownView } from './app/shownView'
 import { hasRememberedAppView, rememberAppView, startAppView } from './app/startView'
 import { SettingsCenter } from './components/Settings/SettingsHost'
 import { chunk, lazyFrom } from './lib/chunk'
+import { warmAfterPaint } from './lib/preloadSchedule'
 const FirstRunHost = lazyFrom(chunk(() => import('./components/Onboarding/FirstRunHost')), m => m.FirstRunHost)
 const DelegationNotice = lazyFrom(chunk(() => import('./components/Delegation/DelegationNotice')), m => m.DelegationNotice)
 import { useTranslation } from 'react-i18next'
@@ -147,7 +148,6 @@ export function App(): ReactElement {
   const { activeWorkspaceId, bootstrap, closePane, closeWorkspace, createWorkspace, error, isLoading, loadShellProfiles, setActiveWorkspace, shellProfiles, splitPane, updateGitHubState, updateReviewState, updateEditorState, updateBackgroundState, updateWorktreeState, updateSettings, workspaces } = useWorkspaceStore(useShallow((state) => ({
     activeWorkspaceId: state.activeWorkspaceId, bootstrap: state.bootstrap, closePane: state.closePane, closeWorkspace: state.closeWorkspace, createWorkspace: state.createWorkspace, error: state.error, isLoading: state.isLoading, loadShellProfiles: state.loadShellProfiles, setActiveWorkspace: state.setActiveWorkspace, shellProfiles: state.shellProfiles, splitPane: state.splitPane, updateGitHubState: state.updateGitHubState, updateReviewState: state.updateReviewState, updateEditorState: state.updateEditorState, updateBackgroundState: state.updateBackgroundState, updateWorktreeState: state.updateWorktreeState, updateSettings: state.updateSettings, workspaces: state.workspaces
   })))
-  useEffect(() => { void EDITOR_STORE_CHUNK.load().catch(() => undefined); void CODE_SIDEBAR_CHUNK.load().catch(() => undefined) }, [])
   const getTerminalStatus = useTerminalStore((state) => state.getStatus)
   const setPendingCommand = useTerminalStore((state) => state.setPendingCommand)
   const setActiveTerminalPaneId = useTerminalStore((state) => state.setActivePaneId)
@@ -307,9 +307,11 @@ export function App(): ReactElement {
 
   // The MCP servers dialog (its host, then its own chunk) warms after first paint, so its first open renders at once
   // (OXE-39). Loading is remembered (src/lib/chunk.ts): a second run of this effect only finds it there.
-  useEffect(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => { MCP_HOST_CHUNK.load().then(m => m.preloadMcpPanel(), () => undefined) }))
-  }, [])
+  useEffect(() => warmAfterPaint(() => {
+    void EDITOR_STORE_CHUNK.load().catch(() => undefined)
+    void CODE_SIDEBAR_CHUNK.load().catch(() => undefined)
+    void MCP_HOST_CHUNK.load().then(m => m.preloadMcpPanel(), () => undefined)
+  }), [])
 
   const notePaneActivity = useTerminalStore((state) => state.noteBackgroundActivity)
   const setPaneShellCommand = useTerminalStore((state) => state.setShellCommand)
@@ -402,7 +404,7 @@ export function App(): ReactElement {
     return unsubscribe
   }, [])
 
-  useEffect(() => { void import('./app/voiceRemovedNotice').then(m => m.showVoiceRemovedNotice(), () => {}) }, [])
+  useEffect(() => warmAfterPaint(() => { void import('./app/voiceRemovedNotice').then(m => m.showVoiceRemovedNotice(), () => {}) }), [])
 
   useEffect(() => {
     const api = window.oxe?.delegation
