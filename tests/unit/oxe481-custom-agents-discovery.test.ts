@@ -31,6 +31,15 @@ afterEach(() => {
 })
 
 describe('OXE-481 · custom agents discovery & guardrails', () => {
+  it('rechecks absent optional directories when revisiting the same project', () => {
+    const repo = makeTempDir('oxe481-absent-')
+    const options = { homeDir: makeTempDir('oxe481-home-') }
+    expect(discoverCustomAgents(repo, options)).toEqual([])
+    expect(discoverCustomAgents(repo, options)).toEqual([])
+    writeText(join(repo, '.oxe', 'agents', 'fresh.md'), '---\nname: Fresh\ndescription: Agent\n---\nReview this work.')
+    expect(discoverCustomAgents(repo, options)).toMatchObject([{ id: 'fresh', source: 'oxe' }])
+  })
+
   it('parses .oxe/agents/*.md and .github/agents/*.agent.md frontmatter and body', () => {
     const repo = makeTempDir('oxe481-repo-')
     const home = makeTempDir('oxe481-home-')
