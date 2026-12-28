@@ -40,7 +40,7 @@
 .oq-panel { position: absolute; inset: 0; display: flex; min-height: 0; }
 .oq-panel[hidden] { display: none; }
 
-.oq-editor-toolbar, .oq-results-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--fs-xs); }
+.oq-editor-toolbar, .oq-results-bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-3); font-size: var(--fs-xs); }
 .oq-spacer { flex: 1; }
 .oq-check, .oq-inline { display: inline-flex; align-items: center; gap: 6px; }
 /* A checkbox's label is its target: never under --target-min tall (WCAG 2.5.8). */
@@ -55,7 +55,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-columns pre, .oq-documents pre { margin: 0; padding: 8px 12px; overflow: auto; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-xs); line-height: 1.45; }
 
 .oq-workbench { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.oq-workbench-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.oq-workbench-main { container: query-editor / inline-size; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 /* Preserve the desktop split preference when the view is too narrow for two panes. */
 @container query-panels (max-width: 560px) {
   .oq-panel .oq-workbench { flex-direction: column; overflow-y: auto; }
@@ -172,7 +172,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-grid-header b { color: var(--accent); font-size: var(--fs-2xs); }
 .oq-grid-row { cursor: default; }
 .oq-grid-row:hover { background: var(--fill-hover); }
-.oq-grid-row.is-selected { background: var(--fill-selected); }
+.oq-grid-row.is-selected { background: var(--fill-selected); box-shadow: inset 2px 0 var(--accent); }
 .oq-grid-row .is-number { text-align: right; color: var(--tx-secondary); font-variant-numeric: tabular-nums; }
 /* A numeric column's header aligns right like its cells; the header row (and the rows) fill the pane past the last column. */
 .oq-grid-header > span.is-number { text-align: right; }
@@ -523,9 +523,19 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 
 /* SQL toolbar: run controls, plan controls and limit on the left; transaction, library and agent on the right. */
 .oq-editor-toolbar { flex-wrap: wrap; min-height: var(--bar-lg); row-gap: var(--space-2); }
-.oq-tb-group { display: inline-flex; align-items: center; gap: var(--space-1); }
-/* The right-hand group moves as one: when the bar is too narrow it drops to its own row, aligned right, instead of leaving one button alone. */
-.oq-tb-end { margin-left: auto; gap: var(--space-2); flex-wrap: wrap; }
+.oq-tb-group { display: inline-flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; min-width: 0; }
+.oq-tb-end { margin-left: auto; gap: var(--space-2); }
+.oq-editor-toolbar [data-oq-timeout] { font-variant-numeric: tabular-nums; }
+@container query-editor (max-width: 64rem) {
+  .oq-editor-toolbar .oq-run-key { display: none; }
+  .oq-editor-toolbar, .oq-editor-toolbar .oq-tb-end { gap: var(--space-1); }
+  .oq-editor-toolbar { padding-inline: var(--space-2); }
+  .oq-editor-toolbar .oq-tb-group button { padding-inline: var(--space-1); gap: var(--space-1); }
+  .oq-editor-toolbar .oq-tb-group[role="group"] > [data-ui="button"][data-variant="ghost"] > svg { display: none; }
+}
+@container query-editor (max-width: 48rem) {
+  .oq-editor-toolbar .oq-tb-end { margin-inline-start: 0; }
+}
 .oq-tb-group kbd { margin-left: var(--space-1); padding: 0 var(--space-1); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 14px; opacity: .85; }
 .oq-qtabs .oq-badge { flex: none; }
 .oq-qtabs { padding-right: var(--space-3); }
@@ -683,6 +693,17 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 
 .oq-container-picker-reason { font-size: var(--fs-xs); color: var(--tx-muted); }
 .oq-mtree { display: flex; flex-direction: column; gap: 2px; font-family: var(--font-ui); font-size: var(--fs-xs); }
+.oq-results-body > .oq-placeholder { flex: 1; min-width: 0; }
+.oq-results .oq-placeholder > * { max-width: 54ch; text-wrap: balance; line-height: var(--leading-normal); }
+.oq-results .oq-placeholder kbd {
+  white-space: nowrap;
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  background: var(--surface-sunken);
+  color: var(--tx-primary);
+}
 .oq-placeholder { display: flex; align-items: center; justify-content: center; padding: var(--space-6); color: var(--tx-muted); font-size: var(--fs-sm); }
 .oq-doc-preview { margin: 0; padding: var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--fs-xs); overflow: auto; }
 .oq-title-with-hint { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); }

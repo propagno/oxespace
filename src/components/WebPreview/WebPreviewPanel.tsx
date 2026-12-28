@@ -77,6 +77,12 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [activeTabId, setActiveTabId] = useState('')
   const [changingTab, setChangingTab] = useState(false)
   const [hydratedKey, setHydratedKey] = useState<string | null>(null)
+  const tabName = (tab: PreviewTab): string => {
+    if (!tab.url) return t('preview.newTab')
+    const { host, pathname } = new URL(tab.url)
+    return tabs.some(other => other.id !== tab.id && other.url && new URL(other.url).host === host)
+      ? host + pathname : host
+  }
   const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId) ?? NO_TAB, [tabs, activeTabId])
   const { draftUrl, url, loading, error: pageError, canGoBack, canGoForward } = activeTab
   const updateTab = useCallback((id: string, update: (tab: PreviewTab) => PreviewTab): void =>
@@ -339,6 +345,11 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     if (pageError) { open(); return }
     void window.oxe.browserPreview.reload({ownerKey:previewKey,tabId:activeTabId}).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.reload'))))
   }
+  useEffect(() => {
+    const select = (event: Event) => applySession((event as CustomEvent<BrowserPreviewSessionState>).detail)
+    window.addEventListener('oxe:preview-selected', select)
+    return () => window.removeEventListener('oxe:preview-selected', select)
+  }, [applySession])
   const changeTab = (action:'new'|'select'|'close',tabId?:string): void => {
     if (changingTab) return
     setChangingTab(true)
@@ -678,11 +689,16 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       </div>
 
       <div className="web-preview-tabs" role="group" aria-label={t('preview.tabs')}>
-        {tabs.map((tab, index) => <div className="web-preview-tab" key={tab.id} data-browser-tab-id={tab.id} data-active={tab.id === activeTabId} data-loading={tab.loading} data-error={Boolean(tab.error)}>
-          {tab.loading ? <Spinner size="sm" label={t('preview.tabLoading')} /> : tab.error ? <AlertCircle size={12} role="img" aria-label={t('preview.tabFailed')} /> : null}
-          <Button size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-select" aria-current={tab.id === activeTabId ? 'true' : undefined} aria-label={t('preview.tab', { index: index + 1, name: tab.url ? new URL(tab.url).hostname : t('preview.newTab') })} onClick={() => changeTab('select',tab.id)}>{tab.url ? new URL(tab.url).hostname : t('preview.newTab')}</Button>
-          <IconButton size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-close" title={t('preview.closeTab', { index: index + 1 })} label={t('preview.closeTab', { index: index + 1 })} icon={<X size={12} aria-hidden="true" />} onClick={() => changeTab('close',tab.id)} />
-        </div>)}
+        {tabs.map((tab, index) => {
+          const name = tabName(tab)
+          return <div className="web-preview-tab" key={tab.id} data-browser-tab-id={tab.id} data-active={tab.id === activeTabId} data-loading={tab.loading} data-error={Boolean(tab.error)}>
+            {tab.loading ? <Spinner size="sm" label={t('preview.tabLoading')} /> : tab.error ? <AlertCircle size={12} role="img" aria-label={t('preview.tabFailed')} /> : null}
+            <Button size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-select" aria-current={tab.id === activeTabId ? 'true' : undefined} aria-label={t('preview.tab', { index: index + 1, name })} onClick={() => changeTab('select',tab.id)}>
+              <span data-truncate-tip title={name}>{name}</span>
+            </Button>
+            <IconButton size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-close" title={t('preview.closeTab', { index: index + 1 })} label={t('preview.closeTab', { index: index + 1 })} icon={<X size={12} aria-hidden="true" />} onClick={() => changeTab('close',tab.id)} />
+          </div>
+        })}
         <IconButton size="sm" variant="ghost" disabled={changingTab || !activeTabId} className="web-preview-new-tab" title={t('preview.newTabLabel')} label={t('preview.newTabLabel')} icon={<Plus size={14} aria-hidden="true" />} onClick={() => changeTab('new')} />
       </div>
 

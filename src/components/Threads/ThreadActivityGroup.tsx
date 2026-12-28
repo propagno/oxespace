@@ -33,20 +33,42 @@ const LazyMediaThumbStrip = lazyFrom(chunk(() => import('../Media/MediaThumbStri
 
 export function filterMediaForEvents(items: readonly ThreadMediaGalleryItem[] | undefined, events: readonly Tool[], turnId?: string, turnEvents: readonly ThreadEvent[] = events): ThreadMediaGalleryItem[] {
   if (!items?.length || !events.length) return []
-  const matches = (item: ThreadMediaGalleryItem, tool: Tool) =>
-    item.eventId === tool.id && item.toolName === tool.name && item.turnId === (tool.turnId ?? turnId) &&
-    item.agentId === tool.agentId && item.attempt === tool.attempt
+  if (events.length === 1 && events === turnEvents) {
+    const tool = events[0]
+    return items.filter(item => item.source === 'tool' && !!item.eventId && item.eventId === tool.id &&
+      item.toolName === tool.name && item.turnId === (tool.turnId ?? turnId) &&
+      item.agentId === tool.agentId && item.attempt === tool.attempt)
+  }
+  const index = toolsById(turnEvents)
+  const group = new Set(events)
   return items.filter(item => {
-    if (item.source !== 'tool' || !item.eventId || !events.some(tool => matches(item, tool))) return false
-    // An ambiguous legacy occurrence stays in the gallery, never on two tool rows.
-    let found = false
-    for (const event of turnEvents) {
-      if (event.type !== 'tool' || !matches(item, event)) continue
-      if (found) return false
-      found = true
+    if (item.source !== 'tool' || !item.eventId) return false
+    let matched: Tool | undefined
+    for (const tool of index.get(item.eventId) ?? []) {
+      if (item.toolName !== tool.name || item.turnId !== (tool.turnId ?? turnId) ||
+        item.agentId !== tool.agentId || item.attempt !== tool.attempt) continue
+      if (matched) return false
+      matched = tool
     }
-    return found
+    return matched && (group.has(matched) || events.some(tool => tool.id === matched.id &&
+      tool.name === matched.name && tool.agentId === matched.agentId && tool.attempt === matched.attempt &&
+      (tool.turnId ?? turnId) === (matched.turnId ?? turnId)))
   })
+}
+
+const byTurn = new WeakMap<readonly ThreadEvent[], Map<string, Tool[]>>()
+function toolsById(events: readonly ThreadEvent[]) {
+  const cached = byTurn.get(events)
+  if (cached) return cached
+  const index = new Map<string, Tool[]>()
+  for (const event of events) {
+    if (event.type !== 'tool') continue
+    const bucket = index.get(event.id)
+    if (bucket) bucket.push(event)
+    else index.set(event.id, [event])
+  }
+  byTurn.set(events, index)
+  return index
 }
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 const NAMED = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'contextCompaction', 'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'Tool result'])
@@ -319,6 +341,7 @@ function ToolStep({ event, root, threadId, onDraft, stepMedia, suppressAutoOpen 
       <span className="thread-step-signal">
         {state === 'unknown' || state === 'cancelled' ? <CircleHelp size={14} aria-hidden="true" /> : state === 'running' ? <Spinner size="sm" decorative /> : <StatusSignal state={state === 'failed' ? 'failed' : 'done'} label={t(`activity.state.${state === 'failed' ? 'failed' : 'completed'}`)} size={14} />}
       </span>
+      {state === 'failed' && <span className="thread-failure-label" aria-hidden="true">{t('activity.state.failed')}</span>}
       {(state === 'unknown' || state === 'cancelled') && <span className="thread-activity-state">{t(state === 'unknown' ? 'activity.unconfirmed' : 'presentation.cancelled')}</span>}
       {BADGED.has(row.kind) && <span data-ui="kind-badge" data-kind={row.kind}>{t(`fold.kinds.${row.kind}`)}</span>}
       {isEditWithTarget ? (

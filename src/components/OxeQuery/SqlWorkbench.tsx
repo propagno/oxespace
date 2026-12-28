@@ -464,9 +464,9 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           {running && <Button size="sm" icon={<Square size={13} aria-hidden="true" />} onClick={cancel} title={t('workbench.cancelTitle')}>{t('common.cancel')}</Button>}
         </div>
         <div className="oq-tb-group" role="group" aria-label={t('workbench.planAndFormat')}>
-          <Button size="sm" icon={<Gauge size={13} aria-hidden="true" />} onClick={() => { pendingExplain.current = null; void explain(false) }} disabled={running} title={t('workbench.explainTitle')}>{t('workbench.explain')}</Button>
-          <Button size="sm" onClick={() => { pendingExplain.current = null; void explain(true) }} disabled={running} title={t('workbench.analyzeTitle')}>{t('workbench.analyze')}</Button>
-          <Button size="sm" onClick={format} title={t('workbench.formatTitle')}>{t('workbench.format')}</Button>
+          <Button size="sm" variant="ghost" icon={<Gauge size={13} aria-hidden="true" />} onClick={() => { pendingExplain.current = null; void explain(false) }} disabled={running} title={t('workbench.explainTitle')}>{t('workbench.explain')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { pendingExplain.current = null; void explain(true) }} disabled={running} title={t('workbench.analyzeTitle')}>{t('workbench.analyze')}</Button>
+          <Button size="sm" variant="ghost" onClick={format} title={t('workbench.formatTitle')}>{t('workbench.format')}</Button>
         </div>
         <label className="oq-inline" title={safety.maxRowsCeiling < Math.max(...ROW_LIMITS) ? t('workbench.limitTitle', { formatted: formatNumber(safety.maxRowsCeiling) }) : undefined}>{t('workbench.limit')}<Select className="oq-select" value={maxRows} onChange={event => setMaxRows(Number(event.target.value))}>{[...new Set([...ROW_LIMITS, connection.maxRows, safety.maxRowsCeiling])].filter(value => value <= safety.maxRowsCeiling).sort((a, b) => a - b).map(value => <option key={value} value={value}>{t('common.rows', { count: value, formatted: formatNumber(value) })}</option>)}</Select></label>
         <span className="oq-badge" data-oq-timeout title={t('workbench.timeoutTitle', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}>{t('workbench.timeout', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}</span>

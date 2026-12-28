@@ -45,12 +45,31 @@
 .impact > header > svg { background: var(--attn-bg); color: var(--attn-fg); border: 1px solid var(--attn-border); }
 .root > header > div { display: grid; gap: var(--space-0-5); min-width: 0; flex: 1; }
 .root > header strong { font-size: var(--fs-sm); font-weight: var(--weight-semibold); }
+.impact > header { flex-wrap: wrap; gap: var(--space-2); }
+.impact > header > div { flex: 1 1 14ch; overflow-wrap: anywhere; }
+.impact [data-ui='risk-label'] {
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.impact [data-ui='risk-label'][data-risk='medium'] { background: var(--intent-warning-bg); color: var(--intent-warning-fg); }
+.impact [data-ui='risk-label']:is([data-risk='high'], [data-risk='critical']) {
+  background: var(--intent-danger-bg);
+  color: var(--intent-danger-fg);
+  font-weight: var(--weight-semibold);
+}
 /* P1-17: the change touches a file that steers agents; the word, not colour alone, says so. */
 .guarded { display: inline-flex; align-items: center; gap: var(--space-1); width: fit-content; margin-left: var(--space-2); padding: 1px var(--space-2); border: 1px solid var(--intent-warning-solid); border-radius: var(--radius-full); background: var(--intent-warning-bg); color: var(--tx-primary); font-size: var(--fs-2xs); font-weight: var(--weight-semibold); letter-spacing: 0.02em; vertical-align: middle; }
 .root > header p { margin: var(--space-1) 0 0; color: var(--tx-secondary); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .context { margin: var(--space-2) var(--space-4); color: var(--tx-secondary); font-size: var(--fs-xs); line-height: var(--leading-normal); overflow-wrap: anywhere; }
-.origin { margin: 0 var(--space-4) var(--space-2); color: var(--tx-muted); font-size: var(--fs-xs); }
+.origin { margin: var(--space-2) var(--space-4); color: var(--tx-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .command {
   position: relative;
   max-width: 100%;

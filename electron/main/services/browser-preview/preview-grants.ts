@@ -302,3 +302,10 @@ export function safePageUrl(raw: string): string {
   const privateRoute = `${url.search}${url.hash}`
   return `${url.origin}${url.pathname}${privateRoute ? `?route=${createHash('sha256').update(privateRoute).digest('hex').slice(0, 16)}` : ''}`
 }
+
+export function checkedUrl(raw: string, allowExternal: boolean): string {
+  const url = new URL(raw)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Preview accepts HTTP(S) URLs without embedded credentials')
+  if (!allowExternal && judgePreviewUrl(url.href).kind !== 'loopback') throw new Error('Enable External preview to open this site')
+  return url.href
+}

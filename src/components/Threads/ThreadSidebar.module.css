@@ -20,7 +20,7 @@
   gap: var(--space-1);
   padding-inline: var(--tab-inset);
   height: var(--control-md);
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   font-size: var(--fs-xs);
   min-width: 0;
 }
@@ -56,13 +56,25 @@
   padding-inline-end: var(--space-1);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--bd-subtle);
+  transition: box-shadow var(--duration-fast) var(--ease-out);
 }
-.searchBar .searchInput {
+.searchBar:hover { box-shadow: inset 0 0 0 1px var(--bd-default); }
+.searchBar:has(input:focus) {
+  outline: 1px solid var(--bd-focus);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 22%, transparent);
+}
+.searchBar .searchInput, .searchBar .searchInput:is(:hover, :focus-within) {
   flex: 1;
   min-width: 0;
   margin: 0;
   background: transparent;
+  box-shadow: none;
+  outline: none;
 }
+.searchBar .filterToggle { flex: none; color: var(--tx-muted); }
+.searchBar .filterToggle:is(:hover, :focus-visible) { color: var(--tx-primary); }
 .filterToggle[aria-expanded='true'], .filterToggle[data-active] { color: var(--tx-accent); background: var(--fill-selected); }
 .filterToggle[data-waiting]::after {
   content: '';
@@ -135,13 +147,25 @@
 
 /* ── Conversation row: whisper-quiet Obsidian Minimal row on --surface-chrome, calm --fill-selected + accent cue ── */
 .row { position: relative; min-width: 0; }
-.row > .item { border-radius: var(--radius-md); }
+.row > .item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  border-radius: var(--radius-md);
+}
+.row:has(> .actions:is(:hover, :focus-within)) > .item:not([aria-current]) { background: var(--fill-hover); }
 .row[data-insert="before"] { box-shadow: inset 0 2px var(--accent); }
 .row[data-insert="after"] { box-shadow: inset 0 -2px var(--accent); }
 /* OXC-5 (OXE-170): a parallel chat is a one-line row under its parent, its text at 40 px (padding, lead and gap), on a
    --bd-default guide that turns toward the row with a --radius-sm elbow. */
 .child > .item { padding-inline-start: var(--space-5); }
 .child::before { content: ''; position: absolute; inset-inline-start: var(--space-3); inset-block-start: 0; width: var(--space-2); height: 50%; border-inline-start: 1px solid var(--bd-default); border-block-end: 1px solid var(--bd-default); border-end-start-radius: var(--radius-sm); pointer-events: none; }
+.child:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  inset-block: calc(50% - var(--radius-sm)) calc(-1 * var(--space-0-5));
+  border-inline-start: 1px solid var(--bd-default);
+  pointer-events: none;
+}
 /* OXE-552 (CR-S1): each variant has one fixed height, so a virtualized list can count on it: calm and child rows one
    line (--row-1), signal and detail rows two (--row-2, the primitive's two-line rule). */
 .item[data-variant='calm'], .item[data-variant='child'] { height: var(--row-1); }
@@ -169,7 +193,8 @@
 .time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
-.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: var(--space-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: 0; height: var(--row-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-out); }
+.row:focus-within > .actions { transition: none; }
 .row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
 /* Keep the live signal beside the actions, including while navigating with the keyboard. */
 .row:is(:hover, :focus-within) .rowMetaRight:not(:has(.glyph)),
@@ -180,7 +205,7 @@
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
 .pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
 .time:has(> .pin) { white-space: nowrap; }
-.branch, .childGroup { display: grid; gap: var(--space-0-5); }
+.branch, .childGroup { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-0-5); }
 @media (hover: none) { .actions { opacity: 1; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 
 /* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */

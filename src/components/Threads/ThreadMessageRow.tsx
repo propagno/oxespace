@@ -15,6 +15,7 @@ import { parsePastedTextBlocks, stripPastedTextWrappers, type ParsedPastedTextBl
 import { formatNativeUserText, taskNoticeState, taskNotification, taskNotificationId } from '../../../shared/native-session-text'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadMarkdown } from './ThreadMarkdown'
+import { PathLink } from './PathLink'
 import { ThreadDeliveryNote } from './ThreadDeliveryNote'
 import { ThreadHistoricalQuestions } from './ThreadHistoricalQuestions'
 import { threadTurnPresentation } from './threadTurnPresentation'
@@ -269,7 +270,10 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
   const { t } = useTranslation('thread')
   const gallery = useThreadMediaGallery()
   const api = window.oxe?.thread
-  useLayoutEffect(() => { threadTiming?.rowCommitted(event.role) })
+  useLayoutEffect(() => {
+    threadTiming?.rowCommitted(event.role)
+    if (threadId) threadTiming?.mounted(threadId)
+  })
   const answer = event.role === 'assistant' && event.phase !== 'intermediate'
   const displayText = event.role === 'user' && event.id.startsWith('native:') ? formatNativeUserText(event.text) : event.text
   if (!displayText && !event.historicalQuestions?.length && !event.attachments?.length) return null
@@ -355,7 +359,13 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
     {event.role === 'user' && event.author && <p className="thread-prompt-origin" data-author={event.author.kind}>{event.author.kind === 'agent' ? t('message.fromAgent', { name: event.author.label }) : t('message.fromDelegation')}</p>}
     {event.role === 'user' && event.context?.length ? <ul className="thread-sent-context" aria-label={t('message.context')}>{event.context.map(file => {
       const ContextIcon = file.path === '@changes' ? GitCompareArrows : file.path.startsWith('@terminal') ? TerminalSquare : file.path.startsWith('@folder:') ? Folder : file.path.startsWith('@thread:') ? MessageSquareText : FileText
-      return <li key={file.path} title={t(file.truncated ? 'message.bytesTruncated' : 'message.bytes', { bytes: formatNumber(file.bytes) })}><ContextIcon size={12} aria-hidden="true" /><span>{file.path}</span>{file.truncated && <small>{t('message.truncated')}</small>}</li>
+      return <li key={file.path} title={t(file.truncated ? 'message.bytesTruncated' : 'message.bytes', { bytes: formatNumber(file.bytes) })}>
+        <ContextIcon size={12} aria-hidden="true" />
+        {threadId && file.path && !file.path.startsWith('@')
+          ? <PathLink raw={file.path} threadId={threadId} turnId={turnId} />
+          : <span>{file.path}</span>}
+        {file.truncated && <small>{t('message.truncated')}</small>}
+      </li>
     })}</ul> : null}
     {event.role === 'user' && event.brief ? <details className="thread-sent-brief"><summary>{t('message.brief')}</summary><pre>{event.brief}</pre></details> : null}
     {threadId && delivery ? <ThreadDeliveryNote delivery={delivery} disabled={pending} onResend={() => void action(() => api!.send(threadId, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}

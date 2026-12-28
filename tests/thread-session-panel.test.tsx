@@ -202,7 +202,7 @@ describe('session panel actions', () => {
       { type: 'subagent', id: 's', action: 'spawnAgent', state: 'running', startedAt: Date.now(), receiverThreadIds: ['c'], agents: [] }
     ]
     renderPanel(snapshotWith({ background: { running: 2, since: Date.now() } }, events), { onOpenPanel })
-    expect(screen.getByRole('list', { name: 'Changed files' })).toHaveTextContent('src/a.ts')
+    expect(screen.getByRole('list', { name: 'Files changed in this conversation' })).toHaveTextContent('src/a.ts')
     expect(screen.getByText('+3')).toBeVisible()
     expect(screen.getByText('1 agent running')).toBeVisible()
     expect(screen.getByText('2 tasks running')).toBeVisible()

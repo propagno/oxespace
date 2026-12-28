@@ -629,6 +629,7 @@
     "untrusted": "Só comandos não confiáveis",
     "onRequest": "Perguntar quando precisar",
     "never": "Nunca perguntar",
+    "denyRequests": "Recusar automaticamente",
     "neverHint": "Recusar os pedidos de aprovação em vez de perguntar.",
     "native": "Configuração nativa",
     "hooks": "Hooks do provedor",
@@ -1059,6 +1060,8 @@
     "single": "Conversa"
   },
   "header": {
+    "browserRetention": "Até quatro páginas ocultas são mantidas por até dez minutos. Salve as alterações antes de sair.",
+    "countScope": "Arquivos da conversa ou da worktree isolada. A comparação de branches pode incluir outros arquivos.",
     "movedTitle": "O agente está trabalhando em {{checkout}}\nConversa aberta em {{root}}",
     "ownedTitle": "Worktree isolada na branch {{branch}}, criada a partir de {{root}}",
     "outsideTitle": "{{root}}\nO agente informa que está trabalhando fora deste repositório: {{cwd}}",
@@ -1790,7 +1793,7 @@
       }
     },
     "outputs": {
-      "files": "Arquivos alterados",
+      "files": "Arquivos alterados na conversa",
       "summary_one": "{{count}} arquivo",
       "summary_many": "{{count}} arquivos",
       "summary_other": "{{count}} arquivos",
@@ -2106,6 +2109,8 @@
     "showLessFinished": "Mostrar menos"
   },
   "terminal": {
+    "runJob": "Executar em segundo plano",
+    "job": "Comando em segundo plano",
     "tab": "Terminal {{number}}",
     "closeTab": "Fechar {{label}}",
     "label": "Terminal do projeto",
@@ -2321,7 +2326,7 @@
       "label": "Visões do painel auxiliar",
       "changes": "Alterações",
       "plan": "Plano",
-      "preview": "Prévia",
+      "preview": "Navegador",
       "terminal": "Terminal",
       "requests": "Pedidos",
       "noPlan": "Nenhum passo de plano registrado nesta conversa ainda.",

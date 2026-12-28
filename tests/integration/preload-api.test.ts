@@ -94,6 +94,8 @@ describe('preload api', () => {
   })
   test('exposes portable Thread import and export only through validated IPC methods', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
+    await api.thread!.exportDraft!('sample')
+    expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.exportDraft, 'sample')
     await api.thread!.exportPortable!('thread-A')
     await api.thread!.importPortable!('thread-A')
     expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.exportPortable, 'thread-A')

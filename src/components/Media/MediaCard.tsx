@@ -118,7 +118,7 @@ function MediaReference({ filePath, kind, label, threadId, workspaceId, showPrev
         onClick={canImport ? importImage : openLightbox}
       >
         {kind === 'image' && mediaUrl && !thumbnailFailed ? (
-          <img className={styles.thumbnail} src={(showPreview ? resolved?.previewUrl : resolved?.thumbUrl) || mediaUrl} alt="" loading="lazy"
+          <img className={styles.thumbnail} src={(showPreview ? resolved?.previewUrl : resolved?.thumbUrl) || mediaUrl} alt="" loading="lazy" decoding="async"
             onError={() => setThumbnailFailed(true)} />
         ) : <Glyph size={15} aria-hidden="true" />}
         <span className={styles.fileName}>{showPreview && description ? description : displayName}</span>

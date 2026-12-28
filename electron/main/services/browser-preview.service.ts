@@ -23,8 +23,8 @@ import { approvalCenter } from './approvals'
 import { previewDraft } from './approvals/drafts'
 import { requesterFor } from './approvals/requester'
 import { brokerForGuest } from './browser-preview/debugger-broker'
-import { disposeGuest, isPresented, watchPresentation, type BrowserTab } from './browser-preview/guest-lifetime'
-import { judgePreviewUrl, previewGrants, type PreviewNavigationCause } from './browser-preview/preview-grants'
+import { ParkedTabs, disposeGuest, isPresented, watchPresentation, type BrowserTab } from './browser-preview/guest-lifetime'
+import { checkedUrl, judgePreviewUrl, previewGrants, type PreviewNavigationCause } from './browser-preview/preview-grants'
 import { emulationFor, PREVIEW_DEVICES } from '../../../shared/preview-devices'
 import { readConsoleMessage } from '../utils/console-message'
 
@@ -38,16 +38,13 @@ interface BrowserOwnerSettings {
 }
 
 const MAX_BOUNDS_COORD = 32_768
-function checkedUrl(raw: string, allowExternal: boolean): string {
-  const url = new URL(raw)
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Preview accepts HTTP(S) URLs without embedded credentials')
-  if (!allowExternal && judgePreviewUrl(url.href).kind !== 'loopback') throw new Error('Enable External preview to open this site')
-  return url.href
-}
 
 /** Main-process owner of the embedded Chromium views and their live opt-in state. */
 export class BrowserPreviewService {
   private tabs = new Map<string, BrowserTab>()
+  private readonly parked = new ParkedTabs(this.tabs, tab => {
+    this.close(tab.window, { ownerKey: tab.ownerKey, tabId: tab.tabId })
+  }, owner => previewGrants.endSession(this.sessionId(owner)))
   private sessions = new Map<string, string>()
   private readonly profiles = new BrowserProfiles()
   // Tab-scoped hint for a dynamic port printed by the integrated dev server.
@@ -71,6 +68,7 @@ export class BrowserPreviewService {
       // contentView access is possible once the native window is gone.
       for (const [key, tab] of this.tabs) {
         if (tab.window !== window) continue
+        this.parked.cancel(key)
         this.tabs.delete(key)
         try { disposeGuest(tab, closed) } catch { /* Continue teardown of the remaining guests. */ }
       }
@@ -393,6 +391,7 @@ export class BrowserPreviewService {
     // React mirrors browser navigation events into mount props. Only a new guest
     // or a navigation requested through session() may load a document.
     if (existing && meta.url !== url) return {lease:existing.lease}
+    this.parked.cancel(key)
     const navigate = !existing || existing.requestedUrl === url
     meta.url = url
     const settings = this.settingsFor(window, input.ownerKey)
@@ -534,7 +533,7 @@ export class BrowserPreviewService {
         view.webContents.on('devtools-closed', emitBroker)
         view.webContents.once('destroyed', offBroker)
       }
-      view.webContents.once('destroyed', () => { ops.invalidate(view.webContents,true); current.emulationLease?.release(); current.emulationLease = undefined; if (this.tabs.get(key) === current) this.tabs.delete(key) })
+      view.webContents.once('destroyed', () => { ops.invalidate(view.webContents,true); current.emulationLease?.release(); current.emulationLease = undefined; if (this.tabs.get(key) === current) { this.parked.cancel(key); this.tabs.delete(key) } })
     }
     tab.allowExternal = input.allowExternal === true
     tab.autoVerify = settings.autoVerify ?? tab.autoVerify
@@ -559,6 +558,7 @@ export class BrowserPreviewService {
   bounds(window: BrowserWindow, input: BrowserPreviewBounds): void {
     const tab = this.find(window, input.ownerKey, input.tabId)
     const state = this.tabSessions.get(this.ownerKey(window, input.ownerKey))
+    if (this.parked.has(this.key(window, input.ownerKey, input.tabId))) return
     if (state?.activeTabId !== tab.tabId || state.tabs.find(item => item.id === tab.tabId)?.error === 'renderer_gone') return
     if (input.sequence !== undefined) {
       if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) throw Error('Invalid preview bounds sequence')
@@ -747,9 +747,10 @@ export class BrowserPreviewService {
     const resolvedWorkspaceId = workspaceId ?? known?.workspaceId ?? (ownerKey.startsWith('thread:') ? undefined : ownerKey)
     this.agentGrants.set(key,{granted:next,ownerKey,workspaceId:resolvedWorkspaceId})
     for (const tab of this.tabs.values()) if (tab.window === window && tab.ownerKey === ownerKey) {
-      if(!next) ops.invalidate(tab.view.webContents)
-      if (tab.agentAccess !== next) tab.loginWatch?.enable(next && this.tabSessions.get(key)?.activeTabId === tab.tabId)
-      tab.agentAccess = next
+      const granted = next && !this.parked.has(this.key(window, ownerKey, tab.tabId))
+      if (!granted) ops.invalidate(tab.view.webContents)
+      if (tab.agentAccess !== granted) tab.loginWatch?.enable(granted && this.tabSessions.get(key)?.activeTabId === tab.tabId)
+      tab.agentAccess = granted
     }
     if (!next) {
       const session = this.tabSessions.get(key)
@@ -903,16 +904,13 @@ export class BrowserPreviewService {
     const tab = this.tabs.get(key)
     if (!tab) return
     if (input.lease && input.lease !== tab.lease) return
+    if (this.parked.release(key, tab, input.lease)) return
     this.tabs.delete(key)
     const owner=this.tabSessions.get(this.ownerKey(window,input.ownerKey))
     if (![...this.tabs.values()].some(other => other.ownerKey === tab.ownerKey)) previewGrants.endSession(this.sessionId(tab.ownerKey))
     try { if (owner?.activeTabId === tab.tabId) this.resetNetwork(owner) }
     finally { disposeGuest(tab, window.isDestroyed()) }
   }
-  /**
-   * The owner's preview has agent access but is not reported visible right now: something covers it for a moment, such
-   * as the approval modal that just closed (#243). Not a grant: actions still need activeFor.
-   */
   /** No page data is returned when the requesting execution lacks an actionable target. */
   automationAvailability(workspaceId: string, owner: ExecutionOwner): 'closed' | 'access_required' | 'paused' | 'covered' | 'ambiguous' | 'background' | 'loading' | 'ready' {
     const active = this.activeFor(workspaceId, owner)

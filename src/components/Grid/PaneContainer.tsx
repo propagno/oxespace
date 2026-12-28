@@ -13,7 +13,7 @@ import { EnableResumeMenuItem, PaneHooksNotice, PaneResumeMarker, PaneResumeOutc
 import { PaneContent } from '../Panes/PaneContent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { PaneBranchBadge } from '../Panes/PaneBranchBadge'
-import { Badge, Button, Dialog, Notice, PaneHeader, StatusSignal } from '../../ui'
+import { Badge, Button, Dialog, IconButton, Notice, PaneHeader, StatusSignal } from '../../ui'
 import { copyText } from '../../ui/clipboard'
 import paneMenu from './PaneMenu.module.css'
 import { fitPaneMenuPlacement, paneMenuAtPointer, paneMenuPlacement, statusBarFloor, type PaneMenuPlacement } from './paneMenuPlacement'
@@ -521,8 +521,9 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
               aria-label={tc('paneMenu.rename')}
             />
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               ref={titleButtonRef}
               className="pane-intent pane-intent-button"
               data-short-title={shortTitle ?? undefined}
@@ -534,7 +535,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
             >
               <span className="pane-intent-text">{display.title}</span>
               <Pencil size={12} className="pane-intent-edit-hint" aria-hidden="true" />
-            </button>
+            </Button>
           )}
       >
         <div className="pane-actions">
@@ -560,43 +561,42 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
             </Button>
           ) : null}
           {isTerminalPane ? (
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               className="tile-btn pane-search-btn"
-              aria-label={tc('paneMenu.search')}
+              label={tc('paneMenu.search')}
+              icon={<Search size={14} aria-hidden="true" />}
               title={tc('paneMenu.searchTitle')}
               disabled={!terminalCanMutate}
               onClick={(e) => {
                 e.stopPropagation()
                 window.dispatchEvent(new CustomEvent('oxe:terminal-open-search', { detail: { paneId: pane.id } }))
               }}
-            >
-              <Search size={12} aria-hidden="true" />
-            </button>
+            />
           ) : null}
-          <button
-            type="button"
+          <IconButton
+            size="sm"
             className="tile-btn"
-            aria-label={isMaximized ? tc('paneMenu.restore') : tc('paneMenu.maximize')}
+            label={isMaximized ? tc('paneMenu.restore') : tc('paneMenu.maximize')}
+            icon={isMaximized ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
             title={isMaximized ? tc('paneMenu.restore') : tc('paneMenu.maximize')}
             onClick={(e) => {
               e.stopPropagation()
               onToggleMaximize(pane.id)
             }}
-          >
-            {isMaximized ? <Minimize2 size={12} aria-hidden="true" /> : <Maximize2 size={12} aria-hidden="true" />}
-          </button>
+          />
           <div className="pane-actions-menu" ref={menuRef}>
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               ref={menuButtonRef}
               className={`tile-btn${menuOpen ? ' active' : ''}`}
-              aria-label={tc('paneMenu.more')}
-                onKeyDown={event => {
-                  if (event.key !== 'ArrowDown' || menuOpen) return
-                  event.preventDefault()
-                  event.currentTarget.click()
-                }}
+              label={tc('paneMenu.more')}
+              icon={<MoreHorizontal size={14} aria-hidden="true" />}
+              onKeyDown={event => {
+                if (event.key !== 'ArrowDown' || menuOpen) return
+                event.preventDefault()
+                event.currentTarget.click()
+              }}
               title={tc('paneMenu.more')}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -607,9 +607,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
                 setMenuPlacement(paneMenuPlacement(trigger, { width: window.innerWidth, height: window.innerHeight }, statusBarFloor()))
                 setMenuOpen((open) => !open)
               }}
-            >
-              <MoreHorizontal size={12} aria-hidden="true" />
-            </button>
+            />
             {menuOpen ? (
               <div ref={popoverRef} className="pane-actions-popover" role="menu" aria-label={tc('paneMenu.more')} data-testid="pane-actions-menu" data-placement={menuPlacement.bottom === undefined ? 'below' : 'above'} style={{ position: 'fixed', top: menuPlacement.top ?? 'auto', bottom: menuPlacement.bottom ?? 'auto', right: menuPlacement.right ?? 'auto', left: menuPlacement.left ?? 'auto', maxHeight: menuPlacement.maxHeight, overflowY: 'auto', width: 'min(292px, 80vw)', maxWidth: 'calc(100vw - 32px)' }}>
                 {isTerminalPane ? <>

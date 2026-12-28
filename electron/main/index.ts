@@ -1,3 +1,4 @@
+import { perfJournal } from './services/perf/perf-journal'
 import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notification, protocol, session } from 'electron'
 import log from 'electron-log/main.js'
 import { randomUUID } from 'node:crypto'
@@ -218,7 +219,7 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
       return { thread, turnPaths: readMediaWindow(threadId)?.turnPaths() }
     } catch { return null }
   }
-  registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
+  registerMediaProtocol(() => mediaRootCandidates().allowedRoots, attachmentsRoot)
   registerMediaIpc({
     images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
     hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),
@@ -232,14 +233,16 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
       const turnPaths = snap?.turnPaths
       return { ...base, ...(turnPaths?.length ? { turnPaths } : {}) }
     },
-    threadGallery: async threadId => {
+    threadGallery: async (threadId, signal, refresh) => {
       try {
         const thread = (await workspace.threadManager.manager).readThread(threadId)
+        const start = performance.now()
         const window = readMediaWindow(threadId)
+        perfJournal()?.add('media:journal', performance.now() - start)
         if (!window || !window.events.length) return []
         return buildThreadMediaGalleryAsync(threadId, { thread, events: window.events },
           () => existingMediaRoots(mediaRootCandidates({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }), access),
-          { cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
+          { signal, refresh, cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
       } catch { return [] }
     },
     allowedRoots: () => collectMediaRoots().allowedRoots

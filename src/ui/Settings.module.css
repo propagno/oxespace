@@ -8,7 +8,7 @@
 .sectionTitle { margin: 0; font-size: var(--fs-md); font-weight: var(--weight-semibold); line-height: var(--leading-tight); color: var(--tx-primary); }
 .sectionDescription { margin: 0; color: var(--tx-muted); line-height: var(--leading-snug); }
 .sectionActions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.rows { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); container: settings-rows / inline-size; }
 .section { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .sectionHeader { flex-wrap: wrap; }
 .sectionActions, .control { flex-wrap: wrap; max-width: 100%; }
@@ -30,6 +30,13 @@
 .control { display: flex; justify-content: flex-end; min-width: 0; }
 .wide .control { justify-content: flex-start; }
 .extra { grid-column: 1 / -1; min-width: 0; }
+.row { scroll-margin-block: var(--space-3); }
+.row:focus-within .label { color: var(--tx-accent); }
+@container settings-rows (max-width: 30rem) {
+  .rows > .row { grid-template-columns: minmax(0, 1fr); }
+  .row .control { justify-content: flex-start; }
+  .control > * { min-width: 0; }
+}
 
 @media (forced-colors: active) {
   .section { border-color: CanvasText; }

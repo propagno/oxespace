@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { OctagonX, Play, Plus, Power, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button, ErrorState, IconButton, Spinner, cx } from '../../ui'
+import { threadWorkingRoot } from './threadChanges'
+import { useBackgroundStore } from '../../store/background.store'
+import { useThreadWorkbenchStore } from '../../store/thread-workbench.store'
+import { TextField, Button, ErrorState, IconButton, Spinner, cx } from '../../ui'
 import { TerminalPane } from '../Panes/TerminalPane'
 import { useTerminalStore } from '../../store/terminal.store'
 import { getActiveThreadShellSlot, setActiveThreadShellSlot, THREAD_SHELL_SLOTS, threadShellPane } from '../../lib/threadShell'
@@ -61,6 +64,9 @@ export function ThreadProjectTerminal({ thread }: { thread: ConversationThread }
     const available = slots.get(thread.id) ?? [1]
     return available.includes(active) ? active : (available[0] ?? 1)
   })
+  const commandRoot = threadWorkingRoot(thread)
+  const [command, setCommand] = useState<string | null>(null)
+  const [startingJob, setStartingJob] = useState(false)
   const [error, setError] = useState('')
   const [stopped, setStopped] = useState<ReadonlySet<string>>(() => new Set(stoppedSlots))
   const setSlotStopped = (targetPaneId: string, isStopped: boolean): void => {
@@ -87,18 +93,41 @@ export function ThreadProjectTerminal({ thread }: { thread: ConversationThread }
         <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.new')} title={t('terminal.new')} disabled={list.length >= MAX_TERMINALS}
           icon={<Plus size={14} aria-hidden="true" />}
           onClick={() => {
-            const slot = Math.max(0, ...list) + 1
+            // Reuse a free slot after a tab closes. The PTY host only accepts 1…8.
+            const slot = Array.from({ length: MAX_TERMINALS }, (_, i) => i + 1).find(i => !list.includes(i))
+            if (slot === undefined) return
             setSlotStopped(paneId(thread.id, slot), false)
             update([...list, slot])
             setSelected(slot)
           }} />
       </nav>
       <div className="thread-terminal-actions" role="group" aria-label={t('terminal.controls')}>
+        <Button size="sm" variant="ghost" title={t('terminal.job')} onClick={() => setCommand(command === null ? '' : null)}>/bg</Button>
         <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.start')} title={t('terminal.start')} icon={<Play size={14} aria-hidden="true" />} onClick={() => { setSlotStopped(id, false); window.dispatchEvent(new CustomEvent('oxe:start-pane', { detail: { paneId: id } })) }} />
         <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.interrupt')} title={t('terminal.interruptTitle')} icon={<OctagonX size={14} aria-hidden="true" />} onClick={() => act(window.oxe.terminal.write({ paneId: id, data: '\u0003' }))} />
-        <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.stop')} title={t('terminal.stopTitle')} icon={<Power size={14} aria-hidden="true" />} onClick={() => { setSlotStopped(id, true); act(window.oxe.terminal.stop({ paneId: id })) }} />
+        <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.stop')} title={t('terminal.stopTitle')} icon={<Power size={14} aria-hidden="true" />} onClick={() => { setSlotStopped(id, true)
+          act(window.oxe.terminal.stop({ paneId: id }).then(() => {
+            if (stoppedSlots.has(id)) useTerminalStore.getState().setStatus(id, 'exited')
+          }).catch(cause => { setSlotStopped(id, false); throw cause })) }} />
       </div>
     </header>
+    {command !== null && <form className={styles.job} onSubmit={event => {
+      event.preventDefault()
+      const text = command.trim().replace(/^\/bg\s+/, '')
+      if (!text || text === '/bg' || startingJob) return
+      setStartingJob(true)
+      setError('')
+      void useBackgroundStore.getState().startJob({
+        workspaceId: thread.workspaceId, workspaceRootPath: thread.rootPath, paneRootPath: commandRoot,
+        command: text, confirmed: true
+      }).then(() => {
+        setCommand(null)
+        useThreadWorkbenchStore.getState().setView(thread.id, { panel: 'background' })
+      }).catch(cause => setError(String(cause))).finally(() => setStartingJob(false))
+    }}>
+      <TextField label={t('terminal.job')} hint={commandRoot} value={command} onChange={e => setCommand(e.target.value)} />
+      <Button type="submit" size="sm" disabled={startingJob || !command.trim()}>{t('terminal.runJob')}</Button>
+    </form>}
     {error && <ErrorState compact title={error} />}
     <div className="thread-project-terminal-content">
       {list.map(slot => {

@@ -1,6 +1,7 @@
+import { resolveBatchAsync } from '../../electron/main/services/media/media-search'
 import { existingMediaRoots } from '../../electron/main/services/media/media-roots'
 import Database from 'better-sqlite3'
-import { mkdtempSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -194,4 +195,41 @@ it('gives other main-loop work a turn while resolving a large gallery in order',
   const items = await gallery()
   expect(serviced).toBe(true)
   expect(items.map(item => item.name)).toEqual(names)
+})
+
+it('expires scoped misses, explicitly refreshes new files and cancels obsolete searches', async () => {
+  const { thread, root } = fixture()
+  const events: ThreadEvent[] = [{ type: 'message', role: 'assistant', id: 'a', text: 'later.png' }]
+  const read = (refresh = false, signal?: AbortSignal) => buildThreadMediaGalleryAsync(thread.id, { thread, events },
+    { searchRoots: [root], allowedRoots: [root] }, { cacheKey: 'test', refresh, signal })
+  expect(await read()).toEqual([])
+  writeFileSync(join(root, 'later.png'), 'fixture')
+  expect(await read()).toEqual([])
+  expect(await read(true)).toHaveLength(1)
+  await expect(read(false, AbortSignal.abort())).rejects.toThrow()
+  renameSync(join(root, 'later.png'), join(root, 'gone.png'))
+  expect(await read()).toEqual([])
+  writeFileSync(join(root, 'later.png'), 'fixture')
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 4000)
+  try { expect(await read()).toHaveLength(1) } finally { clock.mockRestore() }
+})
+
+it('prefers the current workspace, preserves screenshot fallback and rejects escaping links', async () => {
+  const { root } = fixture()
+  const a = join(root, 'a')
+  const b = join(root, 'b')
+  const outside = join(root, 'outside')
+  for (const dir of [a, b, outside, join(a, 'shots')]) mkdirSync(dir)
+  writeFileSync(join(a, 'shots', 'example.png'), 'first')
+  writeFileSync(join(b, 'example.png'), 'second')
+  writeFileSync(join(outside, 'private.png'), 'private')
+  symlinkSync(outside, join(a, 'output'), process.platform === 'win32' ? 'junction' : 'dir')
+  const context = { allowedRoots: [a, b], searchRoots: [a, b] }
+  const results = await resolveBatchAsync(['example.png', 'private.png', 'output/private.png', join(outside, 'private.png')], context)
+  expect(results.get('example.png')?.fullPath).toBe(join(a, 'shots', 'example.png'))
+  expect(results.get('private.png')?.ok).toBe(false)
+  expect(results.get('output/private.png')?.ok).toBe(false)
+  expect(results.get(join(outside, 'private.png'))?.outsideScope).toBe(true)
+  const explicit = await resolveBatchAsync(['example.png'], { ...context, turnPaths: [join(b, 'example.png')] })
+  expect(explicit.get('example.png')?.fullPath).toBe(join(b, 'example.png'))
 })

@@ -97,7 +97,7 @@ it('ignores a late gallery from an old epoch even when the thread ID is reused',
   vi.useFakeTimers()
   let finish!: (rows: unknown[]) => void
   const previous = new Promise<unknown[]>(resolve => { finish = resolve })
-  const threadGallery = vi.fn().mockReturnValueOnce(previous).mockResolvedValueOnce([{ name: 'new.png' }])
+  const threadGallery = vi.fn().mockReturnValueOnce(previous).mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: 'new.png' }])
   vi.stubGlobal('oxe', { media: { threadGallery } })
   const view = (epoch: string) => (
     <ThreadMediaGalleryProvider threadId="thread" eventCount={1} sync={{ epoch, revision: 1 }}>
@@ -107,8 +107,27 @@ it('ignores a late gallery from an old epoch even when the thread ID is reused',
   const { rerender } = render(view('one'))
   await act(() => vi.advanceTimersByTimeAsync(120))
   rerender(view('two'))
+  expect(threadGallery).toHaveBeenNthCalledWith(2, 'thread', threadGallery.mock.calls[0][1], 'cancel')
   await act(() => vi.advanceTimersByTimeAsync(120))
   await act(async () => { finish([{ name: 'stale.png' }]) })
   expect(screen.queryByText('stale.png')).toBeNull()
   expect(screen.getByText('new.png')).toBeTruthy()
+})
+
+it('skips 100 text-only updates and still picks up an image on the same event ID', async () => {
+  vi.useFakeTimers()
+  const threadGallery = vi.fn().mockResolvedValue([])
+  vi.stubGlobal('oxe', { media: { threadGallery } })
+  const view = (text: string) => <ThreadMediaGalleryProvider running threadId="chat" eventCount={1}
+    events={[{ type: 'message', role: 'assistant', id: 'answer', text }]}><Names /></ThreadMediaGalleryProvider>
+  const { rerender } = render(view('initial'))
+  await act(() => vi.advanceTimersByTimeAsync(1500))
+  for (let i = 0; i < 100; i++) {
+    rerender(view(String(i)))
+    await act(() => vi.advanceTimersByTimeAsync(1200))
+  }
+  expect(threadGallery).toHaveBeenCalledOnce()
+  rerender(view('result.png'))
+  await act(() => vi.advanceTimersByTimeAsync(1200))
+  expect(threadGallery).toHaveBeenCalledTimes(2)
 })

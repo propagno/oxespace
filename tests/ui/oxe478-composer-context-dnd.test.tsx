@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationThread, ThreadSnapshot } from '../../shared/types/thread'
+import { THREAD_MESSAGE_MAX_CHARS } from '../../shared/threadLimits'
 import type { Workspace } from '../../shared/types/workspace'
 import { ThreadView } from '../../src/components/Threads/ThreadView'
 import { changeLanguage } from '../../src/i18n'
@@ -23,6 +24,8 @@ const readCss = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8').r
 const priorOxe = Object.getOwnPropertyDescriptor(window, 'oxe')
 
 interface SetupOptions {
+  status?: ConversationThread['status']
+  events?: ThreadSnapshot['events']
   rootPath?: string
   files?: string[]
   otherThreads?: Partial<ConversationThread>[]
@@ -41,7 +44,7 @@ function setupView(options: SetupOptions = {}) {
     nativeSessionId: 'native-main',
     title: 'Current task',
     pinned: false,
-    status: 'idle',
+    status: options.status ?? 'idle',
     createdAt: 100,
     updatedAt: 200,
     access: 'workspace-write',
@@ -60,7 +63,7 @@ function setupView(options: SetupOptions = {}) {
     ...item
   }))
 
-  const snapshot: ThreadSnapshot = { thread: mainThread, events: [] }
+  const snapshot: ThreadSnapshot = { thread: mainThread, events: options.events ?? [] }
   const send = vi.fn(options.sendImpl ?? (async () => undefined))
   const sendTyped = vi.fn(options.sendImpl ?? (async () => undefined))
   const attach = vi.fn(async (_id: string, input: { name: string; mimeType: string; data: ArrayBuffer }) => ({
@@ -74,6 +77,7 @@ function setupView(options: SetupOptions = {}) {
   }))
 
   const api = {
+    resolvePath: vi.fn(async () => ({ kind: 'missing', looked: [] })),
     commands: vi.fn(async () => ({ commands: [] })),
     projects: vi.fn(async () => ({ projects: [], unavailable: [] })),
     list: vi.fn(async () => [mainThread, ...others]),
@@ -179,6 +183,39 @@ afterEach(async () => {
 })
 
 describe('OXE-478 · OxeChat Composer Context & Drag-and-Drop', () => {
+  it('blocks both running-turn actions above the limit and recovers when corrected', () => {
+    const { composer, textarea, send, sendTyped } = setupView({ status: 'running' })
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(THREAD_MESSAGE_MAX_CHARS + 1) } })
+    expect(textarea.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(textarea.getAttribute('aria-errormessage')!)?.textContent).toBeTruthy()
+    const primary = composer.querySelector<HTMLButtonElement>('.thread-send')!
+    const alternate = composer.querySelector<HTMLButtonElement>('.thread-command-trigger')!
+    expect(primary.disabled).toBe(true)
+    expect(alternate.disabled).toBe(true)
+    fireEvent.keyDown(textarea, { key: 'Enter', altKey: true })
+    fireEvent.submit(composer)
+    expect(send).not.toHaveBeenCalled()
+    expect(sendTyped).not.toHaveBeenCalled()
+    fireEvent.change(textarea, { target: { value: 'Continue' } })
+    expect(textarea.hasAttribute('aria-invalid')).toBe(false)
+    expect(primary.disabled).toBe(false)
+    expect(alternate.disabled).toBe(false)
+  })
+
+  it('resolves sent files on Enter and keeps virtual context as text', async () => {
+    const { container, api } = setupView({ events: [{ type: 'message', id: 'm', role: 'user', text: 'Check', context: [
+      { path: 'src/app.ts', bytes: 10 }, { path: '@changes', bytes: 20 }
+    ] }] })
+    const links = container.querySelectorAll('.thread-sent-context a')
+    expect(links).toHaveLength(1)
+    expect(links[0].textContent).toContain('app.ts')
+    expect(container.querySelector('.thread-sent-context')?.textContent).toContain('@changes')
+    expect(api.resolvePath).not.toHaveBeenCalled()
+    fireEvent.keyDown(links[0], { key: 'Enter' })
+    await waitFor(() => expect(container.querySelector('.thread-sent-context [role="status"]')).toBeTruthy())
+    expect(api.resolvePath).toHaveBeenCalledWith('thread-main', 'src/app.ts', expect.any(Object))
+  })
+
   describe('1. Drag-and-drop of files, folders, and images', () => {
     it('attaches dropped .ts files and folders as deduplicated chips while preserving image uploads and dropzone highlight', async () => {
       const tsFile = makeFile('app.ts', 'export const x = 1', 'text/typescript', '/repo/src/app.ts')

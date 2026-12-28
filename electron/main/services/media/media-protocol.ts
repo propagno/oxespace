@@ -2,7 +2,10 @@ import { createReadStream, existsSync, readFileSync, realpathSync, statSync } fr
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { nativeImage, protocol } from 'electron'
+import { app, protocol } from 'electron'
+import { realpath, stat as fileStat } from 'node:fs/promises'
+import { thumbnail, stopThumbnailDecoder } from './thumbnail'
+import { directoryScope } from './media-search'
 import type { MediaKind, MediaResolveInput, MediaResolveResult } from '../../../../shared/types/media'
 
 import { MAX_PROJECT_IMAGE_BYTES } from '../../../../shared/types/filesystem'
@@ -27,7 +30,7 @@ interface ThumbEntry { data: Uint8Array; contentType: string }
 const thumbCache = new Map<string, ThumbEntry>()
 let thumbCacheBytes = 0
 
-function readOrBuildThumb(real: string, mtimeMs: number, width: number, fallbackMime: string): ThumbEntry | null {
+async function readOrBuildThumb(real: string, mtimeMs: number, width: number, signal: AbortSignal): Promise<ThumbEntry | null> {
   const ext = extname(real).toLowerCase()
   if (!RASTER_THUMB_EXTS.has(ext)) return null
   const clamped = Math.max(THUMB_MIN_WIDTH, Math.min(THUMB_MAX_WIDTH, Math.round(width)))
@@ -39,14 +42,10 @@ function readOrBuildThumb(real: string, mtimeMs: number, width: number, fallback
     return hit
   }
   try {
-    const img = nativeImage.createFromPath(real)
-    if (img.isEmpty()) return null
-    const size = img.getSize()
-    if (!size.width || size.width <= clamped) return null
-    const resized = img.resize({ width: clamped, quality: 'good' })
-    const usePng = ext === '.png' || ext === '.webp'
-    const buf = usePng ? resized.toPNG() : resized.toJPEG(82)
-    const entry: ThumbEntry = { data: new Uint8Array(buf), contentType: usePng ? 'image/png' : fallbackMime }
+    const type = ext === '.png' || ext === '.webp' ? 'image/png' : 'image/jpeg'
+    const entry = await thumbnail(key, real, clamped, type, signal)
+    if (!entry) return null
+    if (thumbCache.has(key)) return entry
     if (entry.data.byteLength > MAX_THUMB_BYTES) return entry
     while ((thumbCache.size >= MAX_THUMB_ENTRIES || thumbCacheBytes + entry.data.byteLength > MAX_THUMB_BYTES) && thumbCache.size > 0) {
       const oldestKey = thumbCache.keys().next().value as string
@@ -159,6 +158,31 @@ export interface MediaResolveContext {
   turnPaths?: string[]
 }
 
+export function describeMedia(real: string, root: string, stat: import('node:fs').Stats): MediaResolveResult {
+  const kind = classifyMediaKind(real, stat.isDirectory())
+  const mimeType = stat.isDirectory() ? undefined : mimeTypeForPath(real)
+  const relPath = root ? relative(root, real).replace(/\\/g, '/') : basename(real)
+  return {
+    ok: true,
+    kind,
+    exists: true,
+    name: basename(real),
+    fullPath: real,
+    relativePath: relPath || basename(real),
+    sizeBytes: stat.isDirectory() ? undefined : stat.size,
+    mimeType,
+    ...(kind === 'image'
+      ? {
+          mediaUrl: buildMediaUrl(real),
+          thumbUrl: buildMediaUrl(real, 160),
+          previewUrl: buildMediaUrl(real, 720)
+        }
+      : kind === 'video' || kind === 'audio'
+        ? { mediaUrl: buildMediaUrl(real) }
+        : {})
+  }
+}
+
 export function resolveMediaTarget(input: MediaResolveInput, context: MediaResolveContext): MediaResolveResult {
   const parsed = parseMediaTarget(input.target)
   if (!parsed) return { ok: false, kind: 'file', exists: false, name: '', reason: 'invalid' }
@@ -172,28 +196,7 @@ export function resolveMediaTarget(input: MediaResolveInput, context: MediaResol
       return { ok: false, kind: classifyMediaKind(real), exists: true, outsideScope: true, name: basename(real), reason: 'outside-scope' }
     }
     const stat = statSync(real)
-    const kind = classifyMediaKind(real, stat.isDirectory())
-    const mimeType = stat.isDirectory() ? undefined : mimeTypeForPath(real)
-    const relPath = root ? relative(root, real).replace(/\\/g, '/') : basename(real)
-    return {
-      ok: true,
-      kind,
-      exists: true,
-      name: basename(real),
-      fullPath: real,
-      relativePath: relPath || basename(real),
-      sizeBytes: stat.isDirectory() ? undefined : stat.size,
-      mimeType,
-      ...(kind === 'image'
-        ? {
-            mediaUrl: buildMediaUrl(real),
-            thumbUrl: buildMediaUrl(real, 160),
-            previewUrl: buildMediaUrl(real, 720)
-          }
-        : kind === 'video' || kind === 'audio'
-          ? { mediaUrl: buildMediaUrl(real) }
-          : {})
-    }
+    return describeMedia(real, root, stat)
   }
 
   // 1. Absolute or file:// path: validate directly against allowlist (never discard directory).
@@ -266,6 +269,7 @@ function resolveAttachmentDiskPath(attachmentsRoot: string, threadId: string, id
  * - Strict allowlist enforcement
  */
 export function registerMediaProtocol(getAllowedRoots: () => string[], attachmentsRoot?: string): void {
+  app?.once('will-quit', stopThumbnailDecoder)
   protocol.handle(MEDIA_SCHEME, async request => {
     try {
       const url = new URL(request.url)
@@ -283,12 +287,12 @@ export function registerMediaProtocol(getAllowedRoots: () => string[], attachmen
       } else {
         const rawPath = url.searchParams.get('path')
         if (!rawPath || rawPath.includes('\0')) return new Response('Invalid media path', { status: 400 })
-        real = safeRealpath(rawPath)
+        real = await realpath(rawPath).catch(() => null)
         if (!real) return new Response('Not found', { status: 404 })
-        if (!isPathWithinRoots(real, getAllowedRoots())) return new Response('Forbidden', { status: 403 })
+        if (!await directoryScope(getAllowedRoots())(real)) return new Response('Forbidden', { status: 403 })
       }
 
-      const stat = statSync(real)
+      const stat = await fileStat(real)
       if (!stat.isFile()) return new Response('Not a file', { status: 400 })
       const contentType = overrideContentType ?? mimeTypeForPath(real) ?? 'application/octet-stream'
 
@@ -300,7 +304,7 @@ export function registerMediaProtocol(getAllowedRoots: () => string[], attachmen
       if (widthParam && !request.headers.get('range')) {
         const parsedWidth = Number.parseInt(widthParam, 10)
         if (Number.isFinite(parsedWidth) && parsedWidth >= THUMB_MIN_WIDTH) {
-          const thumb = readOrBuildThumb(real, stat.mtimeMs, parsedWidth, contentType)
+          const thumb = stat.size <= MAX_PROJECT_IMAGE_BYTES ? await readOrBuildThumb(real, stat.mtimeMs, parsedWidth, request.signal) : null
           if (thumb) {
             return new Response(new Uint8Array(thumb.data), {
               status: 200,

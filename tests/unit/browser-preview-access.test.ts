@@ -95,6 +95,44 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     await expect(status()).resolves.toMatchObject({ availability: 'access_required' })
   })
 
+  it('retains the document on thread switches, ignores stale leases and releases explicit closes', async () => {
+    const service = new BrowserPreviewService()
+    const destroy = vi.fn()
+    const addChildView = vi.fn((view: WebContentsView) => { view.webContents.close = destroy })
+    const target = { ...win, contentView: { ...win.contentView, addChildView } } as never
+    const ownerKey = 'thread:keep'
+    const tabId = service.session(target, { ownerKey, action: 'open' }, 'panel').activeTabId
+    const input = { ownerKey, threadId: 'keep', workspaceId: 'thread:project', tabId, agentAccess: false, allowExternal: false, url: URL }
+    const first = await service.mount(target, input)
+    service.close(target, { ownerKey, tabId, lease: first.lease })
+    expect(destroy).not.toHaveBeenCalled()
+    const second = await service.mount(target, input)
+    expect(addChildView).toHaveBeenCalledTimes(1)
+    expect(second.lease).not.toEqual(first.lease)
+    service.close(target, { ownerKey, tabId, lease: first.lease })
+    expect(destroy).not.toHaveBeenCalled()
+    service.close(target, { ownerKey, tabId })
+    expect(destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('evicts the oldest hidden page and expires remaining leases', async () => {
+    vi.useFakeTimers()
+    try {
+      const service = new BrowserPreviewService()
+      const destroy = vi.fn()
+      const target = { ...win, contentView: { ...win.contentView, addChildView(view: WebContentsView) { view.webContents.close = destroy } } } as never
+      for (let i = 0; i < 5; i++) {
+        const ownerKey = 'thread:keep' + i
+        const tabId = service.session(target, { ownerKey, action: 'open' }, 'panel').activeTabId
+        const { lease } = await service.mount(target, { ownerKey, threadId: 'keep' + i, workspaceId: 'thread:project', tabId, agentAccess: false, allowExternal: false, url: URL })
+        service.close(target, { ownerKey, tabId, lease })
+      }
+      expect(destroy).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(600000)
+      expect(destroy).toHaveBeenCalledTimes(5)
+    } finally { vi.useRealTimers() }
+  })
+
   it('reports an authorized empty tab without closing or disclosing the previous page', async () => {
     const service = browserPreviewService
     const owner = { kind: 'thread' as const, id: 'empty-tab' }

@@ -132,6 +132,18 @@
 .thread-request-links button { height: auto; min-height: var(--row-1); white-space: normal; overflow-wrap: anywhere; }
 .thread-request-links button:focus-visible, .thread-step-line:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thread-step-line:hover { border-inline-start-color: var(--accent); }
+[data-ui="step"][data-state="failed"] > .thread-step-line {
+  border-inline-start-color: var(--intent-danger-solid);
+  background: color-mix(in srgb, var(--intent-danger-bg) 52%, transparent);
+  border-start-end-radius: var(--radius-sm);
+  border-end-end-radius: var(--radius-sm);
+}
+.thread-step-line .thread-failure-label {
+  flex: none;
+  color: var(--intent-danger-fg);
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+}
 .thread-step-signal { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--space-4); width: var(--space-4); height: var(--space-4); }
 .thread-step-toggle { flex: 1 1 0; min-width: 0; max-width: 100%; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .thread-step-line .thread-step-toggle { flex: 1 1 0; min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: var(--space-1-5); overflow: hidden; color: var(--tx-muted); }
@@ -149,7 +161,24 @@
 [data-ui="explore-group"] [data-ui="step"] { display: flex; align-items: center; gap: var(--space-1); box-sizing: border-box; height: var(--bar-sm); min-height: var(--bar-sm); min-width: 0; max-width: 100%; margin: 0; overflow: hidden; white-space: nowrap; color: var(--tx-muted); font-size: var(--fs-xs); }
 [data-ui="explore-steps"] { display: flex; flex-direction: column; gap: var(--space-1-5); margin: var(--space-1) 0 var(--space-1-5) var(--space-2); padding-left: var(--space-3); border-left: 1px solid var(--bd-subtle); }
 [data-ui="turn-line"] { height: var(--row-1); min-height: var(--row-1); }
-.thread-turn-fold[data-ui="turn-line"] { height: var(--row-1); min-height: var(--row-1); justify-content: flex-start; gap: var(--space-1-5); margin: var(--space-1) 0 var(--space-2); width: 100%; padding: 0 var(--space-1); border: 0; border-bottom: 1px solid var(--bd-subtle); border-radius: 0; background: transparent; color: var(--tx-muted); font-size: var(--fs-2xs); transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.thread-turn-fold[data-ui="turn-line"] {
+  height: var(--row-1);
+  min-height: var(--row-1);
+  justify-content: flex-start;
+  gap: var(--space-1-5);
+  margin: var(--space-1) 0 var(--space-2);
+  width: 100%;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-bottom: 1px solid var(--bd-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.thread-turn-fold[data-ui="turn-line"]:focus-visible { outline-offset: -2px; }
 .thread-turn-fold[data-ui="turn-line"]:hover, .thread-turn-fold[data-ui="turn-line"][aria-expanded="true"] { border-color: color-mix(in srgb, var(--bd-subtle) 75%, transparent); color: var(--tx-primary); background: var(--surface-raised); }
 .thread-turn-fold[data-has-failure="true"] .thread-turn-fold-spark { color: var(--attn-fg); }
 .thread-turn-fold-spark { flex-shrink: 0; color: var(--tx-accent); opacity: 0.85; }
@@ -655,7 +684,6 @@
 
 /* Permissions popover: sections, switch row and compact trigger badge. */
 .thread-config-badge { padding: 1px 6px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--intent-warning-solid) 16%, transparent); color: var(--intent-warning-fg); font-style: normal; font-size: var(--fs-2xs); white-space: nowrap; }
-.thread-config-popover .thread-access-directory { margin: 2px 0 6px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-config-popover .thread-config-section-label { margin: 8px 0 2px; padding: 0 8px; font-size: var(--fs-xs); font-weight: var(--weight-semibold); color: var(--tx-secondary); }
 .thread-config-popover .thread-config-hint { margin: 8px 0 2px; padding: 8px; border-top: 1px solid var(--bd-default); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-config-popover .thread-backup-models { display: grid; gap: 4px; }
@@ -707,7 +735,19 @@
 .thread-sent-attachments, .thread-sent-context { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .thread-sent-attachments li, .thread-sent-context li { display: inline-flex; align-items: center; gap: 6px; max-width: min(280px, 100%); height: 26px; padding: 0 9px; border: 1px solid var(--bd-default); border-radius: var(--radius-full); background: var(--surface-canvas); color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-sent-attachments li svg, .thread-sent-context li svg { flex: none; color: var(--tx-muted); }
-.thread-sent-attachments li span, .thread-sent-context li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sent-attachments li span, .thread-sent-context li > span:not(.thread-path-link) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-sent-context li:has(.thread-path-link) {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-md);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  gap: var(--space-1-5);
+}
+.thread-sent-context .thread-path-link { min-width: 0; overflow-wrap: anywhere; }
+.thread-sent-context .path-link code { white-space: normal; font: inherit; }
+.thread-sent-context .path-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.thread-sent-context .thread-path-missing { display: block; }
 .thread-sent-attachments li small, .thread-sent-context li small { flex: none; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .thread-usage-popover { display: grid; gap: 10px; min-width: 240px; max-width: 320px; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .thread-usage-popover h4 { margin: 0 0 4px; color: var(--tx-primary); font-size: var(--fs-xs); font-weight: 600; }

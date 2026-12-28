@@ -4,7 +4,7 @@ import { chunk, lazyFrom } from '../../lib/chunk'
 import { connectAttentionFeed } from '../../store/activity.feed'
 import { useActivityStore } from '../../store/activity.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
-import { cx } from '../../ui'
+import { Button, cx } from '../../ui'
 import { pendingCount, useAgentsOverview, withWaitingPanes } from './needsYouModel'
 import styles from './TitleBar.module.css'
 
@@ -48,9 +48,10 @@ export function NeedsYouPill(): ReactElement {
   }
   return (
     <>
-      <button
+      <Button
         ref={pill}
-        type="button"
+        size="sm"
+        variant="ghost"
         className={styles.needs}
         title={t('attention.approvalsWaiting')}
         data-testid="needs-you-pill"
@@ -62,7 +63,7 @@ export function NeedsYouPill(): ReactElement {
       >
         <span className={styles.sun} aria-hidden="true" />
         <span>{t('attention.needsYou', { count })}</span>
-      </button>
+      </Button>
       {open && <Suspense fallback={null}><NeedsYouQueue agents={agents} anchor={pill} onClose={close} /></Suspense>}
     </>
   )

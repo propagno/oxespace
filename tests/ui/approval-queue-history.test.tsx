@@ -1,10 +1,33 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApprovalQueue } from '../../src/components/Approvals/ApprovalQueue'
 import { changeLanguage } from '../../src/i18n'
 
 afterEach(cleanup)
+
+it('tracks the active request across the queue without answering it', async () => {
+  await changeLanguage('en')
+  const items = ['Build', 'Review', 'Test'].map((title, index) => ({
+    agent: 'Codex', conversation: 'Demo',
+    request: {
+      id: String(index), nativeId: String(index), nativeMethod: 'command', kind: 'approval' as const,
+      state: 'pending' as const, createdAt: index, generation: 1, title
+    }
+  }))
+  const respond = vi.fn()
+  render(<ApprovalQueue items={items} decided={[]} onRespond={respond} />)
+  const list = screen.getByRole('listbox')
+  const rows = within(list).getAllByRole('option')
+  list.focus()
+  for (const [key, index] of [['End', 2], ['ArrowUp', 1], ['Home', 0], ['ArrowDown', 1]] as const) {
+    fireEvent.keyDown(list, { key })
+    expect(rows[index].getAttribute('aria-selected')).toBe('true')
+    expect(document.getElementById(list.getAttribute('aria-activedescendant')!)).toBe(rows[index])
+    expect(document.activeElement).toBe(list)
+  }
+  expect(respond).not.toHaveBeenCalled()
+})
 
 it('shows recent decisions first with context and no empty impact pane', async () => {
   await changeLanguage('en')

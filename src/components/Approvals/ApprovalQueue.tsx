@@ -141,6 +141,7 @@ export function ApprovalQueue({
   const [withoutHoldOpen, setWithoutHoldOpen] = useState(false)
   const [understood, setUnderstood] = useState(false)
   const listboxRef = useRef<HTMLDivElement>(null)
+  const optionPrefix = useId()
   const approveRef = useRef<HTMLButtonElement>(null)
   const withoutHoldCancelRef = useRef<HTMLButtonElement>(null)
   const onRespondRef = useRef(onRespond)
@@ -181,6 +182,11 @@ export function ApprovalQueue({
 
   const selectedIndex = sorted.length === 0 ? -1 : Math.max(0, sorted.findIndex(item => item.request.id === selectedId))
   const selected = selectedIndex >= 0 ? sorted[selectedIndex] : null
+  const activeOption = selected ? `${optionPrefix}-${selectedIndex}` : undefined
+  useLayoutEffect(() => {
+    if (!activeOption) return
+    listboxRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [activeOption, selected?.request.id])
 
   // The hold leaves with its request: hand its focus back to the list (which also cancels it), so the keys keep working.
   const leaveHold = (): void => {
@@ -245,6 +251,12 @@ export function ApprovalQueue({
     const target = event.target as HTMLElement | null
     if (target?.closest('input, textarea, select')) return
     const lower = event.key.toLowerCase()
+    if (target === listboxRef.current && sorted.length && (event.key === 'Home' || event.key === 'End')) {
+      event.preventDefault()
+      leaveHold()
+      setSelectedId(sorted[event.key === 'Home' ? 0 : sorted.length - 1].request.id)
+      return
+    }
     if (lower === 'j' || event.key === 'ArrowDown') {
       if (sorted.length === 0) return
       event.preventDefault()
@@ -359,6 +371,7 @@ export function ApprovalQueue({
           <div
             ref={listboxRef}
             role="listbox"
+            aria-activedescendant={activeOption}
             tabIndex={0}
             aria-label={t('f7.queue.listLabel')}
             className={styles.listbox}
@@ -380,6 +393,7 @@ export function ApprovalQueue({
                 <div
                   key={item.request.id}
                   role="option"
+                  id={`${optionPrefix}-${index}`}
                   aria-selected={isSelected}
                   className={styles.option}
                   onClick={() => {
@@ -389,7 +403,7 @@ export function ApprovalQueue({
                 >
                   <div className={styles.optionHead}>
                     <Sun size={13} aria-hidden="true" className={styles.optionGlyph} />
-                    <span className={styles.optionTitle}>{item.request.title}</span>
+                    <span className={styles.optionTitle} data-truncate-tip title={item.request.title}>{item.request.title}</span>
                   </div>
                   {meta ? <div className={styles.optionMeta}>{meta}</div> : null}
                 </div>

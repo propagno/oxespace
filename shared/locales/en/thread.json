@@ -620,6 +620,7 @@
     "untrusted": "Only untrusted commands",
     "onRequest": "Ask when needed",
     "never": "Never ask",
+    "denyRequests": "Auto-deny requests",
     "neverHint": "Reject approval prompts instead of asking.",
     "native": "Native configuration",
     "hooks": "Provider hooks",
@@ -1023,6 +1024,8 @@
     "single": "Conversation"
   },
   "header": {
+    "browserRetention": "Up to four hidden pages are kept for up to ten minutes. Save changes before leaving.",
+    "countScope": "Conversation or isolated worktree files. Branch comparison may include other files.",
     "movedTitle": "The agent is working in {{checkout}}\nConversation opened in {{root}}",
     "ownedTitle": "Isolated worktree on branch {{branch}}, made from {{root}}",
     "outsideTitle": "{{root}}\nThe agent reports working outside this repository: {{cwd}}",
@@ -1736,7 +1739,7 @@
       }
     },
     "outputs": {
-      "files": "Changed files",
+      "files": "Files changed in this conversation",
       "summary_one": "{{count}} file",
       "summary_other": "{{count}} files",
       "none": "No files changed yet.",
@@ -2038,6 +2041,8 @@
     "showLessFinished": "Show fewer"
   },
   "terminal": {
+    "runJob": "Run in background",
+    "job": "Background command",
     "tab": "Terminal {{number}}",
     "closeTab": "Close {{label}}",
     "label": "Project terminal",
@@ -2248,7 +2253,7 @@
       "label": "Auxiliary pane views",
       "changes": "Changes",
       "plan": "Plan",
-      "preview": "Preview",
+      "preview": "Browser",
       "terminal": "Terminal",
       "requests": "Requests",
       "noPlan": "No plan steps recorded in this conversation yet.",

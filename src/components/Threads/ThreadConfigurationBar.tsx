@@ -25,6 +25,18 @@ function rememberModels(key: string, catalog: ThreadModelCatalog): void {
   while (modelCatalogCache.size > limit) modelCatalogCache.delete(modelCatalogCache.keys().next().value!)
 }
 
+function AccessOption({ label, hint, icon: Icon, selected, onClick }: {
+  label: string; hint: string; icon: LucideIcon; selected: boolean; onClick: () => void
+}) {
+  return (
+    <Button variant="ghost" size="sm" aria-label={`${label} ${hint}`} title={hint} aria-pressed={selected} onClick={onClick}>
+      <Icon size={14} aria-hidden="true" />
+      <span>{label}</span>
+      {selected && <Check size={14} aria-hidden="true" />}
+    </Button>
+  )
+}
+
 export function ThreadConfigurationBar({ thread, narrow = false, compact = false, onConfigured, onError, openControl, onControlClosed }: {
   thread: ConversationThread; narrow?: boolean; compact?: boolean; onConfigured: (snapshot: ThreadSnapshot) => void; onError: (message: string) => void
   openControl: 'model' | 'effort' | 'permissions' | null; onControlClosed: () => void
@@ -161,14 +173,39 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
     </div>
   )
   const effortContent = <div className="thread-config-options">{effortOptions.map(value => <Button variant="ghost" size="sm" key={value} aria-pressed={effort === value} onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}><span>{effortLabel(t, value)}</span>{effort === value && <Check size={14} aria-hidden="true" />}</Button>)}</div>
-  const permissionsContent = <div className="thread-config-options">
-    <p className="thread-access-directory" title={thread.rootPath}>{thread.rootPath}</p>
-    <p className="thread-config-section-label">{t('config.access')}</p>
-    <Button variant="ghost" size="sm" aria-pressed={desired.access === 'read-only' || !desired.access} onClick={() => void apply({ access: 'read-only', networkAccess: false, hooksEnabled: false })}><span><strong>{t('config.readOnly')}</strong><small>{thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}</small></span>{(!desired.access || desired.access === 'read-only') && <Check size={14} aria-hidden="true" />}</Button>
-    <Button variant="ghost" size="sm" aria-pressed={desired.access === 'workspace-write'} onClick={() => { setProposedAccess('workspace-write'); setOpened(null) }}><span><strong>{thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}</strong><small>{thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}</small></span>{desired.access === 'workspace-write' && <Check size={14} aria-hidden="true" />}</Button>
-    <Button variant="ghost" size="sm" aria-pressed={desired.access === 'full-access'} onClick={() => { setProposedAccess('full-access'); setOpened(null) }}><span><strong>{t('config.fullAccess')}</strong><small>{t('config.fullHint')}</small></span>{desired.access === 'full-access' && <Check size={14} aria-hidden="true" />}</Button>
+  const project = thread.rootPath.split(/[\\/]/).filter(Boolean).at(-1) ?? thread.rootPath
+  const permissionsContent = <div className="thread-config-options thread-permission-options">
+    <div className="thread-config-section-label">
+      {t('config.access')}
+      <span className="thread-permission-project" role="note" tabIndex={0} title={thread.rootPath} aria-label={thread.rootPath}>{project}</span>
+    </div>
+    <AccessOption icon={Eye} label={t('config.readOnly')} selected={!desired.access || desired.access === 'read-only'}
+      hint={thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}
+      onClick={() => void apply({ access: 'read-only', networkAccess: false, hooksEnabled: false })} />
+    <AccessOption icon={Pencil} selected={desired.access === 'workspace-write'}
+      label={thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}
+      hint={thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}
+      onClick={() => { setProposedAccess('workspace-write'); setOpened(null) }} />
+    <AccessOption icon={ShieldAlert} label={t('config.fullAccess')} hint={t('config.fullHint')}
+      selected={desired.access === 'full-access'} onClick={() => { setProposedAccess('full-access'); setOpened(null) }} />
     {thread.provider === 'codex' && desired.access === 'workspace-write' && <Button variant="ghost" size="sm" aria-pressed={Boolean(desired.networkAccess)} onClick={() => { if (desired.networkAccess) void apply({ networkAccess: false }); else { setProposedNetwork(true); setOpened(null) } }}><span><strong>{t('config.network')}</strong><small>{desired.networkAccess ? t('config.networkAllowed') : t('config.networkBlocked')}</small></span>{desired.networkAccess && <Check size={14} aria-hidden="true" />}</Button>}
-    {thread.provider === 'codex' && <><p className="thread-config-section-label">{t('config.approvals')}<InfoHint content={t('config.codexHint')} label={t('config.approvals')} /></p>{(['untrusted', 'on-request'] as const).map(policy => <Button variant="ghost" size="sm" key={policy} aria-pressed={(desired.approvalPolicy ?? 'on-request') === policy} onClick={() => void apply({ approvalPolicy: policy })}><span><strong>{policy === 'untrusted' ? t('config.untrusted') : t('config.onRequest')}</strong></span>{(desired.approvalPolicy ?? 'on-request') === policy && <Check size={14} aria-hidden="true" />}</Button>)}<Button variant="ghost" size="sm" aria-pressed={desired.approvalPolicy === 'never'} onClick={() => { setProposedNever(true); setOpened(null) }}><span><strong>{t('config.never')}</strong><small>{t('config.neverHint')}</small></span>{desired.approvalPolicy === 'never' && <Check size={14} aria-hidden="true" />}</Button></>}
+    {thread.provider === 'codex' && <>
+      <div className="thread-config-section-label">
+        {t('config.approvals')}<InfoHint content={t('config.codexHint')} label={t('config.approvals')} />
+      </div>
+      {(['untrusted', 'on-request'] as const).map(policy => {
+        const selected = (desired.approvalPolicy ?? 'on-request') === policy
+        return <Button variant="ghost" size="sm" key={policy} aria-pressed={selected} onClick={() => void apply({ approvalPolicy: policy })}>
+          <span>{policy === 'untrusted' ? t('config.untrusted') : t('config.onRequest')}</span>
+          {selected && <Check size={14} aria-hidden="true" />}
+        </Button>
+      })}
+      <Button variant="ghost" size="sm" aria-pressed={desired.approvalPolicy === 'never'} title={t('config.neverHint')}
+        onClick={() => { setProposedNever(true); setOpened(null) }}>
+        <span>{t('config.denyRequests')}</span>
+        {desired.approvalPolicy === 'never' && <Check size={14} aria-hidden="true" />}
+      </Button>
+    </>}
     {thread.provider === 'claude' && (desired.access ?? 'read-only') !== 'read-only' && <><p className="thread-config-section-label">{t('config.native')}</p><Button variant="ghost" size="sm" aria-pressed={Boolean(desired.hooksEnabled)} onClick={() => { if (desired.hooksEnabled) void apply({ hooksEnabled: false }); else { setProposedHooks(true); setOpened(null) } }}><span><strong>{t('config.hooks')}</strong><small>{desired.hooksEnabled ? t('config.hooksOn') : t('config.hooksOff')}</small></span>{desired.hooksEnabled && <Check size={14} aria-hidden="true" />}</Button></>}
     {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.autoAcceptHint')}</small></span><i aria-hidden="true" /></Button></>}
   </div>
@@ -184,7 +221,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       {selector('model', t('config.selectModel'), visibleModelText, unifiedModelPopover, false, undefined, undefined, modelText, true)}
       <FailoverChip thread={thread} />
       {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, effortContent)}
-      {selector('permissions', t('config.permissions'), accessText, permissionsContent, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon)}
+      {selector('permissions', t('config.permissions'), accessText, <div className="thread-config-scroll">{permissionsContent}</div>, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon, accessText, true)}
     </>}
     {proposedAccess && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger={proposedAccess === 'full-access'}
       title={proposedAccess === 'full-access' ? t('config.expandTitle') : t('config.changeTitle')}
