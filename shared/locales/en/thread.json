@@ -2044,6 +2044,7 @@
     "showLessFinished": "Show fewer"
   },
   "terminal": {
+    "jobCommand": "/bg",
     "runJob": "Run in background",
     "job": "Background command",
     "tab": "Terminal {{number}}",

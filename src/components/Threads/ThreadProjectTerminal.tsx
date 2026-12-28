@@ -102,7 +102,7 @@ export function ThreadProjectTerminal({ thread }: { thread: ConversationThread }
           }} />
       </nav>
       <div className="thread-terminal-actions" role="group" aria-label={t('terminal.controls')}>
-        <Button size="sm" variant="ghost" title={t('terminal.job')} onClick={() => setCommand(command === null ? '' : null)}>/bg</Button>
+        <Button size="sm" variant="ghost" title={t('terminal.job')} onClick={() => setCommand(command === null ? '' : null)}>{t('terminal.jobCommand')}</Button>
         <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.start')} title={t('terminal.start')} icon={<Play size={14} aria-hidden="true" />} onClick={() => { setSlotStopped(id, false); window.dispatchEvent(new CustomEvent('oxe:start-pane', { detail: { paneId: id } })) }} />
         <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.interrupt')} title={t('terminal.interruptTitle')} icon={<OctagonX size={14} aria-hidden="true" />} onClick={() => act(window.oxe.terminal.write({ paneId: id, data: '\u0003' }))} />
         <IconButton size="sm" className="thread-terminal-icon" label={t('terminal.stop')} title={t('terminal.stopTitle')} icon={<Power size={14} aria-hidden="true" />} onClick={() => { setSlotStopped(id, true)

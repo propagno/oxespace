@@ -66,7 +66,10 @@ describe('OXE-352 · projectIdentity dubious ownership fallback', () => {
     const err = Object.assign(new Error('probe timed out'), { killed: true, stderr: '' })
     execGitMock.mockRejectedValue(err)
 
-    await expect(projectIdentity(dir)).rejects.toThrow('probe timed out')
+    await expect(projectIdentity(dir)).rejects.toMatchObject({
+      message: expect.stringContaining('Git project lookup timed out after two attempts'),
+      cause: err
+    })
     expect(execGitMock).toHaveBeenCalledTimes(2)
   })
 })

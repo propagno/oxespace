@@ -114,7 +114,9 @@ describe('OXE-261 · PP-05·4 Editor tabs close target, sentence case and densit
 
     const toolbar = rules.find((r) => r.selector === '.editor-toolbar')
     expect(toolbar).toBeDefined()
-    expect(toolbar?.decls.height).toBe('var(--bar-md)')
+    expect(toolbar?.decls['min-height']).toBe('var(--bar-md)')
+    expect(toolbar?.decls.height).toBeUndefined()
+    expect(toolbar?.decls['flex-wrap']).toBe('wrap')
 
     const browserFile = rules.find((r) => r.selector === '.editor-browser-file')
     expect(browserFile).toBeDefined()

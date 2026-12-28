@@ -1,7 +1,7 @@
 import { resolveBatchAsync } from '../../electron/main/services/media/media-protocol'
 import { existingMediaRoots } from '../../electron/main/services/media/media-roots'
 import Database from 'better-sqlite3'
-import { mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -19,7 +19,8 @@ afterEach(() => {
 
 function fixture() {
   const db = new Database(':memory:')
-  const root = mkdtempSync(join(tmpdir(), 'oxe-media-window-'))
+  // Match the canonical paths returned by the protocol, including Windows 8.3 temp aliases.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-media-window-')))
   cleanup.push(() => db.close(), () => removeTempDir(root))
   db.exec(`
     CREATE TABLE conversation_threads (id TEXT PRIMARY KEY, epoch TEXT, revision INTEGER);

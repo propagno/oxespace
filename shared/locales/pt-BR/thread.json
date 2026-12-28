@@ -2112,6 +2112,7 @@
     "showLessFinished": "Mostrar menos"
   },
   "terminal": {
+    "jobCommand": "/bg",
     "runJob": "Executar em segundo plano",
     "job": "Comando em segundo plano",
     "tab": "Terminal {{number}}",

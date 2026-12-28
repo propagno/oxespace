@@ -21,9 +21,9 @@
 .amber:not(.question) {
   border-left: 3px solid var(--attn);
 }
-/* The lean impact approval request: a 3 px --attn rule on the left, neutral hairline around the raised surface. */
+/* The lean impact approval request: a 3 px --attn rule on the left, --attn-border hairline around the raised surface. */
 .impact {
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid var(--attn-border);
   border-left: 3px solid var(--attn);
   border-radius: var(--radius-lg);
 }
