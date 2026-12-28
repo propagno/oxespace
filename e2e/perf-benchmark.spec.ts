@@ -917,3 +917,49 @@ test('memory: sustained conversation switching', async () => {
     await killApp(app, pid)
   }
 })
+
+// Diagnostic only. Forcing renderer GC changes the workload, so keep this
+// outside the main-process and latency budgets. Never capture document text.
+test('memory: renderer retention across a fixed set of conversations', async () => {
+  test.skip(process.env.OXE_RENDERER_RETENTION !== '1', 'Opt in with OXE_RENDERER_RETENTION')
+  test.setTimeout(180_000)
+  const { app, page, pid } = await launchApp({ mockNative: false })
+  try {
+    const root = join(tmpdir(), `oxe-renderer-${Date.now()}`, 'repo')
+    mkdirSync(root, { recursive: true })
+    await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible' })
+    const project = await page.evaluate(path => window.oxe.thread!.addProject(path), root)
+    await modeButton(page, 'thread').click()
+    await page.locator('.thread-host').waitFor({ state: 'visible' })
+    const session = await page.context().newCDPSession(page)
+    try {
+      const sample = async (stage: string, visits: number) => {
+        await page.waitForTimeout(500)
+        const before = await session.send('Runtime.getHeapUsage')
+        await session.send('HeapProfiler.collectGarbage')
+        const { usedSize, totalSize } = await session.send('Runtime.getHeapUsage')
+        const dom = await session.send('Memory.getDOMCounters')
+        const processes = await processFootprints(app)
+        console.log('[renderer-retention]', JSON.stringify({
+          stage, visits, beforeBytes: before.usedSize, retainedBytes: usedSize, capacityBytes: totalSize, dom, processes
+        }))
+      }
+      await sample('empty', 0)
+      await createMemoryThreads(page, project.projectId)
+      await sample('created', 0)
+      await page.locator('.thread-navigation-item').first().click()
+      await page.locator('.thread-timeline').waitFor()
+      await sample('first', 1)
+      for (let run = 1; run <= 6; run++) {
+        await visitMemoryThreads(page)
+        if (run === 1 || run === 3 || run === 6) await sample('visited', 1 + run * THREAD_COUNT)
+      }
+      await page.waitForTimeout(15_000)
+      await sample('idle', 1 + 6 * THREAD_COUNT)
+    } finally {
+      await session.detach()
+    }
+  } finally {
+    await killApp(app, pid)
+  }
+})
