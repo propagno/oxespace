@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { claimProfile, disposableRoot } from '../../e2e/acceptance/owned-pty'
+import { claimProfile, disposableRoot, withPackagedQuitProfile } from '../../e2e/acceptance/owned-pty'
 import { connectOrStartPtyDaemon, resolveRustDaemonExecutable } from '../../electron/main/services/terminal/daemon-pty'
 import { isPidAlive, waitFor } from '../helpers/rust-daemon-fixture'
 
@@ -39,7 +39,50 @@ it('refuses a descriptor for another profile before sending the handshake', asyn
   await expect(release()).rejects.toThrow('Invalid acceptance PTY descriptor')
 })
 
+it('keeps the original failure and descriptor if packaged cleanup cannot verify ownership', async () => {
+  const primary = Error('window observer interrupted')
+  let descriptor = ''
+  const run = withPackagedQuitProfile(async root => {
+    roots.push(root)
+    descriptor = join(root, 'pty-daemon.json')
+    writeFileSync(descriptor, JSON.stringify({ endpoint: 'foreign', pid: process.pid, token: 'a'.repeat(64) }))
+    throw primary
+  })
+  await expect(run).rejects.toMatchObject({ errors: [primary, expect.objectContaining({ message: 'Invalid acceptance PTY descriptor' })] })
+  expect(existsSync(descriptor)).toBe(true)
+})
+
 const rustExecutable = resolveRustDaemonExecutable()
+it.skipIf(!rustExecutable && process.env.OXESPACE_REQUIRE_RUST_DAEMON !== '1')(
+  'reclaims a detached packaged daemon on observer failure and preserves that failure',
+  async () => {
+    if (!rustExecutable) throw Error('Missing Rust PTY daemon')
+    const primary = Error('window observer interrupted')
+    let profile = ''
+    const pids: number[] = []
+    const run = withPackagedQuitProfile(async root => {
+      profile = root
+      const client = await connectOrStartPtyDaemon({ userDataPath: root, rustExecutable, entryPath: '' })
+      try {
+        pids.push(JSON.parse(readFileSync(join(root, 'pty-daemon.json'), 'utf8')).pid)
+        const shell = await client.spawnSession({
+          sessionId: 'interrupted', cwd: root, cols: 80, rows: 24,
+          file: process.platform === 'win32' ? 'cmd.exe' : '/bin/sh',
+          args: process.platform === 'win32' ? ['/d'] : ['-i']
+        })
+        pids.push(shell.pid)
+      } finally {
+        await client.detachClient()
+      }
+      expect(pids.every(isPidAlive)).toBe(true)
+      throw primary
+    })
+    await expect(run).rejects.toBe(primary)
+    expect(pids).toHaveLength(2)
+    await waitFor(() => pids.every(pid => !isPidAlive(pid)), 5000)
+    expect(existsSync(profile)).toBe(false)
+  }, 30_000)
+
 it.skipIf(!rustExecutable && process.env.OXESPACE_REQUIRE_RUST_DAEMON !== '1')(
   'reclaims detached shells and daemon after a client disappears, without targeting the next generation',
   async () => {
