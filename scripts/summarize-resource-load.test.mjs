@@ -102,6 +102,16 @@ test('separates RSS and PSS and rejects stale or incomplete Linux totals', () =>
   assert.throws(() => summarizeIdle(rows), /PSS/)
 })
 
+test('does not qualify separate owner sightings as concurrent conversations', () => {
+  const disjoint = windowSamples()
+  disjoint[0].count = 2
+  disjoint.at(-1).suspended = 2
+  for (const row of disjoint.slice(1, -1)) {
+    if (row.groups[1] && row.at > 60000) row.groups[1].conversation = 1
+  }
+  assert.throws(() => summarizeIdle(disjoint), /Insufficient/)
+})
+
 test('rejects missing owners, gaps, unfinished captures and failed suspensions', () => {
   const broken = windowSamples()
   broken.splice(20, 7)

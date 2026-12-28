@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { freemem } from 'node:os'
 import { join } from 'node:path'
 import { modeButton } from './helpers/modes'
-import { idleWindow, recordIdleWindow, roleCosts, type AgentCostGroup } from './helpers/resource-idle-window'
+import { conversationProviders, idleWindow, recordIdleWindow, roleCosts, type AgentCostGroup } from './helpers/resource-idle-window'
 import { launchResourceApp } from './helpers/resource-live-launch'
 import { THREAD_PROVIDERS } from '../shared/threadProviders'
 
@@ -17,7 +17,7 @@ type Probe = typeof globalThis & {
 }
 
 // Explicit opt-in. A second synthetic prompt requires a separate resume opt-in.
-for (const provider of THREAD_PROVIDERS) {
+for (const provider of [...THREAD_PROVIDERS, 'codex-claude'] as const) {
   test(`resource live load ${provider}`, async () => {
     test.skip(process.env.OXE_RESOURCE_LOAD !== provider, 'Requires an authorized live account')
     const idle = idleWindow(process.env.OXE_RESOURCE_IDLE_WINDOW)
@@ -26,7 +26,7 @@ for (const provider of THREAD_PROVIDERS) {
     if (resume && !idle?.ttl) throw Error('Resume requires a suspension window')
     test.setTimeout(330_000 + (idle?.duration ?? 0) + (resume ? 180_000 : 0))
     const count = Number(process.env.OXE_RESOURCE_COUNT)
-    if (![1, 2, 4, 8].includes(count)) throw Error('Choose a supported batch size')
+    const providers = conversationProviders(provider, count)
     const { app, page, root, workspaceRoot, profile } = await launchResourceApp(provider)
     try {
       expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))
@@ -45,17 +45,17 @@ for (const provider of THREAD_PROVIDERS) {
         }
       }
       execFileSync('git', ['init', '--quiet'], { cwd: workspaceRoot })
-      const ids = await page.evaluate(async ({ provider, rootPath, count }) => {
+      const ids = await page.evaluate(async ({ providers, rootPath }) => {
         const api = window.oxe.thread!
         const project = await api.addProject(rootPath)
         const ids = []
-        for (let i = 0; i < count; i++) {
+        for (const provider of providers) {
           const { thread } = await api.create({ projectId: project.projectId, rootPath, provider, access: 'read-only' })
           if (thread.provider !== provider || thread.rootPath !== rootPath) throw Error('Unexpected project')
           ids.push(thread.id)
         }
         return ids
-      }, { provider, rootPath: workspaceRoot, count })
+      }, { providers, rootPath: workspaceRoot })
       expect(new Set(ids).size).toBe(count)
       await modeButton(page, 'thread').click({ timeout: 15000 })
       await page.locator(`[data-thread-row="${ids[0]}"] [data-list-item]`).first().click({ timeout: 10000 })
@@ -181,7 +181,7 @@ for (const provider of THREAD_PROVIDERS) {
         } finally { observer.disconnect(); cancelAnimationFrame(frame); stop() }
       }, ids)
       const timings = await app.evaluate(() => (globalThis as Probe).resourceProbe.finish())
-      console.log(JSON.stringify({ provider, count, ...result, activeRoleCosts: roleCosts(result.samples), timings: { ...timings, primeMs } }))
+      console.log(JSON.stringify({ provider, providers, count, ...result, activeRoleCosts: roleCosts(result.samples), timings: { ...timings, primeMs } }))
       expect(result.accepted).toBe(count)
       expect(result.ok).toEqual(ids.map(() => true))
       expect(timings.launches.some(s => s.stage === 'prepared')).toBe(true)
@@ -209,7 +209,7 @@ for (const provider of THREAD_PROVIDERS) {
       if (resume) {
         if (freemem() < Math.max(minimum, 3 * 1024 ** 3)) throw Error('Insufficient headroom before resume')
         await app.evaluate(() => (globalThis as Probe).resourceProbe.start())
-        const resumed = await page.evaluate(async ids => {
+        const resumed = await page.evaluate(async ({ ids, providers }) => {
           const api = window.oxe.thread!
           const start = performance.now()
           const results = await Promise.all(ids.map(async (id, i) => {
@@ -223,7 +223,7 @@ for (const provider of THREAD_PROVIDERS) {
                   event.type === 'message' && event.role === 'assistant' ? [event.text.trim()] : [])
                 const expected = 'AZUL-' + (100 + i)
                 return { elapsedMs: Math.round(performance.now() - start),
-                  ok: ends.length === 2 && ends.every(e => e.status === 'completed')
+                  ok: snap.thread.provider === providers[i] && ends.length === 2 && ends.every(e => e.status === 'completed')
                     && replies.length === 2 && replies[0] === expected && replies[1] === expected + '-OK'
                     && snap.thread.connection?.suspendedAt === undefined }
               }
@@ -232,7 +232,7 @@ for (const provider of THREAD_PROVIDERS) {
             throw Error('Missing terminal event after resume')
           }))
           return results
-        }, ids)
+        }, { ids, providers })
         const wake = await app.evaluate(() => (globalThis as Probe).resourceProbe.finish())
         console.log('resume-window', JSON.stringify({ resumed, providers: wake.providers, mainCpuMs: wake.mainCpuMs }))
         expect(resumed.map(result => result.ok)).toEqual(ids.map(() => true))
