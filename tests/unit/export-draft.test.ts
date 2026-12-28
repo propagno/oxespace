@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { exportDraft } from '../../electron/main/ipc/export-draft'
+import { exportDraft } from '../../electron/main/ipc/thread.ipc'
 
 it('rejects paths and oversized input before asking the person for a destination', async () => {
   const pick = vi.fn()

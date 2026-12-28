@@ -1,6 +1,6 @@
 import { Session } from 'node:inspector/promises'
 import type { Profiler } from 'node:inspector'
-import { writeFile } from 'node:fs/promises'
+import { writePrivateJson } from '../private-json'
 import { join } from 'node:path'
 
 // CPU sampling is opt-in. Keep only compiled line numbers, never script URLs,
@@ -58,7 +58,7 @@ export function startStallSampler(directory: string) {
         if (closed) return
         if (duration >= 400) {
           const trace = { at: Date.now(), duration, samples: stallFrames(profile, duration) }
-          await writeFile(join(directory, 'main-stall-' + (rotations++ % 4) + '.json'), JSON.stringify(trace))
+          await writePrivateJson(join(directory, 'main-stall-' + (rotations++ % 4) + '.json'), trace)
         }
         if (!closed) await session.post('Profiler.start')
         started = previous = performance.now()

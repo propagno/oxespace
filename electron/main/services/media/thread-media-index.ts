@@ -1,12 +1,11 @@
 import { perfJournal } from '../perf/perf-journal'
-import { resolveBatchAsync } from './media-search'
 import type { MediaResolveResult } from '../../../../shared/types/media'
 import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { basename, isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { ThreadMediaGalleryItem } from '../../../../shared/types/media'
-import { buildAttachmentMediaUrl, classifyMediaKind, isPathWithinRoots, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
+import { buildAttachmentMediaUrl, classifyMediaKind, isPathWithinRoots, resolveBatchAsync, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
 
 const MEDIA_EXT_RE = '(?:png|jpe?g|webp|gif|avif|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a)'
 export const MEDIA_HINT = new RegExp(`\\.(?:${MEDIA_EXT_RE}|ico|m4v|flac)`, 'i')

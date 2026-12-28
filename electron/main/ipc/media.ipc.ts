@@ -1,10 +1,9 @@
-import { resolveBatchAsync } from '../services/media/media-search'
 import { copyFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { clipboard as electronClipboard, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { MEDIA_IPC, type MediaResolveBatchInput, type MediaResolveInput, type MediaResolveResult, type ThreadMediaGalleryItem } from '../../../shared/types/media'
 import type { ThreadEvent } from '../../../shared/types/thread'
-import { isPathWithinRoots, resolveMediaTarget, type MediaResolveContext } from '../services/media/media-protocol'
+import { isPathWithinRoots, resolveBatchAsync, resolveMediaTarget, type MediaResolveContext } from '../services/media/media-protocol'
 import { extractThreadMediaFromEvents, type ExtractedThreadMedia } from '../services/media/thread-media-index'
 import { extractThreadMediaNative } from '../services/terminal/oxed-wave2-clients'
 

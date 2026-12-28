@@ -59,7 +59,6 @@ async function exerciseGallery(root: string) {
   const file = join(root, 'oxespace.sqlite3')
   const repo = join(root, 'repo')
   mkdirSync(repo)
-  writeFileSync(join(repo, 'found.png'), 'fixture')
   const launch = () => launchForPerf({
     ...process.env, OXESPACE_DISABLE_SINGLE_INSTANCE: '1', OXESPACE_DB_PATH: file, OXESPACE_E2E_MOCK_NATIVE: '0'
   })
@@ -68,18 +67,17 @@ async function exerciseGallery(root: string) {
   try {
     const page = await setup.firstWindow()
     await page.getByTestId('btn-new-workspace').first().waitFor()
-    if (pressure) {
-      const png = await page.evaluate(() => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 1024
-        canvas.height = 512
-        canvas.getContext('2d')!.fillRect(0, 0, 1024, 512)
-        return canvas.toDataURL().split(',')[1]
-      })
-      const bytes = Buffer.from(png, 'base64')
-      writeFileSync(join(repo, 'found.png'), bytes)
-      if (endurance) for (let i = 0; i < 500; i++) writeFileSync(join(repo, 'image-' + i + '.png'), bytes)
-    }
+    // Even the short run must exercise a real image in the first document.
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1024
+      canvas.height = 512
+      canvas.getContext('2d')!.fillRect(0, 0, 1024, 512)
+      return canvas.toDataURL().split(',')[1]
+    })
+    const bytes = Buffer.from(png, 'base64')
+    writeFileSync(join(repo, 'found.png'), bytes)
+    if (endurance) for (let i = 0; i < 500; i++) writeFileSync(join(repo, 'image-' + i + '.png'), bytes)
     ids = await page.evaluate(async path => {
       const api = window.oxe.thread!
       const { projectId } = await api.addProject(path)
@@ -112,13 +110,27 @@ async function exerciseGallery(root: string) {
       const token = 'OXE_GALLERY_' + index + '_READY'
       const start = Date.now()
       await page.evaluate(({ paneId, token }) => window.oxe.terminal.write({ paneId, data: 'echo ' + token + '\r' }), { paneId, token })
+      const written = Date.now()
+      let polls = 0
+      let replayLength = 0
+      let sawToken = false
       await expect.poll(async () => {
         const replay = await page.evaluate(async paneId => (await window.oxe.terminal.attach({ paneId })).replay, paneId)
+        polls++
+        replayLength = replay.length
+        sawToken ||= replay.includes(token)
         // A command echoed by the line editor is not a shell response.
         return stripVTControlCharacters(replay).split(/[\r\n]+/).some(line => line.trim() === token)
-      }, { timeout: 5000, intervals: [50, 100, 200] }).toBe(true)
+      }, { timeout: 5000, intervals: [50, 100, 200] }).toBe(true).catch(error => {
+        // No replay content, command text, user path or terminal identifier.
+        console.log('[gallery-shell-timeout]', JSON.stringify({
+          index, writeMs: written - start, waitMs: Date.now() - written, polls, replayLength, sawToken
+        }))
+        throw error
+      })
       responses.push(Date.now() - start)
     }
+    const galleryReads: number[] = []
     const paints: number[] = []
     const inputTimes: number[] = []
     for (let i = 0; i < (endurance ? 500 : pressure ? 40 : 10); i++) {
@@ -130,7 +142,10 @@ async function exerciseGallery(root: string) {
         page.evaluate(async id => {
           const items = await window.oxe.media!.threadGallery(id)
           return items.some(item => item.name === 'found.png')
-        }, ids[0]),
+        }, ids[0]).then(found => {
+          galleryReads.push(Date.now() - start)
+          return found
+        }),
         row.click().then(async () => {
           await expect(last(target)).toBeInViewport()
           paints.push(Date.now() - start)
@@ -167,6 +182,8 @@ async function exerciseGallery(root: string) {
         await expect(composer).toHaveValue('')
       }
     }
+    console.log('[gallery-read-ms]', JSON.stringify(galleryReads))
+    console.log('[gallery-switch-ms]', JSON.stringify(samples))
     if (terminal) {
       console.log('[gallery-shell-ms]', JSON.stringify(responses))
       await page.evaluate(paneId => window.oxe.terminal.stop({ paneId }), paneId)
@@ -174,22 +191,29 @@ async function exerciseGallery(root: string) {
     if (pressure) {
       console.log('[gallery-input-ms]', JSON.stringify(inputTimes))
       console.log('[gallery-visible-ms]', JSON.stringify(paints))
-      const imageSize = await page.evaluate(async id => {
-        const items = await window.oxe.media!.threadGallery(id)
-        const image = new Image()
-        image.src = items.find(item => item.name === 'found.png')!.thumbUrl!
-        await image.decode()
-        return [image.naturalWidth, image.naturalHeight]
-      }, ids[0])
-      expect(imageSize).toEqual([160, 80])
-      if (endurance) {
-        const images = await page.evaluate(async id => (await window.oxe.media!.threadGallery(id))
-          .filter(item => item.name.startsWith('image-')).length, ids[0])
-        console.log('[gallery-images]', images)
-        expect(images).toBe(500)
-        expect(paints[0]).toBeLessThan(2000)
-      }
     }
-    console.log('[gallery-switch-ms]', JSON.stringify(samples))
+    page.on('response', response => {
+      if (response.request().resourceType() === 'image') console.log('[gallery-image-status]', response.status())
+    })
+    page.on('requestfailed', req => {
+      if (req.resourceType() === 'image') console.log('[gallery-image-failed]', req.failure()?.errorText)
+    })
+    const imageSize = await page.evaluate(async id => {
+      const items = await window.oxe.media!.threadGallery(id)
+      const image = new Image()
+      const url = items.find(item => item.name === 'found.png')?.thumbUrl
+      if (!url) throw new Error('Gallery fixture has no thumbnail URL')
+      image.src = url
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    }, ids[0])
+    expect(imageSize).toEqual([160, 80])
+    if (endurance) {
+      const images = await page.evaluate(async id => (await window.oxe.media!.threadGallery(id))
+        .filter(item => item.name.startsWith('image-')).length, ids[0])
+      console.log('[gallery-images]', images)
+      expect(images).toBe(500)
+      expect(paints[0]).toBeLessThan(2000)
+    }
   } finally { await app.close() }
 }

@@ -2,10 +2,9 @@ import { createReadStream, existsSync, readFileSync, realpathSync, statSync } fr
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { app, protocol } from 'electron'
-import { realpath, stat as fileStat } from 'node:fs/promises'
+import { app } from 'electron'
+import { opendir, readFile, realpath, stat as fileStat } from 'node:fs/promises'
 import { thumbnail, stopThumbnailDecoder } from './thumbnail'
-import { directoryScope } from './media-search'
 import type { MediaKind, MediaResolveInput, MediaResolveResult } from '../../../../shared/types/media'
 
 import { MAX_PROJECT_IMAGE_BYTES } from '../../../../shared/types/filesystem'
@@ -43,7 +42,7 @@ async function readOrBuildThumb(real: string, mtimeMs: number, width: number, si
   }
   try {
     const type = ext === '.png' || ext === '.webp' ? 'image/png' : 'image/jpeg'
-    const entry = await thumbnail(key, real, clamped, type, signal)
+    const entry = await thumbnail(key, () => readFile(real, { signal }), clamped, type, signal)
     if (!entry) return null
     if (thumbCache.has(key)) return entry
     if (entry.data.byteLength > MAX_THUMB_BYTES) return entry
@@ -158,6 +157,116 @@ export interface MediaResolveContext {
   turnPaths?: string[]
 }
 
+// Only directory hints live for a batch. An opening always verifies the current canonical path.
+async function mediaDirectoryNames(dir: string, signal?: AbortSignal) {
+  try {
+    const set = new Set<string>()
+    for await (const entry of await opendir(dir)) {
+      if (signal?.aborted || set.size >= 512) return null
+      set.add(entry.name.toLowerCase())
+    }
+    return set
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? new Set<string>() : null
+  }
+}
+
+function directoryScope(roots: readonly string[]) {
+  const canonical = new Map<string, Promise<string | undefined>>()
+  return async (file: string, subset: readonly string[] = roots) => {
+    for (const dir of subset) {
+      let value = canonical.get(dir)
+      if (!value) {
+        value = realpath(dir).catch(() => undefined)
+        canonical.set(dir, value)
+      }
+      const root = await value
+      if (!root) continue
+      const rel = relative(root, file)
+      if (!rel.startsWith('..') && !isAbsolute(rel)) return root
+    }
+    return undefined
+  }
+}
+
+export async function resolveBatchAsync(
+  targets: string[], context: MediaResolveContext, signal?: AbortSignal
+): Promise<Map<string, MediaResolveResult>> {
+  const results = new Map<string, MediaResolveResult>()
+  const within = directoryScope(context.allowedRoots)
+  const listings = new Map<string, ReturnType<typeof mediaDirectoryNames>>()
+  // Directory hints must follow the same access rules as the resulting file.
+  // In particular, a screenshots junction may point outside the project.
+  const listAllowed = async (dir: string) => {
+    const real = await realpath(dir).catch(() => undefined)
+    if (!real || !await within(real)) return new Set<string>()
+    return mediaDirectoryNames(real, signal)
+  }
+  const listingFor = (dir: string) => {
+    let listing = listings.get(dir)
+    if (!listing && listings.size < 1024) {
+      listing = listAllowed(dir)
+      listings.set(dir, listing)
+    }
+    return listing
+  }
+  const unique = [...new Set(targets)]
+  async function lookup(target: string): Promise<MediaResolveResult> {
+    const parsed = parseMediaTarget(target)
+    if (!parsed) return { ok: false, kind: 'file', exists: false, name: '', reason: 'invalid' }
+    const path = parsed.path
+    const missing: MediaResolveResult = { ok: false, kind: classifyMediaKind(path), exists: false,
+      name: basename(path), reason: 'not-found', searchedRoots: context.searchRoots }
+    async function check(file: string, dir?: string): Promise<MediaResolveResult | undefined> {
+      signal?.throwIfAborted()
+      const real = await realpath(file).catch(() => undefined)
+      if (!real) return
+      const root = await within(real, dir ? [dir] : undefined)
+      if (dir && !root) return
+      if (!root || (dir && !await within(real))) {
+        return { ok: false, kind: classifyMediaKind(real), exists: true, outsideScope: true, name: basename(real), reason: 'outside-scope' }
+      }
+      const info = await fileStat(real).catch(() => undefined)
+      if (info) return describeMedia(real, root, info)
+    }
+    if (parsed.isAbs) return await check(path) ?? { ...missing, fullPath: path }
+    const needle = path.replace(/\\/g, '/').toLowerCase()
+    for (const file of context.turnPaths ?? []) {
+      if (!isAbsolute(file)) continue
+      if (file.replace(/\\/g, '/').toLowerCase().endsWith('/' + needle) || basename(file).toLowerCase() === basename(needle)) {
+        const hit = await check(file)
+        if (hit) return hit
+      }
+    }
+    const bare = !/[\\/]/.test(path)
+    for (const root of context.searchRoots) {
+      for (const sub of bare ? ['', 'shots', 'screenshots', 'renders', 'artifacts', 'output', 'tmp'] : ['']) {
+        signal?.throwIfAborted()
+        const dir = sub ? join(root, sub) : root
+        if (bare && /^[\w.@+-]+$/.test(path)) {
+          const parent = await listingFor(root)
+          if (sub && parent && !parent.has(sub)) continue
+          const entries = sub ? await listingFor(dir) : parent
+          if (entries && !entries.has(needle)) continue
+        }
+        const hit = await check(resolve(dir, path), root)
+        if (hit) return hit
+      }
+    }
+    return missing
+  }
+  let cursor = 0
+  async function worker() {
+    while (cursor < unique.length) {
+      signal?.throwIfAborted()
+      const target = unique[cursor++]
+      results.set(target, await lookup(target))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, unique.length) }, worker))
+  return results
+}
+
 export function describeMedia(real: string, root: string, stat: import('node:fs').Stats): MediaResolveResult {
   const kind = classifyMediaKind(real, stat.isDirectory())
   const mimeType = stat.isDirectory() ? undefined : mimeTypeForPath(real)
@@ -262,15 +371,15 @@ function resolveAttachmentDiskPath(attachmentsRoot: string, threadId: string, id
 }
 
 /**
- * Registers the `oxe-media://` protocol handler with:
+ * Builds the handler for the already registered `oxe-media://` protocol with:
  * - HTTP 200/206 byte-range streaming for video/audio
  * - On-the-fly `?w=N` thumbnail resizing with bounded LRU cache
  * - Private `oxe-media://attachment/?threadId=...&id=...` serving for thread attachments
  * - Strict allowlist enforcement
  */
-export function registerMediaProtocol(getAllowedRoots: () => string[], attachmentsRoot?: string): void {
+export function createMediaHandler(getAllowedRoots: () => string[], attachmentsRoot?: string) {
   app?.once('will-quit', stopThumbnailDecoder)
-  protocol.handle(MEDIA_SCHEME, async request => {
+  return async (request: Request): Promise<Response> => {
     try {
       const url = new URL(request.url)
       let real: string | null = null
@@ -354,5 +463,5 @@ export function registerMediaProtocol(getAllowedRoots: () => string[], attachmen
     } catch {
       return new Response('Media read failed', { status: 500 })
     }
-  })
+  }
 }

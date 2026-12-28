@@ -7,6 +7,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { homedir, release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { MEDIA_SCHEME } from './services/media/media-url'
 import { bootstrapCoreServices, type DelegationHandleRef } from './bootstrap/core-services'
 import { openDatabaseWithMetadata, resolveAppDatabasePath, type AppDatabase } from './db/index'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
@@ -40,7 +41,7 @@ import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows
 import { readConsoleMessage } from './utils/console-message'
 
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
-protocol.registerSchemesAsPrivileged([{ scheme: 'oxe-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 log.initialize()
 log.transports.file.maxSize = 512 * 1024
 // OXE-548: lines go to main.log through electron-log's own queue (fs.writeFile, one at a time, in order), never a
@@ -141,6 +142,13 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
   // The packaged renderer can parse its own modules while SQLite opens.
   // Register the answer first, even on a slow migration or a database failure.
   const reportStartupFailure = registerStartupFailureIpc(ready)
+  // Chromium binds custom protocols to the document when navigation begins.
+  // Install the route before loadFile, but keep file access closed until the
+  // workspace can authorize requests. Keep the decoder off the startup path.
+  let serveMedia: ((request: Request) => Promise<Response>) | undefined = undefined
+  protocol.handle(MEDIA_SCHEME, request => serveMedia
+    ? serveMedia(request)
+    : new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } }))
   beginNavigation()
 
   // R0b: capture pre-migration version from the single SQLite open so export knows a 1.4 upgrade (1–91) from a fresh install (0).
@@ -174,7 +182,7 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     }
   }
   const [
-    { registerMediaProtocol }, { buildThreadMediaGalleryAsync }, { createThreadMediaWindow },
+    { createMediaHandler }, { buildThreadMediaGalleryAsync }, { createThreadMediaWindow },
     { extractThreadMediaWithNativeFallback, registerMediaIpc }, { existingMediaRoots }, { TemporaryImages }
   ] = await measureStartup('media-imports', () => Promise.all([
     import('./services/media/media-protocol'), import('./services/media/thread-media-index'),
@@ -219,7 +227,7 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
       return { thread, turnPaths: readMediaWindow(threadId)?.turnPaths() }
     } catch { return null }
   }
-  registerMediaProtocol(() => mediaRootCandidates().allowedRoots, attachmentsRoot)
+  serveMedia = createMediaHandler(() => mediaRootCandidates().allowedRoots, attachmentsRoot)
   registerMediaIpc({
     images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
     hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),

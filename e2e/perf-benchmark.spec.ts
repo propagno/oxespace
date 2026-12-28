@@ -441,8 +441,13 @@ test('boot: window interactive', async () => {
           const navigation = performance.timeOrigin - start
           const entry = window.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
           const fcp = performance.getEntriesByName('first-contentful-paint')[0].startTime
-          return { navigation, dom: navigation + entry.domContentLoadedEventEnd, fcp: navigation + fcp }
+          return {
+            navigation, response: navigation + entry.responseEnd,
+            parsed: navigation + entry.domInteractive,
+            dom: navigation + entry.domContentLoadedEventEnd, fcp: navigation + fcp
+          }
         }, origin)
+        console.log('[boot-phases]', JSON.stringify(measures))
         console.log('[boot-paint]', JSON.stringify({ ...paint, ready: measures['oxe:ready-to-show'], interactive: measures['oxe:interactive'] }))
       }
     } finally {

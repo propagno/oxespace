@@ -1,4 +1,4 @@
-import { resolveBatchAsync } from '../../electron/main/services/media/media-search'
+import { resolveBatchAsync } from '../../electron/main/services/media/media-protocol'
 import { existingMediaRoots } from '../../electron/main/services/media/media-roots'
 import Database from 'better-sqlite3'
 import { mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'

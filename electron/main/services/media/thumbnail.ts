@@ -1,6 +1,5 @@
 import { app, MessageChannelMain, WebContentsView } from 'electron'
 import { join } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { perfJournal } from '../perf/perf-journal'
 
 type Thumb = { data: Uint8Array; contentType: string }
@@ -45,7 +44,7 @@ async function resize(bytes: Uint8Array, width: number, type: string) {
   })
 }
 
-export function thumbnail(key: string, file: string, width: number, type: string, signal: AbortSignal) {
+export function thumbnail(key: string, load: () => Promise<Uint8Array>, width: number, type: string, signal: AbortSignal) {
   const existing = jobs.get(key)
   if (existing) return existing
   if (stopped || jobs.size >= 32) return Promise.resolve(null)
@@ -54,8 +53,8 @@ export function thumbnail(key: string, file: string, width: number, type: string
     clearTimeout(idle)
     const start = performance.now()
     try {
-      const bytes = await readFile(file, { signal })
-      if (stopped) return null
+      const bytes = await load()
+      if (stopped || signal.aborted) return null
       const result = await resize(bytes, width, type)
       perfJournal()?.add(result ? 'media:thumbnail' : 'media:original', performance.now() - start)
       return result
