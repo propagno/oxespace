@@ -152,6 +152,15 @@ describe('bounded quit diagnostics', () => {
     expect(times.result()).toEqual({ ackMs: null, detachedMs: null })
   })
 
+  it('uses epoch timestamps to isolate the native tail after JavaScript exits', () => {
+    const samples = [{ role: 'Utility', ms: 860 }, { role: 'GPU', ms: 2725 }, { role: 'Browser', ms: 2801 }]
+    expect(exitSpans(samples, 880)).toMatchObject({
+      jsExitMs: 880, jsToBrowserMs: 1921, jsToUtilityMs: null, jsToGpuMs: 1845, gpuToBrowserMs: 76
+    })
+    expect(exitSpans(samples, null)).toMatchObject({ jsToBrowserMs: null, jsToGpuMs: null })
+    expect(exitSpans(samples.slice(2), 880)).toMatchObject({ jsToGpuMs: null, gpuToBrowserMs: null })
+  })
+
   it('separates the last shell, daemon and Chromium exits without mixing clocks', () => {
     const samples = [{ role: 'shell', ms: 422 }, { role: 'shell', ms: 222 },
       { role: 'PTY owner', ms: 967 }, { role: 'Browser', ms: 2801 }, { role: 'launcher', ms: 2925 }]

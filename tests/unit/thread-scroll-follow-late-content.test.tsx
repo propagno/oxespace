@@ -20,6 +20,37 @@ function Conversation({ following }: { following?: (anchor: ReturnType<typeof us
  * instead of one frame later by the ResizeObserver (e2e/thread-jitter.spec.ts saw one frame 2 px off the bottom).
  */
 describe('a following conversation stays at the bottom when a row swaps in its late content', () => {
+  it('skips synchronous geometry reads on appended text and respects manual scroll before the observer runs', async () => {
+    let anchor: ReturnType<typeof useThreadScrollAnchor>
+    function Stream({ text }: { text: string }) {
+      const value = { ...snapshot, events: [{ ...snapshot.events[0], text }] } as ThreadSnapshot
+      anchor = useThreadScrollAnchor(value, 'thread-late')
+      return <div ref={anchor.timeline} data-testid="stream"><div ref={anchor.content}>{text}</div></div>
+    }
+    const view = render(<Stream text="a" />)
+    const el = view.getByTestId('stream')
+    let reads = 0, height = 900, top = 0
+    Object.defineProperty(el, 'scrollHeight', { get: () => height })
+    Object.defineProperty(el, 'clientHeight', { get: () => { reads++; return 500 } })
+    Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => { top = Math.min(v, height - 500) } })
+    // First visible snapshot restores the scroll anchor.
+    await act(async () => { view.rerender(<Stream text="ab" />) })
+    expect(top).toBe(400)
+    reads = 0
+    height = 960
+    view.rerender(<Stream text="abc" />)
+    expect(reads).toBe(0)
+    await act(async () => { await Promise.resolve() })
+    expect(top).toBe(460)
+    height = 980
+    view.rerender(<Stream text="abcd" />)
+    anchor!.timelineProps.onWheel({ deltaY: -10 })
+    top = 100
+    await act(async () => { await Promise.resolve() })
+    expect(top).toBe(100)
+    view.unmount()
+  })
+
   it('pins to the bottom right after the mutation, and leaves a reader who scrolled up alone', async () => {
     let anchor: ReturnType<typeof useThreadScrollAnchor> | null = null
     const view = render(<Conversation following={value => { anchor = value }} />)

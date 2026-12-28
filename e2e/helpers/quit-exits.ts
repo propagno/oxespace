@@ -7,7 +7,7 @@ interface Role { pid: number; type: string }
 
 // Compare OS exit timestamps only. A missing handle, an incomplete set of
 // shells, or reversed exit order cannot establish a positive tail duration.
-export function exitSpans(times: Array<{ role: string; ms: number | null }>) {
+export function exitSpans(times: Array<{ role: string; ms: number | null }>, jsExitMs?: number | null) {
   const last = (role: string) => {
     const values = times.filter(t => t.role === role).map(t => t.ms)
     return values.length && values.every((v): v is number => v !== null && Number.isSafeInteger(v) && v >= 0)
@@ -19,6 +19,13 @@ export function exitSpans(times: Array<{ role: string; ms: number | null }>) {
   const owner = last('PTY owner')
   const browser = last('Browser')
   return {
+    ...(jsExitMs === undefined ? {} : {
+      jsExitMs,
+      jsToBrowserMs: delta(jsExitMs, browser),
+      jsToUtilityMs: delta(jsExitMs, last('Utility')),
+      jsToGpuMs: delta(jsExitMs, last('GPU')),
+      gpuToBrowserMs: delta(last('GPU'), browser)
+    }),
     lastShellMs,
     lastShellToOwnerMs: delta(lastShellMs, owner),
     ownerToBrowserMs: delta(owner, browser),

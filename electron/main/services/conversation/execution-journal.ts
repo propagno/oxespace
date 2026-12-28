@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import type { Statement } from 'better-sqlite3'
 import type { AppDatabase } from '../../db'
 import { compatibleEvent, destinations, executionCapabilities, validThreadEvent } from '../../../../shared/threadExecution'
 import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
@@ -67,13 +68,18 @@ export class ExecutionJournal {
   // Remember lengths only for projections packed here, never a caller's mutable
   // snapshot. A rollback, eviction or new process simply takes the normal path.
   private readonly packedSizes = new Map<string, number>()
+  private headQuery?: Statement<[number, string], Head>
+  private lastQuery?: Statement<[string], Row & { size: number; event_id: string }>
 
   constructor(private readonly db: AppDatabase) {}
 
   private verifiedHead(id: string, bootstrap = false) {
-    const expected = this.db.prepare('SELECT seq,size,digest,dirty,seed FROM thread_execution_heads WHERE thread_id=?').get(id) as Head | undefined
-    const last = this.db.prepare('SELECT seq,size,event_id,digest,data FROM thread_execution_v3 WHERE thread_id=? ORDER BY seq DESC LIMIT 1')
-      .get(id) as (Row & { size: number; event_id: string }) | undefined
+    // Reuse the statements, never the integrity verdict. Only bootstrap can
+    // restore a missing first fact and needs the potentially large seed buffer.
+    this.headQuery ??= this.db.prepare<[number, string], Head>('SELECT seq,size,digest,dirty,CASE WHEN ? THEN seed END AS seed FROM thread_execution_heads WHERE thread_id=?')
+    this.lastQuery ??= this.db.prepare<[string], Row & { size: number; event_id: string }>('SELECT seq,size,event_id,digest,data FROM thread_execution_v3 WHERE thread_id=? ORDER BY seq DESC LIMIT 1')
+    const expected = this.headQuery.get(bootstrap ? 1 : 0, id)
+    const last = this.lastQuery.get(id)
     if (!expected && !last) return
     if (!last && bootstrap && expected?.seq === 1 && expected.seed && process.env.OXE_THREAD_REPLAY !== 'off') {
       const fact = unpack({ ...expected, data: expected.seed }) as ExecutionFact

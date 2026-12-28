@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import type { ThreadProvider } from '../../shared/types/thread'
+import type { ResourceLoad } from './resource-idle-window'
 import { launchApp } from './launch'
 import { withoutLiveApp } from './live-app-env'
 import { preparePerfProfile } from './perf-profile'
@@ -12,9 +12,9 @@ const { installResourceProbe } = createRequire(import.meta.url)('./resource-live
   installResourceProbe: () => void
 }
 
-/** Only a selected provider in a disposable worktree profile may use the local account. */
-export async function launchResourceApp(provider: ThreadProvider) {
-  if (process.env.OXE_RESOURCE_LOAD !== provider) throw Error('Select one authorized live provider')
+/** Only the explicitly selected provider set in a disposable worktree profile may use the local account. */
+export async function launchResourceApp(provider: ResourceLoad) {
+  if (process.env.OXE_RESOURCE_LOAD !== provider) throw Error('Select the authorized live providers')
   const env = { OXE_RESOURCE_LOAD: provider, OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
   const executable = process.env.OXESPACE_PACKAGED_EXECUTABLE
   if (!executable) {

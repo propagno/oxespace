@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { idleCoverage, idlePoint, idleWindow, roleCosts } from '../../e2e/helpers/resource-idle-window'
+import { conversationProviders, idleCoverage, idlePoint, idleWindow, roleCosts } from '../../e2e/helpers/resource-idle-window'
 import type { ResourceSnapshot } from '../../shared/types/resources'
 
 const totals = { processes: 1, memoryBytes: 1024, cpuPercent: 1, readBps: 0, writeBps: 0 }
@@ -11,6 +11,27 @@ function sample(at: number): ResourceSnapshot {
 }
 
 describe('agent idle window', () => {
+  it('requires explicit mixed batches with equal numbers of each provider', () => {
+    expect(conversationProviders('codex', 2)).toEqual(['codex', 'codex'])
+    expect(conversationProviders('codex-claude', 4)).toEqual(['codex', 'claude', 'codex', 'claude'])
+    expect(() => conversationProviders('codex-claude', 1)).toThrow('both providers')
+    expect(() => conversationProviders('codex-claude', 3)).toThrow('batch size')
+  })
+  it('requires both owners together in a complete sample', () => {
+    const names = [...ids, 'other']
+    const coverage = idleCoverage(0, 2)
+    const second = sample(10000)
+    second.groups[0].threadId = names[1]
+    coverage.accept(idlePoint(sample(5000), names), 5000)
+    coverage.accept(idlePoint(second, names), 10000)
+    expect(() => coverage.finish(10000)).toThrow('owners')
+    const both = sample(15000)
+    both.groups.push({ ...second.groups[0], rootPid: 8910, pids: [8910] })
+    both.processes = 2
+    coverage.accept(idlePoint(both, names), 15000)
+    expect(coverage.finish(15000)).toEqual({ valid: 3, remaining: 2 })
+  })
+
   it('requires explicit opt-in and matches the control duration to the real default', () => {
     expect(idleWindow(undefined)).toBeUndefined()
     expect(idleWindow('default')).toEqual({ ttl: 15, duration: 17 * 60_000 })

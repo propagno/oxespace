@@ -4,6 +4,15 @@ import { THREAD_IDLE_SUSPEND_DEFAULT_MINUTES } from '../../shared/threadLimits'
 import type { AgentProcessRole, ResourceSnapshot } from '../../shared/types/resources'
 import type { ThreadProvider } from '../../shared/types/thread'
 
+export type ResourceLoad = ThreadProvider | 'codex-claude'
+
+export function conversationProviders(load: ResourceLoad, count: number): ThreadProvider[] {
+  if (![1, 2, 4, 8].includes(count)) throw Error('Choose a supported batch size')
+  if (load === 'codex-claude' && count < 2) throw Error('Mixed batch needs both providers')
+  return Array.from({ length: count }, (_, index) =>
+    load === 'codex-claude' ? (index % 2 === 0 ? 'codex' : 'claude') : load)
+}
+
 type RoleCounters = {
   role: AgentProcessRole; processes: number; memoryBytes: number; privateResidentBytes?: number; pssBytes?: number
 }
@@ -78,7 +87,7 @@ export function idlePoint(snapshot: ResourceSnapshot, ids: readonly string[], in
 }
 
 export function idleCoverage(start: number, count: number) {
-  const observed = new Set<number>()
+  let simultaneous = false
   let previous = -1
   let lastComplete = start
   let valid = 0
@@ -93,9 +102,9 @@ export function idleCoverage(start: number, count: number) {
         const current = new Set<number>()
         for (const group of point.groups) if (group.conversation !== undefined) {
           current.add(group.conversation)
-          observed.add(group.conversation)
         }
         remaining = current.size
+        if (remaining === count) simultaneous = true
         lastComplete = point.at
         valid++
       }
@@ -103,19 +112,19 @@ export function idleCoverage(start: number, count: number) {
     },
     finish(end: number) {
       if (end - lastComplete > maxGap || valid < Math.ceil((end - start) / interval * 0.8)) throw Error('Insufficient idle coverage')
-      if (observed.size !== count) throw Error('Not all conversation owners were observed')
+      if (!simultaneous) throw Error('Not all conversation owners were observed')
       return { valid, remaining }
     }
   }
 }
 
-export async function recordIdleWindow(page: Page, ids: string[], config: NonNullable<ReturnType<typeof idleWindow>>, path: string, provider: ThreadProvider) {
+export async function recordIdleWindow(page: Page, ids: string[], config: NonNullable<ReturnType<typeof idleWindow>>, path: string, provider: ResourceLoad) {
   const start = Date.now()
   const deadline = start + config.duration
   const coverage = idleCoverage(start, ids.length)
   const instances = new Map<number, number>()
   const record = (value: object) => appendFileSync(path, JSON.stringify(value) + '\n')
-  record({ event: 'start', start, provider, count: ids.length, ...config })
+  record({ event: 'start', start, provider, count: ids.length, providers: conversationProviders(provider, ids.length), ...config })
   let first: ReturnType<typeof idlePoint> | undefined
   let last: ReturnType<typeof idlePoint> | undefined
   // Poll diagnostics only. Reading thread history during the idle interval could affect the experiment.

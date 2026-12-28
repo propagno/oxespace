@@ -207,7 +207,9 @@ const CUSTOM_AGENTS_CACHE_TTL_MS = 5_000
 const customAgentsCache = new Map<string, { stamp: string; expiresAt: number; agents: CustomAgentDefinition[] }>()
 
 function dirStamp(dir: string): string {
-  try { return String(statSync(dir).mtimeMs) } catch { return '0' }
+  // Most repositories have no agent directories. Check for creation on every
+  // visit without constructing an ENOENT error for each missing tier.
+  try { return String(statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? 0) } catch { return '0' }
 }
 
 /** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` > personal `~/.oxespace/agents` precedence. */
