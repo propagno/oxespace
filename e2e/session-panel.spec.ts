@@ -114,7 +114,7 @@ test('Conversation details shows the session, compacts, and reorders its section
     await expect(environment).toContainText('claude-x')
     await expect(panel.getByRole('list', { name: 'Tools used in this conversation' }).getByRole('listitem').first()).toContainText('Bash2 calls · 1 failed')
     await expect(panel.getByRole('region', { name: /Connected/ })).toContainText('oxespace')
-    await expect(panel.getByRole('list', { name: 'Changed files' })).toContainText('src/session.ts')
+    await expect(panel.getByRole('list', { name: 'Files changed in this conversation', exact: true })).toContainText('src/session.ts')
     await expect(panel.getByText('1 task running')).toBeVisible()
 
     // Compact runs the conversation's /compact.

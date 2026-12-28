@@ -38,7 +38,18 @@ test('Settings › MCP servers and skills: groups and costs, turning a group on 
     for (const name of ['Core tools', 'Orchestration', 'Data', 'Documentation', 'App', 'Team', 'Delegated task', 'Code terminal']) {
       const group = tools.getByRole('region', { name, exact: true })
       await expect(group).toBeVisible()
-      await expect(group.getByRole('definition').first()).toContainText(/tokens · [\d,]+ characters|Not offered/)
+      const costs = group.locator('details').filter({ has: page.locator('dl') })
+      const summary = costs.locator('summary')
+      await expect(costs).toHaveJSProperty('open', false)
+      await summary.click()
+      const values = costs.getByRole('definition')
+      await expect(values).toHaveCount(3)
+      for (const value of await values.all()) {
+        await expect(value).toBeVisible()
+        await expect(value).toContainText(/tokens · [\d,]+ characters|Not offered/)
+      }
+      await summary.press('Enter')
+      await expect(costs).toHaveJSProperty('open', false)
     }
     await expect(tools.getByTestId('tools-codex-note')).toContainText('Codex receives enabled groups at startup')
     await expect(tools.getByRole('region', { name: 'Team', exact: true }).getByRole('radiogroup')).toHaveCount(0)
