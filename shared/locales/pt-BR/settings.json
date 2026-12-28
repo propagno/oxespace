@@ -1040,6 +1040,7 @@
       "label": "Quanto custa {{group}}",
       "value": "≈ {{tokens}} tokens · {{chars}} caracteres",
       "claudeFixed": "Estimativa inicial",
+      "short": "≈ {{tokens}} tokens",
       "claudeLoaded": "Após carregar",
       "codex": "Definições do Codex",
       "codexValue": "Estimativa de {{cost}}",

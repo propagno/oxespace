@@ -197,7 +197,8 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
     // Verify Obsidian Minimal containment styles on ThreadRequestCard & ThreadApprovalDetails.
     const cardCss = readCss('src/components/Threads/ThreadRequestCard.module.css')
     expect(cardCss).toMatch(/\.command\s*\{[^}]*overflow-x:\s*auto[^}]*background:\s*var\(--surface-sunken\)/)
-    expect(cardCss).toMatch(/\.impact\s*\{[^}]*border:\s*1px solid var\(--attn-border\)[^}]*border-left:\s*3px solid var\(--attn\)/)
+    expect(cardCss).not.toMatch(/\.(?:impact|amber)\s*\{[^}]*var\(--attn-border\)/)
+    expect(cardCss).toMatch(/\.impact\s*\{[^}]*border:\s*1px solid var\(--bd-subtle\)[^}]*border-left:\s*3px solid var\(--attn\)/)
   })
 
   it('keeps a Finished row calm (OXE-552, CR-S1) and the quiet Obsidian Minimal sidebar/header chrome', () => {

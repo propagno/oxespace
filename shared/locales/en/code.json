@@ -2432,6 +2432,13 @@
     "error": "Terminal error"
   },
   "delegate": {
+    "profiles": {
+      "loading": "Loading agents…",
+      "empty": "Set up Claude, Codex or Antigravity in Settings › Agents, then refresh the list.",
+      "failed": "Could not load agents. Try again.",
+      "retry": "Refresh agents",
+      "placeholder": "No agent selected"
+    },
     "title": "Delegate work",
     "description": "Start a focused session in its own branch and worktree. Preview the checkout before starting the agent.",
     "loadFailed": "Could not load conversations: {{error}}",

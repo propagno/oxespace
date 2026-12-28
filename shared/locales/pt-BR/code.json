@@ -2508,6 +2508,13 @@
     "error": "Erro do terminal"
   },
   "delegate": {
+    "profiles": {
+      "loading": "Carregando agentes…",
+      "empty": "Configure Claude, Codex ou Antigravity em Configurações › Agentes e atualize a lista.",
+      "failed": "Não foi possível carregar os agentes. Tente novamente.",
+      "retry": "Atualizar agentes",
+      "placeholder": "Nenhum agente selecionado"
+    },
     "title": "Delegar trabalho",
     "description": "Inicie uma sessão focada em uma branch e uma worktree próprias. Confira o checkout antes de iniciar o agente.",
     "loadFailed": "Não foi possível carregar as conversas: {{error}}",

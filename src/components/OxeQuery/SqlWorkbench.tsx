@@ -39,6 +39,7 @@ import { copyText, formatMs, tq } from './catalog'
 import { Splitter } from '../../ui/Splitter'
 import { useOxeQueryStore } from './oxequery.store'
 import { toast } from '../../ui/Toast'
+import { QueryExplorer } from './QueryExplorer'
 import { EDITOR_HEIGHT, RESULTS_MIN_HEIGHT, TREE_WIDTH, useHeight, useOxeQueryLayout } from './oxequery-layout.store'
 import { formatNumber } from '../../utils/formatTime'
 import { nameMatches } from '../../../shared/oxequerySafety'
@@ -444,8 +445,10 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   const editorMax = Math.max(EDITOR_HEIGHT.min, mainHeight - RESULTS_MIN_HEIGHT - Math.max(EDITOR_CHROME, Math.ceil(barsHeight) + 1))
   const editorHeight = mainHeight ? Math.min(layout.editorHeight, editorMax) : layout.editorHeight
   return <div className="oq-workbench" style={{ '--oq-tree-width': `${layout.treeWidth}px` } as CSSProperties}>
-    <SchemaTree connection={connection} pinned={pinned} onPinnedChange={setPinned} onOpen={table => void openTable(table)} onInsert={text => addTab(text)} />
-    <Splitter orientation="vertical" label={t('workbench.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
+    <QueryExplorer connectionId={connection.id}>
+      <SchemaTree connection={connection} pinned={pinned} onPinnedChange={setPinned} onOpen={table => void openTable(table)} onInsert={text => addTab(text)} />
+      <Splitter orientation="vertical" label={t('workbench.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
+    </QueryExplorer>
     <div className="oq-workbench-main" ref={main}>
       <div className="oq-qtabs" ref={navigation.list} onKeyDown={navigation.onKeyDown} role="tablist" aria-label={t('workbench.queries')}>
         {tabs.map((tab, index) => <span key={tab.id} className="oq-qtab" data-active={tab.id === active.id}>

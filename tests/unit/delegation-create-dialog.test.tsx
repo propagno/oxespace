@@ -75,6 +75,27 @@ afterEach(async () => {
 })
 
 describe('OXE-422 · DelegationCreateDialog redesign with src/ui primitives', () => {
+  test('keeps the draft while retrying an empty or unavailable agent list', async () => {
+    await changeLanguage('en')
+    const user = userEvent.setup()
+    const { listAgents, create } = mockOxeApi()
+    listAgents.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('offline'))
+    render(<DelegationCreateDialog workspaceId="ws-1" origin={{ kind: 'pane', id: 'p-1' }} onClose={() => undefined} />)
+    expect(await screen.findByText(/Set up Claude, Codex or Antigravity/)).toBeVisible()
+    const agent = screen.getByRole('combobox', { name: 'Agent' })
+    expect(agent).toBeDisabled()
+    const objective = screen.getByLabelText('Objective', { exact: true })
+    await user.type(objective, 'Keep this draft')
+    await user.click(screen.getByRole('button', { name: 'Refresh agents' }))
+    expect(await screen.findByText(/Could not load agents/)).toBeVisible()
+    expect(agent).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Refresh agents' }))
+    await waitFor(() => expect(agent).toHaveValue('claude-builtin'))
+    expect(agent).toBeEnabled()
+    expect(objective).toHaveValue('Keep this draft')
+    expect(create).not.toHaveBeenCalled()
+  })
+
   test('renders src/ui primitives, required markers, exact accessible labels, and collapses Knowledge when no sessions exist', async () => {
     mockOxeApi({ sessions: [] })
     render(<DelegationCreateDialog workspaceId="ws-1" origin={{ kind: 'pane', id: 'p-1' }} onClose={() => undefined} />)

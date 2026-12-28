@@ -28,7 +28,7 @@
   height: 100%;
   border: 0;
   border-radius: 0;
-  background: transparent;
+  background: var(--surface-canvas);
   box-shadow: none;
   transition: none;
 }
@@ -144,8 +144,11 @@
   font-weight: var(--weight-medium);
 }
 
-.web-preview-zoom-controls span {
-  min-width: 34px;
+.web-preview-zoom-controls > button:nth-child(2) {
+  min-width: 5ch;
+  padding-inline: var(--space-1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 

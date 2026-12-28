@@ -1,7 +1,7 @@
 /* OxeChat New Conversation: unified AI Cockpit, architectural Sergipe horizon backdrop,
    single-signature hero, and lightweight icon-anchored starter actions. */
 .screen { position: relative; display: flex; flex: 1; justify-content: center; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--space-8) var(--space-5); background: var(--surface-canvas); }
-.column { position: relative; display: flex; flex-direction: column; gap: var(--space-5); width: min(100%, 78ch); margin-block: auto; padding-bottom: var(--space-8); }
+.column { container: new-thread / inline-size; position: relative; display: flex; flex-direction: column; gap: var(--space-5); width: min(100%, 78ch); margin-block: auto; padding-bottom: var(--space-8); }
 .hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .heroTop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .mark { flex: none; color: var(--tx-accent); }
@@ -25,17 +25,18 @@
 /* Unified Cockpit: context bar + composer fused into one cohesive precision vessel. */
 .cockpit {
   display: grid;
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--bd-default));
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 60%, var(--bd-default));
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
-  box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent);
+  box-shadow: var(--elevation-2);
   overflow: hidden;
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-base) var(--ease-out), opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
 }
 @starting-style { .cockpit { opacity: 0; translate: 0 var(--motion-shift); } }
-.cockpit:focus-within {
+.cockpit:has(textarea:focus-visible:not([aria-invalid='true'])) {
   border-color: var(--accent-border);
-  box-shadow: var(--elevation-3), inset 0 1px 0 color-mix(in srgb, var(--accent) 26%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 5%, transparent);
 }
 .cockpitNotice { padding: var(--space-2) var(--space-3) 0; }
 
@@ -50,7 +51,8 @@
   background: color-mix(in srgb, var(--surface-chrome) 65%, transparent);
 }
 .picker[data-ui='context-picker'] { display: inline-flex; align-items: center; box-sizing: border-box; height: var(--control-md); min-height: var(--control-md); }
-.pickers .picker { gap: var(--space-1); padding: 0 var(--space-1-5); border-radius: var(--radius-md); font-size: var(--fs-xs); }
+.pickers .picker { max-width: 100%; gap: var(--space-1); padding: 0 var(--space-1-5); border-radius: var(--radius-md); font-size: var(--fs-xs); }
+.pickers .selectPicker > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pickers .selectPicker { padding-inline-start: var(--space-2); padding-inline-end: var(--space-1-5); border-color: transparent; background: transparent; color: var(--tx-secondary); }
 .pickers .selectPicker:hover:not(:disabled) { border-color: var(--bd-subtle); background: var(--fill-hover); color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
@@ -107,7 +109,7 @@
 .message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-4)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
 .message::placeholder { color: var(--tx-muted); }
 .message:focus, .message:focus-visible { outline: none; box-shadow: none; }
-.actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); }
 .composerHint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); color: var(--tx-muted); font-size: var(--fs-xs); }
 .composerHint kbd {
   min-height: 18px;
@@ -121,7 +123,7 @@
 .hintItem { display: inline-flex; align-items: center; gap: var(--space-1); }
 .hintSeparator { color: var(--bd-strong); user-select: none; }
 .composer .actions .sendButton { flex: none; border-radius: var(--radius-full); }
-.trailing { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
+.trailing { display: inline-flex; flex-wrap: wrap; min-width: 0; margin-inline-start: auto; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .modelPicker { color: var(--tx-secondary); }
 .modelOptions { display: grid; gap: var(--space-0-5); min-width: 0; padding: 0; }
 .modelOptions > button { justify-content: space-between; }
@@ -186,15 +188,6 @@
   gap: var(--space-0-5);
 }
 .starter strong { font-size: var(--fs-xs); font-weight: var(--weight-semibold); line-height: var(--leading-snug); color: var(--tx-primary); }
-.starter span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  overflow: hidden;
-  color: var(--tx-muted);
-  font-size: var(--fs-2xs);
-  line-height: var(--leading-snug);
-}
 .starterArrow {
   flex: none;
   color: var(--tx-muted);
@@ -225,11 +218,16 @@
 :global(:root[data-motion='reduce']) .starterArrow { transition: none; }
 
 @media (forced-colors: active) {
-  .cockpit:focus-within { outline: 2px solid Highlight; outline-offset: 1px; }
+  .cockpit:has(textarea:focus-visible) { outline: 2px solid Highlight; outline-offset: 1px; }
   .toggleTrack { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
   .toggleThumb { background: CanvasText; }
   .togglePicker[aria-checked='true'] .toggleTrack { border-color: Highlight; background: Highlight; }
   .togglePicker[aria-checked='true'] .toggleThumb { background: HighlightText; }
 }
 
-@media (max-width: 560px) { .fields, .starters { grid-template-columns: minmax(0, 1fr); } }
+@container new-thread (max-width: 480px) { .fields, .starters { grid-template-columns: minmax(0, 1fr); } }
+@container new-thread (max-width: 560px) {
+  .composerHint { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .trailing { gap: var(--space-1); }
+  .trailing > button { max-width: 100%; }
+}

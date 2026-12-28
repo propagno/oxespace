@@ -715,12 +715,11 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         {threadStarters().map(starter => {
           const StarterIcon = STARTER_ICONS[starter.id]
           return (
-            <Button key={starter.id} data-ui="starter" className={styles.starter} title={starter.prompt} disabled={pending}
+            <Button key={starter.id} data-ui="starter" className={styles.starter} title={starter.prompt} aria-description={starter.prompt} disabled={pending}
               onClick={() => { setDraft(starter.prompt); requestAnimationFrame(() => textarea.current?.focus()) }}>
               <span className={styles.starterIcon} aria-hidden="true"><StarterIcon size={14} /></span>
               <span className={styles.starterCopy}>
                 <strong>{starter.label}</strong>
-                <span>{starter.prompt}</span>
               </span>
               <ArrowRight size={13} className={styles.starterArrow} aria-hidden="true" />
             </Button>

@@ -652,6 +652,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const overflowItems: MenuEntry[] = [
     { type: 'label', label: t('preview.zoomLevel', { zoom }) },
     { label: t('preview.zoomOut'), icon: <Minus size={14} aria-hidden="true" />, keepOpen: true, onSelect: zoomOut },
+    { label: t('preview.zoom') + ' · 100%', disabled: zoom === 100, keepOpen: true, onSelect: () => applyZoom(100) },
     { label: t('preview.zoomIn'), icon: <Plus size={14} aria-hidden="true" />, keepOpen: true, onSelect: zoomIn },
     { type: 'separator' },
     {
@@ -733,7 +734,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         <div className="web-preview-secondary-controls">
           <div className="web-preview-zoom-controls" role="group" aria-label={t('preview.zoom')}>
             <IconButton size="sm" label={t('preview.zoomOut')} title={t('preview.zoomOut')} icon={<Minus size={14} aria-hidden="true" />} onClick={zoomOut} />
-            <span>{zoom}%</span>
+            <Button size="sm" variant="ghost" aria-label={t('preview.zoom') + ' · 100%'} title={t('preview.zoom') + ' · 100%'} disabled={zoom === 100} onClick={() => applyZoom(100)}>{zoom}%</Button>
             <IconButton size="sm" label={t('preview.zoomIn')} title={t('preview.zoomIn')} icon={<Plus size={14} aria-hidden="true" />} onClick={zoomIn} />
           </div>
           <DeviceMenu ownerKey={previewKey} tabId={activeTabId} deviceId={deviceChoice.deviceId} rotated={deviceChoice.rotated} onChange={setDeviceChoice} />

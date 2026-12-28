@@ -1015,6 +1015,7 @@
       "label": "What {{group}} costs",
       "value": "≈ {{tokens}} tokens · {{chars}} characters",
       "claudeFixed": "Initial estimate",
+      "short": "≈ {{tokens}} tokens",
       "claudeLoaded": "Once loaded",
       "codex": "Codex definitions",
       "codexValue": "Estimated {{cost}}",

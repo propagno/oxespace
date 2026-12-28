@@ -19,6 +19,23 @@ for (const appearance of ['dark', 'light'] as const) {
         const item = nav.locator('[data-thread-row] [data-ui="sidebar-row"][aria-current="page"]').first()
         await expect(item).toBeVisible()
         await page.evaluate(async () => { await document.fonts.ready })
+        // BRD-04 tracked the retired bubble. Measure the current card
+        // alongside BRD-25 without changing historical targets.
+        const prompt = page.locator('[data-ui="prompt-card"]:visible').first()
+        await expect(prompt).toBeVisible()
+        const typography = await prompt.evaluate(element => {
+          const probe = document.createElement('span')
+          probe.style.fontSize = 'var(--thread-reader-font-size)'
+          probe.style.borderRadius = 'var(--radius-lg)'
+          element.appendChild(probe)
+          const actual = getComputedStyle(element), expected = getComputedStyle(probe)
+          const result = { font: actual.fontSize, expectedFont: expected.fontSize, radius: actual.borderTopLeftRadius, expectedRadius: expected.borderTopLeftRadius }
+          probe.remove()
+          return result
+        })
+        expect(typography.font).toBe('15px')
+        expect(typography.font).toBe(typography.expectedFont)
+        expect(typography.radius).toBe(typography.expectedRadius)
         for (const width of [1400, 940]) {
           await resizeWindow(app, width, 850)
           await page.mouse.move(500, 400)

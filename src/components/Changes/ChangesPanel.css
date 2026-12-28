@@ -118,6 +118,6 @@
 /* In a narrow side panel the file list stacks above the diff instead of squeezing it to a sliver. */
 @container (max-width: 560px) {
   .changes-body { flex-direction: column-reverse; }
-  .changes-files { flex: 0 0 auto; width: auto; max-height: 34%; border-left: 0; border-bottom: 1px solid var(--bd-default); }
+  .changes-files { flex: 0 0 auto; width: auto; max-height: 28%; border-left: 0; border-bottom: 1px solid var(--bd-default); }
 }
 }

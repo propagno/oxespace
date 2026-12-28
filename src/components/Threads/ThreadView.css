@@ -206,15 +206,13 @@
 .thread-turn-footer[data-ui="turn-footer"] { display: flex; flex-direction: column; max-width: var(--thread-prose-max); }
 .thread-turn-footer[data-ui="turn-footer"]:has(.thread-change-summary):has(.thread-turn-timing:not(.sr-only)) {
   margin: var(--space-3) 0 var(--space-2);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface-raised) 76%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 6%, transparent);
+  border-block: 1px solid var(--bd-subtle);
+  background: var(--surface-chrome);
   overflow: hidden;
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
 .thread-turn-footer[data-ui="turn-footer"]:has(.thread-change-summary):has(.thread-turn-timing:not(.sr-only)):hover {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--bd-default));
+  border-color: var(--bd-default);
   background: var(--surface-raised);
 }
 .thread-turn-footer[data-ui="turn-footer"]:has(.thread-change-summary):has(.thread-turn-timing:not(.sr-only)) .thread-change-summary[data-ui="turn-changes"] {
@@ -371,13 +369,13 @@
 .thread-pending-requests-bar button[aria-expanded='false'] svg { transform: rotate(180deg); }
 .thread-live-activity-meta { flex-wrap: wrap; margin: 5px 0 0 22px; }
 .thread-live-activity-meta button { padding: 0; border: 0; background: transparent; color: var(--accent); cursor: pointer; }
-.thread-welcome { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 620px; margin: auto; padding: var(--space-4) 0; }
+.thread-welcome { container: thread-starters / inline-size; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; width: 100%; max-width: 620px; margin: auto; padding: var(--space-4) 0; }
 .thread-welcome .thread-opening-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); width: 100%; margin-top: var(--space-6); text-align: left; }
 .thread-welcome .thread-opening-starter { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-0-5); height: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--surface-chrome) 76%, transparent); text-align: left; white-space: normal; }
 .thread-welcome .thread-opening-starter:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 34%, var(--bd-default)); background: var(--surface-raised); }
 .thread-welcome .thread-opening-starter strong { font-size: var(--fs-xs); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 .thread-welcome .thread-opening-starter span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; font-size: var(--fs-2xs); color: var(--tx-muted); }
-@media (max-width: 640px) { .thread-welcome .thread-opening-starters { grid-template-columns: minmax(0, 1fr); } }
+@container thread-starters (max-width: 480px) { .thread-welcome .thread-opening-starters { grid-template-columns: minmax(0, 1fr); } }
 .thread-welcome-mark { display: inline-flex; align-items: center; justify-content: center; width: var(--space-10); height: var(--space-10); margin-bottom: var(--space-3); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--bd-subtle)); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised)); color: var(--tx-accent); }
 .thread-welcome h2 { font-family: var(--font-hero, var(--font-display)); font-size: var(--fs-2xl); font-weight: var(--weight-semibold); letter-spacing: -0.025em; line-height: var(--leading-tight); margin: 0 0 var(--space-2); }
 .thread-welcome p { font-size: var(--fs-sm); line-height: 1.55; color: var(--tx-secondary); max-width: 52ch; margin: 0 0 20px; }
@@ -798,12 +796,12 @@
 .thread-timeline:has(> .thread-reading-column > .thread-welcome) { display: flex; flex-direction: column; }
 .thread-reading-column:has(> .thread-opening),
 .thread-reading-column:has(> .thread-welcome) { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; padding: var(--space-5) 0; }
-.thread-opening { width: 100%; max-width: var(--thread-prose-max, 720px); margin: auto; padding: var(--space-3) var(--space-1); }
+.thread-opening { container: thread-starters / inline-size; width: 100%; max-width: var(--thread-prose-max, 720px); margin: auto; padding: var(--space-3) var(--space-1); }
 .thread-opening h2 { margin: 0 0 12px; font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.3px; color: var(--tx-primary); }
 .thread-opening-context { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 20px; padding: 0; list-style: none; color: var(--tx-muted); font-size: var(--fs-xs); }
 .thread-opening-context li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-opening-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 560px) { .thread-opening-starters { grid-template-columns: 1fr; } }
+.thread-opening-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+@container thread-starters (max-width: 480px) { .thread-opening-starters { grid-template-columns: 1fr; } }
 .thread-view .thread-opening-starter { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; height: auto; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-chrome); color: var(--tx-primary); text-align: left; white-space: normal; box-shadow: none; }
 .thread-view .thread-opening-starter:hover { border-color: var(--bd-default); background: var(--surface-raised); }
 .thread-opening-starter strong { font-size: var(--fs-sm); font-weight: var(--weight-medium); }

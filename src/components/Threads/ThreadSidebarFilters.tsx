@@ -44,20 +44,18 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
         setFiltersOpen(false)
         filterToggle.current?.focus()
       }}>
-      <div className={styles.searchBar}>
-        <SidebarFilter ref={search} className={styles.searchInput} icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
+      <SidebarFilter ref={search} className={styles.searchBar} icon={<Search size={14} />} hint={query ? undefined : '/'} aria-label={t('sidebar.filter')} placeholder={t('sidebar.filterPlaceholder')}
           value={query} onChange={event => setQuery(event.target.value)} onClear={() => setQuery('')} clearLabel={i18n.t('common:nav.clearSearch')} autoComplete="off" spellCheck={false}
           // Escape clears the text first (the filter does), then the state selector.
           onKeyDown={event => { if (event.key === 'Escape' && !query && navStateFilter !== 'all') { event.preventDefault(); event.stopPropagation(); setNavStateFilter('thread', 'all') } }}
-          onFocus={() => setFiltersOpen(true)} />
-        <IconButton ref={filterToggle} size="sm" className={styles.filterToggle}
+          onFocus={() => setFiltersOpen(true)}
+          trailing={<IconButton ref={filterToggle} size="sm" className={styles.filterToggle}
           label={t('sidebar.filterByState')} aria-expanded={filtersOpen}
           title={filterSummary}
           data-waiting={stateCounts['needs-you'] > 0 || undefined}
           aria-description={filterSummary}
           data-active={hasStateFilter || undefined} onClick={() => setFiltersOpen(open => !open)}
-          icon={<ListFilter size={15} aria-hidden="true" />} />
-      </div>
+          icon={<ListFilter size={15} aria-hidden="true" />} />} />
       {filtersOpen &&
         <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
           options={NAV_STATE_FILTERS.map(value => {

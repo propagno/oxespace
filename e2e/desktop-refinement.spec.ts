@@ -21,7 +21,7 @@ for (const appearance of ['dark', 'light'] as const) {
     const capture = async (name: string) => {
       await page.mouse.move(0, 0)
       await page.evaluate(async () => { await document.fonts.ready })
-      await page.screenshot({ path: info.outputPath(name + '.png') })
+      await page.screenshot({ animations: 'disabled', path: info.outputPath(name + '.png') })
     }
     try {
       await layoutAtWidth(app, page, 1400, 850)
@@ -39,6 +39,20 @@ for (const appearance of ['dark', 'light'] as const) {
         await panel.getByRole('treeitem', { name: 'app.ts' }).first().click()
         await expect(panel.locator('.monaco-diff-editor').first()).toContainText('CHANGED', { timeout: 15000 })
         await capture('diff')
+        const files = panel.getByRole('button', { name: 'Changed files', exact: true })
+        const editor = panel.locator('.changes-diff')
+        const before = (await editor.boundingBox())!
+        await files.press('Enter')
+        await expect(panel.locator('.changes-files')).toBeHidden()
+        await expect(files).toHaveAttribute('aria-expanded', 'false')
+        await expect.poll(async () => {
+          const expanded = (await editor.boundingBox())!
+          return expanded.height * expanded.width
+        }).toBeGreaterThan(before.height * before.width)
+        await capture('diff-expanded')
+        await files.press('Space')
+        await expect(panel.locator('.changes-files')).toBeVisible()
+        await expect(panel.locator('.monaco-diff-editor').first()).toContainText('CHANGED')
         await togglePanel(page, 'Changes')
       }
       await openSettings(page)
@@ -58,6 +72,15 @@ for (const appearance of ['dark', 'light'] as const) {
       await categories.nth(1).press('ArrowUp')
       await page.keyboard.press('Enter')
       await expect(categories.first()).toHaveAttribute('aria-current', 'page')
+      await categories.filter({ hasText: /MCP/i }).first().click()
+      const tools = dialog.getByTestId('tools-settings')
+      await expect(tools).toBeVisible()
+      const details = tools.locator('details').filter({ has: page.locator('dl') }).first()
+      await expect(details).toBeVisible()
+      await capture('settings-mcp')
+      await details.locator('summary').press('Enter')
+      await expect(details.locator('dl').first()).toBeVisible()
+      await capture('settings-mcp-details')
       await page.keyboard.press('Escape')
       await expect(dialog).toBeHidden()
       await connectFromContainer(page, 'pg-dev', english ? undefined : {

@@ -200,14 +200,14 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
           {selected && <Check size={14} aria-hidden="true" />}
         </Button>
       })}
-      <Button variant="ghost" size="sm" aria-pressed={desired.approvalPolicy === 'never'} title={t('config.neverHint')}
+      <Button variant="ghost" size="sm" aria-pressed={desired.approvalPolicy === 'never'} title={t('config.neverHint')} aria-description={t('config.neverHint')}
         onClick={() => { setProposedNever(true); setOpened(null) }}>
         <span>{t('config.denyRequests')}</span>
         {desired.approvalPolicy === 'never' && <Check size={14} aria-hidden="true" />}
       </Button>
     </>}
-    {thread.provider === 'claude' && (desired.access ?? 'read-only') !== 'read-only' && <><p className="thread-config-section-label">{t('config.native')}</p><Button variant="ghost" size="sm" aria-pressed={Boolean(desired.hooksEnabled)} onClick={() => { if (desired.hooksEnabled) void apply({ hooksEnabled: false }); else { setProposedHooks(true); setOpened(null) } }}><span><strong>{t('config.hooks')}</strong><small>{desired.hooksEnabled ? t('config.hooksOn') : t('config.hooksOff')}</small></span>{desired.hooksEnabled && <Check size={14} aria-hidden="true" />}</Button></>}
-    {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.autoAcceptHint')}</small></span><i aria-hidden="true" /></Button></>}
+    {thread.provider === 'claude' && (desired.access ?? 'read-only') !== 'read-only' && <><p className="thread-config-section-label">{t('config.native')}</p><Button variant="ghost" size="sm" title={desired.hooksEnabled ? t('config.hooksOn') : t('config.hooksOff')} aria-pressed={Boolean(desired.hooksEnabled)} onClick={() => { if (desired.hooksEnabled) void apply({ hooksEnabled: false }); else { setProposedHooks(true); setOpened(null) } }}><span><strong>{t('config.hooks')}</strong><small>{desired.hooksEnabled ? t('config.enabledHere') : t('config.disabledHere')}</small></span>{desired.hooksEnabled && <Check size={14} aria-hidden="true" />}</Button></>}
+    {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" title={t('config.autoAcceptHint')} aria-description={t('config.autoAcceptHint')} onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.commandsAsk')}</small></span><i aria-hidden="true" /></Button></>}
   </div>
   return <div className="thread-configuration" aria-label={t('config.label')}>
     {narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
@@ -232,7 +232,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       <p>{t('config.appliesHere')}</p>
     </ConfirmDialog>}
     {proposedNetwork && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.networkTitle')} description={t('config.networkBody')} confirmLabel={t('config.networkConfirm')} onCancel={() => setProposedNetwork(false)} onConfirm={() => void apply({ networkAccess: true })} />}
-    {proposedNever && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.neverTitle')} description={t('config.neverBody')} confirmLabel={t('config.never')} onCancel={() => setProposedNever(false)} onConfirm={() => void apply({ approvalPolicy: 'never' })} />}
+    {proposedNever && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.neverTitle')} description={t('config.neverBody')} confirmLabel={t('config.denyRequests')} onCancel={() => setProposedNever(false)} onConfirm={() => void apply({ approvalPolicy: 'never' })} />}
     {proposedHooks && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.hooksTitle')} description={t('config.hooksBody')} confirmLabel={t('config.hooksConfirm')} onCancel={() => setProposedHooks(false)} onConfirm={() => void apply({ hooksEnabled: true })} />}
     {!narrow && thread.pendingConfiguration && <small className="thread-config-pending" title={t('config.nextTurnTitle')}>{t('config.nextTurn')}</small>}
     {!narrow && desired.mode === 'acceptEdits' && <small>{t('config.autoEdit')}</small>}

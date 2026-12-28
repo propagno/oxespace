@@ -40,7 +40,7 @@ const RETRY_MS = 100
 
 /** The control in the visible panel; hidden tabs keep their own copies in the page and must not be clicked. */
 export function findControl(action: ControlAction, root: ParentNode = document): HTMLElement | null {
-  return [...root.querySelectorAll<HTMLElement>(`.oq-panel:not([hidden]) [data-oq-action="${action}"]`)]
+  return [...root.querySelectorAll<HTMLElement>(`:is(.oq-panel:not([hidden]), .oq-sidebar .oq-explorer-dock) [data-oq-action="${action}"]`)]
     .find(element => !(element as HTMLButtonElement).disabled) ?? null
 }
 
