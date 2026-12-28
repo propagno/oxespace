@@ -126,7 +126,7 @@ function estimateTimelineRowSize(row: ThreadTimelineItem): number {
   return 132
 }
 
-export function ThreadView({ workspace, threadId, active = true, cell, standaloneAgent, hideHeader = false, onActivate, onCloseCell, onNewThread, onAccounts, onDelegations }: { workspace?: Workspace; threadId?: string | null; active?: boolean; cell?: 'primary' | 'secondary'; standaloneAgent?: ThreadStandaloneAgent; hideHeader?: boolean; onActivate?: () => void; onCloseCell?: () => void; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
+export function ThreadView({ workspace, threadId, active = true, gridStream = false, cell, standaloneAgent, hideHeader = false, onActivate, onCloseCell, onNewThread, onAccounts, onDelegations }: { workspace?: Workspace; threadId?: string | null; active?: boolean; gridStream?: boolean; cell?: 'primary' | 'secondary'; standaloneAgent?: ThreadStandaloneAgent; hideHeader?: boolean; onActivate?: () => void; onCloseCell?: () => void; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
   const storeSelectedId = useThreadStore(state => state.selectedId)
   const snapshot = useThreadStore(state => {
@@ -154,8 +154,8 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
   const [error, setError] = useState(''), [pending, setPending] = useState(false)
   // What the person can't act on (a code from main), shown under Details; cleared with the error.
   const [errorDetail, setErrorDetail] = useState('')
-  // OXE-520: streamed text is painted on the next frame from main's thread:stream (threadLiveText.ts).
-  useEffect(() => startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [])
+  // Standalone views (including Agent Studio) have no grid to own the stream.
+  useEffect(() => gridStream ? undefined : startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [gridStream])
   const [panel, setPanel] = useState<ThreadPanelState | null>(null)
   const panelOpener = useRef<HTMLElement | null>(null)
   const [openControl, setOpenControl] = useState<'model' | 'effort' | 'permissions' | null>(null)
@@ -777,7 +777,7 @@ export function ThreadView({ workspace, threadId, active = true, cell, standalon
     }
     if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
-    <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length} running={snapshot?.thread.status === 'running'} sync={snapshot?.sync} workspaceId={snapshot?.thread.workspaceId} rootPath={snapshot?.thread.rootPath}>
+    <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length} events={events} running={snapshot?.thread.status === 'running'} sync={snapshot?.sync} workspaceId={snapshot?.thread.workspaceId} rootPath={snapshot?.thread.rootPath}>
     <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
     <ThreadContextMenu onQuote={handleQuote} />
     {!hideHeader && <ThreadHeader agentSnapshot={snapshot ?? undefined} thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}

@@ -32,6 +32,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('a conversation switch keeps the shown conversation’s own view', () => {
+  it('moves the live stream directly between displayed conversations and releases it on grid unmount', async () => {
+    const disconnect = vi.fn()
+    const onStream = vi.fn(() => disconnect)
+    const setStreamTargets = vi.fn(async () => {})
+    Object.assign(window.oxe.thread!, { onStream, setStreamTargets })
+    const grid = render(<ThreadGrid />)
+    let opening!: Promise<void>
+    act(() => { opening = useThreadStore.getState().select('conv-b') })
+    await act(async () => { deliver(snapshot('conv-b')); await opening })
+    expect(onStream).toHaveBeenCalledOnce()
+    expect(disconnect).not.toHaveBeenCalled()
+    expect(setStreamTargets.mock.calls).toEqual([
+      [[{ id: 'conv-a', workspaceId: 'ws' }]],
+      [[{ id: 'conv-b', workspaceId: 'ws' }]]
+    ])
+    grid.unmount()
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(setStreamTargets).toHaveBeenLastCalledWith([])
+  })
+
   it('within 300 ms: the same view stays mounted for conv-a, then a fresh one mounts for conv-b', async () => {
     render(<ThreadGrid />)
     expect(mounts).toEqual(['conv-a'])

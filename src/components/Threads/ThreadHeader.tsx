@@ -102,6 +102,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   const headingRef = useRef<HTMLHeadingElement>(null)
   const threadFontSize = useThreadPrefs(state => state.fontSize)
   const setThreadFontSize = useThreadPrefs(state => state.setFontSize)
+  const previousLevel = useRef<'normal' | 'summary'>('normal')
   const viewMode = useThreadViewModeStore(state => state.mode)
   const accounts = useAccountStore(state => state.accounts)
   const personalAgents = useOxeAgentsStore(state => state.agents)
@@ -296,10 +297,16 @@ export const ThreadHeader = memo(function ThreadHeader({
             type: 'check',
             label: entry.label,
             checked: viewMode === 'verbose' || viewMode === 'debug',
-            onSelect: () => useThreadViewModeStore.getState().setMode(viewMode === 'verbose' || viewMode === 'debug' ? 'normal' : 'verbose')
+            onSelect: () => {
+              const store = useThreadViewModeStore.getState()
+              if (store.mode === 'summary' || store.mode === 'normal') {
+                previousLevel.current = store.mode
+                store.setMode('verbose')
+              } else store.setMode(previousLevel.current)
+            }
           }
         case 'details':
-          return { label: entry.label, icon: iconFor(id), onSelect: () => onTogglePanel('session') }
+          return { label: activePanel === 'session' ? t('workbench.close') : entry.label, icon: iconFor(id), onSelect: () => onTogglePanel('session') }
         case 'fork':
           return {
             label: entry.label,
@@ -365,7 +372,8 @@ export const ThreadHeader = memo(function ThreadHeader({
     return [{
       id,
       label: counted ? t('panels.changesCount', { count: changesCount }) : WORKBENCH_PANELS[id].label,
-      title: panelTitle(id),
+      title: id === 'changes' ? panelTitle(id) + ' · ' + t('header.countScope')
+        : id === 'browser' ? panelTitle(id) + ' · ' + t('header.browserRetention') : panelTitle(id),
       active: activePanel === panel,
       onToggle: () => onTogglePanel(panel),
       badge: id === 'changes' ? changesBadge(changesCount) : undefined

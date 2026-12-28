@@ -52,6 +52,9 @@ test('the query editor, the table list and the sidebar are resized by dragging t
     // Table list.
     const tree = page.locator('.oq-tree')
     const treeSplit = page.getByRole('separator', { name: 'Table list width' })
+    const navigation = page.getByRole('complementary', { name: 'Query sidebar' })
+    await expect(navigation.locator('.oq-tree')).toBeVisible()
+    expect((await tree.boundingBox())!.x).toBeLessThan((await editor.boundingBox())!.x)
     const treeBefore = await width(tree)
     await drag(page, treeSplit, 100, 0)
     await expect.poll(() => width(tree)).toBeGreaterThan(treeBefore + 80)

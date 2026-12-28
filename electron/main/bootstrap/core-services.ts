@@ -40,10 +40,21 @@ export interface CoreServicesOptions {
 }
 
 export async function bootstrapCoreServices({ db, rootExists, delegationRef }: CoreServicesOptions) {
-  const [{ DelegationService }, { registerDelegationIpc }, { AndroidAgentAccess, AndroidDevices }, { registerAndroidIpc }] = await Promise.all([
+  // Resolve independent modules together. Construction, IPC registration and
+  // starting the PTY host still happen in dependency order below.
+  const [
+    { DelegationService }, { registerDelegationIpc }, { AndroidAgentAccess, AndroidDevices }, { registerAndroidIpc },
+    { AgentStateService }, { loadManifests }, { BUNDLED_MANIFESTS }, { registerAgentStateIpc, broadcastAgentState }, { notifyAgentsChanged, onAgentsChanged },
+    { AgentsReadModel }, { registerAgentsIpc }, { ThreadHistory }, { englishText },
+    { PaneAgentSessions }, { appPtyOption }
+  ] = await measureStartup('core-imports', () => Promise.all([
     import('../services/delegation.service'), import('../ipc/delegation.ipc'),
-    import('../services/android/android-devices'), import('../ipc/android.ipc')
-  ])
+    import('../services/android/android-devices'), import('../ipc/android.ipc'),
+    import('../services/agent-state/agent-state.service'), import('../services/agent-state/manifest'),
+    import('../services/agent-state/bundled-manifests'), import('../ipc/agent-state.ipc'), import('../services/agents/agents-notifier'),
+    import('../services/agents/agents-read-model'), import('../ipc/agents.ipc'), import('../services/conversation/thread-history'), import('../agent-text'),
+    import('../services/agent-state/pane-sessions'), import('../services/terminal/pty-option')
+  ]))
   const executionStore = new ExecutionBindingStore({
     filePath: join(app.getPath('userData'), 'execution-bindings.json'),
     cipher: createSecretCipher(safeStorage)
@@ -74,10 +85,6 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   })
   registerAgentHooksIpc(app.getPath('userData'))
   // What each pane's agent is doing (working, blocked, done...), from its hooks and its screen.
-  const [{ AgentStateService }, { loadManifests }, { BUNDLED_MANIFESTS }, { registerAgentStateIpc, broadcastAgentState }, { notifyAgentsChanged, onAgentsChanged }] = await Promise.all([
-    import('../services/agent-state/agent-state.service'), import('../services/agent-state/manifest'),
-    import('../services/agent-state/bundled-manifests'), import('../ipc/agent-state.ipc'), import('../services/agents/agents-notifier')
-  ])
   const agentManifests = loadManifests(BUNDLED_MANIFESTS, join(app.getPath('userData'), 'agent-detection'))
   for (const warning of agentManifests.warnings) log.warn(`[agent-state] ${warning}`)
   // eslint-disable-next-line prefer-const -- assigned below; the history callback runs only after terminals start
@@ -89,9 +96,6 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   })
   registerAgentStateIpc(agentState)
   // S7.1: every agent in one overview (panes, conversations, delegations, work runs), for the window and later the phone.
-  const [{ AgentsReadModel }, { registerAgentsIpc }, { ThreadHistory }, { englishText }] = await Promise.all([
-    import('../services/agents/agents-read-model'), import('../ipc/agents.ipc'), import('../services/conversation/thread-history'), import('../agent-text')
-  ])
   const agentThreadHistory = new ThreadHistory(db)
   const agentsModel = new AgentsReadModel({
     db,
@@ -100,7 +104,6 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
     markPaneSeen: paneId => agentState.markSeen(paneId)
   })
   registerAgentsIpc(agentsModel)
-  const { PaneAgentSessions } = await import('../services/agent-state/pane-sessions')
   const paneAgentSessions = new PaneAgentSessions(db)
   // Agents' own lifecycle hooks report here. Deliveries authenticate with the
   // same per-pane execution credentials the terminal already carries, so a
@@ -162,7 +165,6 @@ export async function bootstrapCoreServices({ db, rootExists, delegationRef }: C
   const remoteSshPanes: { resolve?: import('../services/terminal/session-start').SessionStartOptions['remoteSshPane'] } = {}
   registerFeatureUsageIpc(db)
   const hostsProxy = registerHostsProxyIpc(db, log)
-  const { appPtyOption } = await import('../services/terminal/pty-option')
   const ptyOption = await measureStartup('pty-host', () => appPtyOption(
     process.env,
     join(app.getAppPath(), 'out', 'main', 'pty-host.js'),

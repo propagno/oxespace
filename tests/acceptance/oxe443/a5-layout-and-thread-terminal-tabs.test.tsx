@@ -179,6 +179,17 @@ describe('OXE-443 A5 · App layout stability across views and persistent ThreadP
     expect(appSource).not.toContain('integrationVisible={isActive && isIntegrationPanelOpen}')
   })
 
+  test('reuses free terminal slots instead of requesting a ninth shell', () => {
+    const thread = { id: 'reopen', workspaceId: 'workspace', rootPath: 'C:/repo' } as ConversationThread
+    const { container } = render(<ThreadProjectTerminal thread={thread} />)
+    for (let i = 0; i < 12; i++) {
+      fireEvent.click(screen.getByRole('button', { name: /new terminal|novo terminal/i }))
+      expect(screen.getByTestId('mock-pane-thread-shell:reopen:1')).toBeInTheDocument()
+      expect(screen.getByTestId('mock-pane-thread-shell:reopen:2')).toBeInTheDocument()
+      fireEvent.click(container.querySelector('.thread-shell-tab-close')!)
+    }
+  })
+
   test('ThreadProjectTerminal keeps autoStart true across React StrictMode double-renders until Stop is explicitly clicked', () => {
     const thread = {
       id: 'thread-strict-autostart',

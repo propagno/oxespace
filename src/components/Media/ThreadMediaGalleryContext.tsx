@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { observeWindowVisibility } from '../Threads/visibleInterval'
 import type { ThreadMediaGalleryItem } from '../../../shared/types/media'
-import type { ThreadSyncCursor } from '../../../shared/types/thread'
+import type { ThreadEvent, ThreadSyncCursor } from '../../../shared/types/thread'
 
 const LazyMediaLightbox = lazy(() => import('./MediaLightbox').then(mod => ({ default: mod.MediaLightbox })))
 
@@ -28,6 +28,28 @@ function sameGallery(current: ThreadMediaGalleryItem[], next: ThreadMediaGallery
   })
 }
 
+// Thread snapshots preserve unchanged event identities. Ignore prose-only revisions.
+const hints = new WeakMap<ThreadEvent, number>()
+let serial = 0
+const media = /\.(?:png|jpe?g|webp|gif|avif|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a|ico|m4v|flac)/i
+function mediaRevision(events: readonly ThreadEvent[]) {
+  const keys: number[] = []
+  for (let i = Math.max(0, events.length - 200); i < events.length; i++) {
+    const event = events[i]
+    let key = hints.get(event)
+    if (key === undefined) {
+      const relevant = event.type === 'message'
+        ? event.role === 'user' || media.test(event.text)
+        : event.type === 'tool' && (event.files?.some(file => media.test(file.path)) ||
+          media.test(event.detail) || event.detail?.includes('\\u') || media.test(event.output?.slice(0, 16000) ?? ''))
+      key = relevant ? ++serial : 0
+      hints.set(event, key)
+    }
+    if (key) keys.push(key)
+  }
+  return keys.join(',')
+}
+
 interface ActiveLightboxState {
   items: readonly ThreadMediaGalleryItem[]
   index: number
@@ -36,6 +58,7 @@ interface ActiveLightboxState {
 export function ThreadMediaGalleryProvider({
   threadId,
   eventCount,
+  events,
   running = false,
   sync,
   workspaceId,
@@ -44,6 +67,7 @@ export function ThreadMediaGalleryProvider({
 }: {
   threadId: string
   eventCount: number
+  events?: readonly ThreadEvent[]
   running?: boolean
   sync?: ThreadSyncCursor
   workspaceId?: string
@@ -68,6 +92,8 @@ export function ThreadMediaGalleryProvider({
     const api = window.oxe?.media?.threadGallery
     if (!threadId || typeof api !== 'function') return
     const readGallery = api
+    const reader = crypto.randomUUID()
+    let force = false
     let disposed = false
     let pending = false
     let busy = false
@@ -85,7 +111,9 @@ export function ThreadMediaGalleryProvider({
       pending = false
       lastRead = performance.now()
       try {
-        const next = await readGallery(threadId)
+        const action = force ? 'refresh' : undefined
+        force = false
+        const next = await readGallery(threadId, reader, action)
         if (!visible) pending = true
         else if (!disposed && Array.isArray(next)) {
           setItems(current => sameGallery(current, next) ? current : next)
@@ -99,6 +127,7 @@ export function ThreadMediaGalleryProvider({
       }
     }
     schedule.current = delay => {
+      if (!delay) force = true
       pending = true
       if (!visible || (delay > 120 && timer !== undefined)) return
       cancel()
@@ -117,15 +146,18 @@ export function ThreadMediaGalleryProvider({
     })
     return () => {
       disposed = true
+      if (busy) void readGallery(threadId, reader, 'cancel').catch(() => {})
       schedule.current = null
       cancel()
       off()
     }
   }, [scope, threadId])
 
+  const revision = useMemo(() => events ? mediaRevision(events) : JSON.stringify([eventCount, sync?.revision]),
+    [events, eventCount, sync?.revision])
   useEffect(() => {
     schedule.current?.(running ? 1000 : 120)
-  }, [scope, eventCount, sync?.revision, running])
+  }, [scope, revision, running])
 
   const openAt = useCallback((index: number, customItems?: readonly ThreadMediaGalleryItem[]) => {
     const list = customItems && customItems.length > 0 ? customItems : items

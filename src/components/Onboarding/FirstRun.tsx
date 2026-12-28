@@ -117,29 +117,32 @@ export function FirstRun({
         <header className={styles.hero}>
           <OxeMark size={40} tile />
           <h1 className={styles.heroTitle} data-ui="first-run-title">{t('firstRun.v2.heroTitle')}</h1>
-          <div className={styles.themeStrip} role="radiogroup" aria-label={t('firstRun.v2.themeLabel')} data-ui="first-run-themes">
-            {SIGNATURE_THEME_IDS.map(id => {
-              const identity = SIGNATURE_THEME_IDENTITIES[id]
-              const selected = activeScheme === id
-              return (
-                <Button
-                  key={id}
-                  variant="ghost"
-                  size="sm"
-                  role="radio"
-                  aria-checked={selected}
-                  data-theme-pill={id}
-                  className={cx(styles.themePill, selected && styles.themePillActive)}
-                  onClick={event => runThemeTransition(() => setColorScheme(id), event)}
-                  aria-label={identity.title}
-                  title={`${identity.title} · ${i18n.language.startsWith('en') ? identity.originEn : identity.origin}`}
-                >
-                  <ThemeSignatureGlyph scheme={id} size={13} blooming={selected} />
-                  <span>{t(`appearance.scheme.options.${id}`, { ns: 'settings' })}</span>
-                </Button>
-              )
-            })}
-          </div>
+          <details className={styles.themes}>
+            <summary>{t('firstRun.v2.themeLabel')} · {t(`appearance.scheme.options.${activeScheme}`, { ns: 'settings' })}</summary>
+            <div className={styles.themeStrip} role="radiogroup" aria-label={t('firstRun.v2.themeLabel')} data-ui="first-run-themes">
+              {SIGNATURE_THEME_IDS.map(id => {
+                const identity = SIGNATURE_THEME_IDENTITIES[id]
+                const selected = activeScheme === id
+                return (
+                  <Button
+                    key={id}
+                    variant="ghost"
+                    size="sm"
+                    role="radio"
+                    aria-checked={selected}
+                    data-theme-pill={id}
+                    className={cx(styles.themePill, selected && styles.themePillActive)}
+                    onClick={event => runThemeTransition(() => setColorScheme(id), event)}
+                    aria-label={identity.title}
+                    title={`${identity.title} · ${i18n.language.startsWith('en') ? identity.originEn : identity.origin}`}
+                  >
+                    <ThemeSignatureGlyph scheme={id} size={13} blooming={selected} />
+                    <span>{t(`appearance.scheme.options.${id}`, { ns: 'settings' })}</span>
+                  </Button>
+                )
+              })}
+            </div>
+          </details>
         </header>
 
         <ol className={styles.steps}>

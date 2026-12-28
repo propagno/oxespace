@@ -1,3 +1,4 @@
+import { perfJournal } from './services/perf/perf-journal'
 import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Notification, protocol, session } from 'electron'
 import log from 'electron-log/main.js'
 import { randomUUID } from 'node:crypto'
@@ -6,6 +7,7 @@ import { access, writeFile } from 'node:fs/promises'
 import { homedir, release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { MEDIA_SCHEME } from './services/media/media-url'
 import { bootstrapCoreServices, type DelegationHandleRef } from './bootstrap/core-services'
 import { openDatabaseWithMetadata, resolveAppDatabasePath, type AppDatabase } from './db/index'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
@@ -25,6 +27,7 @@ import { securePreviewGuest, securePreviewSession, WEB_PREVIEW_PARTITION_PREFIX 
 import { configureExperimentalFeatures } from './services/experimental-features'
 import { redactLogMessage } from './services/log-redaction'
 import { recordRuntime, startRuntimeDiagnostics, stopRuntimeDiagnostics } from './services/runtime-diagnostics'
+import { describeStartupFailure, registerStartupFailureIpc } from './startup-failure'
 import { markAppReady, measureStartup, trackWindowStartup } from './startup-timing'
 import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
@@ -38,7 +41,7 @@ import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows
 import { readConsoleMessage } from './utils/console-message'
 
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
-protocol.registerSchemesAsPrivileged([{ scheme: 'oxe-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 log.initialize()
 log.transports.file.maxSize = 512 * 1024
 // OXE-548: lines go to main.log through electron-log's own queue (fs.writeFile, one at a time, in order), never a
@@ -101,7 +104,7 @@ const CLIPBOARD_IMAGE_TTL_MS = 30 * 60 * 1000
 // work (internal MCP server: RPC port bind + .mcp.json rewrites across all
 // workspaces). The caller runs it AFTER the main window is shown so the first
 // paint isn't blocked behind it. No-op for the mock/native-failure paths.
-async function registerIpcHandlers(): Promise<() => void> {
+async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => void): Promise<() => void> {
   const noop = (): void => {}
   if (ipcRegistered) return noop
   installIncidentHooks() // B8.3: a throwing handler or a crashed window becomes an incident; before any handler exists
@@ -136,6 +139,18 @@ async function registerIpcHandlers(): Promise<() => void> {
     return noop
   }
 
+  // The packaged renderer can parse its own modules while SQLite opens.
+  // Register the answer first, even on a slow migration or a database failure.
+  const reportStartupFailure = registerStartupFailureIpc(ready)
+  // Chromium binds custom protocols to the document when navigation begins.
+  // Install the route before loadFile, but keep file access closed until the
+  // workspace can authorize requests. Keep the decoder off the startup path.
+  let serveMedia: ((request: Request) => Promise<Response>) | undefined = undefined
+  protocol.handle(MEDIA_SCHEME, request => serveMedia
+    ? serveMedia(request)
+    : new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } }))
+  beginNavigation()
+
   // R0b: capture pre-migration version from the single SQLite open so export knows a 1.4 upgrade (1–91) from a fresh install (0).
   let db: AppDatabase
   let previousDbVersion: number
@@ -144,17 +159,20 @@ async function registerIpcHandlers(): Promise<() => void> {
   } catch (error) {
     log.error('Native startup failed', error)
     // T87: one blocking screen with the reason, and no other handler behind it (startup-failure.ts).
-    const { describeStartupFailure, registerStartupFailureIpc } = await import('./startup-failure')
-    registerStartupFailureIpc(describeStartupFailure(error, resolveAppDatabasePath()))
+    reportStartupFailure(describeStartupFailure(error, resolveAppDatabasePath()))
     ipcRegistered = true
     return noop
   }
-  // The window asks before it renders; a normal start answers that nothing failed.
-  ipcMain.handle(IPC_CHANNELS.app.startupFailure, () => null)
 
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
-  const core = await measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
+  const coreReady = measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
+  // Resolve modules while the PTY host starts. Handlers still require the complete core.
+  const [core, workspace] = await Promise.all([
+    coreReady,
+    import('./bootstrap/workspace-services').then(({ bootstrapWorkspaceServices }) =>
+      measureStartup('workspace-services', () => bootstrapWorkspaceServices(coreReady)))
+  ])
   if (core.utilityPty) {
     const utilityPty = core.utilityPty
     onMainWindowCreated = (window: BrowserWindow) => {
@@ -163,13 +181,15 @@ async function registerIpcHandlers(): Promise<() => void> {
         .catch(() => undefined)
     }
   }
-  const { bootstrapWorkspaceServices } = await import('./bootstrap/workspace-services')
-  const workspace = await measureStartup('workspace-services', () => bootstrapWorkspaceServices(core))
-  const { registerMediaProtocol } = await import('./services/media/media-protocol')
-  const { buildThreadMediaGalleryAsync } = await import('./services/media/thread-media-index')
-  const { createThreadMediaWindow } = await import('./services/media/thread-media-window')
+  const [
+    { createMediaHandler }, { buildThreadMediaGalleryAsync }, { createThreadMediaWindow },
+    { extractThreadMediaWithNativeFallback, registerMediaIpc }, { existingMediaRoots }, { TemporaryImages }
+  ] = await measureStartup('media-imports', () => Promise.all([
+    import('./services/media/media-protocol'), import('./services/media/thread-media-index'),
+    import('./services/media/thread-media-window'), import('./ipc/media.ipc'),
+    import('./services/media/media-roots'), import('./services/conversation/thread-attachments')
+  ]))
   const readMediaWindow = createThreadMediaWindow(db)
-  const { extractThreadMediaWithNativeFallback, registerMediaIpc } = await import('./ipc/media.ipc')
   const attachmentsRoot = join(app.getPath('userData'), 'thread-attachments')
   const mediaRootCandidates = (opts?: { workspaceId?: string; agentSlug?: string; extraRoot?: string }): { searchRoots: string[]; allowedRoots: string[] } => {
     const search: string[] = []
@@ -196,7 +216,6 @@ async function registerIpcHandlers(): Promise<() => void> {
     addAllowed(join(homedir(), '.gemini', 'antigravity', 'brain'))
     return { searchRoots: search, allowedRoots: allowed }
   }
-  const { existingMediaRoots } = await import('./services/media/media-roots')
   const collectMediaRoots = (opts?: Parameters<typeof mediaRootCandidates>[0]) => {
     const { searchRoots, allowedRoots } = mediaRootCandidates(opts)
     const existing = allowedRoots.filter(path => existsSync(path))
@@ -208,8 +227,7 @@ async function registerIpcHandlers(): Promise<() => void> {
       return { thread, turnPaths: readMediaWindow(threadId)?.turnPaths() }
     } catch { return null }
   }
-  registerMediaProtocol(() => collectMediaRoots().allowedRoots, attachmentsRoot)
-  const { TemporaryImages } = await import('./services/conversation/thread-attachments')
+  serveMedia = createMediaHandler(() => mediaRootCandidates().allowedRoots, attachmentsRoot)
   registerMediaIpc({
     images: new TemporaryImages(attachmentsRoot, app.getPath('temp')),
     hasThread: async id => Boolean((await workspace.threadManager.manager).readThread(id)),
@@ -223,14 +241,16 @@ async function registerIpcHandlers(): Promise<() => void> {
       const turnPaths = snap?.turnPaths
       return { ...base, ...(turnPaths?.length ? { turnPaths } : {}) }
     },
-    threadGallery: async threadId => {
+    threadGallery: async (threadId, signal, refresh) => {
       try {
         const thread = (await workspace.threadManager.manager).readThread(threadId)
+        const start = performance.now()
         const window = readMediaWindow(threadId)
+        perfJournal()?.add('media:journal', performance.now() - start)
         if (!window || !window.events.length) return []
         return buildThreadMediaGalleryAsync(threadId, { thread, events: window.events },
           () => existingMediaRoots(mediaRootCandidates({ workspaceId: thread.workspaceId, extraRoot: thread.rootPath }), access),
-          { cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
+          { signal, refresh, cacheKey: window.cacheKey, extract: extractThreadMediaWithNativeFallback })
       } catch { return [] }
     },
     allowedRoots: () => collectMediaRoots().allowedRoots
@@ -461,7 +481,7 @@ async function cleanupTempFile(filePath: string): Promise<void> {
   }
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(first = false): BrowserWindow {
   // Windows wants the multi-resolution .ico; Linux/macOS cannot read it and
   // would silently fall back to Electron's default icon, so they get the PNG.
   const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
@@ -502,6 +522,7 @@ function createMainWindow(): BrowserWindow {
       zoomFactor: savedUiScale(),
       // A sandboxed preload cannot ask app.getLocale() or os.release(), so the default interface language and Windows build travel as arguments.
       additionalArguments: [
+        ...(first && app.isPackaged ? ['--oxe-wait-for-services'] : []),
         `--oxe-locale=${systemLocale()}`,
         ...(process.env.OXESPACE_TERM_LEVERS ? [`--oxe-term-levers=${process.env.OXESPACE_TERM_LEVERS}`] : []),
         ...(winBuild ? [`${WINDOWS_BUILD_ARG}${winBuild}`] : [])
@@ -570,11 +591,6 @@ function createMainWindow(): BrowserWindow {
   mainWindow.on('restore', reportVisibility)
   mainWindow.webContents.on('did-finish-load', reportVisibility)
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show()
-  })
-  installCloseGuard(mainWindow) // F26: ask the window before it closes or the app quits
-
   // Relax frame-blocking headers only for loopback development servers. Remote
   // sites retain their X-Frame-Options/frame-ancestors policy even when the user
   // explicitly enables external preview mode in the renderer.
@@ -633,7 +649,24 @@ function createMainWindow(): BrowserWindow {
     if (level >= 2) console.error(`[OXESpace renderer:${level}] ${message} (${sourceId}:${lineNumber})`)
   })
 
-  onMainWindowCreated?.(mainWindow)
+  return mainWindow
+}
+
+function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> = Promise.resolve()): void {
+  // On Windows the hidden compositor can defer ready-to-show for a second
+  // after the document and its themed splash have loaded. Use the first of
+  // the two signals, never an empty window or a timer. Keep the real paint
+  // event independent for startup telemetry.
+  const reveal = (): void => {
+    mainWindow.removeListener('ready-to-show', reveal)
+    mainWindow.webContents.removeListener('did-finish-load', reveal)
+    void servicesReady.then(() => {
+      if (!memoryShutdownStarted && !mainWindow.isDestroyed()) mainWindow.show()
+    })
+  }
+  mainWindow.once('ready-to-show', reveal)
+  if (app.isPackaged && process.platform === 'win32') mainWindow.webContents.once('did-finish-load', reveal)
+  installCloseGuard(mainWindow)
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
     const rendererUrl = process.env.ELECTRON_RENDERER_URL
@@ -649,8 +682,6 @@ function createMainWindow(): BrowserWindow {
       if (isDev) console.error('[OXESpace] Renderer loadFile failed', error)
     })
   }
-
-  return mainWindow
 }
 
 // T50: a packaged build allows a second instance only on its own --user-data-dir (test-switches.ts).
@@ -672,12 +703,26 @@ if (!gotLock) {
   })
   app.once('will-quit', stopRuntimeDiagnostics)
   app.whenReady().then(async () => {
-    // Awaited so every handler is registered before the renderer can invoke one. Each step is timed
-    // (startup-timing.ts) up to the renderer reporting its first screen.
     markAppReady()
-    const deferredInit = await measureStartup('ipc-handlers', registerIpcHandlers)
-    const mainWindow = trackWindowStartup(measureStartup('window-create', createMainWindow))
-    // Kick off the heavy, non-critical startup work once the window is painting. Idempotent + fallback: if ready-to-show
+    const mainWindow = trackWindowStartup(measureStartup('window-create', () => createMainWindow(true)))
+    let release!: () => void
+    const ready = new Promise<void>(resolve => { release = resolve })
+    let navigating = false
+    const beginNavigation = (): void => {
+      if (app.isPackaged) {
+        navigating = true
+        loadMainWindow(mainWindow, ready)
+      }
+    }
+    const deferredInit = await measureStartup('ipc-handlers', () => registerIpcHandlers(ready, beginNavigation)).catch(error => {
+      if (!mainWindow.isDestroyed()) mainWindow.destroy()
+      throw error
+    })
+    if (memoryShutdownStarted || mainWindow.isDestroyed()) return
+    onMainWindowCreated?.(mainWindow)
+    if (!navigating) loadMainWindow(mainWindow)
+    release()
+    // Kick off non-critical work after the window is shown. Idempotent + fallback: if show
     // never fires (load failure, render-process-gone, slow first paint), a 3s timer still runs the deferred init so the
     // internal MCP server / config sync always start. setImmediate yields so the first frame lands before the heavy work.
     let kicked = false
@@ -686,13 +731,15 @@ if (!gotLock) {
       kicked = true
       setImmediate(() => measureStartup('deferred-init', deferredInit))
     }
-    mainWindow.once('ready-to-show', kick)
+    mainWindow.once('show', kick)
     const fallbackTimer = setTimeout(kick, 3000)
     fallbackTimer.unref?.()
 
     app.on('activate', () => {
       if (!memoryShutdownStarted && BrowserWindow.getAllWindows().length === 0) {
-        createMainWindow()
+        const restored = createMainWindow()
+        onMainWindowCreated?.(restored)
+        loadMainWindow(restored)
       }
     })
   })

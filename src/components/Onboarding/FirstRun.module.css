@@ -95,11 +95,12 @@
 }
 
 .step[data-state='current'] {
-  border-color: var(--bd-focus);
+  border-color: var(--bd-default);
 }
 
 .step[data-state='done'] {
-  border-color: var(--intent-success-border);
+  border-color: transparent;
+  background: var(--surface-base);
 }
 
 .stepNum {
@@ -236,3 +237,7 @@
   font-size: var(--fs-xs);
   color: var(--tx-muted);
 }
+.themes { max-width: 100%; }
+.themes summary { width: fit-content; margin-inline: auto; padding: var(--space-1) var(--space-2); cursor: pointer; color: var(--tx-secondary); font-size: var(--fs-xs); }
+.themes summary:hover { color: var(--tx-primary); }
+.themes summary:focus-visible { outline: 2px solid var(--focus-ring); border-radius: var(--radius-sm); }

@@ -3,7 +3,7 @@
 type Phase =
   | 'request' | 'guard-wait' | 'guard-hold' | 'guard-cancel' | 'guard-proceed' | 'accepted' | 'window-close' | 'window-closed'
   | 'terminal-start' | 'shell-drain' | 'terminal-end'
-  | 'daemon-request' | 'daemon-reply' | 'daemon-error' | 'daemon-timeout' | 'daemon-detached'
+  | 'daemon-request' | 'daemon-tail' | 'daemon-reply' | 'daemon-error' | 'daemon-timeout' | 'daemon-detached'
   | 'sequence-start' | 'sequence-end' | 'exit-fallback'
 
 export function quitMark(phase: Phase, timing?: unknown): void {

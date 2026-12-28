@@ -67,6 +67,24 @@ describe('EditorPane', () => {
     expect(document.querySelector('.editor-browser')).toBeInTheDocument()
   })
 
+  test('draft survives remount only in its conversation and never claims disk write access', async () => {
+    const user = userEvent.setup()
+    const editor = (id: string) => <EditorPane workspaceId="workspace-1" rootPath="C:/repo" draftOwner={id} />
+    const view = render(editor('a'))
+    await user.click(await screen.findByRole('treeitem', { name: /src/i }))
+    await user.click(await screen.findByRole('treeitem', { name: /index\.ts/i }))
+    await user.click(await screen.findByTestId('editor-quick-edit-toggle'))
+    fireEvent.change(await screen.findByLabelText('monaco-typescript'), { target: { value: 'draft' } })
+    expect(screen.getByTestId('editor-copy-draft')).toBeVisible()
+    expect(screen.queryByTestId('editor-quick-edit-save')).toBeNull()
+    view.rerender(editor('b'))
+    expect(await screen.findByLabelText('monaco-typescript')).toHaveValue('const a = 1')
+    view.rerender(editor('a'))
+    expect(await screen.findByLabelText('monaco-typescript')).toHaveValue('draft')
+    await user.click(screen.getByTestId('editor-quick-edit-discard'))
+    expect(screen.getByLabelText('monaco-typescript')).toHaveValue('const a = 1')
+  })
+
   test('collapses and expands directories without losing file selection behavior', async () => {
     const user = userEvent.setup()
     render(<EditorPane workspaceId="workspace-1" rootPath="C:/repo" />)

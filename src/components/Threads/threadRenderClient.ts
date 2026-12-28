@@ -1,7 +1,7 @@
 import { threadTiming } from '../../lib/threadTiming'
 import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
 import { estimateThreadBytes } from '../../lib/threadCacheBudget'
-import { parseMarkdownHast, parseShortTable } from './threadMarkdownParse'
+import { parseMarkdownHast, parseOpenCodeFence, parseShortTable } from './threadMarkdownParse'
 import type { ThreadHastRoot } from './threadRenderCore'
 
 const LRU_MAX_ENTRIES = 300
@@ -167,7 +167,7 @@ export function parseThreadMarkdownSync(text: string): ThreadHastRoot {
     }] }
   }
   const start = threadTiming && performance.now()
-  const tree = parseShortTable(text) ?? parseMarkdownHast(text)
+  const tree = parseOpenCodeFence(text) ?? parseShortTable(text) ?? parseMarkdownHast(text)
   mainParserUsed = true
   if (start !== undefined) threadTiming?.elapsed('parse', start)
   return tree

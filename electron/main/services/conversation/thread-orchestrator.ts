@@ -1,7 +1,7 @@
 import { recordReviewAck, assertReviewRecipient, type ReviewReservation } from './thread-review'
 import { acceptsCompletion, compatibleEvent, validThreadEvent } from '../../../../shared/threadExecution'
 import { randomUUID } from 'node:crypto'
-import { observeLaunch, traceConnection } from './chat-timing'
+import { observeLaunch, traceAccount, traceConnection } from './chat-timing'
 import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ThreadStreamChunk, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
@@ -401,9 +401,11 @@ export class ThreadOrchestrator {
     let input: ThreadAgentInput, mentioned: Awaited<ReturnType<typeof resolveMentionContext>>, brief: string
     let checking: Promise<unknown> | undefined, makeBrief: Briefing | undefined
     try {
+      const preflight = this.preflight
       const prepared = await prepareTurnPrompt({
         id, snapshot, text, author, origin, accepted, review: !!review, commandService: this.commandService,
-        preflight: this.preflight, contextOptions: this.contextOptions(id)
+        preflight: preflight && (thread => traceAccount(measure, () => preflight(thread))),
+        contextOptions: this.contextOptions(id)
       })
       ;({ input, mentioned, brief, checking, briefing: makeBrief } = prepared)
       snapshot = this.read(id)

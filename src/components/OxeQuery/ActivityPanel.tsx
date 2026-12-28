@@ -1,3 +1,4 @@
+import { useOxeQueryCatalog } from './catalog'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RefreshCw, ShieldCheck } from 'lucide-react'
@@ -24,6 +25,7 @@ export const isContainerTool = (tool: string): boolean => /^oxespace_containers?
  * OxeQuery shows the database requests, OxePod the container ones.
  */
 export function ActivityPanel({ active, scope = 'database', hideHeading = false }: { active: boolean; scope?: 'database' | 'containers'; hideHeading?: boolean }): ReactElement {
+  useOxeQueryCatalog()
   const { t } = useTranslation('oxequery')
   const [entries, setEntries] = useState<OxeQueryAuditEntry[]>([])
   const [error, setError] = useState('')

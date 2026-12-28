@@ -157,7 +157,11 @@ describe('Item 2 · Unified Alterações source of truth (multi-turn deduplicati
 
     render(<ThreadDockChanges snapshot={snapshot} running={false} onViewChanges={() => {}} />)
     const toggle = await screen.findByRole('button', { name: /2 files changed/ })
-    expect(toggle).toHaveTextContent('+619')
+    expect(getDiffSummary).not.toHaveBeenCalled()
+    expect(toggle).toHaveTextContent('+342')
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle).toHaveTextContent('+619'))
+    expect(getDiffSummary).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -42,41 +42,62 @@ pub(super) fn release_lanes(count: usize) -> usize {
     }
 }
 
-// Creating threads after TerminateJobObject competes with exit of the shell
-// processes. Prepare the helpers first. No worker can take a master before
-// every session has been stopped. A slow close never blocks the queue lock.
+// TerminateJobObject can also block. Use the same bounded workers for both
+// stages, but hold every master until *all* stops have completed. A successful
+// reply must still wait for the last local drop, including on a failed spawn.
 #[cfg(windows)]
-pub(super) fn release<T: Send>(lanes: usize, stop: impl FnOnce() -> Vec<T>) {
+pub(super) fn stop_and_release<T: Send>(
+    lanes: usize,
+    active: Vec<T>,
+    stop: impl Fn(&T) + Sync,
+    before_release: impl FnOnce(&[T]),
+) {
+    use std::sync::{mpsc, Mutex};
     if lanes <= 1 {
-        drop(stop());
+        for item in &active {
+            stop(item);
+        }
+        before_release(&active);
         return;
     }
-    let pending = std::sync::Mutex::new(Vec::new());
-    let drain = || loop {
+
+    let count = active.len();
+    let pending = Mutex::new(active);
+    let stopped = Mutex::new(Vec::with_capacity(count));
+    // Every item fits even when the caller has to perform every stop.
+    let (tx, rx) = mpsc::sync_channel(count);
+    let terminate = |tx: mpsc::SyncSender<T>| loop {
         let item = pending.lock().unwrap().pop();
-        match item {
-            Some(item) => drop(item),
-            None => break,
-        }
+        let Some(item) = item else { break };
+        stop(&item);
+        // The receiver lives until the last sender has finished.
+        let _ = tx.send(item);
+    };
+    let release = || loop {
+        let item = stopped.lock().unwrap().pop();
+        let Some(item) = item else { break };
+        drop(item);
     };
     std::thread::scope(|scope| {
-        let mut items = pending.lock().unwrap();
-        let (starting, ready) = std::sync::mpsc::channel::<()>();
+        let start = pending.lock().unwrap();
+        let mut items = stopped.lock().unwrap();
         for _ in 1..lanes {
-            // If a thread cannot start the caller still drains every item.
-            let starting = starting.clone();
-            let drain = &drain;
+            let tx = tx.clone();
+            let terminate = &terminate;
+            let release = &release;
             let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
-                drop(starting);
-                drain();
+                terminate(tx);
+                release();
             });
         }
-        // Wait for startup, including failed spawns, without a fixed barrier.
-        drop(starting);
-        let _ = ready.recv();
-        *items = stop();
+        // Create workers before competing with shell teardown. Failed starts
+        // drop their sender and never count towards a fixed barrier.
+        drop(start);
+        terminate(tx);
+        items.extend(rx);
+        before_release(&items);
         drop(items);
-        drain();
+        release();
     });
 }
 

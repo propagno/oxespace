@@ -115,7 +115,7 @@ export const MediaThumbStrip = memo(function MediaThumbStrip({
                   src={item.thumbUrl || item.mediaUrl}
                   alt=""
                   className={styles.thumbImg}
-                  loading="lazy"
+                  loading="lazy" width={160} height={160}
                   decoding="async"
                   draggable={false}
                 />

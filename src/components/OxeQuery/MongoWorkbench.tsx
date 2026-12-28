@@ -26,6 +26,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { mongoWritePreview } from './confirm-statements'
 import { MongoWriteDetails } from './ConfirmStatements'
 import { Splitter } from '../../ui/Splitter'
+import { QueryExplorer } from './QueryExplorer'
 import { MONGO_INPUTS_HEIGHT, RESULTS_MIN_HEIGHT, TREE_WIDTH, useHeight, useOxeQueryLayout } from './oxequery-layout.store'
 import { Dialog } from '../../ui/Overlay'
 import { EmptyState, ErrorState } from '../../ui/Display'
@@ -194,34 +195,36 @@ export function MongoWorkbench({ connection }: { connection: OxeQueryConnection 
   const inputsMax = Math.max(MONGO_INPUTS_HEIGHT.min, mainHeight - RESULTS_MIN_HEIGHT - INPUTS_CHROME)
   const inputsHeight = mainHeight ? Math.min(layout.mongoInputsHeight, inputsMax) : layout.mongoInputsHeight
   return <div className="oq-workbench" style={{ '--oq-tree-width': `${layout.treeWidth}px` } as CSSProperties}>
-    <nav className="oq-tree oq-mtree" aria-label={t('server.databases')}>
-      <div className="oq-tree-head">
-        <label className="oq-tree-search"><Search size={12} aria-hidden="true" /><input type="search" data-oq-action="searchObjects" aria-label={t('mongo.filterCollections')} placeholder={t('mongo.filterCollections')} value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <IconButton size="sm" variant="ghost" label={t('mongo.refresh')} title={t('common.refresh')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => { setCollections({}); void loadDatabases(); for (const database of open) void loadCollections(database) }} />
-      </div>
-      <div className="oq-mtree-body">
-        {databases.map(database => {
-          const list = (collections[database.name] ?? []).filter(collection => !needle || collection.name.toLowerCase().includes(needle))
-          const expanded = open.has(database.name) || (needle !== '' && list.length > 0)
-          return <div key={database.name}>
-            <div className="oq-mnode-row">
-              <button type="button" className="oq-mnode" aria-expanded={expanded} onClick={() => toggle(database.name)}>
-                {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}{database.name}</button>
-              {!safety.readOnly && <IconButton size="sm" variant="ghost" label={t('mongo.newCollectionIn', { database: database.name })} title={t('mongo.newCollection')} icon={<Plus size={12} aria-hidden="true" />} onClick={() => setDialog({ kind: 'create', database: database.name })} />}
+    <QueryExplorer connectionId={connection.id}>
+      <nav className="oq-tree oq-mtree" aria-label={t('server.databases')}>
+        <div className="oq-tree-head">
+          <label className="oq-tree-search"><Search size={12} aria-hidden="true" /><input type="search" data-oq-action="searchObjects" aria-label={t('mongo.filterCollections')} placeholder={t('mongo.filterCollections')} value={search} onChange={event => setSearch(event.target.value)} /></label>
+          <IconButton size="sm" variant="ghost" label={t('mongo.refresh')} title={t('common.refresh')} icon={<RefreshCw size={13} aria-hidden="true" />} onClick={() => { setCollections({}); void loadDatabases(); for (const database of open) void loadCollections(database) }} />
+        </div>
+        <div className="oq-mtree-body">
+          {databases.map(database => {
+            const list = (collections[database.name] ?? []).filter(collection => !needle || collection.name.toLowerCase().includes(needle))
+            const expanded = open.has(database.name) || (needle !== '' && list.length > 0)
+            return <div key={database.name}>
+              <div className="oq-mnode-row">
+                <button type="button" className="oq-mnode" aria-expanded={expanded} onClick={() => toggle(database.name)}>
+                  {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}{database.name}</button>
+                {!safety.readOnly && <IconButton size="sm" variant="ghost" label={t('mongo.newCollectionIn', { database: database.name })} title={t('mongo.newCollection')} icon={<Plus size={12} aria-hidden="true" />} onClick={() => setDialog({ kind: 'create', database: database.name })} />}
+              </div>
+              {expanded && list.map(collection => <div key={collection.name} className="oq-mleaf">
+                <button type="button" aria-pressed={target?.database === database.name && target.collection === collection.name} onClick={() => select(database.name, collection.name)}>{collection.name}<small>{collection.type === 'collection' ? '' : collection.type}</small></button>
+                {!safety.readOnly && collection.type === 'collection' && <span className="oq-mleaf-actions">
+                  <IconButton size="sm" variant="ghost" label={t('mongo.renameNamed', { name: collection.name })} title={t('common.rename')} icon={<Pencil size={11} aria-hidden="true" />} onClick={() => setDialog({ kind: 'rename', database: database.name, collection: collection.name })} />
+                  <IconButton size="sm" variant="ghost" label={t('mongo.dropNamed', { name: collection.name })} title={t('mongo.drop')} icon={<Trash2 size={11} aria-hidden="true" />} onClick={() => setDialog({ kind: 'drop', database: database.name, collection: collection.name })} />
+                </span>}
+              </div>)}
             </div>
-            {expanded && list.map(collection => <div key={collection.name} className="oq-mleaf">
-              <button type="button" aria-pressed={target?.database === database.name && target.collection === collection.name} onClick={() => select(database.name, collection.name)}>{collection.name}<small>{collection.type === 'collection' ? '' : collection.type}</small></button>
-              {!safety.readOnly && collection.type === 'collection' && <span className="oq-mleaf-actions">
-                <IconButton size="sm" variant="ghost" label={t('mongo.renameNamed', { name: collection.name })} title={t('common.rename')} icon={<Pencil size={11} aria-hidden="true" />} onClick={() => setDialog({ kind: 'rename', database: database.name, collection: collection.name })} />
-                <IconButton size="sm" variant="ghost" label={t('mongo.dropNamed', { name: collection.name })} title={t('mongo.drop')} icon={<Trash2 size={11} aria-hidden="true" />} onClick={() => setDialog({ kind: 'drop', database: database.name, collection: collection.name })} />
-              </span>}
-            </div>)}
-          </div>
-        })}
-        {databases.length === 0 && !error && <EmptyState compact title={t('mongo.noDatabases')} />}
-      </div>
-    </nav>
-    <Splitter orientation="vertical" label={t('mongo.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
+          })}
+          {databases.length === 0 && !error && <EmptyState compact title={t('mongo.noDatabases')} />}
+        </div>
+      </nav>
+      <Splitter orientation="vertical" label={t('mongo.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
+    </QueryExplorer>
     <div className="oq-workbench-main" ref={main}>
       {!target ? <div className="oq-placeholder">{policyReadOnly && badge}<EmptyState icon={<Database size={20} />} title={t('mongo.pickTitle')}>{t('mongo.pickText')}</EmptyState>{error && <QueryError error={{ message: error }} />}</div> : <>
         <div className="oq-editor-toolbar">

@@ -81,8 +81,8 @@ export function ThreadEmptyState({ thread, branch, onStarter }: { thread: Conver
     </ul>
     <WorktreeCreationNotices notices={notices} report={dismissed ? null : thread.ownedWorktree?.report ?? null} onDismiss={dismiss} />
     <div className="thread-opening-starters" role="group" aria-label={t('opening.starters')}>
-      {threadStarters().map(starter => <Button key={starter.id} data-ui="starter" className="thread-opening-starter" title={starter.prompt} onClick={() => onStarter(starter.prompt)}>
-        <strong>{starter.label}</strong><span>{starter.prompt}</span>
+      {threadStarters().map(starter => <Button key={starter.id} data-ui="starter" className="thread-opening-starter" title={starter.prompt} aria-description={starter.prompt} onClick={() => onStarter(starter.prompt)}>
+        <strong>{starter.label}</strong>
       </Button>)}
     </div>
   </section>

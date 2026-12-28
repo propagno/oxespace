@@ -243,7 +243,7 @@ describe('the guard in the source', () => {
     const index = readFileSync(join(root, 'electron', 'main', 'index.ts'), 'utf8')
     const install = index.search(/^installIpcSenderGuard\(\)/m)
     expect(install).toBeGreaterThan(0)
-    for (const first of ['markAppReady()', 'await measureStartup(\'ipc-handlers\', registerIpcHandlers)', 'function registerIpcHandlers']) {
+    for (const first of ['markAppReady()', 'await measureStartup(\'ipc-handlers\', () => registerIpcHandlers(ready, beginNavigation))', 'function registerIpcHandlers']) {
       expect(index.indexOf(first), first).toBeGreaterThan(install)
     }
     expect(index).toMatch(/const mainWindow = trustAppWindow\(new BrowserWindow\(/)

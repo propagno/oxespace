@@ -237,6 +237,11 @@ export class BackgroundManager {
     const cwd = requestedPaneRoot && existsSync(requestedPaneRoot) && isInsideOrEqual(requestedPaneRoot, workspaceRoot)
       ? requestedPaneRoot
       : workspaceRoot
+    // A chat worktree can be outside the project. Never substitute another
+    // directory for the one displayed next to the Run button.
+    if (input.workspaceId.startsWith('thread:') && requestedPaneRoot && requestedPaneRoot !== cwd) {
+      throw new Error('The selected conversation directory is unavailable for this background job.')
+    }
     // A reviewed command must never silently fall back to a different working directory.
     if (reviewed && (realpathSync(workspaceRoot) !== reviewed.root || realpathSync(cwd) !== reviewed.cwd)) {
       throw new Error('The approved workspace or working directory has changed.')

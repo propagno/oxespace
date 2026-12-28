@@ -1,6 +1,6 @@
 # Linguagem de produto
 
-[Corpus localizado](data/copy.tsv) e [conteúdo JSX e Compose](data/inline-copy.tsv) têm uma classificação preliminar por chave, atributo e léxico, disponível em [inventory.cjs](data/inventory.cjs). Cada linha é uma unidade para revisão. A coluna de tratamento não autoriza remoções automáticas. A mesma string pode cumprir funções distintas. Expressões de runtime, mensagens livres de agentes, respostas externas e textos compostos exigem a instância renderizada. Contagem de chaves não equivale à de textos simultaneamente visíveis.
+O [corpus localizado](data/copy.tsv) e os [textos JSX](data/inline-copy.tsv) podem ser regenerados com o [script do desktop](data/inventory.cjs). Cada linha é uma unidade para revisão. Uma chave pode aparecer em várias superfícies. Não se infere remoção automática, presença simultânea ou cobertura de Compose a partir do índice. Os números e classificações abaixo pertencem à coleta histórica.
 
 O inventário contém 9.769 posições de chave nos oito domínios JSON e 384 posições de strings simples no XML Android gerado, total de 10.153 linhas. A fonte de edição para Android é shared/locales/{idioma}/mobile.json, conforme cabeçalho de mobile/android/app/src/main/res/values/strings.xml:2–3. Não somar o derivado como texto exclusivo. Há ainda 3.391 indícios de texto ou expressão inline. Sete posições sem valor pt-BR e 308 sem valor en exigem comparação por família de plural antes de concluir omissão. Por exemplo, code.panels.changesCount_many não precisa ter a mesma chave literal em inglês.
 

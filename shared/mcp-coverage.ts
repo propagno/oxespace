@@ -279,7 +279,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   'thread.history_edit': {
     label: 'Undo a turn\'s edits, export, import, recover, attach files, slash commands',
     excluded: 'Rewrites or acts inside another conversation\'s session; the person does it. Agents drive Threads with send and steer.',
-    ipc: ['thread.undoTurnFile', 'thread.undoTurnHunk', 'thread.exportPortable', 'thread.importPortable', 'thread.recover',
+    ipc: ['thread.undoTurnFile', 'thread.undoTurnHunk', 'thread.exportDraft', 'thread.exportPortable', 'thread.importPortable', 'thread.recover',
       'thread.attach', 'thread.removeAttachment', 'thread.command', 'thread.observe', 'thread.setStreamTargets', 'thread.debugEvents', 'thread.worktreeInspect', 'thread.worktreeFinish',
       // Run plan (OXE-167): the person's choice to leave Plan; an agent never runs a plan on the person's behalf.
       'thread.executePlan', 'thread.editPrompt']

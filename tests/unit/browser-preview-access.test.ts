@@ -62,6 +62,77 @@ function rendererResync(service: InstanceType<typeof BrowserPreviewService>, age
 describe('T43 · agent access to the preview: main decides, the window asks or reflects', () => {
   beforeEach(() => { sent.length = 0; rendererSaysOn = true })
 
+  it('reports loading until the first URL commits without granting access or exposing the requested URL', async () => {
+    const service = browserPreviewService
+    const owner = { kind: 'thread' as const, id: 'first-navigation' }
+    const ownerKey = 'thread:' + owner.id
+    const workspace = 'thread:loading'
+    const { activeTabId: tabId } = service.session(window, { ownerKey, action: 'open' }, 'panel')
+    await service.mount(window, { ownerKey, threadId: owner.id, workspaceId: workspace,
+      tabId, agentAccess: true, allowExternal: false, url: URL })
+    service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 400, height: 300, visible: true })
+    const automation = new PreviewAutomation()
+    const status = () => automation.run(workspace, { action: 'status' }, () => undefined, owner)
+    const url = vi.spyOn(service.activeFor(workspace, owner)!.guest, 'getURL')
+    for (const pending of ['', 'about:blank']) {
+      url.mockReturnValue(pending)
+      const result = await status()
+      expect(result).toMatchObject({ availability: 'loading', tabId: null })
+      expect(result).not.toHaveProperty('url')
+      await expect(automation.assertAccess(workspace, () => undefined, owner)).rejects.toThrow()
+    }
+    url.mockRestore()
+    expect(service.automationAvailability(workspace, owner)).toBe('ready')
+    // Simulate the login detector revoking access after the first check, before the result returns.
+    vi.spyOn(service.activeFor(workspace, owner)!.guest, 'getTitle').mockImplementationOnce(() => {
+      service.setAccess(window, { ownerKey, tabId, agentAccess: false, allowExternal: false })
+      return 'Sensitive page'
+    })
+    const revoked = await status()
+    expect(revoked).toMatchObject({ availability: 'access_required', tabId: null })
+    expect(revoked).not.toHaveProperty('title')
+    expect(revoked).not.toHaveProperty('url')
+    await expect(status()).resolves.toMatchObject({ availability: 'access_required' })
+  })
+
+  it('retains the document on thread switches, ignores stale leases and releases explicit closes', async () => {
+    const service = new BrowserPreviewService()
+    const destroy = vi.fn()
+    const addChildView = vi.fn((view: WebContentsView) => { view.webContents.close = destroy })
+    const target = { ...win, contentView: { ...win.contentView, addChildView } } as never
+    const ownerKey = 'thread:keep'
+    const tabId = service.session(target, { ownerKey, action: 'open' }, 'panel').activeTabId
+    const input = { ownerKey, threadId: 'keep', workspaceId: 'thread:project', tabId, agentAccess: false, allowExternal: false, url: URL }
+    const first = await service.mount(target, input)
+    service.close(target, { ownerKey, tabId, lease: first.lease })
+    expect(destroy).not.toHaveBeenCalled()
+    const second = await service.mount(target, input)
+    expect(addChildView).toHaveBeenCalledTimes(1)
+    expect(second.lease).not.toEqual(first.lease)
+    service.close(target, { ownerKey, tabId, lease: first.lease })
+    expect(destroy).not.toHaveBeenCalled()
+    service.close(target, { ownerKey, tabId })
+    expect(destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('evicts the oldest hidden page and expires remaining leases', async () => {
+    vi.useFakeTimers()
+    try {
+      const service = new BrowserPreviewService()
+      const destroy = vi.fn()
+      const target = { ...win, contentView: { ...win.contentView, addChildView(view: WebContentsView) { view.webContents.close = destroy } } } as never
+      for (let i = 0; i < 5; i++) {
+        const ownerKey = 'thread:keep' + i
+        const tabId = service.session(target, { ownerKey, action: 'open' }, 'panel').activeTabId
+        const { lease } = await service.mount(target, { ownerKey, threadId: 'keep' + i, workspaceId: 'thread:project', tabId, agentAccess: false, allowExternal: false, url: URL })
+        service.close(target, { ownerKey, tabId, lease })
+      }
+      expect(destroy).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(600000)
+      expect(destroy).toHaveBeenCalledTimes(5)
+    } finally { vi.useRealTimers() }
+  })
+
   it('reports an authorized empty tab without closing or disclosing the previous page', async () => {
     const service = browserPreviewService
     const owner = { kind: 'thread' as const, id: 'empty-tab' }

@@ -88,18 +88,18 @@ export abstract class DaemonOperations {
     kind: 'terminal' | 'agent' | 'mcp' | string
     label: string
     pid: number
-  }): Promise<{ groupId: string; pid: number }> {
+  }, timeoutMs?: number): Promise<{ groupId: string; pid: number }> {
     return this.requestRpc<{ groupId: string; pid: number }>({
       type: 'trackProcess',
       groupId: input.groupId,
       kind: input.kind,
       label: input.label,
       pid: input.pid
-    })
+    }, timeoutMs)
   }
 
-  async killGroup(groupId: string): Promise<{ terminated: boolean }> {
-    return this.requestRpc<{ terminated: boolean }>({ type: 'killGroup', groupId })
+  async killGroup(groupId: string, timeoutMs?: number): Promise<{ terminated: boolean }> {
+    return this.requestRpc<{ terminated: boolean }>({ type: 'killGroup', groupId }, timeoutMs)
   }
 
   async getResourceUsage(rootPids?: number[]): Promise<PtyDaemonResourceUsageResult> {

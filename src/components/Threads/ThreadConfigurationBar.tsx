@@ -12,8 +12,30 @@ import popoverStyles from './ThreadModelPopover.module.css'
 import { humanizeError } from '../../utils/humanizeError'
 import { compactModelLabel, modelChipName, resolveActiveModelId } from './threadModelName'
 import { FailoverChip } from './BackupModels'
+import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
 
-const modelCatalogCache = new Map<string, ThreadModelCatalog>()
+const modelCatalogCache = new Map<string, { catalog: ThreadModelCatalog; at: number }>()
+onMemoryPressure(() => modelCatalogCache.clear())
+
+function rememberModels(key: string, catalog: ThreadModelCatalog): void {
+  modelCatalogCache.delete(key)
+  if (!catalog.models.length) return
+  modelCatalogCache.set(key, { catalog, at: performance.now() })
+  const limit = cacheBudget(24)
+  while (modelCatalogCache.size > limit) modelCatalogCache.delete(modelCatalogCache.keys().next().value!)
+}
+
+function AccessOption({ label, hint, icon: Icon, selected, onClick }: {
+  label: string; hint: string; icon: LucideIcon; selected: boolean; onClick: () => void
+}) {
+  return (
+    <Button variant="ghost" size="sm" aria-label={`${label} ${hint}`} title={hint} aria-pressed={selected} onClick={onClick}>
+      <Icon size={14} aria-hidden="true" />
+      <span>{label}</span>
+      {selected && <Check size={14} aria-hidden="true" />}
+    </Button>
+  )
+}
 
 export function ThreadConfigurationBar({ thread, narrow = false, compact = false, onConfigured, onError, openControl, onControlClosed }: {
   thread: ConversationThread; narrow?: boolean; compact?: boolean; onConfigured: (snapshot: ThreadSnapshot) => void; onError: (message: string) => void
@@ -21,25 +43,37 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
 }) {
   const { t, i18n: activeI18n } = useTranslation('thread')
   const isPt = activeI18n.language === 'pt-BR'
-  const cacheKey = `${thread.provider}:${thread.id}`
-  const cachedCatalog = modelCatalogCache.get(cacheKey)
+  const cacheKey = JSON.stringify([thread.provider, thread.accountId, thread.id, thread.configurationRevision])
+  const cachedCatalog = modelCatalogCache.get(cacheKey)?.catalog
   const [catalog, setCatalog] = useState<ThreadModelCatalog>(() => cachedCatalog ?? { models: [] }), [loading, setLoading] = useState(!cachedCatalog), [error, setError] = useState('')
   const [saving, setSaving] = useState(false), [query, setQuery] = useState(''), [opened, setOpened] = useState<string | null>(null), [refresh, setRefresh] = useState(0)
   const [proposedAccess, setProposedAccess] = useState<ThreadConfiguration['access'] | null>(null), [proposedNetwork, setProposedNetwork] = useState(false), [proposedNever, setProposedNever] = useState(false), [proposedHooks, setProposedHooks] = useState(false)
   const accessTrigger = useRef<HTMLButtonElement>(null)
   const identity = useRef(thread.id); identity.current = thread.id
+  const pickerOpen = opened === 'model' || opened === 'turn-settings' || opened === 'effort'
   const refreshCodexCatalog = thread.provider === 'codex' && (opened === 'model' || opened === 'turn-settings')
   useEffect(() => { if (openControl) setOpened(narrow ? 'turn-settings' : openControl) }, [openControl, narrow])
   useEffect(() => {
     let active = true
-    const cached = refresh > 0 ? undefined : modelCatalogCache.get(cacheKey)
+    const entry = refresh > 0 ? undefined : modelCatalogCache.get(cacheKey)
+    const cached = entry?.catalog
     setLoading(!cached); setError(''); if (!cached) setCatalog({ models: [] })
     const api = window.oxe.thread
     if (!api?.models) { setLoading(false); setError(t('config.restartModels')); return }
-    void api.models(thread.id, refresh > 0 || refreshCodexCatalog).then(value => { if (value.models.length) modelCatalogCache.set(cacheKey, value); else modelCatalogCache.delete(cacheKey); if (active) setCatalog(value) }).catch(() => { if (active) setError(t('config.modelsFailed')) }).finally(() => { if (active) setLoading(false) })
+    // Only the compact display can reuse a recent read. Refresh and opening
+    // a picker still consult main, which owns the available model list.
+    if (entry && !pickerOpen && performance.now() - entry.at < 10_000) {
+      setCatalog(entry.catalog)
+      return
+    }
+    void api.models(thread.id, refresh > 0 || refreshCodexCatalog).then(value => {
+      if (!active) return
+      rememberModels(cacheKey, value)
+      setCatalog(value)
+    }).catch(() => { if (active) setError(t('config.modelsFailed')) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
     // t is stable for a language; the catalog does not reload when it changes.
-  }, [thread.id, thread.provider, refresh, refreshCodexCatalog]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cacheKey, thread.id, refresh, pickerOpen, refreshCodexCatalog]) // eslint-disable-line react-hooks/exhaustive-deps
   const desired = thread.pendingConfiguration ?? thread
   const reportedModel = thread.contextReport?.model ?? thread.sessionModel
   const modelId = resolveActiveModelId({ chosen: desired.model, catalog, reported: reportedModel })
@@ -139,16 +173,41 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
     </div>
   )
   const effortContent = <div className="thread-config-options">{effortOptions.map(value => <Button variant="ghost" size="sm" key={value} aria-pressed={effort === value} onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}><span>{effortLabel(t, value)}</span>{effort === value && <Check size={14} aria-hidden="true" />}</Button>)}</div>
-  const permissionsContent = <div className="thread-config-options">
-    <p className="thread-access-directory" title={thread.rootPath}>{thread.rootPath}</p>
-    <p className="thread-config-section-label">{t('config.access')}</p>
-    <Button variant="ghost" size="sm" aria-pressed={desired.access === 'read-only' || !desired.access} onClick={() => void apply({ access: 'read-only', networkAccess: false, hooksEnabled: false })}><span><strong>{t('config.readOnly')}</strong><small>{thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}</small></span>{(!desired.access || desired.access === 'read-only') && <Check size={14} aria-hidden="true" />}</Button>
-    <Button variant="ghost" size="sm" aria-pressed={desired.access === 'workspace-write'} onClick={() => { setProposedAccess('workspace-write'); setOpened(null) }}><span><strong>{thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}</strong><small>{thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}</small></span>{desired.access === 'workspace-write' && <Check size={14} aria-hidden="true" />}</Button>
-    <Button variant="ghost" size="sm" aria-pressed={desired.access === 'full-access'} onClick={() => { setProposedAccess('full-access'); setOpened(null) }}><span><strong>{t('config.fullAccess')}</strong><small>{t('config.fullHint')}</small></span>{desired.access === 'full-access' && <Check size={14} aria-hidden="true" />}</Button>
+  const project = thread.rootPath.split(/[\\/]/).filter(Boolean).at(-1) ?? thread.rootPath
+  const permissionsContent = <div className="thread-config-options thread-permission-options">
+    <div className="thread-config-section-label">
+      {t('config.access')}
+      <span className="thread-permission-project" role="note" tabIndex={0} title={thread.rootPath} aria-label={thread.rootPath}>{project}</span>
+    </div>
+    <AccessOption icon={Eye} label={t('config.readOnly')} selected={!desired.access || desired.access === 'read-only'}
+      hint={thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}
+      onClick={() => void apply({ access: 'read-only', networkAccess: false, hooksEnabled: false })} />
+    <AccessOption icon={Pencil} selected={desired.access === 'workspace-write'}
+      label={thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}
+      hint={thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}
+      onClick={() => { setProposedAccess('workspace-write'); setOpened(null) }} />
+    <AccessOption icon={ShieldAlert} label={t('config.fullAccess')} hint={t('config.fullHint')}
+      selected={desired.access === 'full-access'} onClick={() => { setProposedAccess('full-access'); setOpened(null) }} />
     {thread.provider === 'codex' && desired.access === 'workspace-write' && <Button variant="ghost" size="sm" aria-pressed={Boolean(desired.networkAccess)} onClick={() => { if (desired.networkAccess) void apply({ networkAccess: false }); else { setProposedNetwork(true); setOpened(null) } }}><span><strong>{t('config.network')}</strong><small>{desired.networkAccess ? t('config.networkAllowed') : t('config.networkBlocked')}</small></span>{desired.networkAccess && <Check size={14} aria-hidden="true" />}</Button>}
-    {thread.provider === 'codex' && <><p className="thread-config-section-label">{t('config.approvals')}<InfoHint content={t('config.codexHint')} label={t('config.approvals')} /></p>{(['untrusted', 'on-request'] as const).map(policy => <Button variant="ghost" size="sm" key={policy} aria-pressed={(desired.approvalPolicy ?? 'on-request') === policy} onClick={() => void apply({ approvalPolicy: policy })}><span><strong>{policy === 'untrusted' ? t('config.untrusted') : t('config.onRequest')}</strong></span>{(desired.approvalPolicy ?? 'on-request') === policy && <Check size={14} aria-hidden="true" />}</Button>)}<Button variant="ghost" size="sm" aria-pressed={desired.approvalPolicy === 'never'} onClick={() => { setProposedNever(true); setOpened(null) }}><span><strong>{t('config.never')}</strong><small>{t('config.neverHint')}</small></span>{desired.approvalPolicy === 'never' && <Check size={14} aria-hidden="true" />}</Button></>}
-    {thread.provider === 'claude' && (desired.access ?? 'read-only') !== 'read-only' && <><p className="thread-config-section-label">{t('config.native')}</p><Button variant="ghost" size="sm" aria-pressed={Boolean(desired.hooksEnabled)} onClick={() => { if (desired.hooksEnabled) void apply({ hooksEnabled: false }); else { setProposedHooks(true); setOpened(null) } }}><span><strong>{t('config.hooks')}</strong><small>{desired.hooksEnabled ? t('config.hooksOn') : t('config.hooksOff')}</small></span>{desired.hooksEnabled && <Check size={14} aria-hidden="true" />}</Button></>}
-    {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.autoAcceptHint')}</small></span><i aria-hidden="true" /></Button></>}
+    {thread.provider === 'codex' && <>
+      <div className="thread-config-section-label">
+        {t('config.approvals')}<InfoHint content={t('config.codexHint')} label={t('config.approvals')} />
+      </div>
+      {(['untrusted', 'on-request'] as const).map(policy => {
+        const selected = (desired.approvalPolicy ?? 'on-request') === policy
+        return <Button variant="ghost" size="sm" key={policy} aria-pressed={selected} onClick={() => void apply({ approvalPolicy: policy })}>
+          <span>{policy === 'untrusted' ? t('config.untrusted') : t('config.onRequest')}</span>
+          {selected && <Check size={14} aria-hidden="true" />}
+        </Button>
+      })}
+      <Button variant="ghost" size="sm" aria-pressed={desired.approvalPolicy === 'never'} title={t('config.neverHint')} aria-description={t('config.neverHint')}
+        onClick={() => { setProposedNever(true); setOpened(null) }}>
+        <span>{t('config.denyRequests')}</span>
+        {desired.approvalPolicy === 'never' && <Check size={14} aria-hidden="true" />}
+      </Button>
+    </>}
+    {thread.provider === 'claude' && (desired.access ?? 'read-only') !== 'read-only' && <><p className="thread-config-section-label">{t('config.native')}</p><Button variant="ghost" size="sm" title={desired.hooksEnabled ? t('config.hooksOn') : t('config.hooksOff')} aria-pressed={Boolean(desired.hooksEnabled)} onClick={() => { if (desired.hooksEnabled) void apply({ hooksEnabled: false }); else { setProposedHooks(true); setOpened(null) } }}><span><strong>{t('config.hooks')}</strong><small>{desired.hooksEnabled ? t('config.enabledHere') : t('config.disabledHere')}</small></span>{desired.hooksEnabled && <Check size={14} aria-hidden="true" />}</Button></>}
+    {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" title={t('config.autoAcceptHint')} aria-description={t('config.autoAcceptHint')} onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.commandsAsk')}</small></span><i aria-hidden="true" /></Button></>}
   </div>
   return <div className="thread-configuration" aria-label={t('config.label')}>
     {narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
@@ -162,7 +221,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       {selector('model', t('config.selectModel'), visibleModelText, unifiedModelPopover, false, undefined, undefined, modelText, true)}
       <FailoverChip thread={thread} />
       {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, effortContent)}
-      {selector('permissions', t('config.permissions'), accessText, permissionsContent, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon)}
+      {selector('permissions', t('config.permissions'), accessText, <div className="thread-config-scroll">{permissionsContent}</div>, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon, accessText, true)}
     </>}
     {proposedAccess && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger={proposedAccess === 'full-access'}
       title={proposedAccess === 'full-access' ? t('config.expandTitle') : t('config.changeTitle')}
@@ -173,7 +232,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       <p>{t('config.appliesHere')}</p>
     </ConfirmDialog>}
     {proposedNetwork && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.networkTitle')} description={t('config.networkBody')} confirmLabel={t('config.networkConfirm')} onCancel={() => setProposedNetwork(false)} onConfirm={() => void apply({ networkAccess: true })} />}
-    {proposedNever && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.neverTitle')} description={t('config.neverBody')} confirmLabel={t('config.never')} onCancel={() => setProposedNever(false)} onConfirm={() => void apply({ approvalPolicy: 'never' })} />}
+    {proposedNever && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.neverTitle')} description={t('config.neverBody')} confirmLabel={t('config.denyRequests')} onCancel={() => setProposedNever(false)} onConfirm={() => void apply({ approvalPolicy: 'never' })} />}
     {proposedHooks && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger title={t('config.hooksTitle')} description={t('config.hooksBody')} confirmLabel={t('config.hooksConfirm')} onCancel={() => setProposedHooks(false)} onConfirm={() => void apply({ hooksEnabled: true })} />}
     {!narrow && thread.pendingConfiguration && <small className="thread-config-pending" title={t('config.nextTurnTitle')}>{t('config.nextTurn')}</small>}
     {!narrow && desired.mode === 'acceptEdits' && <small>{t('config.autoEdit')}</small>}

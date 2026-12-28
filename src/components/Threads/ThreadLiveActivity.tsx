@@ -12,6 +12,7 @@ import { useThreadStateCheck } from './useThreadStateCheck'
 import { threadToolSummary } from '../../../shared/threadToolSummary'
 import { useThreadViewModeStore } from '../../store/thread-view-mode.store'
 import { formatLiveDuration, useLiveNow } from './liveClock'
+import { observeWindowVisibility } from './visibleInterval'
 
 const LazyMediaThumbStrip = lazyFrom(chunk(() => import('../Media/MediaThumbStrip')), m => m.MediaThumbStrip)
 
@@ -135,6 +136,7 @@ function projectLive(history: ThreadEvent[]) {
     if (event.type === 'request' && event.request.state === 'pending') pending = true
   }
   return {
+    startIndex: Math.max(0, startIndex),
     pending: pending || [...approvals].some(id => !resolved.has(id)),
     runningTool, activity, hasTools: tools.length > 0,
     lastToolAt: tools.reduce((at, tool) => Math.max(at, tool.startedAt ?? 0, tool.completedAt ?? 0), 0),
@@ -153,6 +155,22 @@ function liveProjection(events: ThreadEvent[]) {
   const result = projectLive(events)
   projections.set(key, result)
   return result
+}
+
+// Only conversations with media need this index. Text-only appends share
+// the projection, preserving both the turn boundary and the event IDs.
+const mediaIds = new WeakMap<ReturnType<typeof projectLive>, Set<string>>()
+function activeMediaIds(events: ThreadEvent[]): ReadonlySet<string> {
+  const projection = liveProjection(events)
+  const cached = mediaIds.get(projection)
+  if (cached) return cached
+  const ids = new Set<string>()
+  for (let i = projection.startIndex; i < events.length; i++) {
+    const event = events[i]
+    if ('id' in event && typeof event.id === 'string') ids.add(event.id)
+  }
+  mediaIds.set(projection, ids)
+  return ids
 }
 
 /** A status is evidence of a provider event or transport data, never an inferred thought. */
@@ -282,13 +300,17 @@ export function deriveThreadLiveActivity(snapshot: ThreadSnapshot, now: number, 
 // Scrolling back keeps the live row mounted. Suspend its decorative motion
 // without stopping state checks, the clock or assistive announcements.
 function watchLiveMotion(row: HTMLElement | null) {
-  if (!row || typeof IntersectionObserver === 'undefined') return
-  const observer = new IntersectionObserver(entries => {
+  if (!row) return
+  // A minimized native window can retain an intersecting row.
+  let visible = true, intersecting = true
+  const sync = () => row.toggleAttribute('data-motion-paused', !visible || !intersecting)
+  const stop = observeWindowVisibility(shown => { visible = shown; sync() })
+  const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
     const last = entries.at(-1)
-    if (last) row.toggleAttribute('data-motion-paused', !last.isIntersecting)
+    if (last) { intersecting = last.isIntersecting; sync() }
   })
-  observer.observe(row)
-  return () => observer.disconnect()
+  observer?.observe(row)
+  return () => { observer?.disconnect(); stop() }
 }
 
 /** The live line reports activity. The composer owns interruption of the current turn. */
@@ -303,28 +325,16 @@ export function ThreadLiveActivity({ snapshot }: { snapshot: ThreadSnapshot }) {
   const [hiddenKey, setHiddenKey] = useState<string | null>(null)
   const viewMode = useThreadViewModeStore(state => state.mode)
   const gallery = useThreadMediaGallery()
-  const liveMedia = useMemo(() => {
-    const items = gallery?.items
-    if (!items?.length) return []
-    let startIndex = -1
-    for (let index = snapshot.events.length - 1; index >= 0; index--) {
-      const event = snapshot.events[index]
-      if (event.type === 'message' && event.role === 'user' && event.phase !== 'steer' && !taskNotification(event.text)) {
-        startIndex = index
-        break
-      }
-    }
-    const activeEvents = snapshot.events.slice(Math.max(0, startIndex))
-    const activeEventIds = new Set(
-      activeEvents.flatMap(event => ('id' in event && typeof event.id === 'string' ? [event.id] : []))
-    )
-    const activeTurnId = snapshot.turns?.at(-1)?.id
-    return items.filter(
-      item => (item.eventId && activeEventIds.has(item.eventId)) || (activeTurnId && item.turnId === activeTurnId)
-    )
-  }, [gallery?.items, snapshot.events, snapshot.turns])
   const projection = liveProjection(snapshot.events)
   const activity = deriveThreadLiveActivity(snapshot, now, viewMode === 'verbose' || viewMode === 'debug', projection)
+  const activeTurnId = snapshot.turns?.at(-1)?.id
+  const items = gallery?.items
+  const hasMedia = Boolean(items?.length)
+  const activeEventIds = useMemo(() => hasMedia ? activeMediaIds(snapshot.events) : null,
+    [hasMedia, snapshot.events])
+  const liveMedia = useMemo(() => items && activeEventIds ? items.filter(
+    item => (item.eventId && activeEventIds.has(item.eventId)) || (activeTurnId && item.turnId === activeTurnId)
+  ) : [], [items, activeEventIds, activeTurnId])
   const trackingKey = JSON.stringify([sessionKey, activity?.taskIds, snapshot.thread.background?.running])
   const check = useThreadStateCheck(snapshot, activity?.awaitingInput ?? false)
   const observation = check.observation?.state

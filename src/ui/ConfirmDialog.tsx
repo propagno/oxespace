@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react'
+import { Children, useState, type ReactElement, type ReactNode } from 'react'
 import { i18n } from '../i18n'
 import { Checkbox } from './Field'
 import { Dialog } from './Overlay'
@@ -43,8 +43,10 @@ export function ConfirmDialog({ title, description, confirmLabel, cancelLabel = 
       cancel: { label: cancelLabel, onClick: cancel, focus: true, unavailable: busy },
       primary: { label: confirmLabel, danger, loading: busy, disabled: confirmDisabled || Boolean(acknowledge && !acknowledged), onClick: onConfirm }
     }}>
-    {children}
-    {acknowledge ? <Checkbox label={acknowledge} checked={acknowledged} onChange={event => setAcknowledged(event.currentTarget.checked)} /> : null}
-    {error ? <p role="alert">{error}</p> : null}
+    {Children.toArray(children).length || acknowledge || error ? <>
+      {children}
+      {acknowledge ? <Checkbox label={acknowledge} checked={acknowledged} onChange={event => setAcknowledged(event.currentTarget.checked)} /> : null}
+      {error ? <p role="alert">{error}</p> : null}
+    </> : null}
   </Dialog>
 }

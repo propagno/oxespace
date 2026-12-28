@@ -85,7 +85,7 @@ test('renders the project, editor and source-control shell', async () => {
     await page.getByRole('dialog', { name: 'MCP servers' }).getByRole('button', { name: 'Close' }).click()
     await expect(page.locator('.app-statusbar')).not.toContainText('Branch')
     const toggleBackgroundTasks = async () => {
-      const item = page.getByRole('menuitemcheckbox', { name: 'Background tasks', exact: true })
+      const item = page.getByRole('menuitemcheckbox', { name: 'Background activity', exact: true })
       const trigger = page.locator('[data-testid="btn-open-tools"]:visible').first()
       for (let attempt = 0; attempt < 3; attempt++) {
         await trigger.click()

@@ -27,6 +27,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   const historyRead = useRef<AbortController | null>(null)
   const [showEnd, setShowEnd] = useState(false), [newMessages, setNewMessages] = useState(0), [loadingEarlier, setLoadingEarlier] = useState(false)
   const [unseen, setUnseen] = useState<string | null>(null)
+  const observedContent = useRef<HTMLDivElement | null>(null)
   const previousTail = useRef<ThreadSnapshot['events'][number] | undefined>(undefined)
   const [historyFeedback, setHistoryFeedback] = useState<{ id: string; text: string; error?: boolean } | null>(null)
   useEffect(() => {
@@ -130,11 +131,25 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   }
   useLayoutEffect(() => {
     const el = timeline.current
-    if (!el || !snapshot || !el.clientHeight) return
+    if (!el || !snapshot) return
     // A prepend grows the array without adding any live messages. Count the
     // actual suffix even when its arrival coincides with an older page.
     const live = snapshot.page?.live
     const count = live ?? snapshot.events.length
+    const tail = snapshot.events.at(-1)
+    const prior = previousTail.current
+    // A text delta to the same answer needs no new message bookkeeping. The
+    // connected observer pins actual DOM changes before paint, including late
+    // Markdown. Avoid forcing a synchronous layout for each React snapshot.
+    if (initialized.current && following.current && observedContent.current &&
+        observedContent.current === content.current && lastCount.current === count &&
+        tail?.type === 'message' && tail.role === 'assistant' && prior?.type === 'message' &&
+        prior.role === 'assistant' && prior.id === tail.id && prior.turnId === tail.turnId &&
+        tail.text.length > prior.text.length) {
+      previousTail.current = tail
+      return
+    }
+    if (!el.clientHeight) return
     if (!initialized.current) {
       setUnseen(null)
       setNewMessages(0)
@@ -161,7 +176,6 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       const added = snapshot.events.slice(lastCount.current - count).filter(event => event.type === 'message' && event.role === 'assistant').length
       if (added) setNewMessages(count => count + added)
     }
-    const tail = snapshot.events.at(-1)
     if (trackTail && tail && tail !== previousTail.current && count >= lastCount.current &&
         ['message', 'tool', 'subagent', 'request', 'plan', 'completed', 'turn-diff'].includes(tail.type)) {
       setUnseen(snapshot.thread.id)
@@ -205,7 +219,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) el.scrollTop = el.scrollHeight
     })
     mutations.observe(node, { childList: true, subtree: true, characterData: true })
-    return () => { mutations.disconnect() }
+    observedContent.current = node
+    return () => { observedContent.current = null; mutations.disconnect() }
   }, [showEnd])
 
   /** Handlers for the scrolling timeline element. */
@@ -230,23 +245,27 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       cancelScrollRestore(['Home', 'PageUp', 'ArrowUp'].includes(event.key) ? 'up' : ['End', 'PageDown', 'ArrowDown'].includes(event.key) ? 'down' : undefined)
     },
     onScroll: (event: UIEvent<HTMLDivElement>) => {
-      const el = event.currentTarget; if (!el.clientHeight || !snapshot) return
+      const el = event.currentTarget
+      const height = el.clientHeight
+      if (!height || !snapshot) return
       updateTimelineViewport.current?.()
       if (restoreTop.current !== null) return
       // Only a reader crossing the top threshold can request a page.
       // Layout corrections after prepending rows must not chain more reads.
-      const reachedTop = lastTop.current > 32 && el.scrollTop <= 32
-      const movedUp = el.scrollTop < lastTop.current - 1
-      lastTop.current = el.scrollTop
+      const top = el.scrollTop
+      const distance = el.scrollHeight - top - height
+      const reachedTop = lastTop.current > 32 && top <= 32
+      const movedUp = top < lastTop.current - 1
+      lastTop.current = top
       // Dragging the scrollbar reports no direction; read it from the movement.
       // Content that gets shorter under a view at the end (a request card after its answer, a review that closes)
       // makes the browser lower scrollTop to the new end. Within the moment after a click that looked like a scroll
       // up: the conversation stopped following and offered "Latest messages" while already showing them.
-      const loweredToEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+      const loweredToEnd = distance <= 1
       if (userScrollIntent.current && movedUp && !loweredToEnd) { following.current = false; lastScrollDirection.current = 'up' }
       if (reachedTop && userScrollIntent.current && snapshot.page?.hasMore && !loadingEarlier) void loadEarlier()
-      const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= 64
-      const farFromEnd = el.scrollHeight - el.scrollTop - el.clientHeight > 140
+      const atEnd = distance <= 64
+      const farFromEnd = distance > 140
       if (following.current && !atEnd && !userScrollIntent.current && !pointerHeld.current) {
         requestAnimationFrame(() => { if (following.current && !pointerHeld.current && timeline.current === el) el.scrollTop = el.scrollHeight })
         return
@@ -257,7 +276,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       if (following.current) lastScrollDirection.current = null
       setShowEnd(!following.current && farFromEnd); if (following.current) { setUnseen(null); setNewMessages(0) }
       // Saved once the scroll settles: a store write per scroll event re-rendered its subscribers each frame.
-      const threadId = snapshot.thread.id, top = el.scrollTop, follow = following.current
+      const threadId = snapshot.thread.id, follow = following.current
       if (pendingSave.current) clearTimeout(pendingSave.current.timer)
       const save = () => { pendingSave.current = null; useThreadStore.getState().setScroll(threadId, top, follow) }
       pendingSave.current = { timer: setTimeout(save, 150), save }

@@ -62,3 +62,51 @@ export function disposeGuest(tab: BrowserTab, windowClosed: boolean): void {
     if (!guest.isDestroyed()) guest.close()
   }
 }
+
+/** A renderer unmount releases a lease. An explicit tab close has no lease
+ * and always disposes the guest, even when it was already parked. */
+export class ParkedTabs {
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  constructor(
+    private readonly tabs: ReadonlyMap<string, BrowserTab>,
+    private readonly close: (tab: BrowserTab) => void,
+    private readonly endSession: (owner: string) => void
+  ) {}
+
+  has(key: string): boolean {
+    return this.timers.has(key)
+  }
+
+  cancel(key: string): void {
+    clearTimeout(this.timers.get(key))
+    this.timers.delete(key)
+  }
+
+  release(key: string, tab: BrowserTab, lease?: string): boolean {
+    this.cancel(key)
+    if (!lease || !tab.threadId || tab.window.isDestroyed() || tab.view.webContents.isDestroyed()) return false
+    tab.visible = false
+    tab.backgroundActive = false
+    tab.agentAccess = false
+    tab.loginWatch?.enable(false)
+    tab.view.setVisible(false)
+    previewOperations.invalidate(tab.view.webContents)
+    if (![...this.tabs.values()].some(other => other.ownerKey === tab.ownerKey && other.agentAccess)) {
+      this.endSession(tab.ownerKey)
+    }
+
+    const timer = setTimeout(() => {
+      if (this.timers.get(key) !== timer) return
+      this.cancel(key)
+      if (this.tabs.get(key) === tab && lease === tab.lease) this.close(tab)
+    }, 10 * 60_000)
+    this.timers.set(key, timer)
+    if (this.timers.size > 4) {
+      const oldest = this.timers.keys().next().value
+      const victim = oldest && this.tabs.get(oldest)
+      if (victim) this.close(victim)
+    }
+    return true
+  }
+}

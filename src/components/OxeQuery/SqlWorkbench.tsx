@@ -39,6 +39,7 @@ import { copyText, formatMs, tq } from './catalog'
 import { Splitter } from '../../ui/Splitter'
 import { useOxeQueryStore } from './oxequery.store'
 import { toast } from '../../ui/Toast'
+import { QueryExplorer } from './QueryExplorer'
 import { EDITOR_HEIGHT, RESULTS_MIN_HEIGHT, TREE_WIDTH, useHeight, useOxeQueryLayout } from './oxequery-layout.store'
 import { formatNumber } from '../../utils/formatTime'
 import { nameMatches } from '../../../shared/oxequerySafety'
@@ -444,8 +445,10 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   const editorMax = Math.max(EDITOR_HEIGHT.min, mainHeight - RESULTS_MIN_HEIGHT - Math.max(EDITOR_CHROME, Math.ceil(barsHeight) + 1))
   const editorHeight = mainHeight ? Math.min(layout.editorHeight, editorMax) : layout.editorHeight
   return <div className="oq-workbench" style={{ '--oq-tree-width': `${layout.treeWidth}px` } as CSSProperties}>
-    <SchemaTree connection={connection} pinned={pinned} onPinnedChange={setPinned} onOpen={table => void openTable(table)} onInsert={text => addTab(text)} />
-    <Splitter orientation="vertical" label={t('workbench.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
+    <QueryExplorer connectionId={connection.id}>
+      <SchemaTree connection={connection} pinned={pinned} onPinnedChange={setPinned} onOpen={table => void openTable(table)} onInsert={text => addTab(text)} />
+      <Splitter orientation="vertical" label={t('workbench.treeWidth')} value={layout.treeWidth} min={TREE_WIDTH.min} max={TREE_WIDTH.max} defaultValue={TREE_WIDTH.default} onChange={treeWidth => layout.set({ treeWidth })} />
+    </QueryExplorer>
     <div className="oq-workbench-main" ref={main}>
       <div className="oq-qtabs" ref={navigation.list} onKeyDown={navigation.onKeyDown} role="tablist" aria-label={t('workbench.queries')}>
         {tabs.map((tab, index) => <span key={tab.id} className="oq-qtab" data-active={tab.id === active.id}>
@@ -464,9 +467,9 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           {running && <Button size="sm" icon={<Square size={13} aria-hidden="true" />} onClick={cancel} title={t('workbench.cancelTitle')}>{t('common.cancel')}</Button>}
         </div>
         <div className="oq-tb-group" role="group" aria-label={t('workbench.planAndFormat')}>
-          <Button size="sm" icon={<Gauge size={13} aria-hidden="true" />} onClick={() => { pendingExplain.current = null; void explain(false) }} disabled={running} title={t('workbench.explainTitle')}>{t('workbench.explain')}</Button>
-          <Button size="sm" onClick={() => { pendingExplain.current = null; void explain(true) }} disabled={running} title={t('workbench.analyzeTitle')}>{t('workbench.analyze')}</Button>
-          <Button size="sm" onClick={format} title={t('workbench.formatTitle')}>{t('workbench.format')}</Button>
+          <Button size="sm" variant="ghost" icon={<Gauge size={13} aria-hidden="true" />} onClick={() => { pendingExplain.current = null; void explain(false) }} disabled={running} title={t('workbench.explainTitle')}>{t('workbench.explain')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { pendingExplain.current = null; void explain(true) }} disabled={running} title={t('workbench.analyzeTitle')}>{t('workbench.analyze')}</Button>
+          <Button size="sm" variant="ghost" onClick={format} title={t('workbench.formatTitle')}>{t('workbench.format')}</Button>
         </div>
         <label className="oq-inline" title={safety.maxRowsCeiling < Math.max(...ROW_LIMITS) ? t('workbench.limitTitle', { formatted: formatNumber(safety.maxRowsCeiling) }) : undefined}>{t('workbench.limit')}<Select className="oq-select" value={maxRows} onChange={event => setMaxRows(Number(event.target.value))}>{[...new Set([...ROW_LIMITS, connection.maxRows, safety.maxRowsCeiling])].filter(value => value <= safety.maxRowsCeiling).sort((a, b) => a - b).map(value => <option key={value} value={value}>{t('common.rows', { count: value, formatted: formatNumber(value) })}</option>)}</Select></label>
         <span className="oq-badge" data-oq-timeout title={t('workbench.timeoutTitle', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}>{t('workbench.timeout', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}</span>

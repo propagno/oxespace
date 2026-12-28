@@ -119,11 +119,16 @@ describe('Settings › Tools', () => {
     fireEvent.click(screen.getByText('Planned tools by profile'))
     expect(screen.getByText('14 tools · 8,460 bytes')).toBeVisible()
     const orchestration = await panel('Orchestration')
+    const costs = orchestration.querySelector('details')!
+    expect(costs.open).toBe(false)
+    fireEvent.click(costs.querySelector('summary')!)
+    expect(costs.open).toBe(true)
     // On demand, Claude's fixed cost is the names; loaded and Codex are the definitions (numbers straight from the contract).
     expect(within(orchestration).getByText('≈ 13 tokens · 31 characters')).toBeVisible()
     expect(within(orchestration).getByText('≈ 417 tokens · 1,000 characters')).toBeVisible()
     expect(within(orchestration).getByText('Estimated ≈ 417 tokens · 1,000 characters')).toBeVisible()
     const core = await panel('Core tools')
+    fireEvent.click(core.querySelector('summary')!)
     expect(within(core).getAllByText('≈ 834 tokens · 2,000 characters')).toHaveLength(2)
     expect(within(core).queryByRole('radiogroup')).toBeNull()
     expect(screen.getByRole('radiogroup', { name: 'How Data is offered in this project' })).toBeVisible()
@@ -235,6 +240,7 @@ describe('Settings › Tools', () => {
     expect(await panel('Tarefa delegada')).toBeVisible()
     expect(within(data).getAllByText('Não oferecido')).toHaveLength(3)
     expect(screen.getByTestId('tools-codex-note')).toHaveTextContent('O Codex recebe os grupos habilitados no início')
+    fireEvent.click((await panel('Orquestração')).querySelector('summary')!)
     expect(within(await panel('Orquestração')).getByText('≈ 13 tokens · 31 caracteres')).toBeVisible()
   })
 

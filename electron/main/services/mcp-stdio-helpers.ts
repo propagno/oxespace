@@ -1,46 +1,48 @@
-import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import path from 'node:path'
 import type { McpServerConfig, McpTransport } from '../../../shared/types/mcp'
 import { inheritedEnvironment } from './policy'
+import { killProcessTree as stopOsTree } from '../utils/process-tree'
+import { getActivePtyDaemonClient, type DaemonPtyClient } from './terminal/daemon-pty'
 
 const WINDOWS_EXECUTABLE_EXTENSIONS = ['.cmd', '.exe', '.bat', '.ps1']
 
-/**
- * Stops a server and everything it spawned. On Windows the command runs through
- * a shell wrapper, so killing only the wrapper leaves the real server (and, for
- * mcp-remote, its OAuth callback port) alive and blocks the next start.
- */
+const GROUP_TIMEOUT_MS = 800
+const owners = new WeakMap<ChildProcessWithoutNullStreams, DaemonPtyClient>()
+const stopping = new WeakSet<ChildProcessWithoutNullStreams>()
+
 export function trackMcpProcess(name: string, child: ChildProcessWithoutNullStreams | null): void {
   const pid = child?.pid
-  if (!pid || pid <= 1) return
-  void import('./terminal/daemon-pty')
-    .then(({ getActivePtyDaemonClient }) => {
-      const daemon = getActivePtyDaemonClient()
-      if (daemon) {
-        void daemon.trackProcess({ groupId: `mcp:${pid}`, kind: 'mcp', label: name, pid }).catch(() => undefined)
-      }
-    })
-    .catch(() => undefined)
+  if (!child || !pid || pid <= 1 || stopping.has(child) || owners.has(child)) return
+  const daemon = getActivePtyDaemonClient()
+  if (!daemon) return
+  // Submit both messages on the same connection, in order, even when a probe is stopped immediately.
+  owners.set(child, daemon)
+  void daemon.trackProcess({ groupId: `mcp:${pid}`, kind: 'mcp', label: name, pid }, GROUP_TIMEOUT_MS).catch(() => undefined)
 }
 
+/** The POSIX supervisor needs a live root to discover its children. Killing
+ * the wrapper before that walk can orphan the actual server. On Windows keep
+ * taskkill /T as well: a non-nestable job may only own the wrapper. */
 export function killProcessTree(child: ChildProcessWithoutNullStreams | null): void {
-  if (!child) return
-  try {
-    if (child.pid) {
-      const pid = child.pid
-      void import('./terminal/daemon-pty')
-        .then(({ getActivePtyDaemonClient }) => {
-          const daemon = getActivePtyDaemonClient()
-          if (daemon) void daemon.killGroup(`mcp:${pid}`).catch(() => undefined)
-        })
-        .catch(() => undefined)
-    }
-    if (process.platform === 'win32' && child.pid) {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => undefined)
-    } else {
-      child.kill()
-    }
-  } catch { /* already gone */ }
+  const pid = child?.pid
+  if (!child || !pid || pid <= 1 || stopping.has(child)) return
+  stopping.add(child)
+  const owner = owners.get(child)
+  owners.delete(child)
+  const isCurrentChild = () => child.pid === pid && child.exitCode === null && child.signalCode === null
+  if (!isCurrentChild()) return
+  const fallback = (): void => {
+    if (!isCurrentChild()) return
+    // Explicit platform selects the OS helper without retrying through a different daemon.
+    void stopOsTree(pid, { platform: process.platform, isCurrentChild })
+  }
+  const windows = process.platform === 'win32'
+  if (!owner || owner !== getActivePtyDaemonClient()) return fallback()
+  if (windows) fallback()
+  void owner.killGroup(`mcp:${pid}`, GROUP_TIMEOUT_MS).then(result => {
+    if (!windows && !result.terminated) fallback()
+  }, () => { if (!windows) fallback() })
 }
 
 export function validateConfig(transport: McpTransport, config: McpServerConfig, trusted = false): void {

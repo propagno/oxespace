@@ -44,9 +44,10 @@ interface Launched {
 const appRoles = (app: ElectronApplication) =>
   app.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type }) => ({ pid, type })))
 
-async function launch(profile: string): Promise<Launched> {
+async function launch(profile: string, diagnostic?: 'disable-gpu'): Promise<Launched> {
   // Run the same probe against another locally built worktree without touching its test files.
   const control = process.env.OXE_QUIT_BUILD_ROOT
+  if (diagnostic && control) throw Error('GPU diagnostic cannot use a different build root')
   const entry = join(control || process.cwd(), 'e2e', 'electron-main.cjs')
   if (control && packagedExecutable()) throw new Error('Choose a control build or a packaged executable, never both')
   const env = {
@@ -58,7 +59,7 @@ async function launch(profile: string): Promise<Launched> {
   }
   const app = control
     ? await electron.launch({ args: [entry], env: syntheticPerfEnv(env) })
-    : await launchForPerf(env)
+    : await launchForPerf(env, undefined, false, diagnostic)
   // Kept at launch: Playwright stops answering app.process() once the app has gone.
   const child = app.process()
   let observer: Observer | undefined
@@ -124,7 +125,7 @@ async function terminalOwner(app: ElectronApplication): Promise<number | null> {
   return pid
 }
 
-interface QuitResult { daemon: DaemonQuit; ackMs: number | null; detachedMs: number | null; pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
+interface QuitResult { tail?: { drainMs: number | null; startMs: number | null }; daemon: DaemonQuit; ackMs: number | null; detachedMs: number | null; pipes?: QuitPipe[]; closeState: 'resolved' | 'rejected' | 'timeout' | 'no-exit'; observed: number; exitMs: number | null; code: number | null; signal: string | null; pipesMs: number | null; closeMs: number | null; left: number[] }
 
 /** Measure from the selected quit action through process exit, pipe release and survivor checks. */
 async function quitTimed({ app, page, child, observer, early }: Launched, pids: number[], owner: number | null): Promise<QuitResult> {
@@ -184,7 +185,12 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
   if (readExits) child.stderr?.on('data', inspector)
   let daemon: DaemonQuit = 'unobserved'
   const timing = daemonTiming()
+  let jsExitMs: number | null = null
   const trace = quitLines(line => {
+    if (line.startsWith('[quit] js-exit-epoch ')) {
+      const stamp = Number(line.slice('[quit] js-exit-epoch '.length))
+      if (Number.isSafeInteger(stamp) && stamp >= started) jsExitMs = stamp - started
+    }
     timing.observe(line)
     daemon = daemonQuit(daemon, line)
     console.log('[quit-many-shells] +' + (Date.now() - started) + ' ms ' + line)
@@ -212,6 +218,13 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
       // Correlate the main clock with the external observations without treating
       // stdout delivery time as the time the event happened.
       console.info('[quit] ' + JSON.stringify({ phase: 'probe', atMs: Math.round(start) }))
+      // The Windows observer also records UTC epoch milliseconds. Do not
+      // compare performance.now() with an OS exit time or stdout arrival.
+      const epoch = Date.now()
+      process.once('exit', () => {
+        const end = Date.now()
+        if (Math.abs(end - epoch - (performance.now() - start)) < 25) console.info('[quit] js-exit-epoch ' + end)
+      })
       for (const contents of webContents.getAllWebContents()) {
         const role = contents.getType()
         contents.once('destroyed', () => mark('surface ' + role + ' destroyed'))
@@ -270,7 +283,7 @@ async function quitTimed({ app, page, child, observer, early }: Launched, pids: 
   for (let tries = 0; left.length && tries < 10; tries++) { await wait(100, undefined); left = left.filter(alive) }
   if (readExits) {
     const times = await readExits(started)
-    console.log('[quit-windows]', JSON.stringify({ times, ...exitSpans(times), scope: early ? 'startup' : 'all', debuggerWaitMs, observerSetupMs, freeAtQuit, launcherEventMs: exit.at - started }))
+    console.log('[quit-windows]', JSON.stringify({ times, ...exitSpans(times, jsExitMs), scope: early ? 'startup' : 'all', debuggerWaitMs, observerSetupMs, freeAtQuit, launcherEventMs: exit.at - started }))
   }
   return { daemon, ...timing.result(), pipes: atCheck, closeState: close.state, observed: known.length, exitMs: exit.at - started, code: exit.code, signal: exit.signal, pipesMs: closedAt ? closedAt - exit.at : null, closeMs: closeDone ? closeDone - exit.at : null, left }
 }
@@ -297,8 +310,17 @@ function expectQuick(result: QuitResult, what: string): void {
     expect(result.daemon, said).toBe('confirmed')
     expect(result.ackMs, said).not.toBeNull()
     expect(result.detachedMs, said).not.toBeNull()
-    expect(result.ackMs!, said).toBeLessThanOrEqual(800)
-    expect(result.detachedMs!, said).toBeLessThanOrEqual(800)
+    if (result.tail) {
+      expect(process.platform, said).toBe('win32')
+      expect(result.observed, said).toBeGreaterThanOrEqual(17) // 16 shells plus the owner
+      expect(result.tail.drainMs, said).not.toBeNull()
+      expect(result.tail.drainMs!, said).toBeLessThanOrEqual(800)
+      expect(result.tail.startMs, said).not.toBeNull()
+      expect(result.tail.startMs!, said).toBeGreaterThanOrEqual(result.tail.drainMs!)
+    }
+    const replyBudget = result.tail ? 1_000 : 800
+    expect(result.ackMs!, said).toBeLessThanOrEqual(replyBudget)
+    expect(result.detachedMs!, said).toBeLessThanOrEqual(replyBudget)
   }
 }
 
@@ -376,12 +398,16 @@ if (process.env.OXE_QUIT_OUTPUT === '1') {
   })
 }
 
-async function verifyCreated(profile: string, layouts: number[], full: boolean): Promise<void> {
+async function verifyCreated(profile: string, layouts: number[], full: boolean, diagnostic?: 'disable-gpu'): Promise<void> {
   const count = layouts.reduce((sum, panes) => sum + panes, 0)
   const repos = layouts.map((_, index) => join(profile, `repo-${index}`))
   for (const repo of repos) mkdirSync(repo, { recursive: true })
-  const launched = await launch(profile)
+  const launched = await launch(profile, diagnostic)
   try {
+    if (diagnostic) {
+      expect(await launched.app.evaluate(({ app }) => app.commandLine.hasSwitch('disable-gpu'))).toBe(true)
+      console.log('[quit-diagnostic] --disable-gpu, excluded from release qualification')
+    }
     const started = performance.now()
     for (const [index, panes] of layouts.entries()) await createWorkspace(launched.page, repos[index], panes)
     if (full) await expect.poll(async () => {
@@ -402,6 +428,49 @@ async function verifyCreated(profile: string, layouts: number[], full: boolean):
     launched.observer?.dispose()
     await launched.app.close().catch(() => undefined)
   }
+}
+
+if (process.platform === 'win32' && process.env.OXE_QUIT_NATIVE_EXECUTABLE) {
+  test('Windows window close with 16 restored shells without a debugger', async () => {
+    test.setTimeout(210_000)
+    if (!packagedExecutable() || process.env.OXE_QUIT_BUILD_ROOT) throw Error('Prepare with the matching inspection copy')
+    const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-native-window-')))
+    try {
+      const { execFileSync } = await import('node:child_process')
+      execFileSync(process.execPath, ['scripts/check-fuses.mjs', '--app', packagedExecutable()!,
+        '--test-copy-of', process.env.OXE_QUIT_NATIVE_EXECUTABLE!], { windowsHide: true })
+      // Only the active workspace is guaranteed to restore without UI interaction.
+      const prep = await launch(profile)
+      try {
+        const repo = join(profile, 'repo')
+        mkdirSync(repo)
+        await createWorkspace(prep.page, repo, TOTAL)
+        await expect.poll(async () => (await shells(prep.page)).running, { timeout: 45_000 }).toBe(TOTAL)
+      } finally {
+        prep.observer?.dispose()
+        await prep.app.close()
+      }
+      expect(prep.child.exitCode).toBe(0)
+      const { nativeWindowClose } = await import('./helpers/quit-window')
+      const result = await nativeWindowClose(process.env.OXE_QUIT_NATIVE_EXECUTABLE!, profile)
+      console.log('[native-close]', JSON.stringify(result))
+      expect(result).toMatchObject({ alive: TOTAL + 1, left: 0, confirmed: true, code: 0 })
+      expect(result.elapsedMs).toBeLessThanOrEqual(QUIT_MS)
+    } finally {
+      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+}
+
+if (process.env.OXE_QUIT_GPU_DIAG === '1') {
+  test('diagnostic quit without GPU', async () => {
+    test.setTimeout(180_000)
+    const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-quit-gpu-')))
+    try { await verifyCreated(profile, LAYOUTS, true, 'disable-gpu') }
+    finally {
+      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
 }
 
 // Manual qualification only. Serial mode stops escalation on the first failure.

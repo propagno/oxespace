@@ -1,5 +1,5 @@
 //! Bounded, manual component probe. No Electron, user profile or provider.
-use super::{release, release_lanes};
+use super::{release_lanes, stop_and_release};
 use crate::server::{spawn_pty_session, DaemonState, ServerConfig, SpawnParams};
 use std::collections::HashSet;
 use std::sync::{mpsc, Arc};
@@ -30,7 +30,19 @@ fn joins_all_releases_including_partial_batches() {
             .collect();
         let lanes = release_lanes(size);
         assert_eq!(lanes, if size < 4 { 1 } else { size.min(16) });
-        release(lanes, || items);
+        let stops = std::sync::atomic::AtomicUsize::new(0);
+        stop_and_release(
+            lanes,
+            items,
+            |_| {
+                stops.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            },
+            |all| {
+                assert_eq!(all.len(), size);
+                assert_eq!(stops.load(std::sync::atomic::Ordering::Relaxed), size);
+                assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+            },
+        );
         drop(tx);
         assert_eq!(rx.try_iter().count(), size);
         assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
@@ -92,18 +104,24 @@ fn measure_conpty_release() {
     let (tx, rx) = mpsc::channel();
     let start = Instant::now();
     let mut stop_us = 0;
-    release(lanes, || {
-        let stopped = state.take_stopped();
-        stop_us = start.elapsed().as_micros();
-        assert_eq!(stopped.len(), count);
-        stopped
-            .into_iter()
-            .map(|session| Measured {
-                value: Some(session),
-                durations: tx.clone(),
-            })
-            .collect()
-    });
+    let active = state.take_sessions();
+    assert_eq!(active.len(), count);
+    let items = active
+        .into_iter()
+        .map(|session| Measured {
+            value: Some(session),
+            durations: tx.clone(),
+        })
+        .collect();
+    stop_and_release(
+        lanes,
+        items,
+        |item| item.value.as_ref().unwrap().kill(),
+        |all| {
+            state.stop_remaining_groups(all.iter().map(|item| item.value.as_ref().unwrap()));
+            stop_us = start.elapsed().as_micros();
+        },
+    );
     let release_us = start.elapsed().as_micros() - stop_us;
     let drops: Vec<_> = rx.try_iter().collect();
     assert_eq!(drops.len(), count);

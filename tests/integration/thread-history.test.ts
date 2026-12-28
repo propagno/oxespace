@@ -17,6 +17,30 @@ function fixture() {
 }
 const patch = '--- a/file.ts\n+++ b/file.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n context\n'
 describe('indexed Thread history', () => {
+  it('shares the initial page counts without retaining a stale cursor or imported history', () => {
+    const { history, snapshot, db } = fixture()
+    snapshot.thread.nativeHistoryCursor = { before: 3, size: 8, identity: 'older' }
+    history.write(snapshot)
+    expect(history.readWindow('thread').page).toEqual({ before: 0, hasMore: true, total: 1, live: 1 })
+    expect(history.page('thread')).toEqual({ events: snapshot.events, before: 0, hasMore: true, total: 1 })
+    delete snapshot.thread.nativeHistoryCursor
+    history.updateThreadMetadata(snapshot.thread)
+    history.prependNative('thread', [{ type: 'message', id: 'older', role: 'assistant', text: 'Earlier' }])
+    expect(history.readWindow('thread', 1, 1).page).toEqual({ before: 0, hasMore: true, total: 2, live: 1 })
+    expect(history.readWindow('thread', 2, 1).page).toEqual({ hasMore: false, total: 2, live: 1 })
+    db.prepare('DELETE FROM conversation_threads WHERE id = ?').run('thread')
+    expect(() => history.readWindow('thread')).toThrow()
+    expect(() => history.page('thread')).toThrow()
+  })
+  it('checks the journal on every visit and only restores a missing first fact from the seed on a full read', () => {
+    const { history, snapshot, db } = fixture()
+    history.write(snapshot)
+    expect(history.readWindow('thread').events).toEqual(snapshot.events)
+    db.exec("DELETE FROM thread_execution_v3 WHERE thread_id='thread'")
+    expect(() => history.readWindow('thread')).toThrow('head mismatch')
+    expect(history.read('thread').events).toEqual(snapshot.events)
+    expect(history.readWindow('thread').events).toEqual(snapshot.events)
+  })
   it('seeks by revision and returns only complete deltas in slot order, even with ties', () => {
     const { history, snapshot, db } = fixture()
     for (let i = 1; i <= 501; i++) snapshot.events.push({ type: 'message', id: 'm' + i, role: 'assistant', text: 'ação 🚀' })

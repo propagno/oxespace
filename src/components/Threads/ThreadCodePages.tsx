@@ -31,6 +31,14 @@ const CodePage = memo(function CodePage({ text, tokens }: { text: string; tokens
     return observeChatViewport(node, setShown)
   }, [])
   return <span ref={ref} data-code-page="">{shown ? (tokens ? decorateTokens(tokens) : decorateDiff(text)) : text}</span>
+}, (previous, next) => {
+  // The parser emits new arrays for an append. Reconcile only changed
+  // pages, including a retokenized prefix of a multiline string or comment.
+  if (previous.text !== next.text) return false
+  const before = previous.tokens, after = next.tokens
+  if (before === after) return true
+  if (!before || !after || before.length !== after.length) return false
+  return before.every((token, i) => token.kind === after[i].kind && token.text === after[i].text)
 })
 
 export const ThreadCodePages = memo(function ThreadCodePages({ text, tokens, diff }: { text: string; tokens: CodeToken[] | null; diff: boolean }) {

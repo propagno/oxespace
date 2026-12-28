@@ -57,16 +57,6 @@ const NO_CONTEXT: DesignGrabContext = { source: null, candidates: [], components
 /** What was picked in each Browser, kept while the app runs: in a conversation the tool area shows one tool at a time, and opening the source in Files must not lose the selection. */
 const keptGrabs = new Map<string, DesignGrabItem[]>()
 const NO_GRABS: DesignGrabItem[] = []
-
-
-type Viewport = 'desktop' | 'tablet' | 'mobile'
-
-const VIEWPORTS: Record<Viewport, { width: number | null; height: number | null }> = {
-  desktop: { width: null, height: null },
-  tablet: { width: 768, height: 1024 },
-  mobile: { width: 390, height: 844 }
-}
-
 export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendToAgent, workspace, threadId, threadAgent }: WebPreviewPanelProps): ReactElement {
   const agentName = (threadId ? threadAgent : workspace.panes?.find(pane => pane.agentName)?.agentName)
     ?? tc('agentBrowser.defaultAgent')
@@ -77,6 +67,12 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [activeTabId, setActiveTabId] = useState('')
   const [changingTab, setChangingTab] = useState(false)
   const [hydratedKey, setHydratedKey] = useState<string | null>(null)
+  const tabName = (tab: PreviewTab): string => {
+    if (!tab.url) return t('preview.newTab')
+    const { host, pathname } = new URL(tab.url)
+    return tabs.some(other => other.id !== tab.id && other.url && new URL(other.url).host === host)
+      ? host + pathname : host
+  }
   const activeTab = useMemo(() => tabs.find(tab => tab.id === activeTabId) ?? NO_TAB, [tabs, activeTabId])
   const { draftUrl, url, loading, error: pageError, canGoBack, canGoForward } = activeTab
   const updateTab = useCallback((id: string, update: (tab: PreviewTab) => PreviewTab): void =>
@@ -339,6 +335,11 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     if (pageError) { open(); return }
     void window.oxe.browserPreview.reload({ownerKey:previewKey,tabId:activeTabId}).catch(error => setCaptureNotice(humanizeError(error, tc('preview.error.reload'))))
   }
+  useEffect(() => {
+    const select = (event: Event) => applySession((event as CustomEvent<BrowserPreviewSessionState>).detail)
+    window.addEventListener('oxe:preview-selected', select)
+    return () => window.removeEventListener('oxe:preview-selected', select)
+  }, [applySession])
   const changeTab = (action:'new'|'select'|'close',tabId?:string): void => {
     if (changingTab) return
     setChangingTab(true)
@@ -587,7 +588,6 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const openExternal = (): void => { if (url) void openExternalLink(url, { source: 'preview' }) }
   const activeDevice = PREVIEW_DEVICES.find(item => item.id === (deviceChoice.deviceId ?? 'desktop')) ?? PREVIEW_DEVICES[0]
   const deviceFrame = activeDevice.id !== 'desktop' ? fitDeviceFrame(activeDevice, deviceChoice.rotated, { width: 420, height: 560 }) : null
-  const viewportConfig = deviceFrame ? { width: deviceFrame.width, height: deviceFrame.height } : VIEWPORTS.desktop
   const handleCapture = async (): Promise<void> => {
     if (!url || capturing) return
     setCapturing(true)
@@ -641,6 +641,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const overflowItems: MenuEntry[] = [
     { type: 'label', label: t('preview.zoomLevel', { zoom }) },
     { label: t('preview.zoomOut'), icon: <Minus size={14} aria-hidden="true" />, keepOpen: true, onSelect: zoomOut },
+    { label: t('preview.zoom') + ' · 100%', disabled: zoom === 100, keepOpen: true, onSelect: () => applyZoom(100) },
     { label: t('preview.zoomIn'), icon: <Plus size={14} aria-hidden="true" />, keepOpen: true, onSelect: zoomIn },
     { type: 'separator' },
     {
@@ -678,11 +679,16 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       </div>
 
       <div className="web-preview-tabs" role="group" aria-label={t('preview.tabs')}>
-        {tabs.map((tab, index) => <div className="web-preview-tab" key={tab.id} data-browser-tab-id={tab.id} data-active={tab.id === activeTabId} data-loading={tab.loading} data-error={Boolean(tab.error)}>
-          {tab.loading ? <Spinner size="sm" label={t('preview.tabLoading')} /> : tab.error ? <AlertCircle size={12} role="img" aria-label={t('preview.tabFailed')} /> : null}
-          <Button size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-select" aria-current={tab.id === activeTabId ? 'true' : undefined} aria-label={t('preview.tab', { index: index + 1, name: tab.url ? new URL(tab.url).hostname : t('preview.newTab') })} onClick={() => changeTab('select',tab.id)}>{tab.url ? new URL(tab.url).hostname : t('preview.newTab')}</Button>
-          <IconButton size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-close" title={t('preview.closeTab', { index: index + 1 })} label={t('preview.closeTab', { index: index + 1 })} icon={<X size={12} aria-hidden="true" />} onClick={() => changeTab('close',tab.id)} />
-        </div>)}
+        {tabs.map((tab, index) => {
+          const name = tabName(tab)
+          return <div className="web-preview-tab" key={tab.id} data-browser-tab-id={tab.id} data-active={tab.id === activeTabId} data-loading={tab.loading} data-error={Boolean(tab.error)}>
+            {tab.loading ? <Spinner size="sm" label={t('preview.tabLoading')} /> : tab.error ? <AlertCircle size={12} role="img" aria-label={t('preview.tabFailed')} /> : null}
+            <Button size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-select" aria-current={tab.id === activeTabId ? 'true' : undefined} aria-label={t('preview.tab', { index: index + 1, name })} onClick={() => changeTab('select',tab.id)}>
+              <span data-truncate-tip title={name}>{name}</span>
+            </Button>
+            <IconButton size="sm" variant="ghost" disabled={changingTab} className="web-preview-tab-close" title={t('preview.closeTab', { index: index + 1 })} label={t('preview.closeTab', { index: index + 1 })} icon={<X size={12} aria-hidden="true" />} onClick={() => changeTab('close',tab.id)} />
+          </div>
+        })}
         <IconButton size="sm" variant="ghost" disabled={changingTab || !activeTabId} className="web-preview-new-tab" title={t('preview.newTabLabel')} label={t('preview.newTabLabel')} icon={<Plus size={14} aria-hidden="true" />} onClick={() => changeTab('new')} />
       </div>
 
@@ -717,7 +723,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         <div className="web-preview-secondary-controls">
           <div className="web-preview-zoom-controls" role="group" aria-label={t('preview.zoom')}>
             <IconButton size="sm" label={t('preview.zoomOut')} title={t('preview.zoomOut')} icon={<Minus size={14} aria-hidden="true" />} onClick={zoomOut} />
-            <span>{zoom}%</span>
+            <Button size="sm" variant="ghost" aria-label={t('preview.zoom') + ' · 100%'} title={t('preview.zoom') + ' · 100%'} disabled={zoom === 100} onClick={() => applyZoom(100)}>{zoom}%</Button>
             <IconButton size="sm" label={t('preview.zoomIn')} title={t('preview.zoomIn')} icon={<Plus size={14} aria-hidden="true" />} onClick={zoomIn} />
           </div>
           <DeviceMenu ownerKey={previewKey} tabId={activeTabId} deviceId={deviceChoice.deviceId} rotated={deviceChoice.rotated} onChange={setDeviceChoice} />
@@ -905,8 +911,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
             <div
               className={`web-preview-device viewport-${activeDevice.id === 'desktop' ? 'desktop' : activeDevice.id === 'ipad-mini' ? 'tablet' : 'mobile'}`}
               style={{
-                width: viewportConfig.width ? `${viewportConfig.width}px` : '100%',
-                height: viewportConfig.height ? `${viewportConfig.height}px` : '100%',
+                width: deviceFrame?.width ? `${deviceFrame.width}px` : '100%',
+                height: deviceFrame?.height ? `${deviceFrame.height}px` : '100%',
                 maxHeight: '100%',
                 borderRadius: deviceFrame ? `${deviceFrame.radius}px` : undefined
               }}

@@ -130,7 +130,7 @@ export function summarizeIdle(records) {
     (ttl && duration !== (ttl + 2) * 60_000)) throw Error('Invalid idle window')
   const samples = records.slice(1, -1)
   let last = start
-  const observed = new Set()
+  let simultaneous = false
   let remaining
   for (const sample of samples) {
     if (sample.event !== 'sample' || sample.at < start || sample.at > start + duration + 30_000) throw Error('Invalid idle sample')
@@ -141,13 +141,13 @@ export function summarizeIdle(records) {
     for (const group of sample.groups) {
       if (group.kind !== 'agent' || group.conversation === undefined) continue
       if (!Number.isInteger(group.conversation) || group.conversation < 0 || group.conversation >= count) throw Error('Invalid owner')
-      observed.add(group.conversation)
       owners.add(group.conversation)
     }
     remaining = owners.size
+    if (remaining === count) simultaneous = true
   }
   const all = idleStats(samples)
-  if (last < start + duration - 30_000 || all.usable !== end.valid || observed.size !== count ||
+  if (last < start + duration - 30_000 || all.usable !== end.valid || !simultaneous ||
     all.usable < Math.ceil(duration / 5000 * 0.8)) throw Error('Insufficient idle observations')
   if (remaining !== end.remaining || end.remaining !== (ttl ? 0 : count) ||
     end.suspended !== (ttl ? count : 0)) throw Error('Suspension not confirmed')

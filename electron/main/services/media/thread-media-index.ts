@@ -1,9 +1,11 @@
+import { perfJournal } from '../perf/perf-journal'
+import type { MediaResolveResult } from '../../../../shared/types/media'
 import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { basename, isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { ThreadEvent, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { ThreadMediaGalleryItem } from '../../../../shared/types/media'
-import { buildAttachmentMediaUrl, classifyMediaKind, isPathWithinRoots, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
+import { buildAttachmentMediaUrl, classifyMediaKind, isPathWithinRoots, resolveBatchAsync, resolveMediaTarget, type MediaResolveContext } from './media-protocol'
 
 const MEDIA_EXT_RE = '(?:png|jpe?g|webp|gif|avif|svg|bmp|mp4|webm|mov|mkv|mp3|wav|ogg|m4a)'
 export const MEDIA_HINT = new RegExp(`\\.(?:${MEDIA_EXT_RE}|ico|m4v|flac)`, 'i')
@@ -182,6 +184,8 @@ export function extractThreadMediaFromEvents(events: readonly ThreadEvent[]): Ex
   return { turnPaths, attachments, toolTargets, markdownTargets }
 }
 
+// Store absences only. Positive results always go through canonical authorization.
+const misses = new Map<string, { until: number; names: Set<string> }>()
 const MAX_GALLERY_CACHE = 32
 const galleryCache = new Map<string, { extraction: Promise<ExtractedThreadMedia>; items?: ThreadMediaGalleryItem[] }>()
 
@@ -189,7 +193,8 @@ function* resolveExtractedThreadMedia(
   threadId: string,
   workspaceId: string | undefined,
   extracted: ExtractedThreadMedia,
-  context: MediaResolveContext
+  context: MediaResolveContext,
+  resolved?: Map<string, MediaResolveResult>
 ): Generator<void, ThreadMediaGalleryItem[]> {
   const enrichedContext: MediaResolveContext = {
     ...context,
@@ -225,9 +230,9 @@ function* resolveExtractedThreadMedia(
   ) => {
     if (resolvedTargets.has(target)) return
     resolvedTargets.add(target)
-    const res = resolveMediaTarget({ target, threadId, workspaceId }, enrichedContext)
-    if (!res.ok || !res.mediaUrl || !res.fullPath) return
-    if (!isPathWithinRoots(res.fullPath, context.allowedRoots)) return
+    const res = resolved ? resolved.get(target) : resolveMediaTarget({ target, threadId, workspaceId }, enrichedContext)
+    if (!res?.ok || !res.mediaUrl || !res.fullPath) return
+    if (!resolved && !isPathWithinRoots(res.fullPath, context.allowedRoots)) return
     if (res.kind !== 'image' && res.kind !== 'video' && res.kind !== 'audio') return
     const key = process.platform === 'win32' ? res.fullPath.toLowerCase() : res.fullPath
     if (seen.has(key)) return
@@ -297,6 +302,7 @@ export function buildThreadMediaGallery(
 
 export function clearThreadMediaGalleryCache(): void {
   galleryCache.clear()
+  misses.clear()
 }
 
 /**
@@ -308,10 +314,13 @@ export async function buildThreadMediaGalleryAsync(
   snapshot: Pick<ThreadSnapshot, 'thread' | 'events'>,
   context: MediaResolveContext | (() => MediaResolveContext | Promise<MediaResolveContext>),
   opts?: {
+    signal?: AbortSignal
+    refresh?: boolean
     cacheKey?: string
     extract?: (events: readonly ThreadEvent[]) => Promise<ExtractedThreadMedia>
   }
 ): Promise<ThreadMediaGalleryItem[]> {
+  const start = performance.now()
   const cacheKey = opts?.cacheKey && JSON.stringify([threadId, opts.cacheKey])
   let entry = cacheKey ? galleryCache.get(cacheKey) : undefined
   if (!entry) {
@@ -330,10 +339,31 @@ export async function buildThreadMediaGalleryAsync(
     if (cacheKey && galleryCache.get(cacheKey) === entry) galleryCache.delete(cacheKey)
     throw error
   }
+  opts?.signal?.throwIfAborted()
+  const rootStart = performance.now()
+  perfJournal()?.add('media:extract', rootStart - start)
   const paths = extracted.toolTargets.length || extracted.markdownTargets.length
   const roots = typeof context === 'function' ? (paths ? await context() : { searchRoots: [], allowedRoots: [] }) : context
-  // Let conversation reads, input and process events run between filesystem probes.
-  const work = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, roots)
+  const resolveStart = performance.now()
+  perfJournal()?.add('media:roots', resolveStart - rootStart)
+  const targets = [...extracted.toolTargets, ...extracted.markdownTargets].map(row => row.target)
+  const turnPaths = [...(roots.turnPaths ?? []), ...extracted.turnPaths]
+  const scope = JSON.stringify([cacheKey, snapshot.thread.workspaceId, roots.searchRoots, roots.allowedRoots, turnPaths])
+  const previous = cacheKey && !opts?.refresh ? misses.get(scope) : undefined
+  const cached = previous && previous.until > performance.now() ? previous : undefined
+  const pending = cached ? targets.filter(name => !cached.names.has(name)) : targets
+  const resolved = await resolveBatchAsync(pending, { ...roots, turnPaths }, opts?.signal)
+  opts?.signal?.throwIfAborted()
+  perfJournal()?.add('media:resolve', performance.now() - resolveStart)
+  if (cacheKey && !cached && scope.length < 65536) {
+    const names = new Set<string>()
+    for (const [name, result] of resolved) {
+      if (result.reason === 'not-found' && name.length <= 512 && names.size < 256) names.add(name)
+    }
+    misses.set(scope, { until: performance.now() + 3000, names })
+    if (misses.size > MAX_GALLERY_CACHE) misses.delete(misses.keys().next().value!)
+  }
+  const work = resolveExtractedThreadMedia(threadId, snapshot.thread.workspaceId, extracted, roots, resolved)
   let step = work.next()
   let deadline = performance.now() + 8
   let count = 0

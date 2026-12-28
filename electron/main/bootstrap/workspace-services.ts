@@ -25,11 +25,29 @@ import type { CoreServicesContext } from './core-services'
 import { onceBeforeQuit } from '../before-quit'
 import { measureWorkspaceStartup, type BeginWorkspacePhase } from '../startup-timing'
 
-export function bootstrapWorkspaceServices(core: CoreServicesContext) {
-  return measureWorkspaceStartup(begin => registerWorkspaceServices(core, begin))
+export function bootstrapWorkspaceServices(coreReady: Promise<CoreServicesContext>) {
+  return measureWorkspaceStartup(begin => registerWorkspaceServices(coreReady, begin))
 }
 
-async function registerWorkspaceServices(core: CoreServicesContext, begin: BeginWorkspacePhase) {
+async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>, begin: BeginWorkspacePhase) {
+  // Includes any remaining wait for core services. The two startup durations overlap.
+  begin('workspace-imports')
+  const [
+    core,
+    { registerGitIpc }, { registerSearchIpc }, { registerGitHubIpc }, { registerIntegrationIpc }, { registerRemoteIpc },
+    { GitHubService }, { GitService }, { registerPullRequestIpc }, { paneConversationsFor }, { registerPaneConversationIpc },
+    { createInternalMcpHandle }, { registerMcpInternalIpc }, { registerMcpToolsIpc }, { registerDataExportIpc }, { startSchedules },
+    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }, { ProviderAccountsService }, { registerOxeAgentsIpc }
+  ] = await Promise.all([
+    coreReady,
+    import('../ipc/git.ipc'), import('../ipc/search.ipc'), import('../ipc/github.ipc'), import('../ipc/integration.ipc'), import('../ipc/remote.ipc'),
+    import('../services/github.service'), import('../services/git.service'), import('../ipc/pull-request.ipc'), import('../services/remote/pane-conversation'), import('../ipc/pane-conversation.ipc'),
+    import('../mcp-internal/bootstrap'), import('../ipc/mcp-internal.ipc'), import('../ipc/mcp-tools.ipc'), import('../ipc/data-export.ipc'), import('../services/schedules'),
+    import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
+    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts'),
+    import('../services/conversation/provider-accounts.service'), import('../ipc/oxe-agents.ipc')
+  ])
+
   const {
     db,
     executions,
@@ -48,22 +66,6 @@ async function registerWorkspaceServices(core: CoreServicesContext, begin: Begin
     hostsProxy,
     terminalManager
   } = core
-
-  // The first window waits for this entire parallel group.
-  begin('workspace-imports')
-  const [
-    { registerGitIpc }, { registerSearchIpc }, { registerGitHubIpc }, { registerIntegrationIpc }, { registerRemoteIpc },
-    { GitHubService }, { GitService }, { registerPullRequestIpc }, { paneConversationsFor }, { registerPaneConversationIpc },
-    { createInternalMcpHandle }, { registerMcpInternalIpc }, { registerMcpToolsIpc }, { registerDataExportIpc }, { startSchedules },
-    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }, { ProviderAccountsService }, { registerOxeAgentsIpc }
-  ] = await Promise.all([
-    import('../ipc/git.ipc'), import('../ipc/search.ipc'), import('../ipc/github.ipc'), import('../ipc/integration.ipc'), import('../ipc/remote.ipc'),
-    import('../services/github.service'), import('../services/git.service'), import('../ipc/pull-request.ipc'), import('../services/remote/pane-conversation'), import('../ipc/pane-conversation.ipc'),
-    import('../mcp-internal/bootstrap'), import('../ipc/mcp-internal.ipc'), import('../ipc/mcp-tools.ipc'), import('../ipc/data-export.ipc'), import('../services/schedules'),
-    import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
-    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts'),
-    import('../services/conversation/provider-accounts.service'), import('../ipc/oxe-agents.ipc')
-  ])
 
   begin('workspace-source-control')
   const gitService = registerGitIpc()

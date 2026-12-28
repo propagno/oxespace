@@ -207,6 +207,7 @@ export default defineConfig({
           index: resolve(__dirname, 'electron/preload/index.ts'),
           // Design Mode (#3): injected into the <webview> guest page so element
           // picking runs inside the previewed site, isolated from the renderer.
+          thumbnail: resolve(__dirname, 'electron/preload/thumbnail.ts'),
           'design-guest': resolve(__dirname, 'electron/preload/design-guest.ts')
         },
         output: {

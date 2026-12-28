@@ -1,10 +1,9 @@
-import { setImmediate as yieldToMain } from 'node:timers/promises'
 import { copyFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { clipboard as electronClipboard, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { MEDIA_IPC, type MediaResolveBatchInput, type MediaResolveInput, type MediaResolveResult, type ThreadMediaGalleryItem } from '../../../shared/types/media'
 import type { ThreadEvent } from '../../../shared/types/thread'
-import { isPathWithinRoots, resolveMediaTarget, type MediaResolveContext } from '../services/media/media-protocol'
+import { isPathWithinRoots, resolveBatchAsync, resolveMediaTarget, type MediaResolveContext } from '../services/media/media-protocol'
 import { extractThreadMediaFromEvents, type ExtractedThreadMedia } from '../services/media/thread-media-index'
 import { extractThreadMediaNative } from '../services/terminal/oxed-wave2-clients'
 
@@ -44,7 +43,7 @@ export interface MediaIpcHost {
   images: import('../services/conversation/thread-attachments').TemporaryImages
   hasThread(id: string): Promise<boolean>
   resolveContext(input: MediaResolveInput): Promise<MediaResolveContext> | MediaResolveContext
-  threadGallery?(threadId: string): Promise<ThreadMediaGalleryItem[]> | ThreadMediaGalleryItem[]
+  threadGallery?(threadId: string, signal?: AbortSignal, refresh?: boolean): Promise<ThreadMediaGalleryItem[]> | ThreadMediaGalleryItem[]
   allowedRoots(): string[]
 }
 
@@ -85,7 +84,7 @@ export function registerMediaIpc(host: MediaIpcHost): void {
       ...(typeof candidate.agentSlug === 'string' ? { agentSlug: candidate.agentSlug } : {})
     }
     const context = await host.resolveContext(input)
-    const result = resolveMediaTarget(input, context)
+    const result = (await resolveBatchAsync([input.target], context)).get(input.target)!
     if (!result.ok && input.threadId) {
       const saved = await host.images.lookup(input.threadId, target)
       if (saved) return { ...resolveMediaTarget({ target: saved }, context), name: basename(target) }
@@ -107,22 +106,24 @@ export function registerMediaIpc(host: MediaIpcHost): void {
       ...(typeof candidate.agentSlug === 'string' ? { agentSlug: candidate.agentSlug } : {})
     }
     const context = await host.resolveContext(baseInput)
-    const out: Record<string, MediaResolveResult> = {}
-    let deadline = performance.now() + 8
-    for (const target of uniqueTargets) {
-      if (performance.now() >= deadline) {
-        await yieldToMain()
-        deadline = performance.now() + 8
-      }
-      out[target] = resolveMediaTarget({ ...baseInput, target }, context)
-    }
-    return out
+    return Object.fromEntries(await resolveBatchAsync(uniqueTargets, context))
   })
 
-  ipcMain.handle(MEDIA_IPC.threadGallery, async (_event, threadId: unknown) => {
+  const readers = new Map<string, AbortController>()
+  ipcMain.handle(MEDIA_IPC.threadGallery, async (event, threadId: unknown, reader?: unknown, action?: unknown) => {
     if (typeof threadId !== 'string' || !threadId.trim()) throw new Error('threadId is required')
     if (!host.threadGallery) return [] as ThreadMediaGalleryItem[]
-    return host.threadGallery(threadId.trim())
+    if (reader === undefined && action === undefined) return host.threadGallery(threadId.trim())
+    if (typeof reader !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(reader) ||
+      (action !== undefined && action !== 'refresh' && action !== 'cancel')) throw new Error('Invalid gallery request')
+    const key = event.sender.id + ':' + reader
+    readers.get(key)?.abort()
+    if (action === 'cancel') return []
+    if (readers.size >= 64) throw new Error('Too many gallery readers')
+    const controller = new AbortController()
+    readers.set(key, controller)
+    try { return await host.threadGallery(threadId.trim(), controller.signal, action === 'refresh') }
+    finally { if (readers.get(key) === controller) readers.delete(key) }
   })
 
   ipcMain.handle(MEDIA_IPC.revealInFolder, (_event, fullPath: unknown) => {

@@ -297,7 +297,7 @@ describe('Group C #7 · Short smart stacked dock tab labels + single-panel Arqui
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('.workspace-panel-stack-tablist [role="tab"]'))
     expect(tabs).toHaveLength(4)
     const gitTab = tabs.find(el => el.getAttribute('aria-label')?.includes('Git'))
-    const bgTab = tabs.find(el => el.getAttribute('aria-label') === 'Tarefas em segundo plano')
+    const bgTab = tabs.find(el => el.getAttribute('aria-label') === 'Atividade em segundo plano')
     const searchTab = tabs.find(el => el.getAttribute('aria-label') === 'Buscar nos arquivos')
     expect(gitTab?.getAttribute('aria-label')).toContain('Git')
     expect(gitTab?.querySelector('.workspace-panel-stack-tab-label')?.textContent).toBe('Git')

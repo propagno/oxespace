@@ -91,6 +91,8 @@ export const KEYBINDINGS = [
   { id: 'thread.find', chords: ['Mod+F'], scope: 'thread', when: context => !inEditor(context.target) },
   { id: 'thread.viewMode', chords: ['Mod+O'], scope: 'thread', when: context => !inXterm(context.target) },
   { id: 'thread.terminal', chords: ['Mod+`'], scope: 'thread' },
+  { id: 'thread.files', chords: ['Mod+E'], scope: 'thread' },
+  { id: 'thread.search', chords: ['Mod+Shift+F'], scope: 'thread' },
   { id: 'thread.changes', chords: ['Mod+Shift+D'], scope: 'thread' },
   { id: 'thread.browser', chords: ['Mod+Shift+B'], scope: 'thread' },
   { id: 'thread.designMode', chords: ['Mod+Shift+S'], scope: 'thread' },

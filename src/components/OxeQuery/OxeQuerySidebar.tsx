@@ -1,10 +1,12 @@
-import { Suspense, lazy, useEffect, type ReactElement } from 'react'
+import { Suspense, lazy, useEffect, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PanelLeft, Plus, RefreshCw, Settings, ShieldCheck } from 'lucide-react'
 import { NavigationRail, RailItems, SidebarFooterBar, SidebarHeaderActions, type RailAction } from '../Navigation/NavigationChrome'
 import { useUIStore } from '../../store/ui.store'
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { IconButton, SidebarHeader, SidebarRow, Splitter } from '../../ui'
+import { setQueryDock } from './QueryExplorer'
+import { useOxeQueryLayout } from './oxequery-layout.store'
 import { ConnectionList } from './ConnectionList'
 import { useOxeQueryCatalog } from './catalog'
 import { useOxeQueryStore } from './oxequery.store'
@@ -20,6 +22,7 @@ export function OxeQuerySidebar(): ReactElement {
   const collapsed = useUIStore(state => state.oxequerySidebarCollapsed)
   // Shares its width with the Thread sidebar: both are the app's left column.
   const width = useNavigationPrefs(state => state.width), setWidth = useNavigationPrefs(state => state.setWidth)
+  const treeWidth = useOxeQueryLayout(state => state.treeWidth)
   const toggleCollapse = useUIStore(state => state.toggleOxeQuerySidebar)
   const activeTab = useOxeQueryStore(state => state.activeTab)
   const connections = useOxeQueryStore(state => state.connections)
@@ -33,7 +36,7 @@ export function OxeQuerySidebar(): ReactElement {
 
   const railPrimary: RailAction[] = [{ id: 'new-connection', label: t('connections.new'), icon: Plus, onClick: () => useOxeQueryStore.getState().openDialog(null) }]
   const railContext: RailAction = { id: 'refresh', label: t('sidebar.refresh'), ariaLabel: t('sidebar.refresh'), icon: RefreshCw, onClick: () => { void useOxeQueryStore.getState().refreshConnections() } }
-  return <aside className={`thread-navigation oq-sidebar${collapsed ? ' thread-navigation-collapsed' : ''}`} aria-label={t('sidebar.label')}>
+  return <aside style={{ '--oq-tree-width': treeWidth + 'px' } as CSSProperties} className={`thread-navigation oq-sidebar${collapsed ? ' thread-navigation-collapsed' : ''}`} aria-label={t('sidebar.label')}>
     {collapsed && <NavigationRail mode="data" primary={railPrimary} context={railContext} onToggle={toggleCollapse}>
       <RailItems label={t('connections.title')} items={connections.map(connection => ({ id: connection.id, label: connection.name, current: activeTab === `connection:${connection.id}`,
         onSelect: () => useOxeQueryStore.getState().openConnection(connection) }))} />
@@ -84,6 +87,7 @@ export function OxeQuerySidebar(): ReactElement {
           onSelect={() => useOxeQueryStore.getState().openActivity()}
         />
       </div>
+      <div className="oq-explorer-dock" ref={setQueryDock} />
       <SidebarFooterBar context={railContext} />
     </div>}
     <Suspense fallback={null}>{settings && <PreferencesDialog onClose={() => setSettings(false)} />}</Suspense>

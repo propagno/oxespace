@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useThreadViewModeStore } from '../../src/store/thread-view-mode.store'
 import { ThreadHeader } from '../../src/components/Threads/ThreadHeader'
 import { THREAD_FONT_DEFAULT, THREAD_FONT_MAX, THREAD_FONT_MIN, useThreadPrefs } from '../../src/store/thread-prefs.store'
 import { changeLanguage } from '../../src/i18n'
@@ -37,6 +38,20 @@ describe('ThreadHeader text size submenu and multi-provider fork', () => {
   afterEach(async () => {
     cleanup()
     await changeLanguage('en')
+  })
+
+  it('restores minimal presentation after showing every tool call', async () => {
+    const user = userEvent.setup()
+    useThreadViewModeStore.getState().setMode('summary')
+    try {
+      render(<ThreadHeader thread={baseThread('codex')} pending={false} running={false}
+        onTogglePanel={vi.fn()} onCommand={vi.fn()} onDelegate={vi.fn()} onPin={vi.fn()} />)
+      for (const expected of ['verbose', 'summary']) {
+        await user.click(screen.getByRole('button', { name: 'More actions' }))
+        await user.click(await screen.findByText('Show every tool call'))
+        expect(useThreadViewModeStore.getState().mode).toBe(expected)
+      }
+    } finally { useThreadViewModeStore.getState().setMode('normal') }
   })
 
   it('leaves shared-file warnings to Changes and keeps its toggle available', async () => {

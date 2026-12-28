@@ -1,3 +1,4 @@
+import { replayOutput } from './replayOutput'
 import { FitAddon } from '@xterm/addon-fit'
 import { TERMINAL_SELECT_ALL_EVENT } from '../Navigation/editTarget'
 import { useColorMode, useColorScheme, useSurfaceStyle } from '../../design/useColorMode'
@@ -34,12 +35,9 @@ import { resolveWindowsPty } from '../../../shared/windows-pty'
 import { returnedToCodeWithin } from '../../app/shownView'
 import { UI_SCALE_EVENT } from '../../../shared/uiScale'
 
-// How long a just-cleared selection is still considered copyable. xterm wipes
-// the selection when the scrollback trims, the buffer toggles (TUI alt-screen),
-// or the user types — so a selection can vanish in the moment between the user
-// selecting text and pressing Ctrl/Cmd+C. We remember the last non-empty
-// selection briefly so the copy still lands instead of silently turning into a
-// SIGINT. Reset whenever the user actually types into the PTY.
+// xterm may clear a selection during scrollback trimming or TUI buffer swaps.
+// Remember it briefly so Ctrl+C copies instead of sending SIGINT. Actual PTY
+// input clears this fallback immediately.
 const RECENT_SELECTION_MS = 2000
 /** OXE-496 · How long the PTY stays one row shorter when a cleared full-screen TUI is asked to repaint (main: NUDGE_REDRAW_DELAY_MS). */
 const TUI_REPAINT_BOUNCE_MS = 65
@@ -611,7 +609,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         if (reattach) { writeScheduler.takePending(); terminal.reset() }
         if (attached.truncated) terminal.write('\x1b[2J\x1b[H\x1b[?2026l')
         if (attached.prologue) terminal.write(attached.prologue)
-        if (attached.replay) terminal.write(attached.replay)
+        if (attached.replay) terminal.write(replayOutput(attached.replay))
         if (attached.exit) terminal.write(`\r\n[process exited ${attached.exit.exitCode ?? ''}]\r\n`)
       }
       // OXE-567 · No session yet: nothing is written. The buffer is the program's alone; the pane's status is in its chrome.

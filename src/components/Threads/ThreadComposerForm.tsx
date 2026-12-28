@@ -1,5 +1,5 @@
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
-import { lazy, memo, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Maximize2, Minimize2, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
@@ -229,6 +229,11 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const totalLength = composerContentLength(draft, contextItems)
   const tooLong = totalLength > THREAD_MESSAGE_MAX_CHARS
   const hasContent = Boolean(draft.trim() || attachments.length || previewElements.length || contextItems.length || mcpResources.length)
+  const limitErrorId = useId()
+  const sendDisabled = blocked || tooLong || !hasContent
+  const submitDraft = (action: 'steer' | 'queue'): void => {
+    if (!sendDisabled) onSend(action)
+  }
   const steerSupported = snapshot?.thread.capabilities?.features?.steering?.enabled !== false
   const primaryActiveAction: 'queue' | 'steer' = activeTurnSendAction === 'steer' && steerSupported ? 'steer' : 'queue'
   const oppositeActiveAction: 'queue' | 'steer' = primaryActiveAction === 'steer' ? 'queue' : (steerSupported ? 'steer' : 'queue')
@@ -248,13 +253,13 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const activeSendMenuItems: MenuEntry[] = running
     ? [
         primaryActiveAction === 'steer'
-          ? { label: t('composer.steer'), icon: <CornerDownLeft size={14} />, shortcut: sendKeyLabel(sendKey), disabled: blocked || tooLong || !hasContent, onSelect: () => { if (!tooLong) onSend('steer') } }
-          : { label: t('composer.queue'), icon: <ArrowUp size={14} />, shortcut: sendKeyLabel(sendKey), disabled: blocked || tooLong || !hasContent, onSelect: () => { if (!tooLong) onSend('queue') } },
+          ? { label: t('composer.steer'), icon: <CornerDownLeft size={14} />, shortcut: sendKeyLabel(sendKey), disabled: sendDisabled, onSelect: () => submitDraft('steer') }
+          : { label: t('composer.queue'), icon: <ArrowUp size={14} />, shortcut: sendKeyLabel(sendKey), disabled: sendDisabled, onSelect: () => submitDraft('queue') },
         ...(steerSupported
           ? [
               oppositeActiveAction === 'steer'
-                ? { label: t('composer.steer'), icon: <CornerDownLeft size={14} />, shortcut: altSendKeyLabel(), disabled: blocked || tooLong || !hasContent, onSelect: () => { if (!tooLong) onSend('steer') } }
-                : { label: t('composer.queue'), icon: <ArrowUp size={14} />, shortcut: altSendKeyLabel(), disabled: blocked || tooLong || !hasContent, onSelect: () => { if (!tooLong) onSend('queue') } }
+                ? { label: t('composer.steer'), icon: <CornerDownLeft size={14} />, shortcut: altSendKeyLabel(), disabled: sendDisabled, onSelect: () => submitDraft('steer') }
+                : { label: t('composer.queue'), icon: <ArrowUp size={14} />, shortcut: altSendKeyLabel(), disabled: sendDisabled, onSelect: () => submitDraft('queue') }
             ]
           : []),
         { type: 'separator' },
@@ -397,7 +402,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   }
 
   return <form className="thread-composer" data-ui="composer" data-state={composerState} data-drop-active={dropActive ? 'true' : undefined} aria-busy={pending}
-    onSubmit={e => { e.preventDefault(); if (!tooLong) onSend(running ? primaryActiveAction : 'queue') }}
+    onSubmit={e => { e.preventDefault(); submitDraft(running ? primaryActiveAction : 'queue') }}
     onDragEnter={handleDragEnter}
     onDragOver={handleDragOver}
     onDragLeave={handleDragLeave}
@@ -479,7 +484,9 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
       )}
       <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       <div className="thread-composer-input-row" data-expanded={expanded}>
-        <textarea ref={textarea} rows={1} data-thread-composer="true" data-dialog-return aria-label={active ? t('composer.message') : t('composer.messageIn', { title: snapshot ? displayThreadTitle(snapshot.thread.title) : t('composer.conversation') })} {...commands.inputProps} placeholder={placeholder} value={draft} disabled={blocked}
+        <textarea ref={textarea} rows={1} data-thread-composer="true" data-dialog-return aria-label={active ? t('composer.message') : t('composer.messageIn', { title: snapshot ? displayThreadTitle(snapshot.thread.title) : t('composer.conversation') })} {...commands.inputProps}
+          aria-invalid={tooLong || undefined} aria-errormessage={tooLong ? limitErrorId : undefined}
+          placeholder={placeholder} value={draft} disabled={blocked}
           onChange={e => { setCaret(e.target.selectionStart); commands.onChange(e.target.value, e.target.selectionStart) }} onSelect={e => { setCaret(e.currentTarget.selectionStart); commands.onSelect(e.currentTarget.selectionStart) }} onFocus={commands.onFocus} onBlur={commands.onBlur}
           onPaste={handlePaste}
           onKeyDown={e => {
@@ -488,10 +495,10 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
             const keyEvent = sendKeyEvent(e)
             if (running && isAltSendKey(keyEvent)) {
               e.preventDefault()
-              if (!tooLong) onSend(oppositeActiveAction)
+              submitDraft(oppositeActiveAction)
             } else if (isSendKey(keyEvent, sendKey)) {
               e.preventDefault()
-              if (!tooLong) onSend(running ? primaryActiveAction : 'queue')
+              submitDraft(running ? primaryActiveAction : 'queue')
             } else if (e.key === 'Escape' && running) {
               e.preventDefault()
               e.stopPropagation()
@@ -563,8 +570,8 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                   className="thread-command-trigger"
                   label={oppositeActiveAction === 'steer' ? t('composer.steer') : t('composer.queue')}
                   title={oppositeActiveAction === 'steer' ? t('composer.steerAltTitle', { key: altSendKeyLabel() }) : t('composer.queueTitle', { key: altSendKeyLabel() })}
-                  disabled={pending || !hasContent}
-                  onClick={() => onSend(oppositeActiveAction)}
+                  disabled={sendDisabled}
+                  onClick={() => submitDraft(oppositeActiveAction)}
                   icon={oppositeActiveAction === 'steer' ? <CornerDownLeft size={14} /> : <ArrowUp size={14} />}
                 />
               )}
@@ -577,7 +584,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                     className="thread-send oxe-press"
                     label={primarySubmitLabel}
                     title={primarySubmitTitle}
-                    disabled={blocked || tooLong}
+                    disabled={sendDisabled}
                     icon={primaryActiveAction === 'steer' ? <CornerDownLeft size={15} /> : <ArrowUp size={16} />}
                   />
                 )}
@@ -609,13 +616,13 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                     onClick={() => { disarmStop(); onInterrupt() }} icon={<Square size={11} fill="currentColor" aria-hidden="true" />} />}
             </>
           ) : (
-            <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={blocked || tooLong || !hasContent} icon={<ArrowUp size={16} />} />
+            <IconButton type="submit" size="sm" variant="primary" className="thread-send oxe-press" label={primarySubmitLabel} title={primarySubmitTitle} disabled={sendDisabled} icon={<ArrowUp size={16} />} />
           )}
         </div>
       </div>
     </div>
     {snapshot && mcpPickerTab !== null && <Suspense fallback={null}><LazyMcpToolPickerPopover workspaceId={snapshot.thread.workspaceId} threadId={snapshot.thread.id} snapshot={snapshot} open initialTab={mcpPickerTab} onOpenChange={open => { if (!open) setMcpPickerTab(null) }} onError={onError} trigger={<span aria-hidden="true" />} /></Suspense>}
     {running && stopArmed && <p className="thread-stop-hint" role="status">{t('composer.stopAgain')}</p>}
-    {tooLong && <ErrorState compact title={t('composer.tooLong', { length: formatNumber(totalLength), limit: formatNumber(THREAD_MESSAGE_MAX_CHARS) })} />}
+    {tooLong && <div id={limitErrorId}><ErrorState compact title={t('composer.tooLong', { length: formatNumber(totalLength), limit: formatNumber(THREAD_MESSAGE_MAX_CHARS) })} /></div>}
   </form>
 })

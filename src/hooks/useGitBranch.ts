@@ -16,6 +16,7 @@ import { humanizeError } from '../utils/humanizeError'
  * value changes — a tiny pub-sub does that without the store ceremony.
  */
 interface BranchEntry {
+  workspaceId?: string
   status: GitBranchStatus | null
   lastFetchedMs: number
   inFlight: Promise<GitBranchStatus> | null
@@ -88,6 +89,7 @@ async function fetchBranch(workspaceId: string, rootPath: string): Promise<GitBr
   // an unhandled rejection in every branch badge consumer.
   const next: GitBranchStatus = resolved && typeof resolved === 'object' ? resolved : failed('Git branch status unavailable')
   const stored = cache.get(rootPath) ?? entry
+  stored.workspaceId = workspaceId
   stored.status = next
   stored.lastFetchedMs = Date.now()
   stored.inFlight = null
@@ -149,8 +151,13 @@ export function useGitBranch(workspaceId: string, rootPath: string | null, activ
       }
     }
 
-    // Kick off (or piggyback on) a fetch for this rootPath.
-    void fetchBranch(workspaceId, rootPath)
+    // Switching conversations remounts the badge even in the same checkout.
+    // Only reuse a recent successful poll. Explicit refreshes always go through.
+    const recent = cache.get(rootPath)
+    const age = Date.now() - (recent?.lastFetchedMs ?? 0)
+    if (!recent?.status || recent.status.error || recent.workspaceId !== workspaceId || age < 0 || age >= 1_500) {
+      void fetchBranch(workspaceId, rootPath)
+    }
 
     // Refcounted shared poller: only the first subscriber for a rootPath
     // creates the setInterval; subsequent ones piggyback. The last to leave

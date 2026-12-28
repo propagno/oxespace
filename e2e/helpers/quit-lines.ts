@@ -22,7 +22,7 @@ export function daemonTiming() {
   // All spans use the main process clock. Its exit callback is not the OS exit time.
   const phases = new Map<string, number>()
   const allowed = new Set(['probe', 'accepted', 'window-closed', 'daemon-request', 'shell-drain',
-    'daemon-timeout', 'daemon-reply', 'sequence-end'])
+    'daemon-timeout', 'daemon-tail', 'daemon-reply', 'sequence-end'])
   const elapsed = (from: string, to: string) => {
     const a = phases.get(from), b = phases.get(to)
     return a === undefined || b === undefined || b < a ? null : b - a
@@ -40,7 +40,13 @@ export function daemonTiming() {
       if (mark.phase === 'daemon-reply') ackMs = at - start
       if (mark.phase === 'daemon-detached' && ackMs !== null && at - start >= ackMs) detachedMs = at - start
     },
-    result: () => ({ ackMs, detachedMs }),
+    result: () => ({
+      ackMs, detachedMs,
+      ...(phases.has('daemon-tail') ? { tail: {
+        drainMs: elapsed('daemon-request', 'shell-drain'),
+        startMs: elapsed('daemon-request', 'daemon-tail')
+      } } : {})
+    }),
     spans: () => ({
       acceptMs: elapsed('probe', 'accepted'),
       windowMs: elapsed('accepted', 'window-closed'),

@@ -54,6 +54,17 @@ describe('pending changes across turns', () => {
       expect(screen.queryByTestId('thread-dock-changes')).toBeNull()
     })
 
+    it('presents the checkpoint before any git request and loads the diff only on expansion', async () => {
+      const getDiffSummary = vi.fn().mockResolvedValue({ files: [] })
+      window.oxe = { ...window.oxe, git: { getDiffSummary } } as typeof window.oxe
+      const value = { ...snapshot, thread: { ...snapshot.thread, workspaceId: 'w', rootPath: '/repo' } }
+      render(<ThreadDockChanges snapshot={value} running={false} />)
+      const toggle = await screen.findByRole('button', { name: /2 files changed/ })
+      expect(getDiffSummary).not.toHaveBeenCalled()
+      fireEvent.click(toggle)
+      await waitFor(() => expect(getDiffSummary).toHaveBeenCalledOnce())
+    })
+
     it('shows why an undo was refused', async () => {
       undoTurnFile.mockRejectedValue(new Error("Error invoking remote method 'thread:undo-turn-file': Error: Restore blocked: a.ts changed after this checkpoint"))
       render(<ThreadDockChanges snapshot={snapshot} running={false} onViewChanges={() => {}} />)

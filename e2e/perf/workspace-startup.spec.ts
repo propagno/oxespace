@@ -25,6 +25,47 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
         .map(m => ({ phase: m.name.slice(4), start: m.startTime, ms: m.duration })))
       await expect.poll(async () => (await read()).some(m => m.phase === 'interactive')).toBe(true)
       const measures = await read()
+      if (process.env.OXE_BOOT_PAINT === '1') {
+        // Keep the process and renderer on a single time axis. Chromium can
+        // paint the splash before React commits, so count those independently.
+        await expect.poll(() => page.evaluate(() => performance.getEntriesByType('paint')
+          .some(entry => entry.name === 'first-contentful-paint'))).toBe(true)
+        const main = await app.evaluate(() => ({
+          origin: performance.timeOrigin,
+          phases: performance.getEntriesByType('measure')
+            .filter(entry => ['oxe:database', 'oxe:core-imports', 'oxe:media-imports', 'oxe:ipc-handlers', 'oxe:interactive'].includes(entry.name))
+            .map(entry => ({ phase: entry.name, start: entry.startTime, ms: entry.duration }))
+        }))
+        const renderer = await page.evaluate(origin => {
+          const navigation = performance.timeOrigin - origin
+          const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+            .filter(entry => entry.initiatorType === 'script')
+          return {
+            navigation,
+            scripts: scripts.map(entry => ({ start: navigation + entry.startTime, end: navigation + entry.responseEnd })),
+            phases: performance.getEntriesByType('measure')
+              .filter(entry => ['oxe:navigation-to-entry', 'oxe:entry-to-render', 'oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness'].includes(entry.name))
+              .map(entry => ({ phase: entry.name, start: navigation + entry.startTime, ms: entry.duration })),
+            marks: [...performance.getEntriesByType('paint'), ...performance.getEntriesByName('oxe:first-commit')]
+              .map(entry => ({ phase: entry.name, start: navigation + entry.startTime }))
+          }
+        }, main.origin)
+        expect(main.phases.map(entry => entry.phase)).toEqual(expect.arrayContaining(['oxe:database', 'oxe:core-imports', 'oxe:media-imports']))
+        expect(renderer.phases.map(entry => entry.phase)).toEqual(expect.arrayContaining(['oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness']))
+        expect(renderer.marks.map(entry => entry.phase)).toContain('oxe:first-commit')
+        console.log('[startup-breakdown]', JSON.stringify({ scenario, main: main.phases, renderer }))
+      }
+      if (scenario === 'fresh' && process.env.OXESPACE_PTY_HOST === 'rust-daemon') {
+        // The daemon owns PTYs and VT state. Loading either fallback in main costs memory
+        // even if this session never opens a terminal. Require both to remain available.
+        const loaded = await app.evaluate(({ app }) => {
+          const { createRequire } = process.getBuiltinModule('node:module')
+          const { join } = process.getBuiltinModule('node:path')
+          const load = createRequire(join(app.getAppPath(), 'package.json'))
+          return ['node-pty', '@xterm/headless'].filter(name => load.cache[load.resolve(name)])
+        })
+        expect(loaded).toEqual([])
+      }
       const total = measures.find(m => m.phase === 'workspace-services')!
       const phases = measures.filter(m => m.phase !== 'interactive' && m.phase !== 'workspace-services')
       expect(phases.map(m => m.phase)).toEqual([

@@ -754,7 +754,7 @@
   background: color-mix(in srgb, var(--ws, var(--accent)) 14%, var(--surface-raised));
   border: 1px solid color-mix(in srgb, var(--ws, var(--accent)) 28%, var(--bd-subtle));
   color: var(--tx-primary);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: var(--weight-semibold);
   letter-spacing: 0.02em;
   line-height: 1;

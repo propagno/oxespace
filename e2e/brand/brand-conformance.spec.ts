@@ -30,7 +30,7 @@ const tokenNames = [...new Set([...readFileSync(join(process.cwd(), 'src/styles/
 const results: Result[] = []
 
 /** Where each scene's selectors are evaluated. Settings is a dialog; the other scenes are the whole window. */
-/** OXE-552: lists (or drops) a work row and a signal row beside the fixture conversation and its parallel chat. */
+/** The worktree uses the one-line calm variant. The failed thread has a signal row. */
 async function seedRowVariants(app: ElectronApplication, page: Page, root: string, on: boolean): Promise<void> {
   try {
     await app.evaluate(({ BrowserWindow }, { fixtureRoot, show }) => {
@@ -42,9 +42,11 @@ async function seedRowVariants(app: ElectronApplication, page: Page, root: strin
       ] : []
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: show ? 'brand-work' : 'brand-drop' })
     }, { fixtureRoot: root, show: on })
-    const variants = page.locator('[data-ui=sidebar-row][data-variant="work"], [data-ui=sidebar-row][data-variant="signal"]')
-    if (on) await variants.nth(1).waitFor({ timeout: 10_000 })
-    else await variants.first().waitFor({ state: 'detached', timeout: 10_000 })
+    for (const [id, variant] of [['brand-work', 'calm'], ['brand-signal', 'signal']] as const) {
+      const row = page.locator('[data-thread-row="' + id + '"]')
+      if (on) await row.locator('[data-ui=sidebar-row][data-variant="' + variant + '"]').waitFor({ timeout: 10_000 })
+      else await row.waitFor({ state: 'detached', timeout: 10_000 })
+    }
   } catch (error) {
     console.log(`[BRAND] could not ${on ? 'list' : 'drop'} the row variants: ${(error as Error).message.split('\n')[0]}`)
   }

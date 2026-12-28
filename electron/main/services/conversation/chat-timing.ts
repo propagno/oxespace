@@ -20,7 +20,9 @@ export function markChat(stage: ChatStage): void {
 type LaunchStage = Extract<ChatStage, 'prepared' | 'persisted' | 'checked' | 'briefed' | 'baseline' | 'ready' | 'connected'>
 type Outcome = 'acknowledged' | 'failed' | 'cancelled'
 type ConnectionStage = 'factoryStart' | 'factoryEnd' | 'spawnStart' | 'spawnReturn' |
-  'initializing' | 'initialized' | 'session' | 'reused'
+  'initializing' | 'initialized' | 'session' | 'reused' | 'sessionRequest' | 'catalogRequest' | 'catalogReply' |
+  'accountStart' | 'accountResolved' | 'accountCached' | 'accountJoined' | 'accountProbe' |
+  'accountSpawnStart' | 'accountSpawnReturn' | 'accountInitialized' | 'accountReply'
 type Stage = LaunchStage | Outcome | ConnectionStage
 type Observer = (stage: Stage, adapter?: object) => void
 
@@ -31,6 +33,18 @@ export function traceConnection<T>(observe: Observer, run: () => T): T {
   if (!launches.hasSubscribers || observe === legacyMark) return run()
   connection ??= new AsyncLocalStorage<Observer>()
   return connection.run(observe, run)
+}
+
+// Keep a preflight CLI distinct from the actual adapter in traces, including
+// when a second turn joins the same account check.
+export function traceAccount<T>(observe: Observer, run: () => T): T {
+  if (!launches.hasSubscribers || observe === legacyMark) return run()
+  observe('accountStart')
+  return traceConnection(stage => {
+    if (stage === 'spawnStart') observe('accountSpawnStart')
+    else if (stage === 'spawnReturn') observe('accountSpawnReturn')
+    else if (stage.startsWith('account')) observe(stage)
+  }, run)
 }
 
 export function markConnection(stage: ConnectionStage): void {

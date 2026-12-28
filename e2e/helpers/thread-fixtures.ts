@@ -273,6 +273,13 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
  * the workspace is opened, then `openThreadWithState` once the workspace exists.
  */
 export async function installThreadFixtures(app: ElectronApplication, root: string): Promise<void> {
+  // A packaged firstWindow can precede service registration. Never replace
+  // thread:list while main is still about to install its real handler.
+  if (process.env.OXESPACE_PACKAGED_EXECUTABLE) {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => typeof window.oxe?.app?.startupFailure === 'function')
+    expect(await page.evaluate(() => window.oxe.app.startupFailure!())).toBeNull()
+  }
   await app.evaluate(({ ipcMain, BrowserWindow }, { fixtureRoot, now }) => {
     const g = globalThis as Record<string, unknown>
     let snapshot: Record<string, unknown> | null = null

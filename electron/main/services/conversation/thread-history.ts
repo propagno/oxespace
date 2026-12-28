@@ -175,7 +175,7 @@ export class ThreadHistory {
     // of the current event page. One extra indexed row detects truncation.
     const recent = turnWindow ? this.recentTurns(id, DELIVERY_LIMIT + 1) : undefined
     const partial = recent && recent.length > DELIVERY_LIMIT
-    const page = this.page(id, undefined, limit, partial ? 1 : undefined)
+    const { page, live } = this.readPage(id, undefined, limit, partial ? 1 : undefined, thread)
     if (!thread.parentThreadId) {
       const origin = this.handoffOrigin(id)
       if (origin) thread.parentThreadId = origin
@@ -190,7 +190,6 @@ export class ThreadHistory {
         turns.sort((a, b) => a.sequence - b.sequence)
       }
     }
-    const live = (this.prepare('SELECT COUNT(*) AS count FROM conversation_events WHERE thread_id = ?').get(id) as { count: number }).count
     return {
       thread,
       events: page.events,
@@ -428,9 +427,15 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
   }
 
   page(threadId: string, before?: number, limit = 200, turnWindow?: 1): ThreadHistoryPage {
+    return this.readPage(threadId, before, limit, turnWindow).page
+  }
+
+  // readWindow already decoded this thread. Share that one read and the indexed
+  // count within this call, without retaining a snapshot between IPC requests.
+  private readPage(threadId: string, before: number | undefined, limit: number, turnWindow?: 1, thread?: ConversationThread) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw Error('Invalid history page size')
-    const exists = this.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
-    if (!exists) throw new MainRefusal('thread.notFound', {})
+    const row = thread ? undefined : this.prepare('SELECT data_json FROM conversation_threads WHERE id = ?').get(threadId) as { data_json: string } | undefined
+    if (!thread && !row) throw new MainRefusal('thread.notFound', {})
     const liveCount = (this.prepare('SELECT COUNT(*) AS count FROM conversation_events WHERE thread_id = ?').get(threadId) as { count: number }).count
     const native = this.prepare('SELECT COUNT(*) AS count, MIN(seq) AS first FROM conversation_native_history WHERE thread_id = ?').get(threadId) as { count: number; first: number | null }
     const total = liveCount + native.count
@@ -450,14 +455,15 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
       next = row.seq
     }
     events.reverse()
-    const hasMore = next > (native.first ?? 0) || Boolean((JSON.parse(exists.data_json) as ConversationThread).nativeHistoryCursor)
+    const hasMore = next > (native.first ?? 0) || Boolean((thread ?? JSON.parse(row!.data_json) as ConversationThread).nativeHistoryCursor)
     // Native imports can advance the epoch inside historyPage itself. A live
     // page does not, so it must still belong to the renderer’s current epoch.
-    return {
+    const page: ThreadHistoryPage = {
       events,
       ...(turnWindow && { turns: this.pageTurns(threadId, events, next, upper) }),
       ...(turnWindow && upper > 0 && { epoch: this.cursor(threadId)?.epoch }),
       ...(hasMore ? { before: next } : {}), hasMore, total }
+    return { page, live: liveCount }
   }
 
   hasImportedBefore(threadId: string, before: number): boolean {

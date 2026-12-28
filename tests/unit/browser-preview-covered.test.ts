@@ -13,7 +13,7 @@ function service(tabs: FakeTab[], activeTabId = tabs[0]?.tabId) {
   const s = new BrowserPreviewService()
   const inner = s as unknown as { tabs: Map<string, unknown>; tabSessions: Map<string, { activeTabId?: string; tabs: {id:string}[] }> }
   for (const tab of tabs) inner.tabs.set(`1:ws:${tab.tabId}`, { window, ownerKey: 'ws', workspaceId: 'ws', tabId: tab.tabId, allowExternal: false, agentAccess: tab.agentAccess, visible: tab.visible, lease: 'l',
-    view: { webContents: { isDestroyed: () => tab.destroyed === true, id: tab.tabId } } })
+    view: { webContents: { isDestroyed: () => tab.destroyed === true, id: tab.tabId, getURL: () => 'http://localhost/' } } })
   inner.tabSessions.set('1:ws', { activeTabId, tabs:tabs.map(tab=>({id:tab.tabId})) })
   return { s, tab: (id: string) => inner.tabs.get(`1:ws:${id}`) as { agentAccess: boolean; visible: boolean } }
 }

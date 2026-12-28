@@ -22,40 +22,7 @@ if (process.env.OXE_CHAT_LIVE) {
     if (sample && sample.dispatch === undefined) sample[stage] ??= performance.now()
   })
 }
-// One isolated batch per application. Record durations only, without message or account data.
-if (process.env.OXE_RESOURCE_LOAD) {
-  const { channel } = require('node:diagnostics_channel')
-  const { monitorEventLoopDelay } = require('node:perf_hooks')
-  const delay = monitorEventLoopDelay({ resolution: 20 })
-  const providers = []
-  const monitorMs = []
-  const launches = []
-  let cpu
-  channel('oxespace.chat.launch').subscribe(({ id, sequence, stage, elapsedMs }) => {
-    if (cpu && launches.length < 128) launches.push({ id, sequence, stage, elapsedMs })
-  })
-  channel('oxespace.chat.provider').subscribe(({ id, localMs, firstDeltaMs }) => {
-    if (providers.length < 8) providers.push({ id, localMs, firstDeltaMs })
-  })
-  channel('oxespace.chat.native').subscribe(({ operation, route, elapsedMs }) => {
-    if (operation === 'resources' && route === 'monitor' && monitorMs.length < 128) monitorMs.push(elapsedMs)
-  })
-  globalThis.resourceProbe = {
-    start() {
-      providers.length = monitorMs.length = launches.length = 0
-      cpu = process.cpuUsage()
-      delay.reset()
-      delay.enable()
-    },
-    finish() {
-      delay.disable()
-      const used = process.cpuUsage(cpu)
-      cpu = undefined
-      return { providers, launches, mainCpuMs: (used.user + used.system) / 1000,
-        monitorMs, mainMaxDelayMs: delay.count ? delay.max / 1e6 : null }
-    }
-  }
-}
+if (process.env.OXE_RESOURCE_LOAD) require('./helpers/resource-live-probe.cjs').installResourceProbe()
 const { installNativeDialogStubs } = require('./helpers/native-dialogs.cjs')
 const { leaveFirstRunScript, leavesFirstRun } = require('./helpers/leave-first-run.cjs')
 

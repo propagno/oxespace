@@ -39,6 +39,21 @@ import { backgroundShells, watchBackground, type BackgroundJobEntry, type Backgr
 import { classifyToolRowKind } from '../../../shared/thread-tool-rows'
 import type { ThreadToolTabEntry } from '../../../shared/types/ipc'
 
+/** The native dialog is the sole source of the path. Never replace a project file. */
+export async function exportDraft(text: unknown, pick: () => Promise<string | undefined>) {
+  if (typeof text !== 'string') throw Error('Invalid draft')
+  if (Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) return 'too-large'
+  const path = await pick()
+  if (!path) return 'cancelled'
+  try {
+    await writeFile(path, text, { flag: 'wx', encoding: 'utf8', mode: 0o600 })
+    return 'saved'
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return 'exists'
+    throw error
+  }
+}
+
 function string(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 65536 || value.includes('\0')) throw new MainRefusal('thread.invalidInput', {})
   return value
@@ -409,6 +424,14 @@ export function registerThreadIpc(
   })
   ipcMain.handle(IPC_CHANNELS.thread.removeAttachment, (event, id: unknown, attachmentId: unknown) => manager.then(service => service.removeAttachment(string(id), string(attachmentId))))
   ipcMain.handle(IPC_CHANNELS.thread.artifact, (event, id: unknown, artifactId: unknown) => manager.then(service => service.artifact(string(id), string(artifactId))))
+  ipcMain.handle(IPC_CHANNELS.thread.exportDraft, async (event, text: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner) throw Error('Invalid draft sender')
+    return exportDraft(text, async () => {
+      const result = await dialog.showSaveDialog(owner, { defaultPath: 'draft.txt' })
+      return result.canceled ? undefined : result.filePath
+    })
+  })
   ipcMain.handle(IPC_CHANNELS.thread.exportPortable, async (event, id: unknown) => {
     const service = await manager, threadId = string(id), { thread } = service.read(threadId)
     const owner = BrowserWindow.fromWebContents(event.sender)

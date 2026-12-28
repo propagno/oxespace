@@ -29,14 +29,25 @@ describe('T87 startup failure', () => {
     const { registerStartupFailureIpc } = await import('../../electron/main/startup-failure')
     const handle = vi.mocked(electron.ipcMain.handle)
     handle.mockClear()
-    registerStartupFailureIpc(null)
+    registerStartupFailureIpc(Promise.resolve())
+    expect(await (handle.mock.calls[0][1] as () => Promise<unknown>)()).toBeNull()
     expect(handle.mock.calls.map(call => call[0])).toEqual(['app:startup-failure'])
     handle.mockClear()
     const failure = { code: 'newer-schema' as const, message: 'm', backupsPath: join('p', 'db-backups'), databasePath: join('p', 'oxespace.sqlite3') }
-    registerStartupFailureIpc(failure)
+    let release!: () => void
+    const report = registerStartupFailureIpc(new Promise(resolve => { release = resolve }))
+    const early = (handle.mock.calls[0][1] as () => Promise<unknown>)()
+    const answered = vi.fn()
+    void early.then(answered)
+    await Promise.resolve()
+    expect(answered).not.toHaveBeenCalled()
+    expect(handle).toHaveBeenCalledOnce()
+    report(failure)
+    release()
+    expect(await early).toEqual(failure)
     expect(handle.mock.calls.map(call => call[0])).toEqual(['app:startup-failure', 'app:open-backups-folder', 'app:quit-after-startup-failure', 'app:relaunch-after-startup-failure'])
     const answer = handle.mock.calls[0][1] as () => unknown
-    expect(answer()).toEqual(failure)
+    expect(await answer()).toEqual(failure)
     // The folder is main's own; when there is no backups folder yet, the data folder opens instead.
     vi.mocked(electron.shell.openPath).mockResolvedValueOnce('not found')
     await (handle.mock.calls[1][1] as () => Promise<void>)()

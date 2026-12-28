@@ -86,6 +86,7 @@ export function createOxeApi(
     }, ['placesChanged', 'toolTabsChanged', 'backgroundChanged']),
     delegation: bind(C.delegation),
     app: bind(C.app, {
+      waitForStartup: process.argv.includes('--oxe-wait-for-services'),
       version: packageJson.version,
       // Sandboxed preloads still get Electron's polyfilled `process`, so the
       // renderer can branch on the host OS (script commands, path separators)

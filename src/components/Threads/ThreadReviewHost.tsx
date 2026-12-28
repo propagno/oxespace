@@ -34,10 +34,11 @@ export default function ThreadReviewHost({ snapshot, workspace, panel, drawer, a
   const maximized = useThreadWorkbenchStore(state => state.maximizedId === snapshot.thread.id) && !drawer
   const content = <ThreadChangesPanel comparison="branches" key={snapshot.thread.id} snapshot={snapshot} workspace={workspace} panel={panel} onClose={onClose} onSendToConversation={onSendToConversation} onCompact={onCompact}
     maximized={maximized} onToggleMaximized={drawer ? undefined : () => useThreadWorkbenchStore.getState().setMaximized(maximized ? null : snapshot.thread.id)} />
-  // A drawer inside the workbench, not a U1 dialog: it keeps the column's width.
+  // The chat behind a modal drawer is inert. Give the tools the full
+  // workbench on small screens rather than leaving a clipped chat strip.
   if (drawer) return <RadixDialog.Root open onOpenChange={open => { if (!open) onClose() }}><RadixDialog.Portal container={workbench.current}>
     <RadixDialog.Overlay className="thread-review-scrim" />
-    <RadixDialog.Content className="thread-review-host" data-ui="aux-pane" data-panel={panel} aria-describedby={undefined} style={{ width: Math.min(browser ? availableWidth : reviewWidth, Math.max(280, availableWidth - 16)) }} onCloseAutoFocus={event => { event.preventDefault(); onReturnFocus() }}>
+    <RadixDialog.Content className="thread-review-host" data-ui="aux-pane" data-panel={panel} aria-describedby={undefined} style={{ width: '100%' }} onCloseAutoFocus={event => { event.preventDefault(); onReturnFocus() }}>
       <RadixDialog.Title className="thread-review-accessible-title">{t('reviewHost.title')}</RadixDialog.Title>
       {content}
     </RadixDialog.Content>

@@ -6,16 +6,13 @@
 .app-menu-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .app-menubar-inline { display: inline-flex; align-items: center; gap: 1px; margin-left: var(--space-0-5); -webkit-app-region: no-drag; }
-.app-menubar-trigger { height: var(--control-sm); min-height: var(--control-sm); padding: 0 7px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-regular); cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.app-menubar-trigger { height: var(--control-sm); min-height: var(--control-sm); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--tx-muted); font-size: var(--fs-xs); font-weight: var(--weight-regular); cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .app-menubar-trigger:hover, .app-menubar-trigger[data-state='open'] { background: var(--fill-hover); color: var(--tx-primary); }
-@media (min-width: 1121px) {
-  .app-menu-button { display: none; }
-}
 @media (max-width: 1120px) {
   .app-menubar-inline { display: none; }
 }
 
-.app-menu-content { z-index: var(--layer-modal); min-width: 224px; padding: var(--space-1-5); border: 1px solid var(--bd-default); border-radius: var(--radius-xl); background: var(--surface-overlay); color: var(--tx-primary); box-shadow: var(--elevation-4), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 7%, transparent); }
+.app-menu-content { z-index: var(--layer-modal); min-width: 224px; padding: var(--space-1-5); border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-overlay); color: var(--tx-primary); box-shadow: var(--elevation-3); }
 .app-menu-item { display: flex; align-items: center; gap: var(--space-1-5); height: var(--row-1); padding: 0 var(--space-2-5, 10px) 0 var(--space-1-5); border-radius: var(--radius-md); font-size: var(--fs-xs); cursor: default; outline: none; user-select: none; }
 .app-menu-item[data-highlighted] { background: var(--fill-hover); }
 .app-menu-item[data-disabled] { height: 24px; color: var(--tx-muted); font-size: var(--fs-2xs); letter-spacing: 0.01em; opacity: 0.8; pointer-events: none; }
@@ -41,4 +38,9 @@
   .app-menu-item kbd { padding-left: var(--space-1); flex-shrink: 0; white-space: nowrap; }
 }
 .app-menu-item[data-state='open'] { background: var(--fill-hover); }
+}
+
+/* The compact trigger is a shared IconButton, whose display is unlayered. */
+@media (min-width: 1121px) {
+  .app-menubar-wrap .app-menu-button { display: none; }
 }

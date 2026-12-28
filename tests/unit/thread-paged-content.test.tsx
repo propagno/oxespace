@@ -36,13 +36,20 @@ it.each([true, false])('keeps exact text and decorates visible pages only, diff=
   const tokens = diff ? null : Array.from({ length: 2001 }, (_, index) => ({
     text: index < 2000 ? '+line\n' : '+last', kind: 'added' as const
   }))
-  const { container, unmount } = render(<ThreadCodePages text={text} tokens={tokens} diff={diff} />)
+  const { container, unmount, rerender } = render(<ThreadCodePages text={text} tokens={tokens} diff={diff} />)
   const pages = container.querySelectorAll('[data-code-page]')
   expect(pages.length).toBeGreaterThan(2)
   expect(container.textContent).toBe(text)
   expect(container.querySelectorAll('.tk-added')).toHaveLength(0)
   act(() => update([{ target: pages[0], isIntersecting: true }]))
   expect(container.querySelectorAll('.tk-added')).toHaveLength(diff ? 96 : 256)
+  if (tokens) {
+    // A later chunk may change token kinds even when a page's text did not change.
+    const next = tokens.map((token, i) => i === 0 ? { ...token, kind: 'removed' as const } : { ...token })
+    rerender(<ThreadCodePages text={text} tokens={next} diff={false} />)
+    expect(pages[0].firstElementChild).toHaveClass('tk-removed')
+    expect(container.querySelectorAll('.tk-added')).toHaveLength(255)
+  }
   expect(container.textContent).toBe(text)
   act(() => update([{ target: pages[0], isIntersecting: false }, { target: pages[pages.length - 1], isIntersecting: true }]))
   expect(pages[0].childElementCount).toBe(0)

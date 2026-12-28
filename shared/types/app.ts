@@ -44,6 +44,8 @@ export interface StartupFailure {
 }
 
 export interface AppInfoApi {
+  /** The first packaged page may start before the database has opened. */
+  readonly waitForStartup?: boolean
   /** T87: the startup failure, or null when the app started normally. Asked before the window renders. */
   startupFailure?(): Promise<StartupFailure | null>
   /** T87, only after a startup failure: opens the backups folder (or the data folder when there is none yet). */

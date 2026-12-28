@@ -828,6 +828,7 @@ export type ThreadSideOpenResult = { ok: true; side: ThreadSideChat } | { ok: fa
 
 export interface ThreadApi {
   artifact?(id: string, artifactId: string): Promise<ThreadArtifact>
+  exportDraft?(text: string): Promise<'saved' | 'cancelled' | 'exists' | 'too-large'>
   exportPortable?(id: string): Promise<string | null>
   importPortable?(id: string): Promise<ThreadSnapshot | null>
   projectDiff?(id: string): Promise<import('./git').GitDiff>

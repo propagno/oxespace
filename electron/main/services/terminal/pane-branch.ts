@@ -69,7 +69,19 @@ export class PaneBranchTracker {
   /** The track() in flight for a pane; forget() or a newer track() makes an older one a no-op. */
   private readonly tracking = new Map<string, symbol>()
 
-  constructor(private readonly read: PaneBranchReader = readPaneBranch) {}
+  private readonly pending = new Map<string, Promise<string | null>>()
+
+  constructor(private readonly reader: PaneBranchReader = readPaneBranch) {}
+
+  // A grid can start many panes at the same cwd. Share only overlapping work,
+  // never a completed result (a checkout may happen between two requests).
+  private read(cwd: string): Promise<string | null> {
+    const active = this.pending.get(cwd)
+    if (active) return active
+    const task = this.reader(cwd).finally(() => { this.pending.delete(cwd) })
+    this.pending.set(cwd, task)
+    return task
+  }
 
   /** Starts following a pane at `cwd`: its branch now is where it started. */
   async track(paneId: string, cwd: string): Promise<PaneBranch> {

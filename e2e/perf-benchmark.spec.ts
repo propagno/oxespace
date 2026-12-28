@@ -10,10 +10,11 @@
  * Build first: npm run build   ·   Run: npx playwright test e2e/perf-benchmark.spec.ts
  * Budgets: 1 frame @60fps = 16.7ms · 100ms = perceptible.
  */
+import { installStreamProbe, traceStream } from './helpers/stream-profile'
 import { modeButton } from './helpers/modes'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { freemem, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { findPaletteCommand, openConnections } from './helpers/panels'
@@ -30,6 +31,7 @@ import {
   launchApp,
   longThread,
   MAIN_MEMORY_BUDGETS_MB,
+  mainMemoryStable,
   MAX_RENDERER_HEAP_MB,
   MAX_WORKING_SET_MB,
   measureThreadScrollFrames,
@@ -37,6 +39,7 @@ import {
   pressShellShortcut,
   readKeystrokeDiagnostics,
   REPEATS,
+  sampleMainProcessMemory,
   stats,
   report,
   THREAD_COUNT,
@@ -429,6 +432,24 @@ test('boot: window interactive', async () => {
       const measures = await readMeasures()
       interactive.push(measures['oxe:interactive'])
       readyToShow.push(measures['oxe:ready-to-show'])
+      if (process.env.OXE_BOOT_PAINT === '1') {
+        // Window creation itself can move. Keep every timestamp relative to process start.
+        const origin = await app.evaluate(() => performance.timeOrigin)
+        await expect.poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length))
+          .toBeGreaterThan(0)
+        const paint = await page.evaluate(start => {
+          const navigation = performance.timeOrigin - start
+          const entry = window.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
+          const fcp = performance.getEntriesByName('first-contentful-paint')[0].startTime
+          return {
+            navigation, response: navigation + entry.responseEnd,
+            parsed: navigation + entry.domInteractive,
+            dom: navigation + entry.domContentLoadedEventEnd, fcp: navigation + fcp
+          }
+        }, origin)
+        console.log('[boot-phases]', JSON.stringify(measures))
+        console.log('[boot-paint]', JSON.stringify({ ...paint, ready: measures['oxe:ready-to-show'], interactive: measures['oxe:interactive'] }))
+      }
     } finally {
       await killApp(app, pid)
     }
@@ -488,6 +509,7 @@ async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
   }
   test.setTimeout(150_000)
   const { app, page, pid } = await launchApp()
+  const child = app.process()
   const repo = join(tmpdir(), `oxe-thread-perf-${Date.now()}`, 'repo')
   try {
     mkdirSync(repo, { recursive: true })
@@ -613,8 +635,112 @@ async function benchmarkTimeline(count: 5_000 | 12_000): Promise<void> {
       expect(p95).toBeLessThanOrEqual(PERF_BUDGETS_MS[label + ': keystroke→paint while streaming'])
     }
   } finally {
-    await killApp(app, pid)
+    await closeSyntheticStream(app, page, child, pid)
   }
+}
+
+// Only this disposable fixture leaves a simulated turn running. Confirm its dialog
+// explicitly so a forced exit after the harness timeout cannot look like a clean close.
+async function closeSyntheticStream(
+  app: Awaited<ReturnType<typeof launchApp>>['app'], page: Page, child: import('node:child_process').ChildProcess, pid?: number
+) {
+  // Playwright drops its process handle on disconnect. Keep the original handle
+  // and report an unexpected exit alongside the failing operation.
+  if (child.exitCode !== null || child.signalCode !== null) {
+    expect.soft(child.exitCode ?? child.signalCode, 'synthetic stream exited before teardown').toBeNull()
+    return
+  }
+  const closing = killApp(app, pid)
+  const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 }).catch(error => {
+    if (!page.isClosed()) throw error
+  })
+  try { await confirm } finally { await closing }
+  expect(child.exitCode, 'synthetic stream exited cleanly').toBe(0)
+}
+
+// Fixed work rather than a time loop. Compare cumulative process CPU for the same visible output.
+// Chromium's GPU process also spends CPU time. This is not a GPU hardware utilization counter.
+test('thread: fixed code stream CPU', async () => {
+  test.skip(process.env.OXE_CODE_STREAM_CPU !== '1', 'Opt in with OXE_CODE_STREAM_CPU=1')
+  test.setTimeout(150_000)
+  const { app, page, pid } = await launchApp()
+  const child = app.process()
+  const repo = join(tmpdir(), `oxe-code-stream-${Date.now()}`, 'repo')
+  const profile = process.env.OXE_STREAM_TRACE === '1'
+  try {
+    if (profile) await installStreamProbe(page)
+    mkdirSync(repo, { recursive: true })
+    await installThreadFixtures(app, repo)
+    await createWorkspace(page, repo)
+    await registerThreadProject(app, page, repo)
+    await openThreadWithState(app, page, repo, 'empty')
+    await installLongThreadReadPath(app, longThread(1_250), repo)
+    const space = page.locator('.thread-virtual-space')
+    await expect(space).toHaveAttribute('data-total-rows', '5000')
+    await page.locator('.thread-timeline').evaluate(el => { el.scrollTop = el.scrollHeight })
+    await page.waitForTimeout(500)
+    const sample = () => app.evaluate(({ app }) => app.getAppMetrics().map(({ type, pid, cpu }) =>
+      ({ type, pid, seconds: cpu.cumulativeCPUUsage })))
+    const finish = profile ? await traceStream(page) : null
+    const before = await sample()
+    const start = performance.now()
+    await page.evaluate(async () => {
+      const send = (text: string) => window.oxe.thread!.send('e2e-thread', 'same-code-' + text)
+      await send('~~~ts\n')
+      for (let i = 0; i < 150; i++) {
+        await new Promise(resolve => window.setTimeout(resolve, 36))
+        await send('const result' + i + ' = list.map(item => item.value) // sample ' + i + '\n')
+      }
+    })
+    await expect(space).toContainText('result149')
+    const duration = performance.now() - start
+    const after = await sample()
+    expect(after.map(p => p.pid).sort()).toEqual(before.map(p => p.pid).sort())
+    const times = after.map(item => {
+      const initial = before.find(entry => entry.pid === item.pid)!
+      if (item.seconds === undefined || initial.seconds === undefined) throw Error('Cumulative CPU unavailable for ' + item.type)
+      const cpuMs = Math.round(1000 * (item.seconds - initial.seconds))
+      expect(cpuMs).toBeGreaterThanOrEqual(0)
+      return [item.type, cpuMs]
+    })
+    console.log('[fixed]', JSON.stringify({ duration, times }))
+    if (finish) console.log('[stream-profile]', JSON.stringify(await finish()))
+  } finally {
+    await closeSyntheticStream(app, page, child, pid)
+  }
+})
+
+test('memory sampling waits for both resident and adjusted growth to settle', () => {
+  const busy = { rss: 186, young: 26 }
+  const released = { rss: 186, young: 1 }
+  const reflected = { rss: 161, young: 1 }
+  expect(mainMemoryStable(busy, released)).toBe(false)
+  expect(mainMemoryStable(busy, reflected)).toBe(false)
+  expect(mainMemoryStable(released, reflected)).toBe(false)
+  expect(mainMemoryStable(reflected, { rss: 161.25, young: 1 })).toBe(false)
+  expect(mainMemoryStable(reflected, { rss: 161.1, young: 1 })).toBe(true)
+})
+
+async function createMemoryThreads(page: Page, projectId: string): Promise<void> {
+  const ids = await page.evaluate(async ({ projectId, count }) => {
+    const created: string[] = []
+    for (let index = 0; index < count; index++) created.push((await window.oxe.thread!.create({ projectId, provider: 'claude' })).thread.id)
+    return created
+  }, { projectId, count: THREAD_COUNT })
+  expect(new Set(ids).size, 'ten distinct Threads were created').toBe(THREAD_COUNT)
+  await expect(page.locator('.thread-navigation-item').first()).toBeVisible()
+}
+
+async function visitMemoryThreads(page: Page): Promise<void> {
+  for (let index = 0; index < THREAD_COUNT; index++) {
+    // The sidebar lists eight per project until "Show more"; opening a Thread through the API-backed list is
+    // what a click does, so select by position and wait for the conversation.
+    if (await page.locator('.thread-show-more').count()) await page.locator('.thread-show-more').click()
+    await page.locator('.thread-navigation-item').nth(index).click()
+    await page.locator('.thread-timeline').waitFor()
+    await expect(page.locator('.thread-navigation-item[aria-current]')).toHaveCount(1)
+  }
+  await expect(page.locator('.thread-navigation-item')).toHaveCount(THREAD_COUNT)
 }
 
 /**
@@ -647,22 +773,8 @@ test('memory: main process with 10 Threads open', async () => {
     await page.waitForTimeout(1_500)
     const before = await waitForSettledMainMemory(app, page)
 
-    const ids = await page.evaluate(async ({ projectId, count }) => {
-      const created: string[] = []
-      for (let index = 0; index < count; index++) created.push((await window.oxe.thread!.create({ projectId, provider: 'claude' })).thread.id)
-      return created
-    }, { projectId: project.projectId, count: THREAD_COUNT })
-    expect(new Set(ids).size, 'ten distinct Threads were created').toBe(THREAD_COUNT)
-    await expect(page.locator('.thread-navigation-item').first()).toBeVisible()
-    for (let index = 0; index < THREAD_COUNT; index++) {
-      // The sidebar lists eight per project until "Show more"; opening a Thread through the API-backed list is
-      // what a click does, so select by position and wait for the conversation.
-      if (await page.locator('.thread-show-more').count()) await page.locator('.thread-show-more').click()
-      await page.locator('.thread-navigation-item').nth(index).click()
-      await page.locator('.thread-timeline').waitFor()
-      await expect(page.locator('.thread-navigation-item[aria-current]')).toHaveCount(1)
-    }
-    await expect(page.locator('.thread-navigation-item')).toHaveCount(THREAD_COUNT)
+    await createMemoryThreads(page, project.projectId)
+    await visitMemoryThreads(page)
     await page.waitForTimeout(1_500)
     const after = await waitForSettledMainMemory(app, page)
     const total = after.rss - before.rss
@@ -698,6 +810,90 @@ test('memory: main process with 10 Threads open', async () => {
       expect(after.rss, `main process RSS after ${THREAD_COUNT} Threads (budget ${budget.rss} MB)`).toBeLessThanOrEqual(budget.rss)
       expect(after.heap, `main process heap after ${THREAD_COUNT} Threads (budget ${budget.heap} MB)`).toBeLessThanOrEqual(budget.heap)
       expect(growth, `main process RSS growth outside V8's young generation while opening ${THREAD_COUNT} Threads (budget ${budget.growth} MB)`).toBeLessThanOrEqual(budget.growth)
+    }
+  } finally {
+    await killApp(app, pid)
+  }
+})
+
+// Revisit a fixed set. Opening ever more conversations would conflate retention with new data.
+// Run separately from the 10-thread gate so extra GC and sampling do not affect its baseline.
+test('memory: sustained conversation switching', async () => {
+  const raw = process.env.OXE_THREAD_SOAK_MINUTES
+  test.skip(!raw, 'Opt in with OXE_THREAD_SOAK_MINUTES')
+  const minutes = Number(raw)
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) throw Error('Choose 1 to 480 minutes')
+  test.setTimeout(minutes * 60_000 + 120_000)
+  const { app, page, pid } = await launchApp({ mockNative: false })
+  try {
+    const repo = join(tmpdir(), `oxe-switch-${Date.now()}`, 'repo')
+    mkdirSync(repo, { recursive: true })
+    await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible' })
+    const project = await page.evaluate(root => window.oxe.thread!.addProject(root), repo)
+    await modeButton(page, 'thread').click()
+    await page.locator('.thread-host').waitFor({ state: 'visible' })
+    // Diagnostic paired run only. Keep every assertion, including the post-GC
+    // heap limit. Natural samples cannot certify the release budget.
+    const natural = process.env.OXE_ALLOCATOR_PROFILE === 'natural'
+    const profile = natural || process.env.OXE_ALLOCATOR_PROFILE === '1'
+    let nextDump = performance.now() + 60_000
+    let visits = 0
+    const record = async (stage: string, sample: Awaited<ReturnType<typeof sampleMainProcessMemory>>) => {
+      // A shrinking V8 nursery can inflate the adjusted RSS delta. Record private
+      // bytes independently where available, without changing the RSS assertion.
+      const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) =>
+        ({ type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null })))
+      console.log('[thread-soak]', JSON.stringify({ at: Date.now(), stage, visits, ...sample, processes }))
+      if (profile && (stage !== 'switching' || performance.now() >= nextDump)) {
+        nextDump = performance.now() + 60_000
+        const { sampleAllocators } = await import('./helpers/allocator-profile')
+        console.log('[allocators]', JSON.stringify({ stage, visits, ...await sampleAllocators(app, page) }))
+      }
+    }
+    await record('before', await waitForSettledMainMemory(app, page, natural))
+    await createMemoryThreads(page, project.projectId)
+    await record('created', await waitForSettledMainMemory(app, page, natural))
+    await visitMemoryThreads(page)
+    visits += THREAD_COUNT
+    const first = await waitForSettledMainMemory(app, page, natural)
+    await record('opened', first)
+    const end = performance.now() + minutes * 60_000
+    let next = performance.now() + 15_000
+    const budget = MAIN_MEMORY_BUDGETS_MB[process.platform] ?? MAIN_MEMORY_BUDGETS_MB.default
+    while (performance.now() < end) {
+      if (freemem() < 1024 ** 3) throw Error('Low system memory during conversation soak')
+      await visitMemoryThreads(page)
+      visits += THREAD_COUNT
+      if (performance.now() >= next) {
+        const sample = await sampleMainProcessMemory(app, natural)
+        await record('switching', sample)
+        if (ENFORCE_BUDGETS) {
+          expect.soft(sample.heap).toBeLessThanOrEqual(budget.heap)
+          expect.soft(sample.rss).toBeLessThanOrEqual(budget.rss)
+        }
+        next = performance.now() + 15_000
+      }
+      await page.waitForTimeout(1_000)
+    }
+    const last = await waitForSettledMainMemory(app, page, natural)
+    await record('settled', last)
+    console.log('[thread-soak-growth]', JSON.stringify({
+      visits, rssMiB: last.rss - first.rss, heapMiB: last.heap - first.heap,
+      youngMiB: last.young - first.young, outsideYoungMiB: last.rss - first.rss - (last.young - first.young)
+    }))
+    // Observe delayed page release without substituting a later, lower
+    // reading for the end-of-load sample used by the gate.
+    if (process.env.OXE_THREAD_SOAK_IDLE === '1') {
+      for (const delay of [5_000, 10_000, 15_000]) {
+        await page.waitForTimeout(delay)
+        await record('idle', await sampleMainProcessMemory(app, natural))
+      }
+    }
+    expect(visits).toBeGreaterThan(THREAD_COUNT)
+    if (ENFORCE_BUDGETS) {
+      expect(last.heap).toBeLessThanOrEqual(budget.heap)
+      expect(last.rss).toBeLessThanOrEqual(budget.rss)
+      expect(last.rss - first.rss - (last.young - first.young)).toBeLessThanOrEqual(budget.growth)
     }
   } finally {
     await killApp(app, pid)

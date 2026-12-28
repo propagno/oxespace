@@ -206,6 +206,20 @@ export function parseMarkdownHast(
   return toThreadTree(processor.parse(source), renderMath)
 }
 
+/** In a single unindented open fence every character after the info line
+ * is literal. Skip remark's document scan on each append, but keep the
+ * standard code conversion, highlighting and sanitization. A possible
+ * closer, metadata, normalization or richer preview needs the full parser. */
+export function parseOpenCodeFence(text: string): ThreadHastRoot | undefined {
+  const opener = /^(```|~~~)([a-zA-Z0-9_+#-]*)\n/.exec(text)
+  if (!opener || opener[2] === 'math' || opener[2] === 'mermaid') return
+  const body = text.slice(opener[0].length)
+  if (body.includes(opener[1]) || body.includes('\r') || body.includes('\0')) return
+  // mdast excludes the last line ending. remark-rehype restores it for nonempty code.
+  const value = body.endsWith('\n') ? body.slice(0, -1) : body
+  return toThreadTree({ type: 'root', children: [{ type: 'code', lang: opener[2] || null, value }] })
+}
+
 /**
  * Optimization for rectangular, literal GFM rows. Let remark
  * validate the header and alignment. Only skip tokenizing cells whose

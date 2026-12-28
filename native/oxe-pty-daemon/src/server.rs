@@ -107,36 +107,42 @@ impl DaemonState {
     }
 
     fn stop_sessions(&self, trace: Option<&mut shutdown::Timing>) -> usize {
-        let mut count = 0;
-        let stop = || {
-            let active = self.take_stopped();
-            count = active.len();
+        let active = self.take_sessions();
+        let count = active.len();
+        let before_release = |sessions: &[Arc<ManagedPtySession>]| {
+            self.stop_remaining_groups(sessions.iter());
             if let Some(trace) = trace {
                 trace.before_release();
             }
-            active
         };
         #[cfg(windows)]
-        {
-            let size = self.sessions.lock().unwrap().len();
-            shutdown::release(shutdown::release_lanes(size), stop);
-        }
+        shutdown::stop_and_release(
+            shutdown::release_lanes(count),
+            active,
+            |session| session.kill(),
+            before_release,
+        );
         #[cfg(not(windows))]
-        drop(stop());
+        {
+            for session in &active {
+                session.kill();
+            }
+            before_release(&active);
+        }
         count
     }
 
-    fn take_stopped(&self) -> Vec<Arc<ManagedPtySession>> {
+    fn take_sessions(&self) -> Vec<Arc<ManagedPtySession>> {
         *self.closing.write().unwrap_or_else(|e| e.into_inner()) = true;
-        let active: Vec<Arc<ManagedPtySession>> = {
-            let mut map = self.sessions.lock().unwrap();
-            map.drain().map(|(_, s)| s).collect()
-        };
-        // Keep the masters alive until every shell has received its stop.
-        // Dropping the last owner may synchronously wait for ConPTY to drain.
-        for session in &active {
-            session.kill();
-        }
+        self.sessions
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, s)| s)
+            .collect()
+    }
+
+    fn stop_remaining_groups<'a>(&self, active: impl Iterator<Item = &'a Arc<ManagedPtySession>>) {
         let groups: Vec<TrackedGroup> = {
             let mut map = self.tracked_groups.lock().unwrap();
             map.drain().map(|(_, g)| g).collect()
@@ -144,7 +150,6 @@ impl DaemonState {
         // A terminal and its tracked group share one guard. In particular,
         // never walk a PID tree twice after the original shell has exited.
         let stopped = active
-            .iter()
             .filter_map(|session| session.guard.as_ref().map(Arc::as_ptr))
             .collect::<std::collections::HashSet<_>>();
         for group in groups {
@@ -152,7 +157,6 @@ impl DaemonState {
                 group.guard.terminate();
             }
         }
-        active
     }
 
     fn has_active_sessions(&self) -> bool {
@@ -427,10 +431,23 @@ where
 
         let should_shutdown = handle_authenticated_request(req, &tx, state, &mut attached_sessions);
         if should_shutdown {
-            // Allow response frame to flush before triggering global shutdown.
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            // The reply is queued only after the final local PTY release. A
+            // fixed sleep here could stop the runtime before the writer ran.
+            // Disconnect subscriptions, finish FIFO writes even on half-close,
+            // then give the normal client time to detach after reading the ACK.
+            // Bound both waits together for stalled peers or pending job senders.
+            attached_sessions.disconnect();
+            drop(tx);
+            let drained = tokio::time::timeout(Duration::from_millis(250), async {
+                let _ = (&mut writer_task).await;
+                let _ = tokio::io::AsyncBufReadExt::fill_buf(&mut reader).await;
+            })
+            .await;
+            if drained.is_err() {
+                writer_task.abort();
+            }
             state.signal_shutdown();
-            break;
+            return;
         }
     }
 

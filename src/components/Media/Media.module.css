@@ -24,15 +24,17 @@ button.reference:disabled {
 button.reference[data-preview] {
   display: inline-flex;
   flex-direction: column;
+  width: min(100%, 45rem);
   height: auto;
   max-width: 100%;
   padding: var(--space-1);
 }
 
 .reference[data-preview] img.thumbnail {
-  width: auto;
+  width: min(100%, 45rem);
   max-width: 100%;
   height: auto;
+  aspect-ratio: 16 / 9;
   max-height: min(480px, 50vh);
   object-fit: contain;
 }
