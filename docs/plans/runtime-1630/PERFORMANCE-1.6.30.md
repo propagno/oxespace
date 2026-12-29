@@ -603,3 +603,79 @@ Ganho consistente com conteúdo longo após o título. O p95 de entradas curtas 
 - Comparação do componente isolado no Electron com Playwright, JavaScript de produção via esbuild, a mesma massa de 3.000 prompts, temas claro e escuro, en e pt-BR. As quatro capturas do minimapa foram idênticas às da base. Rótulo acessível, Enter no turno 78, ocultação em 960 px e retorno em 1.030 px passaram. O primeiro ensaio expirou sem navegação inicial no aplicativo de teste. A repetição carregou a página explicitamente. Evidências locais em `dist/visualAL2.log` e `dist/AL-visual-u6p08p`.
 - **Qualificação parcial.** O build do main e preload passou. A checagem integral de tipos do aplicativo passou na base, mas foi interrompida em AL com 1.011 e 998 MiB livres. A proteção também parou o build do renderer de produção com 906 MiB livres. Não considerar a verificação prévia do bundle com o renderer de AK como validação de AL. Logs locais em `dist/rendererAL.log`, `dist/focusedAL.log`, `dist/finalUiAL.log`, `dist/testAL.log` e `dist/guards.log`.
 - **Não promover.** Em ambiente com memória disponível, repetir checagem integral, build, verificações completas, empacotamento e o roteiro de AK com os dois executáveis de AL. Priorizar as quatro aberturas, fechamento com 16 shells e timeline de 5.000 eventos. Continuam sem resultado desta candidata os testes prolongados, providers reais e matriz de sistemas. Não há evidência de que AL atenda aos limites de abertura e fechamento.
+
+## AM — Cinco frentes após AL
+
+Windows x64, 29/12/2026. Base `6839bd2a6`, código da candidata `ce2d3adc0`, mesma máquina de AK. A compilação e os testes compartilhavam a máquina com outros trabalhos. Só usar resultados do mesmo cenário para comparações.
+
+| Frente | Alteração e critério | Situação |
+| --- | --- | --- |
+| Abertura | `ce2d3adc0` valida que os cinco intervalos iniciais cobrem exatamente o tempo até app-ready. Novo perfil, reabertura, 30 projetos e uma raiz indisponível. O modo de comparação admite pacote antigo sem nenhuma parcela, nunca um conjunto parcial. | Diagnóstico. A meta continua em 1.500 ms. |
+| Encerramento | `55f75b314` preserva a observação do Windows mesmo se o canal de saída ficar aberto. Separa saída JS, renderer, processo principal e retomada do observador. | Diagnóstico. Timeout de canal reprova. Exigir resposta do daemon, 16 shells, nenhum sobrevivente e até 2 s. |
+| Memória | `0894f423f` congela os identificadores da lista antes de cada rodada, exige dez itens distintos e verifica a seleção do item clicado. Acrescenta capacidade V8 livre, heap do embedder e memória de apoio de buffers e strings. | Não somar os contadores à memória privada. São medições com escopos diferentes. |
+| Streaming | `88ce3d79c` reaproveita o índice de prompts também em novas linhas de resposta no último turno. A projeção verifica o prefixo por identidade, colisões, limites de turno e mensagens do usuário. | Caminho padrão do renderer, sem cache forte de histórico. |
+| MCP | `7a70a50e7` leva a tentativa alternativa SSE para a fila existente com limite global, controle por destino, cancelamento ao revogar e descarte do corpo da resposta. | Serviço compartilhado, sem mudança de permissões. Testes simulados com três servidores, duas solicitações simultâneas para o mesmo servidor, dois destinos, recusa e revogação. Não comprova economia de memória em providers reais. |
+
+### Comparação de projeção e navegação
+
+Node 22.22.2, módulos TypeScript compilados pelo esbuild em modo minificado. Fixture de 1.250 turnos com uma pergunta, ferramenta, resposta e conclusão por turno. Cinco séries de 25 novas respostas no fim do histórico. Os primeiros cinco exemplos de cada série aqueceram as duas versões. Ordem alternada a cada par, 100 pares medidos. Índices iguais nos 125 pares, contando aquecimento. Tempos em ms por atualização.
+
+| Operação | Base p50 / p95 | AM p50 / p95 |
+| --- | ---: | ---: |
+| Projeção | 0,147 / 0,447 | 0,162 / 0,363 |
+| Obtenção do índice | 0,404 / 1,289 | 0,003 / 0,013 |
+| Intervalo completo | 0,559 / 1,783 | 0,166 / 0,378 |
+
+Houve aumento de 0,015 ms na mediana da projeção isolada. Em conjunto, a mediana caiu cerca de 70% e o p95 caiu 79%. O índice foi reaproveitado em 100 de 100 atualizações medidas, ante 0 na base. O teste local em Vitest da candidata registrou 0,111 / 0,305 ms no mesmo intervalo. Não inclui transporte, React, layout nem pintura. A correção evita refazer trabalho no renderer e dispensa uma nova travessia para Rust.
+
+Para repetir o cenário da candidata, definir `OXE_STREAM_PROJECTION_BENCH=1` e executar `node scripts/test-electron.mjs tests/unit/thread-stream-projection.test.ts --maxWorkers=1 --reporter=verbose`. Comparação local em `dist/AM-pairs.cjs` e `dist/AM-pairs.json`.
+
+### Retenção na projeção
+
+Sonda com referências fracas e GC explícito, 60 seleções sintéticas em dez conversas de 5.000 eventos, uma resposta adicional em cada seleção. A hipótese de uma única lista viva em toda coleta falhou na seleção 50. A repetição com rastreamento mostrou as listas imediatamente anterior e posterior ao acréscimo da mesma conversa e apenas um índice. Na seleção 60 restaram a última lista e seu índice em quatro verificações em repouso. Evidências locais em `dist/AM-gc.log` e `dist/AM-gc2.log`. Coleta explícita interfere no comportamento. O resultado não descarta retenção no Chromium, em outros componentes ou em sessões prolongadas.
+
+### Qualificação Windows
+
+O main e preload foram recompilados. A primeira compilação do renderer parou com 995 MiB livres. A segunda, iniciada com 4.143 MiB livres, terminou em 92 s. Node do Electron, limite de heap do compilador de 3.080 MiB, conjunto residente limitado a 1.360 MiB e piso observado de 1.743 MiB livres. `verify:bundle` passou. O boot do renderer continua em 1.131 kB de 1.600 kB.
+
+Pacote local x64 de diretório, Electron 44.12.2, 353 pastas de produção verificadas, sem assinatura ou instalação. Verificação de fuses aprovada, um byte divergente no executável de inspeção. Os dois arquivos da aplicação têm SHA-256 `4D71D86136BF9C20B22F821494434FF7B5FA9FB94C0DC47304C8AE9C4704B4C2`. Usar a cópia para inspeção e o original para encerramento real.
+
+**Abertura reprovada.** Quatro aberturas, todos os tempos em ms. Mediana até interação de 2.388 ms, p95 bruto de 2.994 ms e valor do gate de 2.309 ms para limite de 1.500 ms. As fases paralelas do workspace e PTY não podem ser somadas. O tempo de espera inicial varia mesmo com leituras rápidas do banco.
+
+| Medida | 1 | 2 | 3 | 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Entrada no main | 756 | 308 | 286 | 329 |
+| Preparação do main | 179 | 195 | 152 | 160 |
+| Espera por ready | 248 | 655 | 849 | 129 |
+| Até app-ready | 1.189 | 1.163 | 1.291 | 623 |
+| SQLite | 109 | 40 | 40 | 39 |
+| Importações do workspace | 914 | 412 | 403 | 401 |
+| PTY | 712 | 231 | 228 | 239 |
+| Até interação | 2.994 | 2.309 | 2.467 | 1.750 |
+
+A verificação da partição temporal passou nos cenários com perfil novo e reaproveitado (interação de 2.102 e 1.642 ms), assim como no workspace vazio, com 30 projetos e depois com uma raiz indisponível (2.192, 2.261 e 1.716 ms). Esses testes verificam consistência das medições. Todos os tempos de interação observados ficaram acima do objetivo.
+
+| Fechamento real | Observado | ACK do daemon | Saída JS até saída do processo principal | Saída até observador | Sobreviventes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16 shells, primeira | 2.038 ms | 907 ms | 999 ms | 28 ms | 0/17 |
+| 16 shells, repetição | 1.687 ms | 978 ms | 573 ms | 48 ms | 0/17 |
+
+Código zero e confirmação nas duas. O primeiro resultado reprova e o segundo passa. No primeiro, o último shell saiu em 498 ms e a GPU terminou 133 ms antes do processo principal. O trecho final variou mais do que a espera de confirmação. Não há evidência suficiente para atribuir a causa ao daemon ou à GPU. As colunas usam referências de tempo distintas e não são aditivas. Não reduzir o orçamento por subtração do custo do observador.
+
+**Memória.** O teste de 61 seleções concluiu com dez conversas distintas por passagem. Entre a 11ª seleção e o repouso de 15 segundos, heap V8 retido de 16,77 para 17,87 MiB, capacidade de 18 para 18,75 MiB e memória privada do renderer de 83,7 para 85,6 MiB. Memória de apoio estável em 2,98 MiB. Heap do embedder de 5,14 para 4,91 MiB. Nós DOM de 952 para 969 e ouvintes de 393 para 400. Sem redução do heap retido no repouso. Esta janela curta não exclui retenção prolongada.
+
+**Timeline integrada.** Foram montadas 10 linhas entre 5.000. Primeira execução com p95 bruto de 22 ms de tecla a pintura, 61,9 ms durante streaming e 174,2 ms de acréscimo visível em seis amostras. Um de 150 frames acima de 50 ms. Reprovou no prazo de saída do Electron. Na repetição, 4 de 150 frames acima de 50 ms, máximo de 78 ms. A asserção de rolagem interrompeu o teste antes da etapa de streaming. A saída desse cenário ocorreu em 1.191 ms com código zero. As duas execuções de timeline começaram com CPU do sistema em 100%. Não inferir regressão de produto sem comparação controlada.
+
+Logs locais em `dist/bootAM.log`, `dist/reopenAM.log`, `dist/workspaceAM.log`, `dist/closeAM.log`, `dist/closeAM2.log`, `dist/timelineAM.log`, `dist/timelineAM2.log`, `dist/memoryAM.log` e `dist/guards.log`. Playwright com configuração de ferramentas, um worker, sem retentativas automáticas e com os limites ativos. Para repetir a qualificação ampliada em máquina dedicada com recuperação, CPU e cinco minutos de alternância, executar o comando abaixo.
+
+```powershell
+pwsh -NoProfile -File scripts/qualify-chat-packaged.ps1 -Executable dist/qaAM-package/win-unpacked/OXESpace.exe -InspectorCopy dist/qaAM-inspect/OXESpace.exe -RequireStartupPhases -Minutes 5
+```
+
+### Decisão
+
+**Não promover.** O pacote é uma candidata local de laboratório. O complemento de testes `9870cfb36` captura falhas de confirmação e encerramento em conjunto sem alterar os prazos. Inclui o ensaio com Claude, Codex e Antigravity simulados. Três sessões coexistem, duas suspendem enquanto uma mantém trabalho pendente. Após liberação, as três retomam com seus identificadores originais em outra ordem.
+
+- 143 testes em 15 suítes e repetição dos 13 testes de suspensão com mais um caso, todos aprovados. Total de 144 casos distintos. TypeScript do aplicativo, de E2E e direcionado aos testes aprovado. Verificação nativa ABI 149, limite de arquivos e diff passaram. Lint direcionado com oito avisos de diretivas antigas não utilizadas em `mcp.service.ts`. Sem execução integral de lint, suíte de testes ou E2E. Evidências em `dist/AM2-final-tests.log`, `dist/AM-providers.log`, `dist/AM-main.log`, `dist/AM2-e2e.log`, `dist/AM-scoped3.log` e `dist/AM2-lint.log`.
+- Medir em ambiente dedicado, repetir a saída com foco no trecho entre o último evento JS e o término nativo e correlacionar atividade gráfica, repetições de frames e preparação da janela. Conferir estabilidade antes de ampliar para oito horas. Permanecem sem qualificação desta candidata a carga com contas reais simultâneas, recuperação forçada, suíte completa de distribuição, instalação, atualização, Linux e macOS.
+- Reversão por domínio. Reverter `88ce3d79c` para descartar a reutilização em novas linhas ou `7a70a50e7` para retornar ao tratamento anterior das tentativas SSE, considerando que isso reintroduz a falta de controle de fila e de cancelamento da tentativa alternativa. Sem alteração de banco, protocolo ou configuração dos providers.
