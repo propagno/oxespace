@@ -129,34 +129,50 @@ describe('OxeChat Backend Performance Proofs (Waves 1-4)', () => {
     expect(last.type === 'message' && last.text.length).toBe(500)
   })
 
-  it('Proof 5: Antigravity connect() dispatches model, thought_level, and mode RPCs in parallel', async () => {
+  it('Proof 5: Antigravity connects in one event loop turn with exactly three ordered configuration RPCs', async () => {
+    // Selecting a model can reset thought_level. Its response defines the allowed efforts.
     let onData: ((chunk: Buffer) => void) | undefined
-    const emitJson = (payload: unknown) => onData?.(Buffer.from(`${JSON.stringify(payload)}\n`))
-    const inFlightConfig: Array<{ id: number; method: string }> = []
-    let maxConcurrentConfig = 0
+    const trace: string[] = []
     const transport: ConversationTransport = {
       write: (line: string) => {
-        const msg = JSON.parse(line) as { id?: number; method?: string }
-        if (msg.method === 'initialize') {
-          queueMicrotask(() => emitJson({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }))
-        } else if (msg.method === 'session/new') {
-          queueMicrotask(() => emitJson({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', models: { availableModels: [] }, modes: { currentModeId: 'default', availableModes: ['default', 'auto'] } } }))
-        } else if (msg.id !== undefined && (msg.method === 'session/set_config_option' || msg.method === 'session/set_mode')) {
-          inFlightConfig.push({ id: msg.id, method: msg.method })
-          maxConcurrentConfig = Math.max(maxConcurrentConfig, inFlightConfig.length)
-          if (inFlightConfig.length === 3) {
-            const batch = inFlightConfig.splice(0)
-            for (const req of batch) queueMicrotask(() => emitJson({ jsonrpc: '2.0', id: req.id, result: {} }))
+        const { id, method, params } = JSON.parse(line)
+        if (id === undefined) return
+        let result: unknown = {}
+        let step = method
+        if (method === 'initialize') result = { protocolVersion: 1 }
+        if (method === 'session/new') {
+          result = {
+            sessionId: 's1', models: { availableModels: [] },
+            modes: { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'auto' }] }
           }
         }
+        if (method === 'session/set_config_option') {
+          step = params.configId + '=' + params.value
+          result = { configOptions: [
+            { id: params.configId, currentValue: params.value },
+            ...(params.configId === 'model' ? [{ id: 'thought_level', options: [{ value: 'medium' }] }] : [])
+          ] }
+        }
+        if (method === 'session/set_mode') step = 'mode=' + params.modeId
+        trace.push(step)
+        queueMicrotask(() => {
+          trace.push('ack ' + step)
+          onData?.(Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n'))
+        })
       },
       onData: cb => { onData = cb },
       onClose: () => {},
       close: async () => {}
     }
     const adapter = new AntigravityConversationAdapter(() => transport)
-    await adapter.start({ rootPath: '/repo', nativeSessionId: null, access: 'full-access', model: 'gemini-4-neon', reasoningEffort: 'medium' }, () => {})
-    expect(maxConcurrentConfig).toBe(3)
-    await adapter.dispose()
+    const nextTurn = setImmediate(() => trace.push('yield'))
+    try {
+      await adapter.start({ rootPath: '/repo', nativeSessionId: null, access: 'full-access', model: 'gemini-4-neon', reasoningEffort: 'medium' }, () => {})
+      expect(trace).toEqual(['initialize', 'session/new', 'model=gemini-4-neon', 'thought_level=medium', 'mode=auto']
+        .flatMap(step => [step, 'ack ' + step]))
+    } finally {
+      clearImmediate(nextTurn)
+      await adapter.dispose()
+    }
   })
 })
