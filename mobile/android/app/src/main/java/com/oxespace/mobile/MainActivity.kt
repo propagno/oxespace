@@ -221,6 +221,9 @@ class MainActivity : ComponentActivity() {
         // Enable conversation-first navigation only in this isolated design review build.
         val conversationFirst = BuildConfig.DEBUG
         val homeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else LiveTab.REQUESTS)
+        val positions = remember(desktop.fingerprint, desktop.deviceId) {
+            com.oxespace.mobile.ui.live.ReaderPositions()
+        }
         val openThread = threadId
         val openPane = paneId?.let { id -> workspaces.flatMap { it.panes }.firstOrNull { it.id == id } }
         val openRequest = requestKey
@@ -263,6 +266,7 @@ class MainActivity : ComponentActivity() {
                     knownTitle = threads.firstOrNull { it.id == openThread }?.title,
                     pending = requests.filter { it.threadId == openThread },
                     onOpenRequest = { requestKey = "$openThread/$it" },
+                    positions = positions,
                     onBack = { threadId = null },
                 )
             }
