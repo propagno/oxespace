@@ -47,15 +47,21 @@ if ($env:OXE_QUIT_ROLES -eq '1') {
 Start-Sleep -Seconds 2
 $app.Refresh()
 $alive = @($watched | Where-Object { !$_.HasExited }).Count
-$epoch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+# Resolve the stopwatch type before taking the two clock samples. The drift
+# guard must reject clock jumps even when the machine is under pressure.
 $timer = [Diagnostics.Stopwatch]::StartNew()
+$null = $timer.ElapsedMilliseconds
+$timer.Restart()
+$epoch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$timer.Restart()
 if (!$app.CloseMainWindow()) { throw 'Window rejected close' }
 if (!$app.WaitForExit(20000)) { throw 'Package did not exit' }
 $elapsed = $timer.ElapsedMilliseconds
 $wall = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
+$clockGapMs = [Math]::Abs($wall - $elapsed)
 $left = @($watched | Where-Object { !$_.HasExited }).Count
 function Get-ObservedExitMs($process) {
-    if ([Math]::Abs($wall - $elapsed) -ge 25) { return $null }
+    if ($clockGapMs -ge 25) { return $null }
     try {
         if (!$process.HasExited) { return $null }
         $offset = ([DateTimeOffset]$process.ExitTime).ToUnixTimeMilliseconds() - $epoch
@@ -72,4 +78,4 @@ foreach ($item in $graphics) {
     $role = switch ($item.role) { 'gpu-process' { 'GPU' } 'utility' { 'Utility' } 'renderer' { 'Renderer' } }
     $times += @{ role = $role; ms = Get-ObservedExitMs $item.process }
 }
-[Console]::WriteLine((@{ elapsedMs = $elapsed; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))
+[Console]::WriteLine((@{ elapsedMs = $elapsed; clockGapMs = $clockGapMs; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))

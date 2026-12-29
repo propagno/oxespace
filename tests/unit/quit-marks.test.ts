@@ -205,6 +205,10 @@ describe('bounded quit diagnostics', () => {
     const observation = parseWindowExit(JSON.stringify(result))
     expect(observation).toMatchObject({ elapsedMs: 2600, lastShellMs: null, ownerToBrowserMs: 1800, gpuToBrowserMs: null })
     expect(JSON.stringify(observation)).not.toContain('private')
+    const withGap = (clockGapMs: number) => parseWindowExit(JSON.stringify({ ...result, clockGapMs }))
+    expect(withGap(24).ownerToBrowserMs).toBe(1800)
+    expect(withGap(25)).toMatchObject({ clockGapMs: 25, ownerToBrowserMs: null, elapsedMs: 2600 })
+    expect(() => withGap(-1)).toThrow()
     for (const invalid of [{ elapsedMs: -1 }, { left: '0' }, { times: [{ role: 'unknown', ms: 1 }] },
       { times: [{ role: 'Browser', ms: -1 }] }]) {
       expect(() => parseWindowExit(JSON.stringify({ ...result, ...invalid }))).toThrow()

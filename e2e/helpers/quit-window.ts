@@ -10,15 +10,17 @@ import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
 
 // Only durations and fixed roles leave the observer. Never include raw process details.
 export function parseWindowExit(stdout: string) {
-  const { elapsedMs, alive, left, times } = JSON.parse(stdout)
+  const { elapsedMs, alive, left, times, clockGapMs } = JSON.parse(stdout)
   const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
   const roles = ['Browser', 'PTY owner', 'shell', 'GPU', 'Renderer', 'Utility']
   if (![elapsedMs, alive, left].every(valid) || !Array.isArray(times) || times.length > 64 ||
+      (clockGapMs !== undefined && !valid(clockGapMs)) ||
       !times.every(t => t && roles.includes(t.role) && (t.ms === null || valid(t.ms)))) {
     throw Error('Invalid Windows exit observation')
   }
-  const samples = times.map(({ role, ms }) => ({ role, ms }))
-  return { elapsedMs, alive, left, times: samples, ...exitSpans(samples, null) }
+  const samples = times.map(({ role, ms }) => ({ role, ms: clockGapMs >= 25 ? null : ms }))
+  return { elapsedMs, alive, left, ...(clockGapMs === undefined ? {} : { clockGapMs }),
+    times: samples, ...exitSpans(samples, null) }
 }
 
 // A Playwright inspection copy prepares the fixture. The actual close uses
