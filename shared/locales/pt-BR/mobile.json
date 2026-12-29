@@ -447,6 +447,12 @@
     "refused": "O computador não aceitou."
   },
   "composer": {
+    "sending": "Enviando…",
+    "waiting": "Aguardando o agente…",
+    "replying": "Respondendo…",
+    "queueShort": "Adicionar à fila",
+    "shortHint": "Mensagem",
+    "declined": "Não foi possível enviar a mensagem. O computador recusou o pedido.",
     "quickActions": "Ações rápidas",
     "paste": "Colar da área de transferência",
     "plan": "Planejar antes de editar",
