@@ -209,6 +209,11 @@ class DesignReviewTest {
             compose.runOnIdle { live.streams.onFrame(com.oxespace.mobile.protocol.RemoteAckFrame(sent.id)) }
             compose.onNodeWithText(context.getString(R.string.composer_waiting)).assertExists()
             shot("$mode-waiting")
+            if (mode in setOf("390", "large", "dark", "en")) {
+                compose.mainClock.advanceTimeBy(12_500)
+                compose.onNodeWithText(context.getString(R.string.composer_received)).assertIsDisplayed()
+                shot("$mode-received")
+            }
             event(summaries.first(), """{"seq":4,"item":{"type":"message","id":"u2","role":"user","text":"$prompt"}}""")
             shot("$mode-running")
             event(summaries.first(), """{"seq":5,"item":{"type":"message","id":"m2","role":"assistant","text":"Você volta à lista de conversas. O agente continua no computador."}}""")
