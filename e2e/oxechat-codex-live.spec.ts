@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { launchApp } from './helpers/launch'
+import { launchPhases, type LaunchMark } from './helpers/chat-launch-phases'
 import { modeButton } from './helpers/modes'
 
 import type { ChatStage } from '../electron/main/services/conversation/chat-timing'
@@ -11,7 +12,7 @@ import type { ChatStage } from '../electron/main/services/conversation/chat-timi
 type MainSample = Partial<Record<ChatStage, number>>
 type SampleHost = {
   chatMainSample: MainSample
-  chatLaunches: { id: number; sequence: number; stage: string; elapsedMs: number }[]
+  chatLaunches: LaunchMark[]
   chatNativeCounts: Record<string, number>
 }
 
@@ -205,7 +206,7 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
         deltaToDispatchMs: span('delta', 'dispatch')
       }
       // Initialization can overlap prerequisites and is absent on adapter reuse.
-      console.log(JSON.stringify({ provider, ...result, ...timing, launches, native, handshakeMs: span('initializing', 'initialized'),
+      console.log(JSON.stringify({ provider, ...result, ...timing, launches, phases: launchPhases(launches), native, handshakeMs: span('initializing', 'initialized'),
         sessionMs: span('initialized', 'session'), reused: main.reused !== undefined,
         checkDoneMs: span('received', 'checked'), briefDoneMs: span('received', 'briefed'),
         gitReadMs: span('gitStart', 'gitRead'), baselineMs: span('persisted', 'baseline') }))

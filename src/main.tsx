@@ -17,11 +17,12 @@ import { StartupInteractiveMark } from './lib/startupTiming'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { TooltipProvider } from './ui'
 import { installRendererErrorReporting } from './lib/rendererErrorsBoot'
-import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode, savedAppearance, savedColorScheme, savedSurfaceStyle } from './design/mode'
+import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode } from './design/mode'
 import { initI18n } from './i18n'
 import { installCloseGuard } from './lib/closeGuard'
 import { startChunks } from './app/codeSidebar'
-import { applyMotion, resolveMotion, savedMotion } from './design/motion'
+import { applyMotion, resolveMotion } from './design/motion'
+import { useSettingsStore } from './store/settings.store'
 // Layer order and the base reset load before every other stylesheet.
 import './styles/reset.css'
 import './styles.css'
@@ -45,10 +46,12 @@ startupMeasure('navigation-to-entry', 0, entryAt)
 // Crashes nothing caught reach the incident journal, as names and a stack hash only.
 installRendererErrorReporting()
 // Apply the saved light/dark, surface preset, color scheme and motion choices before the first paint, so the window never flashes.
-applyMode(resolveMode(savedAppearance()))
-applySurfaceStyle(savedSurfaceStyle())
-applyColorScheme(savedColorScheme())
-applyMotion(resolveMotion(savedMotion()))
+// Zustand already hydrated these preferences synchronously from oxe-settings.
+const { appearance, surfaceStyle, colorScheme, motion } = useSettingsStore.getState()
+applyMode(resolveMode(appearance))
+applySurfaceStyle(surfaceStyle)
+applyColorScheme(colorScheme)
+applyMotion(resolveMotion(motion))
 // Lets the frameless title bar reserve room for macOS traffic lights.
 document.documentElement.dataset.platform = /Mac/i.test(navigator.platform) ? 'darwin' : /Win/i.test(navigator.platform) ? 'win32' : 'linux'
 

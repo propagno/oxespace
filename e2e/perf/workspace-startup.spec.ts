@@ -54,7 +54,7 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
             domContentLoaded: navigation + navigationEntry.domContentLoadedEventEnd,
             scripts: scripts.map(entry => ({ start: navigation + entry.startTime, end: navigation + entry.responseEnd })),
             phases: performance.getEntriesByType('measure')
-              .filter(entry => ['oxe:navigation-to-entry', 'oxe:entry-to-render', 'oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness'].includes(entry.name))
+              .filter(entry => ['oxe:navigation-to-entry', 'oxe:restore-sidebar', 'oxe:entry-to-render', 'oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness'].includes(entry.name))
               .map(entry => ({ phase: entry.name, start: navigation + entry.startTime, ms: entry.duration })),
             marks: [...performance.getEntriesByType('paint'), ...performance.getEntriesByName('oxe:first-commit')]
               .map(entry => ({ phase: entry.name, start: navigation + entry.startTime }))
@@ -70,6 +70,13 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
         expect(renderer.domInteractive).toBeGreaterThanOrEqual(renderer.responseEnd)
         expect(renderer.domContentLoaded).toBeGreaterThanOrEqual(renderer.domInteractive)
         expect(renderer.phases.map(entry => entry.phase)).toEqual(expect.arrayContaining(['oxe:i18n', 'oxe:view-chunks', 'oxe:service-readiness']))
+        // A previous package may predate this diagnostic.
+        const restore = renderer.phases.find(entry => entry.phase === 'oxe:restore-sidebar')
+        if (restore) {
+          const entry = renderer.phases.find(item => item.phase === 'oxe:entry-to-render')!
+          expect(restore.start).toBeGreaterThanOrEqual(renderer.navigation)
+          expect(restore.start + restore.ms).toBeLessThanOrEqual(entry.start + 0.1)
+        }
         expect(renderer.marks.map(entry => entry.phase)).toContain('oxe:first-commit')
         console.log('[startup-breakdown]', JSON.stringify({ scenario, main: main.phases, renderer }))
       }
