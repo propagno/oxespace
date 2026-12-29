@@ -742,11 +742,20 @@ async function createMemoryThreads(page: Page, projectId: string): Promise<void>
 }
 
 async function visitMemoryThreads(page: Page): Promise<void> {
-  for (let index = 0; index < THREAD_COUNT; index++) {
-    // The sidebar lists eight per project until "Show more"; opening a Thread through the API-backed list is
-    // what a click does, so select by position and wait for the conversation.
-    if (await page.locator('.thread-show-more').count()) await page.locator('.thread-show-more').click()
-    await page.locator('.thread-navigation-item').nth(index).click()
+  // Freeze identities before clicks can reorder the sidebar. An arbitrary
+  // aria-current row could otherwise count the same conversation twice.
+  const more = page.locator('.thread-show-more')
+  if (await more.count()) await more.click()
+  const rows = page.locator('[data-thread-row]')
+  await expect(rows).toHaveCount(THREAD_COUNT)
+  const ids = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-thread-row')))
+  expect(new Set(ids).size).toBe(THREAD_COUNT)
+  for (const id of ids) {
+    if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw Error('Missing or invalid synthetic thread identifier')
+    if (await more.count()) await more.click()
+    const item = page.locator(`[data-thread-row="${id}"] .thread-navigation-item`)
+    await item.click()
+    await expect(item).toHaveAttribute('aria-current', /^(page|true)$/)
     await page.locator('.thread-timeline').waitFor()
     await expect(page.locator('.thread-navigation-item[aria-current]')).toHaveCount(1)
   }
@@ -937,11 +946,14 @@ test('memory: renderer retention across a fixed set of conversations', async () 
         await page.waitForTimeout(500)
         const before = await session.send('Runtime.getHeapUsage')
         await session.send('HeapProfiler.collectGarbage')
-        const { usedSize, totalSize } = await session.send('Runtime.getHeapUsage')
+        const retained = await session.send('Runtime.getHeapUsage')
         const dom = await session.send('Memory.getDOMCounters')
         const processes = await processFootprints(app)
         console.log('[renderer-retention]', JSON.stringify({
-          stage, visits, beforeBytes: before.usedSize, retainedBytes: usedSize, capacityBytes: totalSize, dom, processes
+          stage, visits, beforeBytes: before.usedSize, retainedBytes: retained.usedSize,
+          capacityBytes: retained.totalSize, unusedCapacityBytes: retained.totalSize - retained.usedSize,
+          embedderBytes: retained.embedderHeapUsedSize ?? null, backingStorageBytes: retained.backingStorageSize ?? null,
+          dom, processes
         }))
       }
       await sample('empty', 0)
