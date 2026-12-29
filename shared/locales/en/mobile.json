@@ -433,6 +433,7 @@
     "refused": "Your computer didn't accept it."
   },
   "composer": {
+    "received": "Received by the computer. Waiting for an update.",
     "sending": "Sending…",
     "waiting": "Waiting for the agent…",
     "replying": "Replying…",
@@ -449,7 +450,7 @@
     "send": "Send",
     "steer": "Send",
     "steerFinishedBefore": "The agent finished before your instruction arrived. Nothing was sent.",
-    "queuedPlaceholder": "Queued until the current step ends",
+    "queuedPlaceholder": "Queued after this step",
     "readAfterStep": "read after the current step",
     "queuedLine": "queued",
     "steerPlaceholder": "Steer: read after the current step"

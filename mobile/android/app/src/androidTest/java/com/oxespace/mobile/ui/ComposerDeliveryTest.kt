@@ -67,6 +67,21 @@ class ComposerDeliveryTest {
         compose.onNode(hasText(compose.activity.getString(R.string.composer_waiting))).assertDoesNotExist()
     }
 
+    @Test fun slowDesktopKeepsThePromptWithoutAnEndlessSpinner() {
+        send()
+        compose.runOnIdle { streams.onFrame(RemoteAckFrame(sent.id)) }
+        compose.onNode(hasText(compose.activity.getString(R.string.composer_waiting))).assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(12_500)
+        val receipt = hasText(compose.activity.getString(R.string.composer_received))
+        val prompt = hasContentDescription(compose.activity.getString(R.string.thread_you_said, "First"))
+        compose.onNode(receipt).assertIsDisplayed()
+        compose.onNode(prompt).assertIsDisplayed()
+        compose.onNode(hasText(compose.activity.getString(R.string.composer_waiting))).assertDoesNotExist()
+        reply()
+        compose.onNode(receipt).assertDoesNotExist()
+        compose.onNode(prompt).assertIsDisplayed()
+    }
+
     @Test fun lateConfirmationDoesNotRestartProgress() {
         send()
         reply()

@@ -12,7 +12,11 @@ Scope is the paired and unpaired Android experience at a40bc0c91. Use native Com
 
 ## Decision 6 — Chat delivery
 
-Start a temporary preview only inside the presence gate. Separate transport acknowledgement from actual agent output. Prefer the authoritative timeline as soon as it advances. Discard local previews on disconnect, departure or 12 seconds after acknowledgement without activity. Do not infer a successful turn from the timer. Keep queue and steer semantics separate. A draft revision prevents a late result from clearing or retrying new input. Use the original command ID for unchanged retries. Keep activity updates in the draw phase and provide a static reduced-motion fallback.
+Start a temporary preview only inside the presence gate. Separate transport acknowledgement from actual agent output. Prefer the authoritative timeline as soon as it advances. Discard local previews on disconnect or departure. After 12 seconds without progress, replace the animation with a static receipt until the desktop updates the timeline. Never retry on this timer. Do not infer a successful turn from the timer. Keep queue and steer semantics separate. A draft revision prevents a late result from clearing or retrying new input. Use the original command ID for unchanged retries. Keep activity updates in the draw phase and provide a static reduced-motion fallback.
+
+## Decision 7 — Final phone polish
+
+Inset the filled composer actions to 40 dp within unchanged 48 dp targets. Shorten queue hints while retaining timing. Activity dots move in the draw phase with a static fallback. Keep the acknowledgement visible to TalkBack while waiting for the first desktop event. Check the slow path with a controlled Compose clock and both acknowledgement orders on API 36 and 37.
 
 ## Acceptance
 
