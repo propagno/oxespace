@@ -9,8 +9,8 @@ import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from './quit-lin
 import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
 
 // Only durations and fixed roles leave the observer. Never include raw process details.
-export function parseWindowExit(stdout: string) {
-  const { elapsedMs, alive, left, times, clockGapMs } = JSON.parse(stdout)
+export function parseWindowExit(stdout: string, exitEpoch?: number) {
+  const { elapsedMs, alive, left, times, clockGapMs, epochMs } = JSON.parse(stdout)
   const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
   const roles = ['Browser', 'PTY owner', 'shell', 'GPU', 'Renderer', 'Utility']
   if (![elapsedMs, alive, left].every(valid) || !Array.isArray(times) || times.length > 64 ||
@@ -19,8 +19,13 @@ export function parseWindowExit(stdout: string) {
     throw Error('Invalid Windows exit observation')
   }
   const samples = times.map(({ role, ms }) => ({ role, ms: clockGapMs >= 25 ? null : ms }))
+  // Only correlate a JS exit captured by this child with a trusted OS
+  // interval. Never fall back to the time the pipe happened to deliver it.
+  const offset = exitEpoch !== undefined && valid(exitEpoch) && valid(epochMs) &&
+    valid(clockGapMs) && clockGapMs < 25 ? exitEpoch - epochMs : null
+  const jsExitMs = offset !== null && offset >= 0 && offset <= elapsedMs ? offset : null
   return { elapsedMs, alive, left, ...(clockGapMs === undefined ? {} : { clockGapMs }),
-    times: samples, ...exitSpans(samples, null) }
+    times: samples, ...exitSpans(samples, jsExitMs) }
 }
 
 // A Playwright inspection copy prepares the fixture. The actual close uses
@@ -59,7 +64,7 @@ export async function nativeWindowClose(executable: string, profile: string) {
       clearTimeout(timer)
     }
     return {
-      ...parseWindowExit(stdout), confirmed: trace.state === 'confirmed', daemon: trace.state,
+      ...parseWindowExit(stdout, timing.exitEpoch()), confirmed: trace.state === 'confirmed', daemon: trace.state,
       ...timing.result(), internal: timing.windowSpans(), code: child.exitCode
     }
   } catch (error) {

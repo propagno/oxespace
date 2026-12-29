@@ -75,3 +75,16 @@ it('loads skills for early consumers and respects workspace overrides', () => {
     removeTempDir(dir)
   }
 })
+
+it('accounts for the whole pre-ready interval without double-counting imports', async () => {
+  vi.resetModules()
+  ipc = createFakeIpcMain()
+  const { performance } = await import('node:perf_hooks')
+  const { markAppReady } = await import('../../electron/main/startup-timing')
+  performance.clearMeasures()
+  markAppReady({ mainEntry: 1, beforeLock: 4, lockAcquired: 9, waitingForReady: 10 })
+  const time = (phase: string) => performance.getEntriesByName('oxe:' + phase, 'measure')[0].duration
+  const durations = ['main-entry', 'main-setup', 'instance-lock', 'diagnostics-setup', 'ready-wait'].map(time)
+  expect(durations.slice(0, 4)).toEqual([1, 3, 5, 1])
+  expect(durations.reduce((a, b) => a + b)).toBeCloseTo(time('app-ready'), 6)
+})

@@ -28,6 +28,7 @@ const workspacePhases = [
 ] as const
 export type WorkspacePhase = typeof workspacePhases[number]
 export const STARTUP_PHASES = [
+  'main-entry', 'main-setup', 'instance-lock', 'diagnostics-setup', 'ready-wait',
   'app-ready', 'ipc-handlers', 'database', 'core-imports', 'core-services', 'pty-host', 'workspace-services', 'media-imports',
   'thread-runtime-import', 'thread-manager-create',
   ...workspacePhases, 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init',

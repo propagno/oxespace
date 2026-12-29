@@ -78,4 +78,4 @@ foreach ($item in $graphics) {
     $role = switch ($item.role) { 'gpu-process' { 'GPU' } 'utility' { 'Utility' } 'renderer' { 'Renderer' } }
     $times += @{ role = $role; ms = Get-ObservedExitMs $item.process }
 }
-[Console]::WriteLine((@{ elapsedMs = $elapsed; clockGapMs = $clockGapMs; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))
+[Console]::WriteLine((@{ epochMs = $epoch; elapsedMs = $elapsed; clockGapMs = $clockGapMs; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))

@@ -40,6 +40,7 @@ import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
 import { readConsoleMessage } from './utils/console-message'
 
+const mainEntry = performance.now()
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 log.initialize()
@@ -391,6 +392,11 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
     quitMark('accepted')
+    if (process.env.OXESPACE_QUIT_TRACE === '1') {
+      app.once('will-quit', () => quitMark('will-quit'))
+      app.once('quit', () => quitMark('app-quit'))
+      process.once('exit', () => quitMark('process-exit'))
+    }
     // Overlap normal renderer unload with the drain only after F26 accepted quit.
     if (process.platform === 'win32') setImmediate(closeApprovedWindow)
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
@@ -703,6 +709,7 @@ function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> 
   }
 }
 
+const beforeLock = performance.now()
 // T50: a packaged build allows a second instance only on its own --user-data-dir (test-switches.ts).
 const gotLock = singleInstanceDisabled({
   env: process.env,
@@ -715,14 +722,16 @@ const gotLock = singleInstanceDisabled({
 if (!gotLock) {
   app.quit()
 } else {
+  const lockAcquired = performance.now()
   const diagnosticsDir = join(app.getPath('userData'), 'diagnostics')
   startRuntimeDiagnostics(diagnosticsDir, APP_VERSION)
   app.on('child-process-gone', (_event, details) => {
     recordRuntime('child-gone', { kind: details.type, state: details.reason, exitCode: details.exitCode })
   })
   app.once('will-quit', stopRuntimeDiagnostics)
+  const waitingForReady = performance.now()
   app.whenReady().then(async () => {
-    markAppReady()
+    markAppReady({ mainEntry, beforeLock, lockAcquired, waitingForReady })
     const mainWindow = trackWindowStartup(measureStartup('window-create', () => createMainWindow(true)))
     let release!: () => void
     const ready = new Promise<void>(resolve => { release = resolve })
