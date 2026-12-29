@@ -1,0 +1,147 @@
+package com.oxespace.mobile.ui
+
+import android.app.LocaleManager
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.os.LocaleList
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import com.oxespace.mobile.R
+import com.oxespace.mobile.ui.theme.OxeColorSchemeId
+import com.oxespace.mobile.ui.theme.OxeTheme
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 33)
+class DesignReviewTest {
+    @get:Rule(order = 0)
+    val localeAndScale: org.junit.rules.TestWatcher = object : org.junit.rules.TestWatcher() {
+        private val device = InstrumentationRegistry.getInstrumentation()
+        private var original: LocaleList? = null
+        private var scale: Float? = null
+
+        private var wide = false
+
+        private fun configure(command: String) {
+            val fd = device.uiAutomation.executeShellCommand(command)
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+            device.uiAutomation.waitForIdle(250, 5000)
+        }
+
+        override fun starting(description: org.junit.runner.Description) {
+            if (InstrumentationRegistry.getArguments().getString("oxeReview") != "synthetic") return
+            val context = device.targetContext
+            val manager = context.getSystemService(LocaleManager::class.java)
+            original = manager.applicationLocales
+            manager.applicationLocales = LocaleList.forLanguageTags(if (description.methodName == "english") "en" else "pt-BR")
+            val size = when (description.methodName) {
+                "medium" -> "360x780"
+                "regular", "english" -> "390x844"
+                "wide", "wideLarge" -> "412x892"
+                "largest" -> "430x932"
+                "landscape" -> "780x360"
+                else -> null
+            }
+            wide = size != null
+            if (wide) configure("wm size $size")
+            if (description.methodName.endsWith("large", ignoreCase = true)) {
+                scale = context.resources.configuration.fontScale
+                configure("settings put system font_scale 2.0")
+            }
+        }
+
+        override fun finished(description: org.junit.runner.Description) {
+            original?.let { device.targetContext.getSystemService(LocaleManager::class.java).applicationLocales = it }
+            scale?.let { configure("settings put system font_scale $it") }
+            if (wide) configure("wm size reset")
+        }
+    }
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+
+
+    private fun shot(name: String, advance: Long = 650L) {
+        compose.mainClock.advanceTimeBy(advance)
+        compose.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(240, 5000)
+        // The Compose test clock does not advance the emulator display compositor.
+        android.os.SystemClock.sleep(600)
+        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val resolver = compose.activity.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/OxeReview")
+        }
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+        checkNotNull(resolver.openOutputStream(uri)).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        bitmap.recycle()
+    }
+
+    @Test fun compact() = review("320")
+    @Test fun medium() = review("360")
+    @Test fun regular() = review("390")
+    @Test fun wide() = review("412")
+    @Test fun largest() = review("430")
+    @Test fun dark() = review("dark", dark = true)
+    @Test fun english() = review("en")
+    @Test fun narrowLarge() = review("large")
+    @Test fun wideLarge() = review("wideLarge")
+    @Test fun landscape() = review("landscape")
+
+    private fun review(mode: String, dark: Boolean = false) {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("oxeReview") == "synthetic")
+        val context = compose.activity
+        compose.setContent {
+            OxeTheme(darkTheme = dark, colorScheme = OxeColorSchemeId.MANDACARU) {
+                ReadingProposal()
+            }
+        }
+        fun action(id: Int) = compose.onNode(hasContentDescription(context.getString(id)) and hasClickAction())
+        compose.onNodeWithText(Subject).assertIsDisplayed()
+        shot("$mode-list")
+        if (mode == "390") {
+            action(R.string.live_menu).performClick()
+            shot("$mode-drawer")
+            compose.runOnIdle { context.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText(Subject).performClick()
+        action(R.string.live_back).assertIsDisplayed()
+        shot("$mode-chat")
+        action(R.string.composer_quick_actions).performClick()
+        action(R.string.composer_dismiss_actions).assertIsDisplayed()
+        shot("$mode-sheet")
+        compose.onNode(hasText("/plan") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("/plan", substring = true)).assertExists()
+        if (mode == "390" || mode == "landscape") {
+            compose.onNode(hasSetTextAction()).performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("LiveHome.kt")
+            shot("$mode-draft")
+        }
+        action(R.string.live_back).performClick()
+        compose.onNodeWithText(Subject).assertIsDisplayed()
+        compose.onNodeWithText(Subject).performClick()
+        compose.runOnIdle { context.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText(Subject).assertIsDisplayed()
+    }
+}
+
