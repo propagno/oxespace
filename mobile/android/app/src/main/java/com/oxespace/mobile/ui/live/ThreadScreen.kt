@@ -211,10 +211,24 @@ fun ThreadScreen(
     LaunchedEffect(list) {
         // The first measurement can precede the bottom bar and system insets. Only
         // a completed scroll changes the reader's intent to follow the tail.
+        var previousIndex = list.firstVisibleItemIndex
+        var previousOffset = list.firstVisibleItemScrollOffset
+        var previousHeight = list.layoutInfo.viewportEndOffset
         var moving = false
-        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-            if (moving && !scrolling) follow = !list.canScrollForward
+        snapshotFlow {
+            Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        }.collect { (scrolling, index, offset) ->
+            // Accessibility and direct scroll-to-index actions may complete within
+            // a frame. In that case there is no observable "scrolling" sample.
+            val height = list.layoutInfo.viewportEndOffset
+            val backward = index < previousIndex || (index == previousIndex && offset < previousOffset)
+            if (!scrolling && (moving || (previousHeight == height && backward) || !list.canScrollForward)) {
+                follow = !list.canScrollForward
+            }
             moving = scrolling
+            previousIndex = index
+            previousOffset = offset
+            previousHeight = height
         }
     }
     LaunchedEffect(list, rows.size, rows.lastOrNull()) {
