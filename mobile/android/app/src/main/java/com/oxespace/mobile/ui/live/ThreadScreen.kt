@@ -72,7 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -110,6 +110,7 @@ import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StepsSummary
 import com.oxespace.mobile.approval.PresenceGate
 import com.oxespace.mobile.approval.PresenceReason
+import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.RemoteLimits
 import com.oxespace.mobile.protocol.RemotePendingRequest
 import com.oxespace.mobile.protocol.RemoteTextLimits
@@ -263,7 +264,8 @@ fun ThreadScreen(
     val latest = entries.lastOrNull()
     val advanced = latest?.seq != delivery?.after
     val echoed = advanced && (latest?.item as? RemoteThreadItem.Message)?.role == "user"
-    val feedback = delivery?.takeIf { connected && !running && (!advanced || echoed) }
+    // A running header can arrive before the first item of a new turn.
+    val feedback = delivery?.takeIf { connected && tail !is TimelineRow.Running && (!advanced || echoed) }
     LaunchedEffect(delivery, feedback != null) {
         if (feedback == null) delivery = null
         else if (feedback.confirmed) {
@@ -480,7 +482,12 @@ fun ThreadScreen(
                 item(key = "local-delivery") {
                     Column(verticalArrangement = Arrangement.spacedBy(MobileLayout.block)) {
                         if (!advanced) PromptBlock(feedback.text, truncated = false)
-                        DeliveryLine(stringResource(if (feedback.confirmed) R.string.composer_waiting else R.string.composer_sending))
+                        val status = when {
+                            running -> R.string.thread_analyzing
+                            feedback.confirmed -> R.string.composer_waiting
+                            else -> R.string.composer_sending
+                        }
+                        DeliveryLine(stringResource(status))
                     }
                 }
             }
@@ -804,8 +811,9 @@ private fun Composer(
     var sentWhileWorking by remember(threadId) { mutableStateOf<SentWhileWorking?>(null) }
     LaunchedEffect(latestItem) { if (sentWhileWorking?.latestItem != latestItem) sentWhileWorking = null }
     var clientId by rememberSaveable(threadId) { mutableStateOf(UUID.randomUUID().toString()) }
-    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     var busy by remember(threadId) { mutableStateOf(false) }
+    var sendingToQueue by remember(threadId) { mutableStateOf(false) }
     var staged by remember(threadId) { mutableStateOf(false) }
     var revision by remember(threadId) { mutableStateOf(0L) }
     var previous by remember(threadId) { mutableStateOf<String?>(null) }
@@ -824,7 +832,8 @@ private fun Composer(
         val echo = if (running) null else Delivery(outgoing.text, latestItem)
         try {
             val gated = presence.run(PresenceReason.SEND, ask) {
-                if (ask && revision == originalRevision) keyboard?.hide()
+                if (ask && revision == originalRevision) focus.clearFocus()
+                sendingToQueue = running
                 staged = revision == originalRevision
                 message = null
                 previous = null
@@ -838,7 +847,7 @@ private fun Composer(
                     val result = gated.value
                     message = when {
                         outgoing.steer -> steerMessage(result)
-                        result is CommandResult.Refused && commandMessage(result) == R.string.terminal_input_not_shared ->
+                        result is CommandResult.Refused && result.code == RemoteErrorCode.FORBIDDEN ->
                             R.string.composer_declined
                         else -> commandMessage(result)
                     }
@@ -862,6 +871,7 @@ private fun Composer(
             }
         } finally {
             staged = false
+            sendingToQueue = false
             busy = false
         }
     }
@@ -872,7 +882,7 @@ private fun Composer(
     val draft = if (staged) "" else text
     val typed = draft.isNotBlank()
     fun updateComposerText(next: String) {
-        if (next == draft) return
+        if (next == (if (staged) "" else text)) return
         revision++
         staged = false
         text = next.take(RemoteLimits.MAX_TEXT_LENGTH)
@@ -915,7 +925,7 @@ private fun Composer(
                 Text(displaySafeBlock(it, RemoteTextLimits.ITEM_TEXT), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (busy && running) DeliveryLine(stringResource(R.string.composer_sending))
+        if (busy && sendingToQueue) DeliveryLine(stringResource(R.string.composer_sending))
         sentWhileWorking?.let { sent ->
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text(displaySafe(sent.text, TARGET_MAX), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -942,19 +952,20 @@ private fun Composer(
             maxLines = if (landscape) 2 else if (enlarged) 3 else 5,
             label = placeholder,
             hint = when {
-                compact && mode.queuedPlaceholder -> stringResource(R.string.composer_queue_short)
+                enlarged && mode.queuedPlaceholder -> stringResource(R.string.composer_queue_short)
                 compact && steer -> stringResource(R.string.composer_steer_short)
-                compact -> stringResource(R.string.composer_short_hint)
+                compact && !mode.queuedPlaceholder -> stringResource(R.string.composer_short_hint)
                 else -> placeholder
             },
             leading = {
                 OxeIconButton(
                     icon = OxeIcons.Plus,
-                    modifier = Modifier.background(Oxe.colors.surfaceSunken, CircleShape),
+                    modifier = Modifier.background(Oxe.colors.fillHover, CircleShape),
                     contentDescription = stringResource(R.string.composer_quick_actions),
                     enabled = enabled && !busy,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        focus.clearFocus()
                         showQuickActions = true
                     },
                 )

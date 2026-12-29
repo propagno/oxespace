@@ -15,18 +15,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.OxeSpace
+
+/** Wrapping the placeholder, text scaling and multiline drafts all need straight sides. */
+private object EditorShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val single = with(density) { (MobileLayout.target + MobileLayout.inset).roundToPx() }
+        val corners = if (size.height <= single) MobileLayout.composer else MobileLayout.expandedComposer
+        return corners.createOutline(size, layoutDirection, density)
+    }
+}
 
 /** The shortcut stays under the thumb as the draft grows upward. */
 @Composable
@@ -41,8 +53,7 @@ fun OxeComposerField(
     actions: @Composable () -> Unit,
 ) {
     val c = Oxe.colors
-    var wrapped by remember { mutableStateOf(false) }
-    val shape = if (wrapped) MobileLayout.expandedComposer else MobileLayout.composer
+    val shape = EditorShape
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     Row(
@@ -52,7 +63,7 @@ fun OxeComposerField(
     ) {
         Box(Modifier.padding(bottom = OxeSpace.space1)) { leading() }
         Row(
-            Modifier.weight(1f).background(c.surfaceSunken, shape)
+            Modifier.weight(1f).background(c.fillHover, shape)
                 .then(if (focused) Modifier.border(1.dp, c.borderFocus, shape) else Modifier)
                 .padding(start = OxeSpace.space4, end = OxeSpace.space1, top = OxeSpace.space1, bottom = OxeSpace.space1),
             verticalAlignment = Alignment.Bottom,
@@ -61,7 +72,6 @@ fun OxeComposerField(
                 value = value,
                 onValueChange = onValueChange,
                 interactionSource = interactions,
-                onTextLayout = { wrapped = it.lineCount > 1 },
                 enabled = enabled,
                 maxLines = maxLines,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),

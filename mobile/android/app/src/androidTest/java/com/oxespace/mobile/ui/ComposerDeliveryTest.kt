@@ -75,6 +75,21 @@ class ComposerDeliveryTest {
         compose.onNode(hasText(compose.activity.getString(R.string.composer_sending))).assertDoesNotExist()
     }
 
+    @Test fun disconnectKeepsTheDraftAndEndsProgress() {
+        send()
+        compose.runOnIdle { streams.detach() }
+        compose.onNode(hasText(compose.activity.getString(R.string.composer_sending))).assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("First")).assertExists()
+    }
+
+    @Test fun refusalDoesNotReplaceNewTyping() {
+        send()
+        compose.onNode(hasSetTextAction()).performTextInput("Second")
+        compose.runOnIdle { streams.onFrame(RemoteErrorFrame(id = sent.id, code = RemoteErrorCode.FORBIDDEN)) }
+        compose.onNode(hasText("First")).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Second")).assertExists()
+    }
+
     @Test fun refusalReturnsTheMessageToTheField() {
         send()
         compose.runOnIdle { streams.onFrame(RemoteErrorFrame(id = sent.id, code = RemoteErrorCode.FORBIDDEN)) }
