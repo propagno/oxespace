@@ -377,8 +377,9 @@ export function createThreadTimelineProjection() {
         prefixKeys ??= new Set(prefix.map(row => row.key))
         const tail = flattenThreadTimeline([updated])
         // Disambiguate collisions across turns with the full algorithm.
-        const timelineRows = tail.some(row => prefixKeys!.has(row.key))
-          ? flattenThreadTimeline(turns) : prefix.concat(tail)
+        const collision = tail.some(row => prefixKeys!.has(row.key))
+        const timelineRows = collision ? flattenThreadTimeline(turns) : prefix.concat(tail)
+        if (!collision) inheritPromptIndex(previous.timelineRows, timelineRows, prefix.length)
         previous = { events, mode, expanded, pending, running, turns, timelineRows }
         return previous
       }

@@ -43,11 +43,20 @@ export function threadPromptIndex(rows: ThreadTimelineItem[]): PromptIndex {
 }
 
 // Called only after the projector copied an identical prefix and rebuilt the
-// tail with the same keys. Keys alone cannot establish stable user messages.
+// tail. Row keys alone cannot establish stable user messages.
 export function inheritPromptIndex(previous: ThreadTimelineItem[], next: ThreadTimelineItem[], start: number): void {
   const known = byRows.get(previous)
-  if (!known || previous.length !== next.length) return
-  for (let i = start; i < next.length; i++) {
+  if (!known || previous.length > next.length) return
+  // New answer rows in the same turn leave prompt positions and turnsKey
+  // unchanged. An empty history or a new turn always needs a fresh index.
+  if (previous.length < next.length) {
+    const turn = previous.at(-1)?.turnId
+    if (turn === undefined) return
+    for (let i = previous.length; i < next.length; i++) {
+      if (next[i].turnId !== turn || isPrompt(next[i].event)) return
+    }
+  }
+  for (let i = start; i < previous.length; i++) {
     const a = previous[i], b = next[i]
     if (a.turnId !== b.turnId) return
     if (a.event !== b.event && (isPrompt(a.event) || isPrompt(b.event))) return
