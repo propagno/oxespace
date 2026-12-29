@@ -15,7 +15,7 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--bd-subtle) 25%, transparent);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--chat-prompt-fill) 80%, var(--surface-raised));
+  background: var(--chat-prompt-fill, var(--surface-raised));
 }
 .thread-view[data-agent-tinted='true'] .thread-message-user {
   background: color-mix(in srgb, var(--agent-tint) 7%, var(--chat-prompt-fill));
