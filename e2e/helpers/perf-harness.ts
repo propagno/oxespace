@@ -7,11 +7,12 @@
  */
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { armInputTimer, armInputTimerUntil, readInputTimer, WORKSPACE_LAUNCH_DONE_CHECKS } from './input-timer'
+import { createPerfProfile } from './perf-profile'
 import { launchForPerf } from './perf-launch'
 
 export const REPEATS = 6
@@ -166,9 +167,11 @@ export function report(op: string, xs: number[]): void {
   }
 }
 
+const profileCleanup = new WeakMap<ElectronApplication, () => Promise<void>>()
+
 export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfAppHandle> {
   ensureOutJunction()
-  const root = mkdtempSync(join(tmpdir(), 'oxe-perf-'))
+  const { root, dispose } = createPerfProfile()
   const mockNative = options.mockNative ?? true
   const app = await launchForPerf({
     ...process.env,
@@ -176,9 +179,23 @@ export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfApp
     OXESPACE_E2E_MOCK_NATIVE: mockNative ? '1' : '0',
     OXESPACE_DB_PATH: join(root, 'db.sqlite3')
   })
-  const pid = app.process().pid
-  const page = await app.firstWindow()
-  return { app, page, pid }
+  // Playwright discards the process handle on disconnect.
+  const child = app.process()
+  const pid = child.pid
+  profileCleanup.set(app, async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      console.warn('[perf] Kept temporary profile because process exit was not confirmed')
+      return
+    }
+    await dispose()
+  })
+  try {
+    const page = await app.firstWindow()
+    return { app, page, pid }
+  } catch (error) {
+    await killApp(app, pid)
+    throw error
+  }
 }
 
 async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
@@ -195,6 +212,14 @@ async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boole
 }
 
 export async function killApp(app: ElectronApplication, pid?: number): Promise<void> {
+  await stopApp(app, pid)
+  const dispose = profileCleanup.get(app)
+  if (!dispose) return
+  profileCleanup.delete(app)
+  await dispose().catch(() => console.warn('[perf] Could not remove temporary profile'))
+}
+
+async function stopApp(app: ElectronApplication, pid?: number): Promise<void> {
   await Promise.race([
     app.close().catch(() => undefined),
     new Promise((resolve) => setTimeout(resolve, 3000))
