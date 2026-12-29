@@ -3,7 +3,7 @@ import { Copy, Eye, FilePenLine, FileCode2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
 import { useThreadStore } from '../../store/thread.store'
-import { Button, Dialog, Select, copyText } from '../../ui'
+import { Button, Dialog, ErrorState, FieldError, Select, copyText } from '../../ui'
 import { MAX_DRAFT_LENGTH } from '../../utils/threadDrafts'
 import { ClaudeArtifactCard } from './ClaudeArtifactCard'
 import { readGallery, type ArtifactVersion, type GalleryItem } from './claudeArtifactGalleryModel'
@@ -87,7 +87,7 @@ function ArtifactRow({ item, threadId, hint, onClose, onDraft }: {
         {t('gallery.draft')}
       </Button>
     </div>
-    {error && <div role="alert" className={styles.error}>{t(`gallery.${error}`)}</div>}
+    {error && <FieldError>{t(`gallery.${error}`)}</FieldError>}
   </article>
 }
 
@@ -123,7 +123,7 @@ export function ClaudeArtifactGallery({ snapshot, trigger, onClose }: {
     onClose={onClose} returnFocusTo={returnFocus}>
     {!result && <div role="status">{t('gallery.loading')}</div>}
     {result?.partial && <div className={styles.actions}>
-      <div className={styles.error} role="alert">{t('gallery.partial')}</div>
+      <ErrorState compact title={t('gallery.partial')} />
       <Button size="sm" onClick={() => { setResult(undefined); setAttempt(value => value + 1) }}>{t('gallery.retry')}</Button>
     </div>}
     {result && !result.partial && !result.items.length && <div role="status">{t('gallery.empty')}</div>}
