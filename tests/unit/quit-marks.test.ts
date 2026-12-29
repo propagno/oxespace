@@ -215,6 +215,21 @@ describe('bounded quit diagnostics', () => {
     }
   })
 
+  it('distinguishes renderer exit and observer wakeup without discounting the deadline', () => {
+    const times = [{ role: 'Renderer', ms: 1100 }, { role: 'Renderer', ms: 1430 }, { role: 'Browser', ms: 1950 }]
+    const os = { epochMs: 1000, elapsedMs: 2101, wallMs: 2105, clockGapMs: 4, alive: 17, left: 0, times }
+    const report = (patch: Partial<typeof os>) => parseWindowExit(JSON.stringify({ ...os, ...patch }), 1900)
+    expect(report({})).toMatchObject({
+      elapsedMs: 2101, browserToObservationMs: 155, jsToRendererMs: 530, rendererToBrowserMs: 520
+    })
+    for (const patch of [{ wallMs: 2106 }, { wallMs: 2126, clockGapMs: 25 }, { times: times.slice(0, 2) },
+      { times: [...times, times[2]] }, { times: [{ role: 'Browser', ms: 2110 }] }]) {
+      expect(report(patch).browserToObservationMs).toBeNull()
+    }
+    expect(exitSpans([...times, { role: 'Renderer', ms: null }], 900))
+      .toMatchObject({ jsToRendererMs: null, rendererToBrowserMs: null })
+  })
+
   it('uses epoch timestamps to isolate the native tail after JavaScript exits', () => {
     const samples = [{ role: 'Utility', ms: 860 }, { role: 'GPU', ms: 2725 }, { role: 'Browser', ms: 2801 }]
     expect(exitSpans(samples, 880)).toMatchObject({
