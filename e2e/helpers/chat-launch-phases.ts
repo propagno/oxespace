@@ -21,6 +21,12 @@ export function launchPhases(marks: LaunchMark[]) {
   return {
     account: times.has('accountCached') ? 'cached' : times.has('accountJoined') ? 'joined'
       : times.has('accountProbe') ? 'probe' : null,
+    // Older captures have none of these marks. Keep their original shape.
+    ...(times.has('mcpPrepareStart') || times.has('managedStart') || times.has('adapterStart') ? {
+      mcpPrepareMs: span('mcpPrepareStart', 'mcpPrepareEnd'),
+      managedSetupMs: span('managedStart', 'managedEnd'),
+      adapterStartMs: span('adapterStart', 'adapterReady')
+    } : {}),
     accountCheckMs: span('accountStart', 'checked'),
     accountProcessSpawnMs: span('accountSpawnStart', 'accountSpawnReturn'),
     adapterProcessSpawnMs: span('spawnStart', 'spawnReturn'),

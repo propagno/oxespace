@@ -73,13 +73,16 @@ export function readManagedMcp(db: AppDatabase, workspaceIds: string | string[] 
   const servers: ManagedMcpServer[] = []
   const env: Record<string, string> = {}
   // The same key `.mcp.json` and Settings › Tools give the server (mcp-keys.ts), so a rule on it holds here too.
-  const keys = mcpServerKeys(db, scoped)
+  // Skip key lookup for empty, internal-only or entirely denied catalogs.
+  // When needed, still allocate against the entire scope to preserve collision suffixes.
+  let keys: Map<string, string> | undefined
   for (const row of rows) {
     // The OXESpace bridge is already attached by threadMcpArguments.
     if (row.name === 'oxespace' && row.workspace_id === null) continue
     if (!allowed(row.name)) continue
     let config: McpServerConfig
     try { config = JSON.parse(row.config_json) as McpServerConfig } catch { continue }
+    keys ??= mcpServerKeys(db, scoped)
     const key = keys.get(row.id)
     if (!key) continue
     if (config.transport === 'stdio') {

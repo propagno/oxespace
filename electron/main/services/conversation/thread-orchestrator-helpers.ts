@@ -511,9 +511,11 @@ export async function openAndStartAdapter(params: {
     latest.thread.capabilities = threadCapabilityManifest(latest.thread.provider, adapter.capabilities, false, adapter.evidence, latest.thread)
     save(latest, { eventsFrom: latest.events.length })
     const owned = adapter, generation = latest.thread.generation ?? 1
+    markConnection('adapterStart')
     await adapter.start(buildAdapterStartOptions(latest.thread), event => { if (adapters.get(id) === owned) onEvent(id, event, generation) })
     assertOwner(adapter)
     if (adapter.closed) throw Error('Provider closed during connection')
+    markConnection('adapterReady')
     const connected = read(id)
     connected.thread.capabilities = threadCapabilityManifest(connected.thread.provider, adapter.capabilities, true, adapter.evidence, connected.thread)
     connected.thread.connection = sessions.connected(id)

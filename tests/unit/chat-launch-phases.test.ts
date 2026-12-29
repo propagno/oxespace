@@ -15,6 +15,15 @@ describe('provider launch diagnostics', () => {
     })
   })
 
+  it('separates the MCP wait, managed environment and adapter start without inferring missing stages', () => {
+    expect(launchPhases(marks('factoryStart', 'mcpPrepareStart', 'mcpPrepareEnd', 'managedStart', 'managedEnd',
+      'factoryEnd', 'adapterStart', 'initializing', 'initialized', 'adapterReady', 'connected')))
+      .toMatchObject({ mcpPrepareMs: 10, managedSetupMs: 10, adapterStartMs: 30 })
+    expect(launchPhases(marks('mcpPrepareStart', 'failed')))
+      .toMatchObject({ mcpPrepareMs: null, managedSetupMs: null, adapterStartMs: null })
+    expect(launchPhases(marks('adapterStart', 'cancelled'))?.adapterStartMs).toBeNull()
+  })
+
   it('counts only the catalog interval when it begins after connection', () => {
     expect(launchPhases(marks('connected', 'session', 'catalogRequest', 'catalogReply')))
       .toMatchObject({ catalogAfterConnectMs: 10, sessionRequestMs: null })
