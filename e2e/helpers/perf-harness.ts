@@ -194,6 +194,34 @@ export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfApp
   }
 }
 
+// Playwright asks app.quit(), not BrowserWindow.close(). Electron re-emits
+// before-quit after the renderer answers. Keep the original request and use
+// only main-process timestamps, never the delivery time of a stdout chunk.
+export function syntheticGuardTiming() {
+  const phases = ['request', 'guard-wait', 'guard-hold', 'guard-proceed', 'guard-cancel', 'accepted']
+  const marks = new Map<string, number>()
+  function delta(from: string, to: string) {
+    const a = marks.get(from), b = marks.get(to)
+    return a !== undefined && b !== undefined && b >= a ? b - a : null
+  }
+  return {
+    observe(line: string) {
+      if (!line.startsWith('[quit] {')) return
+      let mark: { phase: string; atMs: number }
+      try { mark = JSON.parse(line.slice(7)) } catch { return }
+      if (!phases.includes(mark.phase) || marks.has(mark.phase) || !Number.isSafeInteger(mark.atMs) || mark.atMs < 0) return
+      marks.set(mark.phase, mark.atMs)
+    },
+    result: () => ({
+      observed: [...marks.keys()],
+      requestToHoldMs: delta('request', 'guard-hold'),
+      holdToProceedMs: delta('guard-hold', 'guard-proceed'),
+      proceedToAcceptedMs: delta('guard-proceed', 'accepted'),
+      requestToAcceptedMs: delta('request', 'accepted')
+    })
+  }
+}
+
 export async function killApp(app: ElectronApplication, pid?: number): Promise<void> {
   const profile = profiles.get(app)
   const child = profile?.child ?? app.process()

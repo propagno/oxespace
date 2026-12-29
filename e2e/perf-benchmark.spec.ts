@@ -27,6 +27,7 @@ import {
   ENFORCE_BUDGETS,
   formatLinuxRssSplit,
   installLongThreadReadPath,
+  syntheticGuardTiming,
   instrumentKeystrokeLatency,
   killApp,
   launchApp,
@@ -662,7 +663,8 @@ async function closeSyntheticStream(
     return
   }
   const timing = daemonTiming()
-  const observe = quitLines(line => timing.observe(line))
+  const guard = syntheticGuardTiming()
+  const observe = quitLines(line => { timing.observe(line); guard.observe(line) })
   child.stdout?.on('data', observe)
   const start = performance.now()
   let clickedMs: number | null = null
@@ -679,7 +681,7 @@ async function closeSyntheticStream(
     child.stdout?.off('data', observe)
     console.log('[stream-close]', JSON.stringify({
       clickedMs, elapsedMs: Math.round(performance.now() - start), code: child.exitCode,
-      ...timing.result(), internal: timing.windowSpans()
+      ...timing.result(), guard: guard.result(), internal: timing.windowSpans()
     }))
   }
   expect(child.exitCode, 'synthetic stream exited cleanly').toBe(0)
@@ -763,14 +765,14 @@ async function visitMemoryThreads(page: Page): Promise<void> {
   // aria-current row could otherwise count the same conversation twice.
   const more = page.locator('.thread-show-more')
   if (await more.count()) await more.click()
-  const rows = page.locator('[data-thread-row]')
+  const rows = page.locator('.thread-navigation-row[data-thread-row]')
   await expect(rows).toHaveCount(THREAD_COUNT)
   const ids = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-thread-row')))
   expect(new Set(ids).size).toBe(THREAD_COUNT)
   for (const id of ids) {
     if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw Error('Missing or invalid synthetic thread identifier')
     if (await more.count()) await more.click()
-    const item = page.locator(`[data-thread-row="${id}"] .thread-navigation-item`)
+    const item = page.locator(`.thread-navigation-row[data-thread-row="${id}"] .thread-navigation-item`)
     await item.click()
     await expect(item).toHaveAttribute('aria-current', /^(page|true)$/)
     await page.locator('.thread-timeline').waitFor()
