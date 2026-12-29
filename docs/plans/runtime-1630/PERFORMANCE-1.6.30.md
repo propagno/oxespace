@@ -251,3 +251,69 @@ npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'thread: (5,000|12,0
 ```
 
 Aprovação local de 102 testes em 11 arquivos, ESLint e TypeScript dirigidos, além do limite de tamanho do repositório. Permanecem fora desta rodada a suíte completa, o instalador assinado, os providers reais, Linux, macOS e o ensaio prolongado. A variação de inicialização impede afirmar estabilidade para release.
+
+## Rodada Z · criação transacional do banco no primeiro uso
+
+Base Y em `62669965e`. A execução de 123 migrações em um perfil vazio ocupava o processo principal durante a navegação inicial. O atalho usa o esquema SQL gerado da execução canônica das migrações sobre um banco em memória. O pacote lê o arquivo local de cerca de 60 KiB. Não há inclusão de banco do usuário, novos processos, serviço Rust nem escritor concorrente.
+
+### Critérios de segurança e compatibilidade
+
+- A versão anterior continua sendo 0 em uma criação nova. A aplicação verifica também se o catálogo está vazio dentro da própria transação. Bancos na versão 0 com objetos preexistentes seguem a recuperação antiga, e upgrades passam pelas migrações numeradas e pelo backup existente.
+- A criação ocorre em uma única transação. A versão do esquema é verificada antes da adaptação de plataforma, seguida da verificação de chaves estrangeiras. Um erro interrompe a abertura e desfaz a criação. Não há tentativa de recriar um banco que possa conter dados.
+- Os perfis e relógios iniciais são derivados de uma base sintética. Defaults de horário continuam sendo avaliados em cada instalação. A tabela de sequências conserva o contador inteiro. O FTS5 cria as próprias tabelas auxiliares. A leitura de SQL uniformiza quebras CRLF em LF para preservar o texto do esquema entre checkouts. Não há alteração de dados já salvos em disco.
+- A base comum inclui os perfis de shell anteriores à adaptação POSIX. A migração 046 original aplica Bash e os ajustes de Copilot no Linux e no macOS. Nenhuma migração entre 047 e 123 altera esses perfis. A configuração de plataforma foi simulada em testes no Windows. As execuções nativas nesses sistemas continuam pendentes.
+- A fonte é a sequência numerada de migrações. A versão 123 do SQL inicial fica congelada quando a versão do produto avança. As migrações posteriores são executadas pelo mesmo runner. O teste diferencial confronta esquema completo, versão e conteúdo de todas as tabelas com os do replay integral, comparando relógios por tipo. O teste de geração compara o arquivo com a saída de `tests/helpers/initial-schema.ts` enquanto a versão é 123. Não editar o SQL gerado manualmente.
+- Para rollback, reverter o commit do bootstrap. O esquema resultante tem a mesma versão de antes. Não é necessário apagar bancos ou regredir o número de versão.
+
+### Resultados
+
+Windows x64 no mesmo equipamento, um worker, sem alteração nos limites. No teste de componente, 12 pares em ordem alternada depois de um par de aquecimento. Electron em modo Node, driver better-sqlite3, SQL local, novo arquivo em cada amostra seguido de reabertura. O protótipo de componente antecedeu a salvaguarda de versão adicional. O pacote final inclui essa salvaguarda e a adaptação POSIX. Não comparar os valores absolutos do componente com os do aplicativo.
+
+| Medida | Y, mediana | Z, mediana | Mediana de Z menos Y por par | Pares mais rápidos |
+| --- | ---: | ---: | ---: | ---: |
+| Criação, componente | 223,84 ms | 35,93 ms | −191,28 ms | 12/12 |
+| Reabertura, componente | 6,82 ms | 9,07 ms | +2,00 ms | 4/12 |
+| Banco, aplicativo | 237,5 ms | 44 ms | −193,5 ms | 10/10 |
+| Registro de IPC | 859,5 ms | 659 ms | −197,5 ms | 9/10 |
+| Janela pronta | 1.654,5 ms | 1.507 ms | −189,5 ms | 9/10 |
+| Interação | 1.757,5 ms | 1.686 ms | −113,5 ms | 7/10 |
+
+A comparação integrada alternou a ordem de Y e Z em dez pares de perfis novos. Nenhuma amostra foi descartada. A primeira pintura com conteúdo passou de 1.719 para 1.587 ms de mediana. As fases se sobrepõem e não devem ser somadas. O registro de app pronto, anterior ao trecho otimizado, oscilou de 447,5 para 507,5 ms de mediana. Apenas uma das dez aberturas de Z neste comparativo atingiu a meta de interação. A melhora no componente é consistente. A reabertura não usa o atalho e não há evidência de ganho nessa operação.
+
+O teste de release separado fez duas séries de quatro aberturas. A janela pronta passou em ambas (1.431,4 e 1.308,9 ms). A interação **reprovou** na primeira série (1.539,2 ms) e passou na segunda (1.399,8 ms). Os valores de critério seguem a regra do projeto descrita na rodada Y. Entre as oito medições brutas de interação, quatro cumpriram 1.500 ms, com mediana de 1.492,6 e máximo de 1.801,6 ms.
+
+Em outro teste, os cinco pares de criação e reabertura de Z apresentaram medianas de 43,6 e 13,1 ms no banco, e de 1.609,9 e 1.477,4 ms até interação. Quatro das cinco reaberturas cumpriram 1.500 ms. Nenhum perfil temporário ficou após os testes de abertura e reabertura. O próximo diagnóstico deve isolar os 682,5 ms medianos entre a navegação e a entrada do renderer na série pareada. Esse intervalo inclui entrega do documento, carregamento e avaliação de módulos.
+
+No pacote Z, o fechamento sem depurador com 16 shells levou 889 ms e a confirmação do daemon Rust chegou em 441 ms. Nenhum dos 17 processos monitorados permaneceu vivo. A recuperação forçada de envio e ferramenta passou. O executável local não foi assinado nem publicado. A cópia de inspeção difere do executável verificado apenas pelo byte de inspeção do Electron.
+
+### Escopo da validação e OxeChat real
+
+O primeiro pacote foi descartado antes das medições para incluir a adaptação POSIX. As medições de Z usaram o pacote seguinte. Depois disso, o teste de ordenação sinalizou que a referência à migração 046 do bootstrap aparecia antes da 001 no arquivo do runner. A criação de bancos vazios foi extraída para `electron/main/db/initial-schema.ts` sem mudar a ordem das migrações ou o teste. A compilação final `9e9a815c5` passou em 215 testes de 18 arquivos, na verificação de tamanho, TypeScript e ESLint dirigidos e na verificação dos bundles. O ESLint registrou dois avisos existentes sobre diretivas sem uso. Foram recompilados main e preload, mantendo o renderer de produção da versão 1.6.30.
+
+Dos 359 arquivos JS, CJS e SQL do main e preload comparados entre a compilação final e o pacote medido, apenas `out/main/index.js` mudou. O SQL inicial é idêntico. Os tempos do pacote antecedem a extração do helper. Requalificar o pacote final antes de promover.
+
+O teste com a conta Codex usou a compilação final pelo lançador de desenvolvimento, perfil e repositório temporários, acesso somente leitura e quatro prompts sintéticos. O critério de conclusão, os marcadores de resposta, a retomada de contexto e os indicadores de atividade passaram. Tempos em ms.
+
+| Turno | Confirmação | Runtime até pedido | Pedido até primeiro delta | IPC até primeiro quadro | Envio até primeiro quadro |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Resposta curta | 48,5 | 4.083,9 | 12.751,1 | 31 | 16.899 |
+| Tabela | 48,5 | 219,4 | 4.107,5 | 17 | 4.372 |
+| Blocos de código | 37,4 | 222,9 | 7.543,5 | 62 | 7.856 |
+| Retomada | 49,2 | 613,9 | 6.535,7 | 31 | 7.207 |
+
+Uma amostra por cenário. A janela entre pedido e delta inclui rede e provider. O primeiro turno teve 1.183,5 ms de pré-requisitos, 2.176,1 ms de espera restante da conexão e 711,2 ms de envio no adaptador. Nos três turnos seguintes, a sessão foi reutilizada e a espera restante ficou entre 1,5 e 2,3 ms. Houve 996,8 ms de leitura Git no primeiro turno. Esses números não demonstram ganho da alteração no banco sobre o provider. O quadro de 62 ms no turno com código sugere investigar a primeira renderização de conteúdo formatado. Não há amostras suficientes para estimar p95 por tipo de resposta.
+
+### Reprodução
+
+Usar o mesmo isolamento de perfis descrito acima e um worker por execução. Dados locais agregados em `dist/results-1630-Z.json`. Os scripts de laboratório `dist/benchZ.cjs` e `dist/qa/compare-z.spec.ts` usam artefatos locais. Uma nova comparação precisa recriar as cópias de inspeção dos dois pacotes. Usar o teste com conta somente com autorização explícita e sem a configuração de pacote.
+
+```powershell
+node scripts/test-electron.mjs tests/integration/db-fresh-migration-transaction.native.test.ts tests/integration/db-replay.native.test.ts tests/integration/db-reopen.native.test.ts tests/integration/migrations.test.ts tests/unit/migration-numbering.test.ts --maxWorkers=1
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'boot: window interactive' --repeat-each=2
+$env:OXE_BOOT_REOPEN='1'
+npx playwright test @settings e2e/perf/startup-reopen.spec.ts --repeat-each=5
+npx playwright test @settings e2e/packaged-recovery.spec.ts
+npx playwright test @settings e2e/quit-many-shells.spec.ts -g 'Windows window close'
+```
+
+Não houve execução da suíte completa, teste de oito horas, outros providers reais, qualificação nativa de Linux e macOS ou publicação. A abertura inicial ainda é um bloqueio de promoção.
