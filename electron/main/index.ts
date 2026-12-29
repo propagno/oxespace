@@ -139,7 +139,7 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     return noop
   }
 
-  // The packaged renderer can parse its own modules while SQLite opens.
+  // The built renderer can parse its own modules while SQLite opens.
   // Register the answer first, even on a slow migration or a database failure.
   const reportStartupFailure = registerStartupFailureIpc(ready)
   // Chromium binds custom protocols to the document when navigation begins.
@@ -164,6 +164,9 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     return noop
   }
 
+  // Give Chromium a turn to start the document request before the burst
+  // of synchronous work evaluating the service modules.
+  if (parallelStartup) await new Promise<void>(resolve => setImmediate(resolve))
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
   const coreReady = measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
@@ -481,6 +484,12 @@ async function cleanupTempFile(filePath: string): Promise<void> {
   }
 }
 
+// Exercise the same preload barrier and window reveal when running the local
+// production bundle with real services. HMR and the mock bridge have their
+// own startup lifecycle (the latter never registers the readiness handler).
+const parallelStartup = app.isPackaged ||
+  (!process.env.ELECTRON_RENDERER_URL && !e2eMocksEnabled(process.env, app.isPackaged))
+
 function createMainWindow(first = false): BrowserWindow {
   // Windows wants the multi-resolution .ico; Linux/macOS cannot read it and
   // would silently fall back to Electron's default icon, so they get the PNG.
@@ -522,7 +531,7 @@ function createMainWindow(first = false): BrowserWindow {
       zoomFactor: savedUiScale(),
       // A sandboxed preload cannot ask app.getLocale() or os.release(), so the default interface language and Windows build travel as arguments.
       additionalArguments: [
-        ...(first && app.isPackaged ? ['--oxe-wait-for-services'] : []),
+        ...(first && parallelStartup ? ['--oxe-wait-for-services'] : []),
         `--oxe-locale=${systemLocale()}`,
         ...(process.env.OXESPACE_TERM_LEVERS ? [`--oxe-term-levers=${process.env.OXESPACE_TERM_LEVERS}`] : []),
         ...(winBuild ? [`${WINDOWS_BUILD_ARG}${winBuild}`] : [])
@@ -665,7 +674,7 @@ function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> 
     })
   }
   mainWindow.once('ready-to-show', reveal)
-  if (app.isPackaged && process.platform === 'win32') mainWindow.webContents.once('did-finish-load', reveal)
+  if (parallelStartup && process.platform === 'win32') mainWindow.webContents.once('did-finish-load', reveal)
   installCloseGuard(mainWindow)
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
@@ -709,7 +718,7 @@ if (!gotLock) {
     const ready = new Promise<void>(resolve => { release = resolve })
     let navigating = false
     const beginNavigation = (): void => {
-      if (app.isPackaged) {
+      if (parallelStartup) {
         navigating = true
         loadMainWindow(mainWindow, ready)
       }

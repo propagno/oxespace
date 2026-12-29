@@ -20,6 +20,10 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
     try {
       const page = await app.firstWindow()
       await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible' })
+      // Native test launches must exercise the same readiness barrier as the package.
+      if (!process.env.ELECTRON_RENDERER_URL) {
+        expect(await page.evaluate(() => window.oxe.app.waitForStartup)).toBe(true)
+      }
       const read = () => app.evaluate(() => performance.getEntriesByType('measure')
         .filter(m => m.name.startsWith('oxe:workspace-') || m.name === 'oxe:interactive')
         .map(m => ({ phase: m.name.slice(4), start: m.startTime, ms: m.duration })))
