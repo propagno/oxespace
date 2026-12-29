@@ -5,7 +5,6 @@ import android.view.FrameMetrics
 import android.view.Window
 import android.os.Handler
 import android.os.Looper
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
@@ -62,9 +61,7 @@ class ReadingContinuityTest {
         val p50 = sorted[(sorted.lastIndex * 50) / 100]
         val p95 = sorted[(sorted.lastIndex * 95) / 100]
         val values = listOf(sorted.size, p50, p95, sorted.count { it > 16_666_667L }, droppedReports.get()).joinToString(",")
-        val device = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val file = device.executeShellCommand("sh -c 'mkdir -p /sdcard/Pictures/OxeReview && echo $values > /sdcard/Pictures/OxeReview/frame-times.csv'")
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes() }
+        android.util.Log.i("OxeReaderFrames", values)
     }
 
     @get:Rule
