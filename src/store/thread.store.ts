@@ -462,6 +462,11 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     // list must not undo a hidden summary, a removal or an optimistic edit.
     threads = reconcileCatalog(before, get().threads, threads).slice().sort((a, b) => b.updatedAt - a.updatedAt)
     const valid = new Set(threads.map(t => t.id))
+    // A failed list can fall back to an empty or partial cache at startup.
+    // Only an authoritative removal should trigger the debounced draft writer.
+    const drafts = get().drafts
+    const keepDraft = (id: string) => valid.has(id) || id.startsWith('new:')
+    const pruneDrafts = !failed && Object.keys(drafts).some(id => !keepDraft(id))
     const cache = retainThreadSnapshots({ snapshots: get().snapshotCache, order: get().snapshotCacheOrder, pinned: [get().selectedId, get().secondaryId] }, valid)
     const secondaryId = get().secondaryId && valid.has(get().secondaryId!) ? get().secondaryId : null
     set({ threads, errors: { ...errors, ...(get().errors.projects ? { projects: get().errors.projects } : {}) }, loading: false, listLoaded: true,
@@ -469,7 +474,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       secondaryId,
       activeCell: secondaryId ? get().activeCell : 'primary',
       snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order,
-      drafts: Object.fromEntries(Object.entries(get().drafts).filter(([id]) => valid.has(id) || id.startsWith('new:'))),
+      drafts: pruneDrafts ? Object.fromEntries(Object.entries(drafts).filter(([id]) => keepDraft(id))) : drafts,
       attachments: Object.fromEntries(Object.entries(get().attachments).filter(([id]) => valid.has(id))),
       previewElements: Object.fromEntries(Object.entries(get().previewElements).filter(([id]) => valid.has(id))),
       contextItems: Object.fromEntries(Object.entries(get().contextItems).filter(([id]) => valid.has(id))),

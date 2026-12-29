@@ -157,6 +157,27 @@ describe('Thread navigation store', () => {
     expect(useThreadStore.getState().errors.catalog).toBeDefined()
     expect(useThreadStore.getState().selectedId).toBe('available')
   })
+  it('keeps drafts through a failed first catalog read and only prunes on an authoritative list', async () => {
+    const drafts = { saved: 'Keep me', 'new:project': 'Unsent' }
+    const list = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([])
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list } } })
+    useThreadStore.setState({ drafts })
+    await useThreadStore.getState().load()
+    expect(useThreadStore.getState().errors.catalog).toBeDefined()
+    expect(useThreadStore.getState().drafts).toBe(drafts)
+    await useThreadStore.getState().load()
+    expect(useThreadStore.getState().drafts).toEqual({ 'new:project': 'Unsent' })
+  })
+  it('does not schedule a storage write on a catalog refresh with no draft removals', async () => {
+    const item = snapshot('saved')
+    const list = vi.fn(async () => [item.thread])
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list, read: async () => item } } })
+    for (const drafts of [{}, { saved: 'Keep me' }] as Record<string, string>[]) {
+      useThreadStore.setState({ drafts })
+      await useThreadStore.getState().load()
+      expect(useThreadStore.getState().drafts).toBe(drafts)
+    }
+  })
   it('keeps selection and drafts when the Code workspace is removed', async () => {
     Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list: vi.fn(async () => [snapshot('removed').thread]), read: vi.fn(async () => snapshot('removed')) } } })
     useThreadStore.setState({ threads: [snapshot('removed').thread], selectedId: 'removed', snapshot: snapshot('removed'), drafts: { removed: 'draft' } })
