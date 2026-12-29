@@ -231,14 +231,21 @@ fun ThreadScreen(
             previousHeight = height
         }
     }
-    LaunchedEffect(list, rows.size, rows.lastOrNull()) {
-        // Re-anchor on a changed viewport, never on every pixel of a reader's scroll.
-        snapshotFlow { list.layoutInfo.let { it.viewportEndOffset to it.totalItemsCount } }
-            .collect { (end, count) ->
-                if (follow && end > 0 && count > 0 && !list.isScrollInProgress) {
-                    list.scrollToItem(count - 1)
+    val tail = rows.lastOrNull()
+    LaunchedEffect(list, rows.size, tail) {
+        if (follow && tail != null && !list.isScrollInProgress) {
+            list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+        }
+        // Keep a message visible when the composer settles. Resizing alone must
+        // not scroll past a tool or a request just to expose a progress footer.
+        if (tail is TimelineRow.Answer || tail is TimelineRow.Prose || tail is TimelineRow.Prompt) {
+            snapshotFlow { list.layoutInfo.let { it.viewportEndOffset to it.totalItemsCount } }
+                .collect { (end, count) ->
+                    if (follow && end > 0 && count > 0 && list.canScrollForward && !list.isScrollInProgress) {
+                        list.scrollToItem(count - 1)
+                    }
                 }
-            }
+        }
     }
     if (stopping) {
         StopTurnDialog(
