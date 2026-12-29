@@ -209,10 +209,22 @@ fun ThreadScreen(
     // starts it again. Pinned until the person scrolls, so a late snapshot or a growing reply still lands at the end.
     var follow by rememberSaveable(threadId) { mutableStateOf(true) }
     LaunchedEffect(list) {
-        snapshotFlow { list.isScrollInProgress }.collect { scrolling -> if (!scrolling) follow = !list.canScrollForward }
+        // The first measurement can precede the bottom bar and system insets. Only
+        // a completed scroll changes the reader's intent to follow the tail.
+        var moving = false
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (moving && !scrolling) follow = !list.canScrollForward
+            moving = scrolling
+        }
     }
-    LaunchedEffect(rows.size, rows.lastOrNull(), watched.loaded) {
-        if (follow && rows.isNotEmpty()) list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+    LaunchedEffect(list, rows.size, rows.lastOrNull()) {
+        // Re-anchor on a changed viewport, never on every pixel of a reader's scroll.
+        snapshotFlow { list.layoutInfo.let { it.viewportEndOffset to it.totalItemsCount } }
+            .collect { (end, count) ->
+                if (follow && end > 0 && count > 0 && !list.isScrollInProgress) {
+                    list.scrollToItem(count - 1)
+                }
+            }
     }
     if (stopping) {
         StopTurnDialog(
