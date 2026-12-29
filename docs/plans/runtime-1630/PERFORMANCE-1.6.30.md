@@ -175,3 +175,79 @@ npx playwright test @settings e2e/quit-many-shells.spec.ts -g 'Windows window cl
 npx playwright test @settings e2e/packaged-recovery.spec.ts
 node scripts/test-electron.mjs tests/integration/thread-retention.test.ts tests/integration/db-fresh-migration-transaction.native.test.ts --maxWorkers=1
 ```
+
+## Rodada Y · contenção do WAL e custo do renderer
+
+A partir de `a5fcc1807`, correção `ea1d55498` e diagnóstico `98012872e`. Ambiente e isolamento da primeira seção. A máquina teve outros trabalhos ativos. A comparação de componente alternou a ordem das quatro variantes em seis rodadas, com banco novo por execução, sem descarte de aquecimento. As amostras locais e os comandos de laboratório estão em `dist/results-1630-Y.json` e `dist/dbY.cjs` na worktree de qualificação.
+
+### Retenção do histórico
+
+O checkpoint TRUNCATE pode aguardar leitores durante o timeout inteiro. Em uma reprodução isolada com timeout original de 5.000 ms, a chamada de retenção levou 5.527 ms. O leitor abriu uma transação, leu uma linha e manteve a versão antiga enquanto o escritor adicionava outra. No experimento pareado, reduzimos o timeout de ambas as conexões de escrita para 350 ms apenas no trecho de contenção do laboratório. As esperas medidas incluem o escalonamento e a execução do SQLite.
+
+| Componente, mediana em ms | Controle U | Candidata Y |
+| --- | ---: | ---: |
+| Retenção durante leitura concorrente | 463,99 | 1,35 |
+| Retenção inicial sem disputa | 13,88 | 14,53 |
+| Abertura de banco novo | 202,60 | 210,72 |
+| Fechamento da conexão após nova tentativa | 1,98 | 1,74 |
+
+A mudança limita a espera por locks a zero apenas no checkpoint e na atualização opcional de estatísticas. A transação de exclusão continua usando o timeout original. A conexão recupera o valor anterior em `finally`. O leitor manteve sua versão, o WAL foi truncado depois da liberação do leitor e o banco reabriu com as duas linhas, versão 123 e verificação de integridade aprovada. Os testes cobrem também a falha das duas operações opcionais. O trabalho de disco segue síncrono. Leitores persistentes podem adiar a redução do WAL até outra varredura ou reabertura. Sem mudança de esquema ou formato, o rollback consiste em reverter `ea1d55498`.
+
+As medianas sem disputa não sustentam uma aceleração geral. O bloqueio foi reproduzido em laboratório. Sua relação com o encerramento lento observado pelo Playwright permanece indeterminada. Não foi adicionada outra camada nativa. A política de espera é local à conexão SQLite já existente.
+
+Duas alternativas ficaram no laboratório.
+
+- Migração em memória seguida de serialização para um arquivo temporário novo e reabertura, 190,65 ms. Altera a versão anterior observada pelo aplicativo de 0 para 123. Faltam garantias de publicação atômica e equivalência de inicialização.
+- Worker separado para executar a manutenção sem disputa, 103,23 ms até a conclusão da varredura, incluindo criação e saída do worker. A primeira oportunidade de executar um callback no processo principal chegou em 1,20 ms após começar a criação. O custo adicional e a coordenação de encerramento precisam de validação antes de adotar outra conexão.
+
+### Renderer do controle U
+
+Uma execução diagnóstica com dez conversas vazias, 121 seleções e GC explícita encontrou 968 nós do DOM nas seleções 11, 31, 61, 91 e 121. A diferença de cinco ouvintes, de 382 para 387 entre 11 e 31, persistiu sem novos aumentos. A inspeção via CDP por tipo e alvo coincidiu com o registro único de `src/lib/userActivity.ts` na primeira consulta de inatividade. São `keydown`, `pointerdown`, `wheel` e `focus` na janela e `visibilitychange` no documento. O heap pós-coleta passou de 16,52 para 17,80 MiB e ficou em 17,52 MiB após 15 s. Não há evidência de multiplicação desses ouvintes com a troca de conversa. A origem do crescimento residual do heap continua aberta. Nesse diagnóstico, o fechamento via Playwright levou 4.814 ms com sequência interna de 399 ms.
+
+Com `OXE_BOOT_TRACE=1` e `OXE_BOOT_CPU_PROFILE=1`, o teste de composição cruza amostras do V8 com janelas de avaliação de módulos na thread principal do renderer. O relatório agrega por categoria, sem exportar pilhas, URLs ou nomes de funções. As três execuções de perfil novo registraram 386/486, 141/207 e 68/136 amostras no grupo de entrada. Os tempos acumulados dos spans foram 291,67, 122,33 e 81,85 ms. Podem existir spans aninhados. Os contadores de amostras contam cada instante uma única vez. O profiler altera a carga e a atribuição por arquivo não identifica o módulo original dentro do bundle. Reproduzir com o mesmo ambiente isolado, fora dos testes de latência.
+
+```powershell
+$env:OXE_BOOT_TRACE='1'
+$env:OXE_BOOT_CPU_PROFILE='1'
+npx playwright test @settings e2e/perf/startup-trace.spec.ts --repeat-each=3
+Remove-Item Env:OXE_BOOT_TRACE, Env:OXE_BOOT_CPU_PROFILE
+node scripts/test-electron.mjs tests/integration/thread-retention.test.ts tests/unit/startup-module-samples.test.ts --maxWorkers=1
+```
+
+### Qualificação Windows da candidata Y
+
+O pacote local usa a mudança de produção de `ea1d55498`, com main e preload recompilados e o renderer da 1.6.30 preservado. A primeira preparação local falhou por falta do package.json na pasta temporária. A segunda recriou o diretório de produção com versões verificadas pelo lockfile. Passaram a verificação dos bundles, da distribuição Rust e das cinco configurações do Electron. A cópia de inspeção difere em um byte do executável local. O teste de encerramento mediu o executável sem depurador, com a cópia para preparar o perfil. Sem assinatura, publicação ou mudança na instalação corrente.
+
+- Duas execuções de fechamento pelo Windows com 16 shells restaurados levaram 999 e 551 ms. Confirmações do daemon em 415 e 253 ms. Nenhum dos 17 processos monitorados por execução ficou vivo.
+- O teste de encerramento forçado recuperou o envio interrompido e a ferramenta uma única vez. O resultado se limita à simulação do pacote.
+- A primeira bateria de abertura reprovou nas duas séries de quatro perfis novos. A segunda passou em ambas sem alteração do pacote ou do limite. O critério existente retira a primeira e a pior amostra restante de cada série. A tabela separa o resultado do critério e a distribuição bruta. Não considerar o objetivo de 1.500 ms estabilizado.
+
+| Interação em ms | Critério da série 1 | Critério da série 2 | Mediana bruta | Máximo | Dentro da meta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Primeira bateria | 1.632,7 | 2.094,1 | 1.970,6 | 3.134,2 | 0/8 |
+| Repetição | 1.265,3 | 1.492,2 | 1.369,7 | 1.599,0 | 6/8 |
+
+O diagnóstico de `5f069d9af` comparou cinco pares de perfis novos e reabertos, sempre nessa ordem. A mediana de interação foi 1.421,7 ms na criação e 1.132,5 ms na reabertura, com diferença pareada mediana de 257,2 ms. A fase do banco passou de 214,8 para 12,5 ms. As cinco reaberturas ficaram abaixo de 1.500 ms. A ordem, o aquecimento de caches e a carga da máquina também afetam esses tempos. O próximo experimento deve separar a criação do esquema das demais diferenças de primeiro uso.
+
+| OxeChat sintético, p95 bruto em ms | Digitação | Quadro de rolagem | Inserção | Digitação em streaming |
+| --- | ---: | ---: | ---: | ---: |
+| U, 5 mil eventos | 22,5 | 26,3 | 126,9 | 35,2 |
+| Y, 5 mil eventos | 25,3 | 20,4 | 116,7 | 32,7 |
+| Y, 12 mil eventos | 21,5 | 20,4 | 96,8 | 35,6 |
+
+Uma execução por linha, 39 teclas por cenário, 150 quadros sem ultrapassar 50 ms em cada linha e 6 ou 30 inserções para 5 ou 12 mil eventos. Em Y com 12 mil eventos, o maior tempo de tecla durante streaming foi 70,5 ms. O cenário adicional de uma resposta com o mesmo ID, 90 partes e 38 teclas, registrou p95 de 36,9 ms. As diferenças entre U e Y não provam ganho da mudança no SQLite.
+
+### Isolamento dos perfis de benchmark
+
+Foram removidos 98 perfis descartáveis identificados pelos horários da worktree, marcadores de teste e ausência de processos. O primeiro ensaio de limpeza automática falhou por consultar o processo depois da desconexão do Playwright. Os resultados dessa tentativa foram excluídos da comparação e seus três perfis temporários foram removidos. A correção guarda o processo antes do fechamento e verifica a identidade do diretório antes de removê-lo. A limpeza cobre perfis criados pelo par `launchApp` e `killApp` e pelo novo diagnóstico. Não varre perfis externos. Falhas antes da entrega do processo ou saída não confirmada podem deixar temporários. As repetições válidas de abertura, reabertura e históricos não deixaram perfis desse tipo.
+
+Reprodução na cópia de inspeção isolada, usando a configuração da seção anterior. Manter as medições em série.
+
+```powershell
+$env:OXE_BOOT_REOPEN='1'
+npx playwright test @settings e2e/perf/startup-reopen.spec.ts --repeat-each=5
+$env:OXE_TIMELINE_12K='1'
+npx playwright test @settings e2e/perf-benchmark.spec.ts -g 'thread: (5,000|12,000) events'
+```
+
+Aprovação local de 102 testes em 11 arquivos, ESLint e TypeScript dirigidos, além do limite de tamanho do repositório. Permanecem fora desta rodada a suíte completa, o instalador assinado, os providers reais, Linux, macOS e o ensaio prolongado. A variação de inicialização impede afirmar estabilidade para release.
