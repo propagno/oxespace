@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -134,7 +135,9 @@ class DesignReviewTest {
         }
         val live = LiveRepository()
         val detail = mutableStateOf(false)
-        val gate = PresenceGate { _, _ -> error("This test must never send a command") }
+        val gate = PresenceGate { _, _ -> com.oxespace.mobile.approval.Presence.CONFIRMED }
+        lateinit var sent: com.oxespace.mobile.protocol.RemoteCommandFrame
+        live.streams.attach { if (it is com.oxespace.mobile.protocol.RemoteCommandFrame) sent = it }
         val subject = "Revisar navegação e acessibilidade das conversas"
         val titles = listOf(subject, "Revisar o login por e-mail", "Testes de integração", "Ajustar a busca", "Histórico de alterações", "Sincronizar preferências", "Atualizar a documentação")
         val summaries = titles.mapIndexed { i, title ->
@@ -188,6 +191,41 @@ class DesignReviewTest {
             compose.onNode(hasSetTextAction()).assertIsDisplayed()
             compose.runOnIdle { ime.hide(androidx.core.view.WindowInsetsCompat.Type.ime()) }
             android.os.SystemClock.sleep(550)
+        }
+        if (mode in setOf("390", "320", "dark", "large", "landscape", "en")) {
+            val idle = summaries.first().replace("running", "idle")
+            fun event(header: String, item: String) {
+                compose.runOnIdle {
+                    timeline.onEvent(RemoteFrames.json.parseToJsonElement("""{"thread":$header,"items":[$item]}"""))
+                }
+            }
+            event(idle, """{"seq":3,"item":{"type":"completed","id":"c1","status":"completed"}}""")
+            val prompt = "E se eu voltar durante o envio?"
+            compose.onNode(hasSetTextAction()).performTextReplacement(prompt)
+            shot("$mode-typed")
+            action(R.string.composer_send).performClick()
+            compose.onNodeWithText(context.getString(R.string.composer_sending)).assertExists()
+            shot("$mode-sending")
+            compose.runOnIdle { live.streams.onFrame(com.oxespace.mobile.protocol.RemoteAckFrame(sent.id)) }
+            compose.onNodeWithText(context.getString(R.string.composer_waiting)).assertExists()
+            shot("$mode-waiting")
+            event(summaries.first(), """{"seq":4,"item":{"type":"message","id":"u2","role":"user","text":"$prompt"}}""")
+            shot("$mode-running")
+            event(summaries.first(), """{"seq":5,"item":{"type":"message","id":"m2","role":"assistant","text":"Você volta à lista de conversas. O agente continua no computador."}}""")
+            shot("$mode-response")
+            event(idle, """{"seq":6,"item":{"type":"completed","id":"c2","status":"completed"}}""")
+            shot("$mode-completed")
+            if (mode == "390") {
+                compose.onNode(hasSetTextAction()).performTextReplacement("Pode fazer a alteração?")
+                action(R.string.composer_send).performClick()
+                compose.waitForIdle()
+                compose.runOnIdle {
+                    live.streams.onFrame(com.oxespace.mobile.protocol.RemoteErrorFrame(
+                        id = sent.id, code = com.oxespace.mobile.protocol.RemoteErrorCode.FORBIDDEN,
+                    ))
+                }
+                shot("$mode-refused")
+            }
         }
         action(R.string.live_back).performClick()
         compose.onNodeWithText(subject).assertIsDisplayed()
