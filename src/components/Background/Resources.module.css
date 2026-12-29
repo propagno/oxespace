@@ -15,7 +15,7 @@
 .indicator:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .monitor [data-dialog-body] { scrollbar-gutter: stable; overscroll-behavior: contain; }
 .monitor .panel { max-height: none; overflow: visible; padding: 0; }
-.monitor .tools { position: sticky; top: calc(-1 * var(--space-4)); z-index: 1; background: var(--surface-overlay); }
+.monitor .tools { position: sticky; top: calc(-1 * var(--space-4)); z-index: var(--layer-raised); background: var(--surface-overlay); }
 .monitor [data-dialog-body] { scroll-padding-block-start: 74px; }
 .panel {
   container-type: inline-size;
