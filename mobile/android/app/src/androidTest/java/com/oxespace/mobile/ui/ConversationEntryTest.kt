@@ -1,0 +1,47 @@
+package com.oxespace.mobile.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.oxespace.mobile.R
+import com.oxespace.mobile.protocol.RemoteFrames
+import com.oxespace.mobile.session.LiveRepository
+import com.oxespace.mobile.ui.live.LiveHome
+import com.oxespace.mobile.ui.theme.OxeTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ConversationEntryTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun requestsAndDrawerReturnToConversations() {
+        val live = LiveRepository()
+        val activity = compose.activity
+        live.threads.onSnapshot(listOf(RemoteFrames.json.parseToJsonElement(
+            """{"threads":[{"id":"t","workspaceId":"w","title":"Demo 42","provider":"codex","status":"idle","pendingRequests":0,"updatedAt":5}]}""",
+        )))
+        compose.setContent {
+            OxeTheme { LiveHome("Studio", null, live, {}, {}, {}, {}, {}, conversationFirst = true) }
+        }
+        fun tap(id: Int) = compose.onNode(hasContentDescription(activity.getString(id)) and hasClickAction()).performClick()
+        fun back() = compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Demo 42").assertIsDisplayed()
+        tap(R.string.live_tabs_requests)
+        compose.onNodeWithText(activity.getString(R.string.live_caught_up)).assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Demo 42").assertIsDisplayed()
+        tap(R.string.live_navigation)
+        compose.onNodeWithText(activity.getString(R.string.live_tabs_terminals)).assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Demo 42").assertIsDisplayed()
+    }
+}

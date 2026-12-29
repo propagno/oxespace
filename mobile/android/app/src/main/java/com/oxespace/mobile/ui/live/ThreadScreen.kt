@@ -273,14 +273,14 @@ fun ThreadScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(OxeRadius.full))
                                 .combinedClickable(
-                                        role = Role.Button,
-                                        onLongClickLabel = stringResource(R.string.live_session_details),
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            menu = true
-                                        },
-                                        onClick = { menu = true },
-                                    )
+                                    role = Role.Button,
+                                    onLongClickLabel = stringResource(R.string.live_session_details),
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        menu = true
+                                    },
+                                    onClick = { menu = true },
+                                )
                                 .heightIn(min = 48.dp)
                                 .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space1),
                             verticalAlignment = Alignment.CenterVertically,
@@ -310,7 +310,7 @@ fun ThreadScreen(
                         ) {
                             title?.let { fullTitle ->
                                 Text(fullTitle, Modifier.padding(MobileLayout.gutter), style = MaterialTheme.typography.titleMedium)
-                                }
+                            }
 
                             header?.let {
                                 Box(Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2)) {

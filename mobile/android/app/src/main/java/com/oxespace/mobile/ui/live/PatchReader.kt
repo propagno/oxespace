@@ -28,7 +28,7 @@ import com.oxespace.mobile.protocol.RemoteToolDiff
 import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
 import com.oxespace.mobile.ui.components.OxeIconButton
-import com.oxespace.mobile.ui.components.OxeIcons
+import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 
