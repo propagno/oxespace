@@ -1,6 +1,12 @@
 package com.oxespace.mobile.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import com.oxespace.mobile.ui.theme.OxeSpace
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -24,6 +30,7 @@ fun OxeIconButton(
     modifier: Modifier = Modifier,
     variant: OxeIconButtonVariant = OxeIconButtonVariant.Default,
     enabled: Boolean = true,
+    insetFill: Boolean = false,
 ) {
     val c = Oxe.colors
     val contentColor = when (variant) {
@@ -39,17 +46,24 @@ fun OxeIconButton(
         OxeIconButtonVariant.Inverse -> c.surfaceInverse
         else -> c.surfaceRaised.copy(alpha = 0f)
     }
+    // Leave a gutter inside the touch target when the button sits inside an editor.
+    val inset = insetFill && filled && enabled
     IconButton(
         onClick = onClick,
         modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
-            containerColor = background,
+            containerColor = if (inset) background.copy(alpha = 0f) else background,
             contentColor = contentColor,
             disabledContainerColor = if (filled) c.fillHover else background,
             disabledContentColor = if (filled) c.textSecondary else c.textDisabled,
         ),
     ) {
-        Icon(imageVector = icon, contentDescription = contentDescription)
+        Box(
+            if (inset) Modifier.size(OxeSpace.space10).background(background, CircleShape) else Modifier,
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(imageVector = icon, contentDescription = contentDescription)
+        }
     }
 }

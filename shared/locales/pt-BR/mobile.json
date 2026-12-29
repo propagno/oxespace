@@ -447,6 +447,7 @@
     "refused": "O computador não aceitou."
   },
   "composer": {
+    "received": "Recebida pelo computador. Aguardando atualização.",
     "sending": "Enviando…",
     "waiting": "Aguardando o agente…",
     "replying": "Respondendo…",
@@ -463,7 +464,7 @@
     "send": "Enviar",
     "steer": "Enviar",
     "steerFinishedBefore": "O agente terminou antes de a sua instrução chegar. Nada foi enviado.",
-    "queuedPlaceholder": "Na fila até o passo atual terminar",
+    "queuedPlaceholder": "Na fila após este passo",
     "readAfterStep": "lida depois do passo atual",
     "queuedLine": "na fila",
     "steerPlaceholder": "Orientar: lida depois do passo atual"
