@@ -94,9 +94,12 @@ async function openGallery(page: Page, copy: typeof en | typeof pt) {
   await more.press('Enter')
   const entry = page.getByRole('menuitem', { name: copy.gallery.title, exact: true })
   await expect(entry).toBeVisible()
-  // Exercise the menu's roving focus without assuming a fixed number of optional items.
-  const count = await page.locator('[role="menu"]:visible [role^="menuitem"]').count()
-  for (let n = 0; n <= count && !(await entry.evaluate(node => node === document.activeElement)); n++) {
+  // Radix moves focus on a timer. Check each enabled item before sending the next key.
+  const items = page.locator('[role="menu"]:visible [role^="menuitem"]:not([aria-disabled="true"])')
+  const count = await items.count()
+  for (let n = 0; n < count; n++) {
+    await expect(items.nth(n)).toBeFocused()
+    if (await entry.evaluate(node => node === document.activeElement)) break
     await page.keyboard.press('ArrowDown')
   }
   await expect(entry).toBeFocused()
