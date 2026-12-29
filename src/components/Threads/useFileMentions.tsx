@@ -148,13 +148,14 @@ function sourceIcon(source: ContextSourceKey): ReactElement {
  * (`@changes`, `@terminal`, `@folder`, `@thread`) alongside the project's tracked files,
  * and opens scoped inline pickers for `@folder:`, `@thread:`, and `@terminal:`.
  */
-export function useFileMentions({ workspaceId, rootPath, threadId, projectId, draft, caret, enabled, onApply, onAttachContext }: {
+export function useFileMentions({ includeChanges = true, workspaceId, rootPath, threadId, projectId, draft, caret, enabled, onApply, onAttachContext }: {
   workspaceId?: string
   rootPath?: string
   threadId?: string
   projectId?: string
   draft: string
   caret: number
+  includeChanges?: boolean
   enabled: boolean
   /** Receives the new text and the caret position that should follow it. */
   onApply(text: string, caret: number): void
@@ -282,7 +283,7 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
     }
 
     // Root `@` menu: show matching cross-mode context sources alongside ranked project files.
-    const matchedSources = onAttachContext ? rankContextSources(mention.query) : []
+    const matchedSources = onAttachContext ? rankContextSources(mention.query).filter(source => includeChanges || (source !== 'changes' && source !== 'diff')) : []
     const fileQuery = mention.query.toLowerCase().startsWith('arquivo:')
       ? mention.query.slice('arquivo:'.length)
       : mention.query.toLowerCase().startsWith('file:')
@@ -293,7 +294,7 @@ export function useFileMentions({ workspaceId, rootPath, threadId, projectId, dr
       ...matchedSources.map(source => ({ id: `source:${source}`, kind: 'source' as const, source })),
       ...matchedFiles.map(file => ({ id: `file:${file}`, kind: 'file' as const, file }))
     ]
-  }, [mention, mode, subQuery, folders, threads, threadId, projectId, terminalPanes, threadPanes, files, onAttachContext, t])
+  }, [mention, mode, subQuery, folders, threads, threadId, projectId, terminalPanes, threadPanes, files, onAttachContext, includeChanges, t])
 
   const mentionStart = mention?.start ?? null
   if (dismissed !== null && dismissed !== mentionStart) setDismissed(null)

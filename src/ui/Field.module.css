@@ -141,9 +141,10 @@
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .segment:hover:not(:disabled) { color: var(--tx-primary); }
-.segment[aria-checked='true'] { background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-1); outline: 1px solid var(--bd-subtle); outline-offset: -1px; }
+.segment[aria-checked='true'] { background: var(--surface-raised); color: var(--tx-primary); box-shadow: var(--elevation-1), inset 0 -2px currentColor; }
 .segment[aria-checked='true'][data-tone='danger'] { background: var(--intent-danger-solid); color: var(--tx-on-solid); }
 .segment:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.segment > svg { flex: none; }
 .segment:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 560px) {
   .segmented { max-width: 100%; flex-wrap: wrap; }

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { MultipleRequests } from './ThreadRequestSlot'
 import { AlertCircle, Check, ChevronDown, Copy, Pencil, RotateCcw, Shield, Sun, X } from 'lucide-react'
 import type { ThreadPermissionSuggestion, ThreadRequest, ThreadRequestResponse } from '../../../shared/types/thread'
 import { evaluateEditedShellCommand, maxApprovalRisk } from '../../../shared/shellCommandRisk'
@@ -266,10 +267,11 @@ export function ThreadRequestCard({ request, agent, disabled: disabledProp, turn
   }
   const isImpactApproval = request.kind === 'approval' && request.state === 'pending' && Boolean(request.impact)
   // OXE-175: Deny takes the focus only when the person is not typing (in this conversation's composer or anywhere else).
+  const multiple = useContext(MultipleRequests)
   const [typingAtMount] = useState(focusIsEditable)
   useEffect(() => {
-    if (isImpactApproval && !focusIsEditable()) denyButtonRef.current?.focus()
-  }, [isImpactApproval, request.id])
+    if (isImpactApproval && !multiple && !focusIsEditable()) denyButtonRef.current?.focus()
+  }, [isImpactApproval, multiple, request.id])
   if (request.state !== 'pending') {
     if (request.kind === 'approval' && (request.resolution === 'approved' || request.resolution === 'declined')) {
       const allowed = request.resolution === 'approved'

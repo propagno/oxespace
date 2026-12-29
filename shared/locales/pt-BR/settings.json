@@ -851,6 +851,10 @@
     "reset": "Restaurar",
     "offLabel": "Desligar o atalho de {{name}}",
     "off": "Desligar",
+    "fixedReason": "Reservado para navegação por teclado.",
+    "resetScope": "Inclui os atalhos ocultos pelos filtros.",
+    "defaults": "Todos os atalhos estão no padrão.",
+    "restored": "Atalhos restaurados",
     "resetAll": "Restaurar todos os atalhos",
     "fixed": "Sempre ativo"
   },

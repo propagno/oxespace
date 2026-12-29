@@ -2,7 +2,11 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { DiffComment, DiffSide } from '../../shared/types/diff-comments'
 
+import type { ReviewNote } from '../components/Review/reviewNotes'
+
 interface AddCommentInput {
+  checkout?: string
+  endLine?: number
   review?: DiffComment['review']
   workspaceId: string
   filePath: string
@@ -14,8 +18,9 @@ interface AddCommentInput {
 
 interface DiffCommentsState {
   /** All comments across workspaces (filter by workspaceId at the call site). */
-  comments: DiffComment[]
+  comments: ReviewNote[]
   add: (input: AddCommentInput) => void
+  revise: (note: ReviewNote, change: Partial<Pick<ReviewNote, 'body' | 'resolvedAt' | 'lineNo' | 'endLine'>>) => boolean
   remove: (id: string) => void
   /** Puts deleted comments back as they were (same ids, original order by creation); used by Undo. */
   restore: (comments: DiffComment[]) => void
@@ -42,6 +47,15 @@ export const useDiffCommentsStore = create<DiffCommentsState>()(
             }
           ]
         })),
+
+      revise: (note, change) => {
+        if (note.delivery || note.review || !get().comments.includes(note)) return false
+        const revision = (note.revision ?? 0) + 1
+        const updated = { ...note, ...change, revision }
+        if (change.body !== undefined || change.lineNo !== undefined) delete updated.sentAt
+        set(state => ({ comments: state.comments.map(item => item === note ? updated : item) }))
+        return true
+      },
 
       remove: (id) => set((state) => ({ comments: state.comments.filter((c) => c.id !== id) })),
 

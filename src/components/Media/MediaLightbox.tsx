@@ -64,6 +64,8 @@ export function MediaLightbox({
   const [copiedPath, setCopiedPath] = useState(false)
   const [copiedImage, setCopiedImage] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const opener = useRef(document.activeElement)
   const bridge = getMediaBridge()
 
@@ -74,6 +76,8 @@ export function MediaLightbox({
   const activeItem = galleryList ? galleryList[clampIndex(index, galleryList.length)] : null
   const activeKind: MediaKind = activeItem?.kind ?? kind
   const activeMediaUrl = activeItem?.mediaUrl ?? mediaUrl
+  const unavailable = failedUrl === activeMediaUrl || !activeMediaUrl
+  const previewFailed = (): void => setFailedUrl(activeMediaUrl)
   const activeName = activeItem?.name ?? name
   const activeFullPath = activeItem ? (activeItem.fullPath ?? '') : fullPath
   const activeSizeBytes = activeItem ? activeItem.sizeBytes : sizeBytes
@@ -185,13 +189,13 @@ export function MediaLightbox({
       onClick={event => { if (event.target === event.currentTarget) onClose() }}
     >
       <header className={styles.lightboxTop}>
-        <IconButton variant="secondary" label={t('media.close')} icon={<X size={16} />} onClick={onClose} />
+        <IconButton ref={closeButton} variant="secondary" label={t('media.close')} icon={<X size={16} />} onClick={onClose} />
         <div className={styles.lightboxTitle}>
           <ModalTitle asChild><strong title={activeFullPath || activeName}>{activeName}</strong></ModalTitle>
           {metaParts.length > 0 && <span title={activeFullPath || undefined}>{metaParts.join(' · ')}</span>}
         </div>
         <div className={styles.lightboxTools}>
-          {activeKind === 'image' && (
+          {!unavailable && activeKind === 'image' && (
             <>
               <IconButton size="sm" label={isPt ? 'Diminuir zoom' : 'Zoom out'} icon={<ZoomOut size={14} />} onClick={zoomOut} disabled={zoom <= 0.25} />
               <span className={styles.zoomValue}>{Math.round(zoom * 100)}%</span>
@@ -203,8 +207,18 @@ export function MediaLightbox({
       </header>
 
       <div className={styles.lightboxBody} onClick={event => { if (event.target === event.currentTarget) onClose() }}>
-        {activeKind === 'image' ? (
+        {unavailable ? (
+          <div className={styles.previewError}>
+            <span role="status">{t(activeKind === 'video' ? 'media.videoFailed' : 'media.previewFailed')}</span>
+            {activeMediaUrl && <Button variant="secondary" size="sm" onClick={() => {
+              closeButton.current?.focus({ preventScroll: true })
+              setFailedUrl(null)
+            }}>{t('media.retryPreview')}</Button>}
+          </div>
+        ) : activeKind === 'image' ? (
           <img
+            key={activeMediaUrl}
+            onError={previewFailed}
             src={activeMediaUrl}
             alt={activeName}
             className={styles.lightboxImage}
@@ -212,15 +226,15 @@ export function MediaLightbox({
             draggable={false}
           />
         ) : activeKind === 'video' ? (
-          <video ref={videoRef} src={activeMediaUrl} controls autoPlay className={styles.lightboxVideo} />
+          <video key={activeMediaUrl} onError={previewFailed} aria-label={activeName} ref={videoRef} src={activeMediaUrl} controls autoPlay className={styles.lightboxVideo} />
         ) : (
-          <audio src={activeMediaUrl} controls autoPlay className={styles.audioPlayer} />
+          <audio key={activeMediaUrl} onError={previewFailed} aria-label={activeName} src={activeMediaUrl} controls autoPlay className={styles.audioPlayer} />
         )}
       </div>
 
       <footer className={styles.lightboxBottom}>
         <div className={styles.lightboxBottomLeft}>
-          {activeKind === 'video' && (
+          {!unavailable && activeKind === 'video' && (
             <div className={styles.videoControls}>
               <Button variant="ghost" size="sm" icon={<SkipBack size={13} />} onClick={() => stepFrame(-1)}>
                 -1 frame

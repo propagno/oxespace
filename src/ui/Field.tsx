@@ -169,12 +169,15 @@ export const Slider = forwardRef<HTMLInputElement, SliderProps>(function Slider(
 function radioKeys<T extends string>(options: Array<{ value: T }>, onChange: (value: T) => void) {
   return (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
-    if (!step) return
+    if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing || !options.length) return
+    if (!step && event.key !== 'Home' && event.key !== 'End') return
     event.preventDefault()
-    const next = options[(index + step + options.length) % options.length]
+    const next = options[event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + step + options.length) % options.length]
     onChange(next.value)
     const group = event.currentTarget.parentElement
-    requestAnimationFrame(() => (group?.querySelector(`[data-value="${CSS.escape(next.value)}"]`) as HTMLElement | null)?.focus())
+    // Move focus in the same key event so rapid navigation cannot steal focus back after Tab.
+    const target = Array.from(group?.children ?? []).find(node => node instanceof HTMLElement && node.dataset.value === next.value)
+    if (target instanceof HTMLElement) target.focus()
   }
 }
 

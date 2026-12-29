@@ -39,7 +39,14 @@ async function showReadOnly(relativePath: string, body: ReactElement): Promise<v
     host.remove()
   }
   closeOpen = close
-  root.render(createElement(Dialog, { title: relativePath, size: 'lg', onClose: close }, body))
+  const sheet = /\.(csv|tsv)$/i.test(relativePath)
+  root.render(createElement(Dialog, {
+    title: createElement('span', { title: relativePath }, relativePath),
+    size: sheet ? 'xl' : 'lg', expandable: sheet, className: sheet ? 'thread-sheet-dialog' : undefined, onClose: close,
+    onEscapeKeyDown: event => {
+      if (sheet && event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value) event.preventDefault()
+    }
+  }, body))
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type UIEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type UIEvent } from 'react'
 import type { ThreadSnapshot } from '../../../shared/types/thread'
 import { i18n } from '../../i18n'
 import { useThreadStore } from '../../store/thread.store'
@@ -83,6 +83,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     }
   }, [canRelease, selectedId, pinHistory, loadingEarlier, showEnd])
 
+  // Keyboard jumps can land in an already mounted row, bypassing the virtualizer.
+  const pauseFollowing = useCallback(() => { following.current = false }, [])
   const cancelScrollRestore = (direction?: 'up' | 'down') => {
     userScrollIntent.current = true
     if (direction !== undefined) lastScrollDirection.current = direction
@@ -284,7 +286,7 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
   }
 
   return {
-    timeline, content, following, updateTimelineViewport, timelineProps,
+    timeline, content, following, pauseFollowing, updateTimelineViewport, timelineProps,
     showEnd, newMessages, newActivity: Boolean(unseen && unseen === selectedId), loadingEarlier, historyFeedback, scrollEnd, loadEarlier,
     /** Re-applies the saved position on the next render, e.g. after recovering the conversation. */
     reinitialize: () => { initialized.current = false }

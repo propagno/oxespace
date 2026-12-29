@@ -24,7 +24,7 @@
 
 .surface:has(.queue[data-single]) {
   width: min(100%, 900px);
-  height: min(100%, 520px);
+  height: min(100%, 460px);
 }
 
 .surface:has(.queue[data-clear]) {
@@ -199,6 +199,9 @@
 
 /* One request keeps its keyboard target and full title in the list. The
    preview can start at the reason, with scope and risk in the facts below. */
+@media (min-width: 861px) {
+  .queue[data-single] { grid-template-columns: minmax(260px, 32%) minmax(0, 1fr); }
+}
 .queue[data-single] .option[aria-selected='true'] {
   border-color: transparent;
   box-shadow: none;

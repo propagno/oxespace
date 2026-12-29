@@ -13,6 +13,9 @@ export function pendingRequestIds(events: ThreadSnapshot['events']): string[] {
   return ids
 }
 
+// Virtual rows mount during keyboard navigation. Only a single prompt may take focus on arrival.
+export const MultipleRequests = createContext(false)
+
 /** Brings the card of request `id` into view and gives it the focus (its section takes it: tabIndex -1). */
 export const RequestNavigation = createContext<((id: string | undefined) => void) | null>(null)
 
@@ -56,6 +59,6 @@ export function ThreadRequestSlot({ snapshot, request, children }: { snapshot: T
       <summary>SHA-256 · {request.artifactReview.version.slice(0, 16)} {request.artifactReview.truncated && t('fold.truncated')}</summary>
       <pre>{request.artifactReview.preview}</pre>
     </details>}
-    {children}
+    <MultipleRequests.Provider value={several}>{children}</MultipleRequests.Provider>
   </div>
 }

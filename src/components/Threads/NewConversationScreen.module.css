@@ -127,7 +127,7 @@
   font-size: var(--fs-xs);
 }
 .images span { overflow-wrap: anywhere; }
-.message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-4)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-sm); line-height: var(--leading-normal); }
+.message { display: block; width: 100%; min-height: calc(var(--control-md) * 2 + var(--space-4)); max-height: 36vh; padding: var(--space-1) var(--space-1) 0; overflow-y: auto; resize: none; field-sizing: content; border: 0; background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--chat-body-size); line-height: var(--chat-body-leading); }
 .message::placeholder { color: var(--tx-muted); }
 .message:focus, .message:focus-visible { outline: none; box-shadow: none; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); }

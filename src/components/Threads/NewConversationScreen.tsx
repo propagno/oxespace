@@ -52,16 +52,17 @@ const STARTER_ICONS = {
 } as const
 
 /** What new conversations start with (Settings › Access): null until read, and never guessed when the read fails. */
-function useNewConversationAccess(): Access | 'unreadable' | null {
+function useNewConversationAccess() {
+  const [attempt, setAttempt] = useState(0)
   const [access, setAccess] = useState<Access | 'unreadable' | null>(null)
   useEffect(() => {
     let live = true
-    void Promise.resolve(window.oxe?.thread?.newConversationAccess?.())
+    void Promise.resolve().then(() => window.oxe?.thread?.newConversationAccess?.())
       .then(value => { if (live) setAccess(value ?? 'unreadable') })
       .catch(() => { if (live) setAccess('unreadable') })
     return () => { live = false }
-  }, [])
-  return access
+  }, [attempt])
+  return { access, retry: () => { setAccess(null); setAttempt(value => value + 1) } }
 }
 
 /** The agents that can be picked. Only 'missing' is not installed; until a read answers, or when it fails, all are. */
@@ -225,7 +226,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const installed = useInstalledAgents()
   const [chosenAgent, setChosenAgent] = useState<ThreadProvider | null>(() => initialHandoff?.provider ?? null)
   const provider: ThreadProvider | undefined = chosenAgent && installed.includes(chosenAgent) ? chosenAgent : installed[0]
-  const access = useNewConversationAccess()
+  const { access, retry: retryAccess } = useNewConversationAccess()
   const [chosenAccess, setChosenAccess] = useState<Access | null>(null)
   const effectiveAccess: Access | 'unreadable' | null = chosenAccess ?? access
   const accessOverride: Access | undefined = chosenAccess !== null && chosenAccess !== access ? chosenAccess : undefined
@@ -421,9 +422,10 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     try { await run() } catch (cause) { setError(threadError(cause)) } finally { setPending(false) }
   }
 
+  const starting = useRef(false)
   const start = async (useWorktree: boolean, allowDirtyBase = false): Promise<void> => {
     const text = draft.trim()
-    if (!context || !api || !provider || pending || !text || (parallel && !api.createChat)) return
+    if (!context || !api || !provider || pending || starting.current || !text || (parallel && !api.createChat)) return
     const resumeMatch = !parallel ? text.match(/^\/resume(?:\s+([\s\S]+))?$/i) : null
     if (resumeMatch) {
       if (images.length) { setImageError(t('opening.resumeImages')); return }
@@ -437,6 +439,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       return
     }
     const dropCarried = carried()
+    starting.current = true
     setPending(true); setError(''); setFailure(null)
     const worktree = useWorktree ? { ...(branch.trim() ? { branch: branch.trim() } : {}), ...(baseRef.trim() ? { baseRef: baseRef.trim() } : {}), ...(allowDirtyBase ? { allowDirtyBase } : {}) } : undefined
     let threadId: string, revision: number
@@ -464,6 +467,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       const parsed = worktree ? parseThreadWorktreeError(cause instanceof Error ? cause.message : String(cause)) : null
       if (parsed) setFailure({ code: parsed.code, detail: parsed.message })
       else setError(worktree ? (errorText(cause) ? humanizeError(cause) : t('dialogs.worktreeFailed')) : parallel && errorText(cause) ? humanizeError(cause) : t('dialogs.createFailed'))
+      starting.current = false
       setPending(false)
       return
     }
@@ -505,6 +509,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       setError(reason)
       toast({ title: reason, intent: 'warning' })
     }
+    starting.current = false
     setPending(false)
     runSpatialTransition(() => onCreated?.(threadId))
   }
@@ -580,7 +585,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
               addImages(Array.from(event.clipboardData.files))
             }}
             onChange={event => { setDraft(event.target.value); if (imageError) setImageError('') }}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void start(inWorktree) } }} />
+            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void start(inWorktree) } }} />
           <div className={styles.actions}>
             {api?.attach && <IconButton size="sm" label={t('composer.attach')} title={t('composer.attach')}
               icon={<Paperclip size={15} aria-hidden="true" />} disabled={pending || images.length >= 8}
@@ -725,7 +730,10 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
               <span>{t('dialogs.inWorktreeShort')}</span>
               <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
             </Button>}
-          <Menu label={t('config.permissions')} items={[{ type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
+          <Menu label={t('config.permissions')} items={[
+            ...(effectiveAccess === 'unreadable' && api?.newConversationAccess
+              ? [{ label: t('common.tryAgain'), onSelect: retryAccess }, { type: 'separator' as const }] : []),
+            { type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
             trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
               <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
               <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />

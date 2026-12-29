@@ -190,7 +190,9 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-editor-toolbar kbd { margin-left: var(--space-1-5); padding: 0 var(--space-1); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); font-size: var(--fs-2xs); opacity: .8; }
 .oq-results-title { display: inline-flex; align-items: center; gap: var(--space-1-5); font-weight: var(--weight-semibold); }
 /* In a short window the panels above the grid scroll instead of squeezing it to nothing. */
-.oq-results-body { position: relative; display: flex; flex: 1 0 220px; min-height: 220px; }
+/* Keep the last row inside the grid when the toolbar wraps or the window is zoomed.
+   A second scroll container must not hide the end of the virtual list. */
+.oq-results-body { position: relative; display: flex; flex: 1 1 220px; min-width: 0; min-height: 0; overscroll-behavior: contain; }
 .oq-results-body .oq-grid { flex: 1; min-width: 0; }
 .oq-query-error { margin: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--bd-subtle); border-left: 3px solid var(--intent-danger-solid); border-radius: var(--radius-md); background: var(--surface-raised); font-size: var(--fs-xs); }
 .oq-query-error pre { margin: var(--space-1-5) 0 0; white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); color: var(--tx-primary); }
@@ -739,3 +741,15 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-sidebar:has(.oq-explorer) > [role="separator"] { position: absolute; top: 0; right: 0; height: 40%; }
 .oq-grid-header [role="columnheader"]:focus-visible,
 .oq-grid-resize:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.oq-qtab .oq-pending-dot { flex: none; color: var(--tx-primary); font-size: var(--fs-2xs); }
+.oq-editor-bar .oq-staged { overflow: auto; max-height: min(32vh, 18rem); overscroll-behavior: contain; }
+.oq-editor-bar .oq-staged-actions {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+  background: var(--surface-canvas);
+  padding-block: var(--space-2);
+  gap: var(--space-2);
+}
+.oq-editor-bar .oq-staged li { overflow-wrap: anywhere; }

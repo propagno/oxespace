@@ -21,6 +21,7 @@ for (const appearance of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: locale === 'pt-BR' ? 'Nova conversa em repo' : 'New conversation in repo' }).click()
       await expect(page.locator('[data-ui="new-conversation-title"]')).toBeVisible()
       const field = page.locator('[data-thread-composer]:visible')
+      await expect(field).toHaveCSS('font-size', '15px')
       const starters = page.locator('[data-ui="starter"]:visible')
       await expect(starters).toHaveCount(4)
       for (const zoom of [1, 1.5, 2]) {

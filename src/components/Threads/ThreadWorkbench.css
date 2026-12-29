@@ -366,3 +366,15 @@
 .thread-turn-review .thread-change-view { height: 24px; padding: 0 8px; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: transparent; color: var(--tx-primary); font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
 .thread-turn-review .thread-change-view:hover:not(:disabled) { background: var(--fill-hover); }
 .thread-turn-review .thread-change-view:disabled { opacity: .5; cursor: default; }
+
+.thread-workbench > [data-dock='left'] { order: -2; }
+.thread-workbench:has(> .thread-review-host[data-dock='left']) > [role='separator'] { order: -1; }
+.thread-workbench > .thread-review-host[hidden] { display: none; }
+.thread-tool-minimized {
+  display: flex;
+  align-items: flex-start;
+  background: var(--surface-chrome);
+  padding: var(--space-1);
+}
+.thread-review-heading .thread-aux-tab[draggable='true']:active { cursor: grabbing; }
+.thread-review-heading .thread-aux-tab[data-drop-target] { box-shadow: inset 2px 0 var(--focus-ring); }

@@ -787,7 +787,14 @@ function WorkspaceSurfaceComponent({
                             if (event.key === 'Delete') {
                               event.preventDefault()
                               event.stopPropagation()
+                              const stack = event.currentTarget.closest('.workspace-panel-stack')
                               panel.onClose()
+                              requestAnimationFrame(() => {
+                                if (!stack?.isConnected || document.activeElement !== document.body) return
+                                const next = stack.querySelector<HTMLElement>('.workspace-panel-stack-tabs [role="tab"][aria-selected="true"]')
+                                  ?? stack.querySelector<HTMLElement>('.workspace-panel-stack-content > div:not([hidden]) [data-ui="dock-panel"] > header > button:last-child')
+                                next?.focus({ preventScroll: true })
+                              })
                             }
                           },
                           label: <>

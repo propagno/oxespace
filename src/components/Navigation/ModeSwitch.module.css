@@ -25,14 +25,12 @@
   inset-block: var(--space-1);
   left: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--elevation-1), 0 0 0 1px var(--bd-subtle);
+  background: var(--fill-selected);
+  box-shadow: none;
   pointer-events: none;
   opacity: 0;
-  transition:
-    transform var(--duration-base) var(--ease-out),
-    width var(--duration-base) var(--ease-out),
-    opacity var(--duration-fast) var(--ease-out);
+  /* Switching modes is a frequent keyboard action. */
+  transition: none;
 }
 .indicator[data-ready='true'] {
   opacity: 1;

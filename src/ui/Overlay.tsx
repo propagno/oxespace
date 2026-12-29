@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type SyntheticEvent } from 'react'
-import { Check, ChevronRight, X } from 'lucide-react'
+import { Check, ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
 import { Dialog as RadixDialog, DropdownMenu as RadixMenu, Popover as RadixPopover } from 'radix-ui'
 import { i18n } from '../i18n'
 import { Button, IconButton } from './Button'
@@ -55,6 +55,8 @@ export interface DialogProps {
   actions?: DialogActions
   /** Required (U1): every dialog says how wide it is. sm 420 px, md 560 px, lg 760 px, xl 1040 px. */
   size: 'sm' | 'md' | 'lg' | 'xl'
+  /** Keep data-heavy dialogs mounted while switching between normal and expanded sizes. */
+  expandable?: boolean
   className?: string
   /** Element to focus when the dialog closes; defaults to what had focus before it opened. */
   returnFocusTo?: () => HTMLElement | null
@@ -151,7 +153,8 @@ function focusOrigin(active: Element | null): HTMLElement | null {
 }
 
 /** A modal dialog: title, optional description, body, and footer actions. Escape and the scrim close it. */
-export function Dialog({ title, description, onClose, children, footer, actions, size, className, returnFocusTo, closeLabel = i18n.t('ui.close'), hideClose = false, testId, onEscapeKeyDown, toasts = false }: DialogProps): ReactElement {
+export function Dialog({ title, description, onClose, children, footer, actions, size, expandable, className, returnFocusTo, closeLabel = i18n.t('ui.close'), hideClose = false, testId, onEscapeKeyDown, toasts = false }: DialogProps): ReactElement {
+  const [expanded, setExpanded] = useState(false)
   const previous = useRef(focusOrigin(document.activeElement))
   // The body is portalled: the effect has to follow the node, not a ref read on the first commit.
   const [body, setBody] = useState<HTMLDivElement | null>(null)
@@ -159,7 +162,7 @@ export function Dialog({ title, description, onClose, children, footer, actions,
   return <RadixDialog.Root open onOpenChange={open => { if (!open) onClose() }}>
     <RadixDialog.Portal>
       <RadixDialog.Overlay className={styles.scrim} />
-      <RadixDialog.Content className={cx(styles.dialog, size !== 'md' && styles[size], className)} data-testid={testId}
+      <RadixDialog.Content className={cx(styles.dialog, size !== 'md' && styles[size], className)} data-testid={testId} data-expanded={expandable ? expanded : undefined}
         // Without a description, tell Radix there is none instead of pointing at a missing element.
         {...(description ? {} : { 'aria-describedby': undefined })}
         onOpenAutoFocus={focusSurfaceUnlessChosen}
@@ -181,6 +184,8 @@ export function Dialog({ title, description, onClose, children, footer, actions,
             <RadixDialog.Title className={styles.dialogTitle}>{title}</RadixDialog.Title>
             {description ? <RadixDialog.Description className={styles.dialogDescription}>{description}</RadixDialog.Description> : null}
           </div>
+          {expandable && <IconButton data-expand-dialog="" size="sm" label={i18n.t(expanded ? 'ui.restoreDialog' : 'ui.expandDialog')}
+            icon={expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />} onClick={() => setExpanded(value => !value)} />}
           {!hideClose ? <IconButton label={closeLabel} icon={<X size={16} />} size="sm" onClick={onClose} /> : null}
         </header>
         {children ? <div ref={setBody} className={styles.dialogBody} data-dialog-body=""

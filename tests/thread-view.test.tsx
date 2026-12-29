@@ -870,3 +870,57 @@ describe('Thread workspace UI', () => {
   })
 
 })
+
+describe('Side-by-side destination isolation', () => {
+  async function pair(status: 'idle' | 'running' | 'approval') {
+    const f = fixture()
+    const copy = (id: string): ThreadSnapshot => ({
+      thread: { ...f.snapshot.thread, id, title: id, status },
+      events: status === 'approval'
+        ? [{ type: 'approval', id: 'same-native-id', title: 'Inspect ' + id, detail: 'git status' }]
+        : [{ type: 'message', role: 'assistant', id: 'same-event-id', text: 'Reply from ' + id }]
+    })
+    const a = copy('left'), b = copy('right')
+    vi.mocked(f.api.read).mockImplementation(async id => id === 'left' ? a : b)
+    useThreadStore.setState({ selectedId: 'left', secondaryId: 'right', threads: [a.thread, b.thread], snapshot: a,
+      snapshotCache: { right: b }, snapshotCacheOrder: ['right'], drafts: {}, attachments: {}, activeCell: 'primary' })
+    const view = render(<>
+      <div data-testid="left-cell"><ThreadView workspace={f.workspace} threadId="left" cell="primary" /></div>
+      <div data-testid="right-cell"><ThreadView workspace={f.workspace} threadId="right" cell="secondary" /></div>
+    </>)
+    const left = within(view.getByTestId('left-cell'))
+    const right = within(view.getByTestId('right-cell'))
+    await act(async () => { for (const cell of ['secondary', 'primary', 'secondary', 'primary'] as const) useThreadStore.getState().setActiveCell(cell) })
+    return { left, right, api: f.api }
+  }
+
+  it('sends only the target message and its images, preserving the other draft', async () => {
+    const { left, right, api } = await pair('idle')
+    act(() => {
+      for (const id of ['left', 'right']) useThreadStore.getState().addAttachment(id, { id: 'image-' + id, name: id + '.png', mimeType: 'image/png', bytes: 42 })
+    })
+    const input = right.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(left.getByRole('textbox', { name: 'Message' }), { target: { value: 'keep' } })
+    fireEvent.change(input, { target: { value: 'only right' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith('right', 'only right', ['image-right']))
+    expect(api.send).toHaveBeenCalledOnce()
+    expect(useThreadStore.getState().drafts.left).toBe('keep')
+    expect(useThreadStore.getState().attachments.left[0].id).toBe('image-left')
+  })
+
+  it('stops one live conversation without interrupting its neighbor', async () => {
+    const { left, right, api } = await pair('running')
+    const input = right.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(input, { target: { value: '/stop' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(api.interrupt).toHaveBeenCalledExactlyOnceWith('right'))
+    expect(left.getByText('Reply from left')).toBeInTheDocument()
+  })
+
+  it('resolves a decision only in the target conversation even with identical request ids', async () => {
+    const { right, api } = await pair('approval')
+    fireEvent.click(right.getByRole('button', { name: /Decline|Deny|Reject/ }))
+    await waitFor(() => expect(api.approve).toHaveBeenCalledExactlyOnceWith('right', 'same-native-id', 'decline'))
+  })
+})

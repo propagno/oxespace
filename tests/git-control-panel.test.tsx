@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GitControlStatus } from '../shared/types/git'
 import { GitControlPanel } from '../src/components/GitHub/GitControlPanel'
@@ -35,4 +35,20 @@ describe('Git control presentation', () => {
     expect(screen.queryByText('Staged')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Commit message' })).not.toBeInTheDocument()
   })
+})
+
+it('does not poll a hidden panel and reads the correct worktree once on reveal', async () => {
+  const getStatus = vi.fn(async () => ({ branch: 'main', ahead: 0, behind: 0, files: [], checkedAt: Date.now() }))
+  window.oxe = { git: { getStatus } } as unknown as typeof window.oxe
+  const panel = (root: string, hidden: boolean) => <div hidden={hidden}><GitControlPanel workspaceId="ws" rootPath={root} /></div>
+  const view = render(panel('/repo/one', false))
+  await screen.findByText('Working tree clean')
+  expect(getStatus).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'ws', rootPath: '/repo/one' })
+  await act(async () => view.rerender(panel('/repo/one', true)))
+  await act(async () => view.rerender(panel('/repo/two', true)))
+  window.dispatchEvent(new Event('focus'))
+  expect(getStatus).toHaveBeenCalledOnce()
+  view.rerender(panel('/repo/two', false))
+  await waitFor(() => expect(getStatus).toHaveBeenCalledTimes(2))
+  expect(getStatus).toHaveBeenLastCalledWith({ workspaceId: 'ws', rootPath: '/repo/two' })
 })

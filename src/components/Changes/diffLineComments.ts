@@ -1,6 +1,7 @@
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor'
 import type { Monaco } from '@monaco-editor/react'
 import type { DiffComment, DiffSide } from '../../../shared/types/diff-comments'
+import { toast } from '../../ui/Toast'
 import { i18n } from '../../i18n'
 
 const tc = i18n.getFixedT(null, 'code')
@@ -8,7 +9,7 @@ const tc = i18n.getFixedT(null, 'code')
 export interface LineCommentApi {
   /** Latest comments for the file being shown. */
   comments(): DiffComment[]
-  add(side: DiffSide, lineNo: number, lineContent: string, body: string): void
+  add(side: DiffSide, lineNo: number, lineContent: string, body: string, endLine?: number): void
   remove(id: string): void
 }
 
@@ -53,7 +54,7 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
   let widgetCounter = 0
   const hover = new Map<Editor, MonacoEditor.IEditorDecorationsCollection>()
   const marks = new Map<Editor, MonacoEditor.IEditorDecorationsCollection>()
-  let composer: { side: DiffSide; line: number } | null = null
+  let composer: { side: DiffSide; line: number; end: number; text: string; draft: string } | null = null
 
   const clearZones = (editor: Editor): void => {
     const ids = zones.get(editor) ?? []
@@ -114,26 +115,40 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
       })))
       if (composer?.side === side) {
         const box = element('div', 'oxe-line-composer')
+        const current = composer
         const input = element('textarea')
+        input.value = current.draft
+        input.addEventListener('input', () => { current.draft = input.value })
         input.placeholder = tc('changes.comments.placeholder', { line: composer.line })
         input.setAttribute('aria-label', tc('changes.comments.inputLabel', { line: composer.line }))
         const row = element('div', 'oxe-line-composer-actions')
         const cancel = element('button', undefined, tc('changes.comments.cancel')); cancel.type = 'button'
         const save = element('button', 'is-primary', tc('changes.comments.add')); save.type = 'button'
-        const line = composer.line
+        const line = current.line
+        if (current.end !== line) {
+          const range = line + '–' + current.end
+          input.setAttribute('aria-label', tc('changes.comments.inputLabel', { line: range }))
+          row.append(element('span', undefined, range))
+        }
         const finish = (): void => { composer = null; render() }
         const submit = (): void => {
           const body = input.value.trim()
           if (!body) return
-          const model = editor.getModel()
-          api.add(side, line, model?.getLineContent(line) ?? '', body)
+          const latest = Array.from({ length: current.end - line + 1 }, (_, i) => lineText(editor, line + i))
+          if (latest.includes(null) || latest.join('\n') !== current.text) {
+            input.setCustomValidity(tc('review.checkNotes'))
+            input.reportValidity()
+            return
+          }
+          if (current.end === line) api.add(side, line, current.text, body)
+          else api.add(side, line, current.text, body, current.end)
           finish()
         }
         cancel.addEventListener('click', finish)
         save.addEventListener('click', submit)
         input.addEventListener('keydown', event => {
           if (event.key === 'Escape') { event.preventDefault(); finish() }
-          else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() }
+          else if (!event.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() }
           event.stopPropagation()
         })
         row.append(cancel, save)
@@ -144,7 +159,31 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
     }
   }
 
+  function begin(side: DiffSide, editor: Editor, line: number) {
+    if (composer?.draft) return
+    const selected = editor.getSelection?.()
+    const last = selected && selected.endColumn === 1 && selected.endLineNumber > selected.startLineNumber
+      ? selected.endLineNumber - 1 : selected?.endLineNumber ?? line
+    const useSelection = selected && selected.startLineNumber <= line && line <= last
+    const start = useSelection ? selected.startLineNumber : line
+    const end = useSelection ? last : line
+    if (end - start >= 200) {
+      toast({ title: tc('review.noteLimit'), intent: 'warning' })
+      return
+    }
+    const content = Array.from({ length: end - start + 1 }, (_, i) => lineText(editor, start + i))
+    if (content.includes(null)) return
+    composer = { side, line: start, end, text: content.join('\n'), draft: '' }
+    render()
+  }
+
   for (const { side, editor } of sides) {
+    if (editor.addAction) disposables.push(editor.addAction({
+      id: 'oxe.review.comment-selection',
+      label: tc('review.commentLine'),
+      contextMenuGroupId: 'navigation',
+      run: () => begin(side, editor, editor.getSelection()?.startLineNumber ?? 1)
+    }))
     editor.updateOptions({ glyphMargin: true })
     hover.set(editor, editor.createDecorationsCollection())
     marks.set(editor, editor.createDecorationsCollection())
@@ -155,8 +194,7 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
     disposables.push(editor.onMouseLeave(() => hover.get(editor)?.clear()))
     disposables.push(editor.onMouseDown(event => {
       if (event.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || !event.target.position) return
-      composer = { side, line: event.target.position.lineNumber }
-      render()
+      begin(side, editor, event.target.position.lineNumber)
     }))
   }
   render()

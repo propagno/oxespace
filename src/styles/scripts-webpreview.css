@@ -330,8 +330,8 @@
   overflow-x: auto;
   padding: var(--space-1) var(--space-2) 0;
   scrollbar-width: thin;
-  border-bottom: 1px solid var(--bd-default);
-  background: var(--surface-raised);
+  border-bottom: 1px solid transparent;
+  background: var(--surface-chrome);
 }
 
 .web-preview-tab {
@@ -350,10 +350,11 @@
 .web-preview-tab-select > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .web-preview-tab[data-active="true"] {
-  box-shadow: inset 0 -2px var(--accent);
+  box-shadow: none;
+  font-weight: var(--weight-semibold);
   border-color: transparent;
   color: var(--tx-primary);
-  background: var(--surface-base);
+  background: var(--surface-canvas);
 }
 
 .web-preview-tab[data-error="true"] > svg { color: var(--intent-danger-fg); }

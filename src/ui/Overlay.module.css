@@ -25,6 +25,16 @@
   box-shadow: var(--elevation-4);
   transition: opacity var(--duration-base) var(--ease-out), translate var(--duration-base) var(--ease-out);
 }
+.dialog[data-expanded] .dialogHeader { align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.dialog[data-expanded] .dialogTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dialog[data-expanded='true'] {
+  --dialog-w: calc(100vw - var(--space-4));
+  width: var(--dialog-w);
+  height: calc(100dvh - var(--bar-lg) - var(--space-4));
+  max-height: none;
+  top: calc(50% + var(--bar-lg) / 2);
+}
+.dialog[data-expanded='true'] .dialogBody { flex: 1; }
 .dialog:focus-visible { outline: none; }
 .sm { --dialog-w: 420px; }
 .lg { --dialog-w: 760px; }
@@ -110,12 +120,13 @@
   .menu .menuItem { min-height: max(var(--control-lg), 44px); }
 }
 .menuSubChevron { margin-left: auto; padding-left: var(--space-2); box-sizing: content-box; color: var(--tx-muted); }
-.menuItem[data-disabled] { color: var(--tx-disabled); cursor: default; }
 .menuItem.danger { color: var(--intent-danger-fg); }
 .menuItem.danger[data-highlighted] { background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
 .menuItem svg { flex: none; color: var(--tx-muted); transition: color var(--duration-fast) var(--ease-standard); }
 .menuItem[data-highlighted] svg, .menuItem[data-state='open'] svg { color: var(--tx-primary); }
 .menuItem.danger svg, .menuItem.danger[data-highlighted] svg { color: inherit; }
+.menuItem[data-disabled] { color: var(--tx-disabled); cursor: not-allowed; }
+.menuItem[data-disabled] :is(svg, small, .menuShortcut) { color: inherit; }
 .menuShortcut { margin-left: auto; padding-left: var(--space-4); font-size: var(--fs-xs); color: var(--tx-muted); white-space: nowrap; }
 .menuLabel { padding: var(--space-1-5) var(--space-2-5, 10px) var(--space-2); margin-bottom: var(--space-1); border-bottom: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent); font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-muted); overflow-wrap: anywhere; }
 .menuSeparator { height: 1px; margin: var(--space-1-5) var(--space-1); background: color-mix(in srgb, var(--tx-primary) 12%, transparent); }
