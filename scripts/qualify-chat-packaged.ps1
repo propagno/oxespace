@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)][string]$InspectorCopy,
   [ValidateRange(1,480)][int]$Minutes = 5,
   [ValidateRange(1,120)][int]$WaitMinutes = 5,
-  [switch]$VerifyOnly
+  [switch]$VerifyOnly,
+  [switch]$RequireStartupPhases
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -19,7 +20,7 @@ $lock = [IO.File]::Open((Join-Path $PWD 'dist/qual/chat-package.lock'), 'OpenOrC
 try {
   $run = "dist/qual/chat-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
   $null = New-Item -ItemType Directory -Path $run
-  $status = [ordered]@{ started=(Get-Date).ToString('o'); owner=$PID; minutes=$Minutes; state='verifying'; checks=@{} }
+  $status = [ordered]@{ started=(Get-Date).ToString('o'); owner=$PID; minutes=$Minutes; requireStartupPhases=[bool]$RequireStartupPhases; state='verifying'; checks=@{} }
   function Save-ChatProgress {
     $status.updated = (Get-Date).ToString('o')
     $status | ConvertTo-Json -Depth 5 | Set-Content "$run/status.json" -Encoding utf8
@@ -87,6 +88,12 @@ try {
   }
   Invoke-ChatCheck recovery 'recovers an interrupted' 3 'packaged-recovery'
   Invoke-ChatCheck boot 'boot: window interactive' 2
+  if ($RequireStartupPhases) {
+    $env:OXE_BOOT_REQUIRE_PHASES = '1'
+    $env:OXE_BOOT_REOPEN = '1'
+    Invoke-ChatCheck reopen 'diagnostic: first launch' 1 'perf/startup-reopen'
+    Invoke-ChatCheck workspace 'workspace phases' 1 'perf/workspace-startup'
+  }
   Invoke-ChatCheck close 'Windows window close' 2 'quit-many-shells' 3200
   Invoke-ChatCheck retention 'memory: renderer retention'
   Invoke-ChatCheck stream 'thread: fixed code stream CPU'
