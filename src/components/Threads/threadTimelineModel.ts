@@ -1,3 +1,4 @@
+import { inheritPromptIndex } from './threadPromptIndex'
 import { markSameRowKeys, tailRun } from '../../store/threadStreamIdentity'
 import { destinations } from '../../../shared/threadExecution'
 import { answerCandidate, failedTool } from './threadTurnPresentation'
@@ -408,6 +409,7 @@ export function createThreadTimelineProjection() {
           const key = timelineRows[start + i].key
           timelineRows[start + i] = row.key === key ? row : { ...row, key }
         })
+        inheritPromptIndex(previous.timelineRows, timelineRows, start)
       } else timelineRows = flattenThreadTimeline(turns)
       previous = { events, mode, expanded, pending, running, turns, timelineRows }
     } else {

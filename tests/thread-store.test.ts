@@ -178,6 +178,23 @@ describe('Thread navigation store', () => {
       expect(useThreadStore.getState().drafts).toBe(drafts)
     }
   })
+  it('reapplies the idle byte budget immediately when a large pane closes without another read', async () => {
+    const primary = snapshot('primary')
+    const secondary = snapshot('secondary')
+    const text = 'a'.repeat(8 * 1024 * 1024)
+    for (const item of [primary, secondary]) {
+      item.events = [{ type: 'message', id: 'answer', role: 'assistant', text }]
+    }
+    useThreadStore.setState({ selectedId: 'primary', snapshot: primary, secondaryId: 'secondary',
+      snapshotCache: { primary, secondary }, snapshotCacheOrder: ['secondary', 'primary'] })
+    useThreadStore.getState().closeSecondary()
+    expect(useThreadStore.getState().snapshotCacheOrder).toEqual(['primary'])
+    expect(useThreadStore.getState().snapshotCache.primary).toBe(primary)
+    expect(useThreadStore.getState().snapshotCache.secondary).toBeUndefined()
+    await useThreadStore.getState().select(null)
+    expect(useThreadStore.getState().snapshotCache).toEqual({})
+    expect(useThreadStore.getState().snapshotCacheOrder).toEqual([])
+  })
   it('keeps selection and drafts when the Code workspace is removed', async () => {
     Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list: vi.fn(async () => [snapshot('removed').thread]), read: vi.fn(async () => snapshot('removed')) } } })
     useThreadStore.setState({ threads: [snapshot('removed').thread], selectedId: 'removed', snapshot: snapshot('removed'), drafts: { removed: 'draft' } })

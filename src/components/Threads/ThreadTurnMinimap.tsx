@@ -1,11 +1,35 @@
-import { memo, useMemo, type ReactElement } from 'react'
+import { observeElementResize } from './sharedResizeObserver'
+import { memo, useEffect, useMemo, useState, type ReactElement, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../ui'
 import type { ThreadTimelineItem } from './threadTimelineModel'
-import { formatStickyPrompt, promptRowIndexes } from './ThreadPromptNavigator'
+import { threadPromptIndex } from './threadPromptIndex'
+import { formatStickyPrompt } from './ThreadPromptNavigator'
 import styles from './ThreadTurnMinimap.module.css'
 
 const MAX_MINIMAP_TICKS = 22
+
+type MinimapProps = {
+  rows: ThreadTimelineItem[]
+  activeTurnId: string | null
+  scrollTo: (index: number) => void
+}
+
+// Observe the actual CSS query container, not the wider workbench that can
+// include a dock. Leave the CSS fallback in place for the initial frame.
+export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
+  containerRef, ...props
+}: MinimapProps & { containerRef?: RefObject<HTMLElement | null> }): ReactElement | null {
+  const [hidden, setHidden] = useState(false)
+  useEffect(() => {
+    const container = containerRef?.current
+    if (!container) return
+    return observeElementResize(container, entry => {
+      setHidden(entry.contentRect.width <= 960)
+    })
+  }, [containerRef])
+  return hidden ? null : <MinimapRail {...props} />
+})
 
 /**
  * Whisper-quiet vertical Turn Minimap rail on the right margin of long conversations (>= 3 turns).
@@ -13,17 +37,9 @@ const MAX_MINIMAP_TICKS = 22
  * registering a duplicate scroll listener. When a thread exceeds MAX_MINIMAP_TICKS, condenses evenly while
  * always preserving the first turn, the active turn, and the final turn so long chats never clip Turn N / N.
  */
-export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
-  rows,
-  activeTurnId,
-  scrollTo
-}: {
-  rows: ThreadTimelineItem[]
-  activeTurnId: string | null
-  scrollTo: (index: number) => void
-}): ReactElement | null {
+function MinimapRail({ rows, activeTurnId, scrollTo }: MinimapProps): ReactElement | null {
   const { t } = useTranslation('thread')
-  const indexes = useMemo(() => promptRowIndexes(rows), [rows])
+  const { indexes, position } = useMemo(() => threadPromptIndex(rows), [rows])
   const resolvedActive = activeTurnId ?? (indexes.length ? rows[indexes[indexes.length - 1]].turnId : null)
   // Pick the ticks before parsing Markdown. A streamed update may replace rows
   // many times per second, even when thousands of earlier prompts are unchanged.
@@ -33,8 +49,8 @@ export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
     if (last >= MAX_MINIMAP_TICKS) {
       const step = last / (MAX_MINIMAP_TICKS - 1)
       for (let i = 0; i < MAX_MINIMAP_TICKS; i++) picked.add(Math.round(i * step))
-      const active = indexes.findIndex(index => rows[index].turnId === resolvedActive)
-      if (active >= 0) picked.add(active)
+      const active = resolvedActive === null ? undefined : position.get(resolvedActive)
+      if (active !== undefined && active >= 0 && rows[indexes[active]].turnId === resolvedActive) picked.add(active)
     } else {
       indexes.forEach((_, i) => picked.add(i))
     }
@@ -44,7 +60,7 @@ export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
       const text = event.type === 'message' ? formatStickyPrompt(event.text) : ''
       return { rowIndex, turnId, turnIndex, label: text || String(turnIndex + 1) }
     })
-  }, [indexes, rows, resolvedActive])
+  }, [indexes, position, rows, resolvedActive])
 
   if (indexes.length < 3) return null
 
@@ -74,4 +90,4 @@ export const ThreadTurnMinimap = memo(function ThreadTurnMinimap({
       })}
     </nav>
   )
-})
+}

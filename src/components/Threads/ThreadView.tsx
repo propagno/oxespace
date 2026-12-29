@@ -146,6 +146,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
   const threadFontSize = useThreadPrefs(state => state.fontSize)
   const foldCompletedTurns = useThreadPrefs(state => state.foldCompletedTurns)
   const workbench = useRef<HTMLDivElement>(null)
+  const threadContainer = useRef<HTMLElement>(null)
   const [availableWidth, setAvailableWidth] = useState(0)
   const review = useThreadWorkbenchStore(state => shownId ? state.views[shownId] : undefined)
   // The panel sits beside the conversation, as OxeCode's do, whenever both keep their minimum width; only a workbench
@@ -778,7 +779,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
     <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length} events={events} running={snapshot?.thread.status === 'running'} sync={snapshot?.sync} workspaceId={snapshot?.thread.workspaceId} rootPath={snapshot?.thread.rootPath}>
-    <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
+    <section ref={threadContainer} className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
     <ThreadContextMenu onQuote={handleQuote} />
     {!hideHeader && <ThreadHeader agentSnapshot={snapshot ?? undefined} thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
       hasExecution={events.length > 0} hasPullRequest={hasPullRequest} personalSpace={isPersonalAgentThread} onNowAction={stableNowAction}
@@ -792,7 +793,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     <RequestNavigation.Provider value={jumpToRequest}>
     <div ref={timeline} className="thread-timeline" role="region" tabIndex={0} aria-label={t('view.history')} {...timelineProps}>
       {!snapshot && !selectedId && <SergipeModeStage modeLabel="Chat" hideBadge />}
-      {snapshot && <ThreadTurnMinimap rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
+      {snapshot && <ThreadTurnMinimap containerRef={threadContainer} rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
       <div ref={timelineContent} className="thread-reading-column" data-ui="chat-column">
         {/* Zero-height sticky anchor: the strip overlays the top edge without shifting the rows below. */}
         {snapshot && <div className="thread-sticky-prompt-anchor"><ThreadPromptNavigator rows={timelineRows} scrollRef={timeline} scrollTo={scrollTo} onActiveTurnChange={setActiveTurnId} /></div>}

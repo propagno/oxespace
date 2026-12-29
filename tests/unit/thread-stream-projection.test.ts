@@ -1,3 +1,4 @@
+import { threadPromptIndex } from '../../src/components/Threads/threadPromptIndex'
 import { applyTails } from '../../src/store/threadLiveStream'
 import { sameRowKeys, tailRun } from '../../src/store/threadStreamIdentity'
 import type { ThreadSnapshot } from '../../shared/types/thread'
@@ -12,6 +13,17 @@ import {
 const message = (id: string, role: 'user' | 'assistant', text: string): ThreadEvent => ({ type: 'message', id, role, text })
 
 describe('Incremental conversation projections', () => {
+  it('keeps the first prompt per turn and falls back to the last prompt for unprompted turns', () => {
+    const [base] = flattenThreadTimeline(buildThreadTimeline([message('q', 'user', 'question')], 'normal', false))
+    const rows = ['intro', 't1', 't1', 't1', 't2', 't3'].map((turnId, index) => ({
+      ...base, turnId, key: String(index), event: message(String(index), [2, 3, 5].includes(index) ? 'user' : 'assistant', 'text')
+    }))
+    const navigation = threadPromptIndex(rows)
+    expect(navigation.indexes).toEqual([2, 3, 5])
+    expect([...navigation.position]).toEqual([['intro', -1], ['t1', 0], ['t2', 1], ['t3', 2]])
+    expect(navigation.turnsKey).toBe('intro\nt1\nt2\nt3')
+  })
+
   it('matches a full parse across partial list boundaries, CRLF, code, math, replacement and late references', () => {
     const split = createStreamingMarkdownSplitter()
     for (const text of [
@@ -99,6 +111,17 @@ it.runIf(process.env.OXE_STREAM_PROJECTION_BENCH === '1')('reports warm componen
     summarizeThreadEvents(live[i])
     proven(live[i], 'normal', expanded, '', true)
   })
+  // Measure the navigation lookup alone. Prepare copies outside the timer so
+  // both paths receive identical rows and only one benefits from index reuse.
+  const navigate = createThreadTimelineProjection()
+  const inherited = live.map(events => {
+    const { timelineRows } = navigate(events, 'normal', expanded, '', true)
+    threadPromptIndex(timelineRows)
+    return timelineRows
+  })
+  const uncached = inherited.map(rows => rows.slice())
+  measure('prompt index rebuild', i => threadPromptIndex(uncached[i]))
+  measure('prompt index lookup', i => threadPromptIndex(inherited[i]))
   measure('split before', i => splitStreamingMarkdownBlocks(chunks[i]))
   measure('split after', i => split(chunks[i]))
 })
@@ -111,6 +134,7 @@ it('uses stream identity only for a proven text extension and keeps full project
   ] } as ThreadSnapshot
   let current = state
   let prior = project(current.events, 'normal', null, '', true)
+  const navigation = threadPromptIndex(prior.timelineRows)
   for (let index = 1; index <= 32; index++) {
     const next = applyTails(current, new Map([['a', { start: index, text: 'x' }]])).snapshot!
     expect(tailRun(next.events)).toBeDefined()
@@ -119,12 +143,15 @@ it('uses stream identity only for a proven text extension and keeps full project
     const full = buildThreadTimeline(next.events, 'normal', true)
     expect(projected.timelineRows).toEqual(flattenThreadTimeline(full))
     expect(sameRowKeys(prior.timelineRows, projected.timelineRows)).toBe(true)
+    expect(threadPromptIndex(projected.timelineRows)).toBe(navigation)
+    expect(threadPromptIndex(projected.timelineRows)).toEqual(threadPromptIndex(flattenThreadTimeline(full)))
     expect(summarizeThreadEvents(next.events)).toEqual(summarizeThreadEvents(next.events.slice()))
     current = next
     prior = projected
   }
   const replacement = [message('q', 'user', 'another thread'), ...current.events.slice(1)]
   expect(tailRun(replacement)).toBeUndefined()
+  expect(threadPromptIndex(project(replacement, 'normal', null, '', true).timelineRows)).not.toBe(navigation)
   expect(project(replacement, 'normal', null, '', true).turns).toEqual(buildThreadTimeline(replacement, 'normal', true))
   const middle = applyTails({ ...state, events: [...state.events, message('b', 'assistant', 'y')] },
     new Map([['a', { start: 1, text: 'after' }]])).snapshot!

@@ -133,6 +133,16 @@ interface ThreadState {
   adopt: (snapshot: ThreadSnapshot) => void
   updateSnapshot: (snapshot: ThreadSnapshot) => void
 }
+// A view can leave a large snapshot behind without another read (closing a
+// split, returning to the welcome screen or selecting a cached conversation).
+// Reapply the idle budget at that boundary, retaining active panes unconditionally.
+function rebudgetSnapshots(state: ThreadState, primary: string | null, secondary: string | null) {
+  const { snapshotCache: snapshots, snapshotCacheOrder: order } = state
+  if (!order.length) return {}
+  const cache = retainThreadSnapshots({ snapshots, order, pinned: [primary, secondary] }, new Set(order))
+  return cache.order.length === order.length ? {} : { snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
+}
+
 function withSnapshotStatus(state: ThreadState, snapshot: ThreadSnapshot) {
   // Opening a conversation syncs activity only. The list owns titles and ordering.
   const { id, status, lastTurnStatus, lastFailureCode, background, cliActive } = snapshot.thread
@@ -323,12 +333,13 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     // The very snapshot object kept, not just its id: a store reset or a refresh of that conversation since is not this
     // switch's to take down (#363 CI: a timer left from an earlier test cleared a fresh fixture with the same id).
     const kept = keep ? get().snapshot : null
-    if (keep) setTimeout(() => { if (version === generation && get().selectedId === id && get().snapshot === kept) set({ snapshot: null }) }, CONVERSATION_SKELETON_AFTER_MS)
+    if (keep) setTimeout(() => { if (version === generation && get().selectedId === id && get().snapshot === kept) set(state => ({ snapshot: null, ...rebudgetSnapshots(state, id, state.secondaryId) })) }, CONVERSATION_SKELETON_AFTER_MS)
     set(state => {
       const target = id ? state.threads.find(thread => thread.id === id) : null
       const keepSynced = !id || (target && target.projectId === state.syncedProjectId)
       const nextRegularSelectedId = id && target && !isOxeAgentThread(target) ? id : state.lastRegularSelectedId
-      return { selectedId: id, lastRegularSelectedId: nextRegularSelectedId, snapshot: keep ? state.snapshot : cached, syncedProjectId: keepSynced ? state.syncedProjectId : null, unreadIds: id && markRead ? state.unreadIds.filter(value => value !== id) : state.unreadIds, errors: Object.fromEntries(Object.entries(state.errors).filter(([key]) => key !== 'selection')),
+      return { ...(!keep && state.selectedId !== id ? rebudgetSnapshots(state, id, state.secondaryId) : {}),
+        selectedId: id, lastRegularSelectedId: nextRegularSelectedId, snapshot: keep ? state.snapshot : cached, syncedProjectId: keepSynced ? state.syncedProjectId : null, unreadIds: id && markRead ? state.unreadIds.filter(value => value !== id) : state.unreadIds, errors: Object.fromEntries(Object.entries(state.errors).filter(([key]) => key !== 'selection')),
         ...(state.secondaryId === id ? { secondaryId: null, activeCell: 'primary' as const } : {}) }
     })
     if (!id) return
@@ -353,7 +364,7 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
     // The selected conversation is already on screen; a second copy beside it shows nothing new.
     if (id === get().selectedId) return
     const cached = get().snapshotCache[id]
-    if (cached) { set(state => ({ secondaryId: id, activeCell: 'secondary', unreadIds: state.unreadIds.filter(value => value !== id) })); return }
+    if (cached) { set(state => ({ ...rebudgetSnapshots(state, state.selectedId, id), secondaryId: id, activeCell: 'secondary', unreadIds: state.unreadIds.filter(value => value !== id) })); return }
     const accepts = guardRead(get(), id)
     let snapshot: ThreadSnapshot
     try { snapshot = await readThreadWindow(id) }
@@ -373,7 +384,9 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       return { threads: withSnapshotStatus(state, snapshot), secondaryId: id, activeCell: 'secondary', unreadIds: state.unreadIds.filter(value => value !== id), snapshotCache: cache.snapshots, snapshotCacheOrder: cache.order }
     })
   },
-  closeSecondary: () => set({ secondaryId: null, activeCell: 'primary' }),
+  closeSecondary: () => set(state => ({
+    ...rebudgetSnapshots(state, state.selectedId, null), secondaryId: null, activeCell: 'primary'
+  })),
   setActiveCell: activeCell => set(state => ({ activeCell: activeCell === 'secondary' && !state.secondaryId ? 'primary' : activeCell })),
   setSplitRatio: ratio => set({ splitRatio: clampSplitRatio(ratio) }),
   openInActiveCell: async id => {

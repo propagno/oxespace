@@ -1,8 +1,8 @@
 import { CornerUpLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { taskNotification } from '../../../shared/native-session-text'
 import type { ThreadTimelineItem } from './threadTimelineModel'
+import { isPrompt, threadPromptIndex } from './threadPromptIndex'
 import { Button } from '../../ui'
 
 /** Offset below the top edge where a jump places its row and where the turn being read is measured. */
@@ -17,7 +17,7 @@ export function ownsPromptKeys(active: Element | null): boolean {
 export function promptRowIndexes(rows: Pick<ThreadTimelineItem, 'event'>[]): number[] {
   const indexes: number[] = []
   rows.forEach(({ event }, index) => {
-    if (event.type === 'message' && event.role === 'user' && !taskNotification(event.text)) indexes.push(index)
+    if (isPrompt(event)) indexes.push(index)
   })
   return indexes
 }
@@ -68,23 +68,9 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
 }) {
   const { t } = useTranslation('thread')
   const [inView, setInView] = useState<{ turnId: string; hidden: boolean } | null>(null)
-  const rowsRef = useRef(rows)
-  rowsRef.current = rows
   const onActiveTurnChangeRef = useRef(onActiveTurnChange)
   onActiveTurnChangeRef.current = onActiveTurnChange
-  const turnsKey = useMemo(() => {
-    let signature = ''
-    let lastTurnId = ''
-    for (let index = 0; index < rows.length; index++) {
-      const turnId = rows[index].turnId
-      if (turnId !== lastTurnId) {
-        signature += (signature ? '\n' : '') + turnId
-        lastTurnId = turnId
-      }
-    }
-    return signature
-  }, [rows])
-  const prompts = useMemo(() => promptRowIndexes(rows), [rows])
+  const { turnsKey, indexes: prompts, position } = useMemo(() => threadPromptIndex(rows), [rows])
 
   useEffect(() => {
     const scroller = scrollRef.current
@@ -119,15 +105,8 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
     return () => { scroller.removeEventListener('scroll', schedule); if (frame) cancelAnimationFrame(frame) }
   }, [scrollRef, turnsKey])
 
-  const turnPrompt = inView
-    ? rows.findIndex(row => row.turnId === inView.turnId && row.event.type === 'message' && row.event.role === 'user' && !taskNotification(row.event.text))
-    : -1
-  const turnFirst = inView && turnPrompt < 0 ? rows.findIndex(row => row.turnId === inView.turnId) : -1
-  const current = turnPrompt >= 0
-    ? turnPrompt
-    : turnFirst >= 0
-      ? ([...prompts].reverse().find(index => index < turnFirst) ?? -1)
-      : -1
+  const turnPos = inView ? position.get(inView.turnId) ?? -1 : -1
+  const current = prompts[turnPos] ?? -1
   const keyNavRef = useRef({ prompts, current, scrollTo })
   keyNavRef.current = { prompts, current, scrollTo }
   useEffect(() => {
@@ -146,7 +125,6 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
 
   const prompt = current >= 0 ? rows[current].event : undefined
   if (!inView?.hidden || prompt?.type !== 'message') return null
-  const turnPos = prompts.indexOf(current)
   return (
     <div className="thread-sticky-prompt-bar" data-ui="sticky-prompt-bar">
       <Button
