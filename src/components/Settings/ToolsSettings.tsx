@@ -66,34 +66,30 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
   const groupRules = rules ? group.tools.map(tool => ruleFor(rules, OXESPACE_SERVER, tool)) : []
   const ruled = groupRules.filter(rule => rule.source !== 'default' && rule.source !== 'reads').length
   const off = group.mode === 'off'
-  const loaded = group.cost.claude.loaded
-  const codex = group.cost.codex.loaded
-  const short = (value: McpToolCost): string => t('tools.cost.short', { tokens: formatNumber(value.tokens) })
-  const summary = !fixed ? t('tools.cost.label', { group: name })
-    : fixed.tokens === loaded.tokens && loaded.tokens === codex.tokens ? short(fixed)
-      : 'Claude ' + short(fixed) + (fixed.tokens === loaded.tokens ? '' : ' → ' + short(loaded)) + ' · Codex ' + short(codex)
+  const summary = fixed ? t('tools.cost.short', { tokens: formatNumber(fixed.tokens) }) : t('tools.cost.label', { group: name })
   const groupDesc = t(`tools.groups.${group.id}.description`, { defaultValue: '' })
-  return <Panel className={styles.group} label={name} title={<span className="settings-title-row">{name}{groupDesc ? <InfoHint field={name} content={groupDesc} /> : null}</span>} actions={<>
-    {unread && group.configurable ? <Badge intent="warning">{t('tools.invalidYaml.modeUnread')}</Badge> : <>
-      <Badge intent={MODE_INTENT[group.mode]}>{modeName(t, group.mode)}</Badge>
-      <Badge title={t(`tools.sourceHint.${group.source}`)}>{t(`tools.source.${group.source}`)}</Badge>
-    </>}
-  </>}>
-    <p className={styles.description}><span className={styles.toolCount}>{t('tools.toolCount', { count: group.tools.length })}</span></p>
+  return <section className={styles.groupRow} aria-label={name} data-tool-group={group.id}>
+    <div className={styles.mode}>
+      <h3 className="settings-title-row">{name}{groupDesc && <InfoHint field={name} content={groupDesc} />}</h3>
+      {group.configurable
+        ? <SegmentedControl label={t('tools.modeLabel', { group: name })} value={unread ? null : group.mode}
+          options={MCP_TOOL_GROUP_MODES.map(mode => ({ value: mode, label: modeName(t, mode) }))}
+          onChange={mode => onMode(group.id as ConfigurableMcpToolGroup, mode)} disabled={busy || locked} />
+        : <Badge intent={MODE_INTENT[group.mode]}>{modeName(t, group.mode)}</Badge>}
+      {locked && group.configurable && <p className={styles.hint}>{t('tools.invalidYaml.modeLocked', { file: OXE_YAML })}</p>}
+    </div>
+    {unread && group.configurable ? <Badge intent="warning">{t('tools.invalidYaml.modeUnread')}</Badge>
+      : <span className={styles.origin} title={t(`tools.sourceHint.${group.source}`)}>{t(`tools.source.${group.source}`)}</span>}
+    <span className={styles.toolCount}>{t('tools.toolCount', { count: group.tools.length })}</span>
     <details className={styles.breakdown}>
-      <summary>{summary}</summary>
+      <summary aria-label={fixed ? [t('tools.cost.label', { group: name }), t('tools.cost.claudeFixed'), summary].join(' · ') : undefined}
+        title={fixed ? t('tools.cost.claudeFixed') : undefined}>{summary}</summary>
       <dl className={styles.costs} aria-label={t('tools.cost.label', { group: name })}>
         <div><dt>{t('tools.cost.claudeFixed')}</dt><dd>{fixed ? costText(t, fixed) : t('tools.cost.notOffered')}</dd></div>
         <div><dt>{t('tools.cost.claudeLoaded')}</dt><dd>{off ? t('tools.cost.notOffered') : costText(t, group.cost.claude.loaded)}</dd></div>
         <div><dt>{t('tools.cost.codex')}</dt><dd>{off ? t('tools.cost.notOffered') : t('tools.cost.codexValue', { cost: costText(t, group.cost.codex.loaded) })}</dd></div>
       </dl>
     </details>
-    {group.configurable && <div className={styles.mode}>
-      <SegmentedControl label={t('tools.modeLabel', { group: name })} value={unread ? null : group.mode}
-        options={MCP_TOOL_GROUP_MODES.map(mode => ({ value: mode, label: modeName(t, mode) }))}
-        onChange={mode => onMode(group.id as ConfigurableMcpToolGroup, mode)} disabled={busy || locked} />
-      {locked && <p className={styles.hint}>{t('tools.invalidYaml.modeLocked', { file: OXE_YAML })}</p>}
-    </div>}
     {rules && <details className={styles.rules} onToggle={event => setRulesOpen(event.currentTarget.open)}>
       <summary className={styles.rulesSummary}>
         {rulesOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
@@ -101,7 +97,17 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
       </summary>
       <ul aria-label={t('tools.rules.listLabel', { group: name })}>{groupRules.map(rule => <RuleRow key={rule.tool} rule={rule} busy={busy} onChoose={onRule} />)}</ul>
     </details>}
-  </Panel>
+  </section>
+}
+
+function CostTotals({ totals }: { totals: McpToolGroupsReport['totals'] }): ReactElement {
+  const { t } = useTranslation('settings')
+  const { plainConversation: base, everythingOnDemand: deferred } = totals
+  const same = base.tokens === deferred.tokens && base.chars === deferred.chars
+  return <dl className={styles.totals} aria-label={t('tools.totals.title')}>
+    <div><dt>{t(same ? 'tools.totals.same' : 'tools.totals.plain')}</dt><dd>{costText(t, base)}</dd></div>
+    {!same && <div><dt>{t('tools.totals.everything')}</dt><dd>{costText(t, deferred)}</dd></div>}
+  </dl>
 }
 
 export type ToolsTab = 'mcp' | 'skills'
@@ -248,12 +254,7 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
                   </div>)}
                 </dl>
               </details>}
-              <div className={styles.totalsWrap}>
-                <dl className={styles.totals} aria-label={t('tools.totals.title')}>
-                  <div><dt>{t('tools.totals.plain')}</dt><dd>{costText(t, report.totals.plainConversation)}</dd></div>
-                  <div><dt>{t('tools.totals.everything')}</dt><dd>{costText(t, report.totals.everythingOnDemand)}</dd></div>
-                </dl>
-              </div>
+              <CostTotals totals={report.totals} />
               {rulesProblem && <ErrorState compact title={t('tools.rules.loadFailed')} message={rulesProblem} />}
               <h3 className={styles.sectionTitle}>{t('tools.sections.project')}</h3>
               <div className={styles.groupsGrid}>{chosen.map(group => <GroupPanel key={group.id} group={group} rules={rules} busy={busy} unread={unread} locked={invalid} onMode={onMode} onRule={chooseRule} />)}</div>

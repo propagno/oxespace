@@ -15,3 +15,11 @@ describe('Thread capability manifest', () => {
     expect(claude.features.subagentLifecycle.reason).toContain('does not expose')
   })
 })
+
+it('keeps Claude artifact permission separate from tool discovery', () => {
+  const native = { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: false, elicitation: false, queue: false, steering: true, nativeSessions: true, artifacts: true }
+  expect(threadCapabilityManifest('claude', native, true, undefined, { access: 'read-only' }).features.artifacts)
+    .toMatchObject({ implemented: true, authorized: false, enabled: false })
+  expect(threadCapabilityManifest('claude', native, true, undefined, { access: 'workspace-write' }).features.artifacts)
+    .toMatchObject({ verified: 'native', enabled: true })
+})

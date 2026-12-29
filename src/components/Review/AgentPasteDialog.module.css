@@ -1,0 +1,35 @@
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.selected {
+  overflow-wrap: anywhere;
+  color: var(--tx-secondary);
+  font-size: var(--fs-xs);
+}
+
+.toggle { justify-self: start; }
+
+.preview {
+  max-height: min(32vh, 18rem);
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--tx-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-normal);
+}
+
+.preview:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

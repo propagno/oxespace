@@ -57,6 +57,17 @@ describe('applyThreadDelta', () => {
     expect(held.events).toEqual([message('a')])
   })
 
+  it('does not let a repeated revision rewrite a newer timeline or duplicate an append', () => {
+    const held = base([message('a')], 1)
+    const first = delta(2, [{ seq: 1, event: message('b') }])
+    const next = applyThreadDelta(held, first)!
+    const replay = applyThreadDelta(next, first)
+    expect(replay).toBeNull()
+    expect(applyThreadDelta(next, delta(2, [{ seq: 1, event: message('stale') }]))).toBeNull()
+    expect(applyThreadDelta(next, delta(2, []))?.events).toBe(next.events)
+    expect(next.events).toEqual([message('a'), message('b')])
+  })
+
   it('refuses a delta with a gap so the caller rereads', () => {
     expect(applyThreadDelta(base([message('a')], 1), delta(3, [{ seq: 2, event: message('c') }]))).toBeNull()
     expect(applyThreadDelta(base([message('a')], 1), delta(2, []))).toBeNull()

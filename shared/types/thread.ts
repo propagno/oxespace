@@ -100,6 +100,7 @@ export interface ThreadCapability {
   reason?: string
 }
 export interface ThreadCapabilityManifest {
+  commandRevision?: string
   provider: ThreadProvider
   providerVersion?: string
   protocolVersion?: string
@@ -132,7 +133,11 @@ export interface ThreadFailoverState {
   retry?: { hash: string; tried: string[]; at: number }
 }
 export interface ThreadFailure { id: string; occurredAt: number; code: 'authentication' | 'usage' | 'rate-limit' | 'context' | 'budget' | 'server' | 'network' | 'sandbox' | 'configuration' | 'session-busy' | 'unknown'; message: string; detail?: string; providerCode?: string; httpStatus?: number; usage?: ThreadUsage; usageUnavailable?: boolean }
-export interface ThreadCommandResult { kind: 'applied' | 'panel' | 'navigate' | 'confirm'; confirm?: import('../threadConfirmations').ThreadConfirmation; title?: string; text?: string; externalUrl?: string; surface?: 'model' | 'effort' | 'permissions' | 'accounts' | 'commands' | 'sessions' | 'rename' | 'settings' | 'delegations' | 'changes' | 'rules' | 'spending' | 'work' | 'events' | 'usage' | 'background'; settingsPage?: 'general' | 'appearance' | 'providers' | 'keyboard' | 'terminal' | 'mcp' | 'privacy' | 'diagnostics'; threadId?: string; usage?: ThreadUsage; rows?: { label: string; detail?: string; id?: string; turnId?: string }[] }
+export interface ThreadCommandResult {
+  codexGoal?: { objective: string; status: string; tokensUsed?: number; tokenBudget?: number | null; timeUsedSeconds?: number } | null
+  codexFast?: { tier: string | null; offered: boolean; effort?: string }
+  codexPlugins?: { id: string; name: string; marketplace: string; installed: boolean; enabled: boolean; canInstall: boolean; version?: string; reason?: string }[]
+  kind: 'applied' | 'panel' | 'navigate' | 'confirm'; confirm?: import('../threadConfirmations').ThreadConfirmation; title?: string; text?: string; externalUrl?: string; surface?: 'model' | 'effort' | 'permissions' | 'accounts' | 'commands' | 'sessions' | 'rename' | 'settings' | 'delegations' | 'changes' | 'rules' | 'spending' | 'work' | 'events' | 'usage' | 'background'; settingsPage?: 'general' | 'appearance' | 'providers' | 'keyboard' | 'terminal' | 'mcp' | 'privacy' | 'diagnostics'; threadId?: string; usage?: ThreadUsage; rows?: { label: string; detail?: string; id?: string; turnId?: string }[] }
 /** Resolved in the main process; skill paths are never accepted from the renderer. */
 export interface ThreadAttachment {
   id: string
@@ -657,6 +662,13 @@ export interface ConversationCapabilities {
   elicitation?: boolean
   queue?: boolean
   steering?: boolean
+  redirectsTurn?: boolean
+  artifacts?: boolean
+  compact?: boolean
+  localQueueOnly?: boolean
+  /** Kept in the live adapter only. Never restore executable commands from the saved conversation. */
+  sessionCommands?: readonly string[]
+  commandRevision?: string
   nativeSessions?: boolean
   /** Legacy per-task stop operation. A tracking-only stop cannot cancel provider work. */
   stopTasks?: boolean
@@ -909,7 +921,7 @@ export interface ThreadApi {
   /** B4: how a provider's accounts share the work (off by default). */
   accountPool?(): Promise<AccountPoolStrategy>
   setAccountPool?(strategy: AccountPoolStrategy): Promise<AccountPoolStrategy>
-  /** Whether OxeChat's Claude conversations get Claude Code's artifact tools (off by default; applies when Claude starts). */
+  /** Whether Claude conversations request artifact tools. Defaults on for eligible connections. */
   claudeArtifacts?(): Promise<boolean>
   setClaudeArtifacts?(enabled: boolean): Promise<boolean>
   /** The access a conversation the person creates starts with (Settings > Agents). */

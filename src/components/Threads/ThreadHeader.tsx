@@ -1,6 +1,6 @@
 import { ParallelAgents } from './ParallelAgents'
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
+import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, PanelsTopLeft, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton, Menu, type MenuEntry } from '../../ui'
 import { threadProductName } from '../../../shared/threadProviders'
@@ -9,6 +9,7 @@ import type { ThreadActivity } from '../../../shared/types/agents'
 import type { ConversationThread } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
+import { chunk, lazyFrom } from '../../lib/chunk'
 import { useAccountStore } from '../../store/account.store'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import { SergipeMascot } from '../OxeAgents/mascots'
@@ -25,6 +26,8 @@ import { continueThreadOnAccount, formatProviderAccountLabel, isDefaultProviderA
 import routingStyles from './AccountRoutingCanvas.module.css'
 import { THREAD_MORE_ACTION_GROUPS, THREAD_MORE_ACTIONS, type NowLineAction, type OpenThreadInCodeTarget, type ThreadMoreActionId } from './threadMoreActions'
 import './ThreadHeaderChrome.css'
+
+const ClaudeArtifactGallery = lazyFrom(chunk(() => import('./ClaudeArtifactGallery')), module => module.ClaudeArtifactGallery)
 
 /** The conversation's DockPanel each shared panel opens (the Browser is the conversation's preview). */
 const THREAD_PANEL_OF: Partial<Record<WorkbenchPanelId, ThreadPanel>> = {
@@ -99,6 +102,8 @@ export const ThreadHeader = memo(function ThreadHeader({
   onCloseCell?: () => void
 }) {
   const { t } = useTranslation('thread')
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const [gallery, setGallery] = useState<typeof agentSnapshot>()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const threadFontSize = useThreadPrefs(state => state.fontSize)
   const setThreadFontSize = useThreadPrefs(state => state.setFontSize)
@@ -127,6 +132,7 @@ export const ThreadHeader = memo(function ThreadHeader({
 
   useEffect(() => {
     setRenamingTitle(false)
+    setGallery(undefined)
   }, [thread?.id])
 
   const startInlineRename = (fromButton = false): void => {
@@ -357,6 +363,12 @@ export const ThreadHeader = memo(function ThreadHeader({
       ...(index > 0 ? [{ type: 'separator' } as MenuEntry] : []),
       ...group.flatMap(id => {
         if (id === 'show-every-tool-call' && (hasExecution || running || viewMode === 'debug')) return [byId.get(id)!, presentation]
+        if (id === 'details' && thread.provider === 'claude' && agentSnapshot?.thread.id === thread.id) {
+          return [byId.get(id)!, {
+            label: t('gallery.title'), icon: <PanelsTopLeft size={14} aria-hidden="true" />,
+            onSelect: () => setGallery(agentSnapshot)
+          }]
+        }
         if (id === 'open-in-code') return [openInCode]
         if (id === 'open-pull-request') return openPullRequest
         return byId.has(id) ? [byId.get(id)!] : []
@@ -505,6 +517,7 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <IconButton
                   size="md"
                   className="thread-icon-action"
+                  ref={moreRef}
                   label={t('header.moreActions')}
                   title={t('header.moreActions')}
                   icon={<MoreHorizontal size={16} aria-hidden="true" />}
@@ -515,6 +528,9 @@ export const ThreadHeader = memo(function ThreadHeader({
           </div>
         </div>
       </div>
+      {gallery && gallery.thread.id === thread?.id && <Suspense fallback={null}>
+        <ClaudeArtifactGallery snapshot={gallery} trigger={moreRef} onClose={() => setGallery(undefined)} />
+      </Suspense>}
     </header>
   )
 })

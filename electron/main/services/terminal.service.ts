@@ -302,6 +302,15 @@ export class TerminalManager {
 
   async write(input: TerminalWriteInput): Promise<void> {
     const session = this.sessions.get(input.paneId)
+    if (input.pasteTarget) {
+      const { sessionId, workspaceId } = input.pasteTarget
+      if (!session || session.sessionId !== sessionId || session.workspaceId !== workspaceId ||
+        (!session.modes.bracketedPaste && input.data.includes('\n'))) throw Error('Terminal paste target unavailable')
+      // A paste is not a submitted command. Do not update the command tracker.
+      await session.inputQueue.enqueue(input.data)
+      if (this.sessions.get(input.paneId) !== session) throw Error('Terminal paste unconfirmed')
+      return
+    }
     if (!session || !input.data) return
 
     const tracker = this.typedCommands.get(input.paneId)

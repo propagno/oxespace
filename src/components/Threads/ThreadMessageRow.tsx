@@ -368,7 +368,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
       </li>
     })}</ul> : null}
     {event.role === 'user' && event.brief ? <details className="thread-sent-brief"><summary>{t('message.brief')}</summary><pre>{event.brief}</pre></details> : null}
-    {threadId && delivery ? <ThreadDeliveryNote delivery={delivery} disabled={pending} onResend={() => void action(() => api!.send(threadId, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
+    {threadId && (preview || delivery) ? <ThreadDeliveryNote delivery={delivery} disabled={pending} onResend={() => void action(() => api!.send(threadId, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
     {answer && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}

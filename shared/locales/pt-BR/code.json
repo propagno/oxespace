@@ -2656,12 +2656,33 @@
       "description": "Isso inicia uma sessão independente no provedor a partir da passagem salva e do último checkpoint. A conversa e a worktree anteriores são preservadas."
     },
     "confirmCancel": {
+      "queued": "Remover esta tarefa da fila?",
       "title": "Cancelar esta tarefa?",
       "keep": "Manter tarefa",
       "description": "O agente delegado para. A worktree e a conversa são mantidas, para você inspecionar depois."
     },
     "notice": "Tarefa delegada atualizada",
     "view": "Ver tarefa",
+    "dependencies": {
+      "legacy": "Requisitos declarados · execução não verificada",
+      "unavailable": "Status de dependência indisponível",
+      "one": "Dependência · {{objective}} · {{state}}",
+      "progress": "Dependências · {{approved}} de {{total}} aprovadas"
+    },
+    "admission": {
+      "attempt": "Tentativa {{attempt}}",
+      "waiting": "Aguardando início",
+      "eligible": "Pronta para iniciar",
+      "claimed": "Tentativa reservada",
+      "held": "Início suspenso",
+      "approval": "Aguarda aprovação de “{{objective}}”",
+      "dependency": "Aguarda a conclusão dos requisitos",
+      "capacity": "Aguarda uma vaga para iniciar",
+      "authorization": "Início suspenso · autorização necessária",
+      "revision": "Início suspenso · revise as alterações",
+      "unavailable": "Início suspenso · requisito indisponível",
+      "outcome_unknown": "Resultado incerto · verifique a sessão antes de tentar novamente"
+    },
     "waitsForOne": "Aguarda: {{objective}}",
     "waitsForMany": "Aguarda: {{first}} e mais {{count}}",
     "blocked": "Bloqueada: {{objective}} falhou",
@@ -3010,6 +3031,16 @@
     }
   },
   "agentPaste": {
+    "title": "Colar no terminal",
+    "hint": "Revise o texto no terminal e pressione Enter para enviar.",
+    "destination": "Terminal de destino",
+    "placeholder": "Escolha um terminal",
+    "paste": "Colar",
+    "preview": "Mostrar prévia",
+    "hidePreview": "Ocultar prévia",
+    "truncated": "Prévia abreviada. O texto será colado por inteiro.",
+    "cancelled": "Colagem cancelada.",
+    "changed": "Destino indisponível ou alterado. Confira antes de tentar novamente.",
     "noTerminal": "Nenhum painel de terminal disponível para receber o prompt.",
     "pasted": "Colado no agente — pressione Enter para enviar."
   },

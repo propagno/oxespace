@@ -1,6 +1,18 @@
 const { pathToFileURL } = require('node:url')
 const { dirname, join } = require('node:path')
 const { app, dialog } = require('electron')
+
+// Mock IPC bypasses the production shutdown coordinator and its timing marks.
+// Record only lifecycle boundaries to distinguish Chromium teardown from an app drain.
+if (process.env.OXESPACE_E2E_MOCK_NATIVE === '1' && process.env.OXESPACE_QUIT_TRACE === '1') {
+  const mark = phase => console.info('[quit] ' + JSON.stringify({ phase, atMs: Math.round(performance.now()) }))
+  app.once('before-quit', () => mark('mock-before-quit'))
+  app.once('will-quit', () => mark('mock-will-quit'))
+  app.once('quit', () => mark('mock-quit'))
+  app.once('browser-window-created', (_event, win) => {
+    win.once('closed', () => mark('mock-window-closed'))
+  })
+}
 // The isolated live spec runs one conversation at a time. Capture only
 // the first observation per stage and reset before each submitted prompt.
 if (process.env.OXE_CHAT_LIVE) {

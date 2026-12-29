@@ -14,6 +14,9 @@ export function applyThreadDelta(base: ThreadSnapshot, delta: Extract<ThreadDelt
   if (live === undefined || !base.page || !base.sync || base.thread.id !== delta.thread.id ||
       base.sync.epoch !== delta.epoch || !Number.isSafeInteger(delta.revision) ||
       delta.revision < base.sync.revision) return null
+  // readSince only emits event edits strictly after the cursor. A repeated
+  // revision may refresh metadata, but cannot replace or append live slots.
+  if (delta.revision === base.sync.revision && delta.events.length) return null
   let turns = delta.turns
   if (delta.turnsFromRevision !== undefined) {
     if (!base.turns || base.sync?.epoch !== delta.epoch || base.sync.revision !== delta.turnsFromRevision ||

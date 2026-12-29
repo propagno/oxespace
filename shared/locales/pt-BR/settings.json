@@ -1,4 +1,107 @@
 {
+  "capcenter": {
+    "title": "Central de capacidades",
+    "provider": "Provedor do OxeChat",
+    "installed": "Versão instalada da CLI",
+    "missing": "CLI não encontrada",
+    "health": "Verificação da CLI",
+    "authentication": "Autenticação",
+    "saved": "Última verificação",
+    "session": "Conversa de origem",
+    "selected": "Conversa selecionada",
+    "latest": "Mais recente do provedor",
+    "noSession": "Nenhuma conversa visível",
+    "updated": "Última atualização",
+    "evidence": "Capacidades e evidências",
+    "noEvidence": "Sem registro de capacidades para esta conversa.",
+    "sessionVersion": "Versão da CLI informada pela sessão",
+    "protocol": "Versão do protocolo",
+    "models": "Modelos",
+    "commands": "Comandos",
+    "refresh": "Atualizar catálogos",
+    "loading": "Consultando catálogos…",
+    "partial": "Só parte dos comandos estava disponível.",
+    "failed": "Falha na consulta",
+    "retry": "Não foi possível ler todos os catálogos. Tente de novo.",
+    "empty": "Nenhum item retornado.",
+    "catalogHint": "Os catálogos podem incluir opções de reserva. A presença de um modelo ou comando não confirma o acesso.",
+    "noSessionHint": "Sem conversa, só é possível consultar o catálogo geral de modelos. Os comandos exigem uma conversa existente.",
+    "state": {
+      "verified": "Nativo / verificado",
+      "app": "Implementado no app",
+      "experimental": "Experimental",
+      "configure": "Requer configuração",
+      "unavailable": "Indisponível",
+      "unknown": "Não verificado"
+    },
+    "proof": {
+      "fixture": "Dados de teste da integração",
+      "native": "Protocolo nativo",
+      "pilot": "Validação piloto",
+      "none": "Sem verificação registrada"
+    },
+    "auth": {
+      "checking": "Verificando",
+      "missing-cli": "CLI não encontrada",
+      "signed-out": "Conta desconectada",
+      "connecting": "Conectando",
+      "awaiting-browser": "Aguardando navegador",
+      "awaiting-code": "Aguardando código",
+      "connected": "Conta conectada",
+      "expired": "Autenticação expirada",
+      "unsupported": "Indisponível",
+      "error": "Falha na verificação"
+    },
+    "method": {
+      "api": "API",
+      "subscription": "Assinatura",
+      "other": "Outro método"
+    },
+    "command": {
+      "app": "OXESpace",
+      "unavailable": "Indisponível",
+      "cli": "CLI",
+      "catalog": "Catálogo da conversa"
+    },
+    "feature": {
+      "conversation": "Conversa",
+      "resume": "Retomar conversa",
+      "nativeSessions": "Sessões nativas",
+      "modelSelection": "Seleção de modelo",
+      "effort": "Esforço de raciocínio",
+      "attachments": "Anexos de imagem",
+      "artifacts": "Artefatos",
+      "approvals": "Aprovações",
+      "questions": "Perguntas",
+      "permissions": "Solicitações de permissão",
+      "elicitation": "Solicitações de dados via MCP",
+      "queue": "Fila de mensagens",
+      "localQueue": "Fila local",
+      "redirect": "Interromper e redirecionar",
+      "compact": "Compactar contexto",
+      "usageRefresh": "Atualizar consumo",
+      "steering": "Orientar um turno em andamento",
+      "historyPagination": "Paginação do histórico",
+      "projectChanges": "Alterações do projeto",
+      "slashCommands": "Comandos com barra",
+      "mcp": "MCP",
+      "mcpManagement": "Gerenciar servidores MCP",
+      "hooks": "Hooks",
+      "appsAndPlugins": "Aplicativos e plugins",
+      "exportEvidence": "Exportar evidências",
+      "nativeSessionLock": "Bloqueio de sessão nativa",
+      "workingTreeEvidence": "Evidências da árvore de trabalho",
+      "voiceDraft": "Rascunhos por voz",
+      "subagentObservation": "Acompanhar subagentes",
+      "subagentLifecycle": "Controlar subagentes",
+      "additionalProviders": "Provedores adicionais",
+      "fork": "Derivar conversa",
+      "branch": "Ramificar conversa",
+      "alwaysAllowBeyondSession": "Manter permissões entre sessões",
+      "paneConversation": "Conversa em painel"
+    },
+    "loaded": "Catálogos atualizados"
+  },
   "center": {
     "title": "Configurações",
     "searchLabel": "Buscar nas configurações",
@@ -488,7 +591,7 @@
     },
     "claudeArtifacts": {
       "label": "Artefatos do Claude (publicar no claude.ai)",
-      "hint": "Dá às conversas do Claude as ferramentas do claude-artifacts, como no terminal do Code. Soma cerca de 8–13 mil tokens a cada pedido. Exige acesso Ask ou Full; vale quando o Claude da conversa iniciar de novo.",
+      "hint": "Ativado por padrão para conversas do Claude com acesso Ask ou Full. A publicação envia conteúdo ao claude.ai e pode usar tokens adicionais. Alterações valem na próxima conexão após o turno.",
       "saveFailed": "Não foi possível salvar a configuração de artefatos do Claude."
     },
     "activeTurnAction": {
@@ -1033,6 +1136,7 @@
     "totals": {
       "title": "Estimativa por configuração",
       "plain": "Base (sempre ligados)",
+      "same": "Base e sob demanda têm o mesmo custo",
       "everything": "Com todos os grupos sob demanda",
       "estimate": "Tokens estimados a partir dos caracteres."
     },
@@ -1126,9 +1230,9 @@
     },
     "rules": {
       "intro": "Cada grupo também lista as suas ferramentas: executar sem perguntar, perguntar a você (o padrão) ou bloquear. O bloqueio vale em todo lugar; executar sem perguntar vale nas conversas do Chat.",
-      "summary_one": "Regras por ferramenta · {{count}} definida",
-      "summary_other": "Regras por ferramenta · {{count}} definidas",
-      "summary_many": "Regras por ferramenta · {{count}} definidas",
+      "summary_one": "Regras por ferramenta ({{count}})",
+      "summary_other": "Regras por ferramenta ({{count}})",
+      "summary_many": "Regras por ferramenta ({{count}})",
       "listLabel": "Regras das ferramentas de {{group}}",
       "label": "Regra de {{tool}}",
       "decisions": {

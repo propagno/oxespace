@@ -146,10 +146,13 @@ describe('Thread workspace UI', () => {
     expect(f.api.send).toHaveBeenCalledWith('thread', 'Instant message', [])
     const bubble = screen.getByLabelText('Sending message')
     expect(bubble).toHaveTextContent('Instant message')
+    expect(within(bubble).getByRole('status')).toHaveTextContent('Sending…')
+    expect(screen.getAllByText('Sending…')).toHaveLength(1)
     expect(input).toHaveValue('')
     act(() => useThreadStore.setState({ snapshot: { ...f.snapshot, events: [{ type: 'message', id: 'new-turn', role: 'user', text: 'Instant message' }] } }))
     expect(screen.queryByLabelText('Sending message')).not.toBeInTheDocument()
     expect(screen.getAllByText('Instant message')).toHaveLength(1)
+    expect(screen.queryByText('Sending…')).not.toBeInTheDocument()
     expect(bubble).toBeInTheDocument()
     vi.mocked(f.api.read).mockClear()
     await act(async () => finishSend())
@@ -656,6 +659,26 @@ describe('Thread workspace UI', () => {
     expect(onAccounts).toHaveBeenCalledOnce()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Hello')
+  })
+  it('returns to the end on Send, but lets the user scroll up before acknowledgement', async () => {
+    const f = fixture()
+    let received!: () => void
+    vi.mocked(f.api.send).mockImplementation(() => new Promise<void>(resolve => { received = resolve }))
+    const { container } = render(<ThreadView workspace={f.workspace} />)
+    const timeline = container.querySelector<HTMLElement>('.thread-timeline')!
+    Object.defineProperties(timeline, { clientHeight: { value: 400 }, scrollHeight: { value: 4000 } })
+    const readEarlier = () => {
+      fireEvent.wheel(timeline, { deltaY: -1800 })
+      fireEvent.scroll(timeline, { target: { scrollTop: 1800 } })
+    }
+    readEarlier()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Return to latest' } })
+    expect(timeline.scrollTop).toBe(1800)
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(timeline.scrollTop).toBeGreaterThanOrEqual(3600)
+    readEarlier()
+    await act(async () => { received() })
+    expect(timeline.scrollTop).toBe(1800)
   })
   it('sends a message to the selected Claude thread', async () => {
     const f = fixture(); render(<ThreadView workspace={f.workspace} />)

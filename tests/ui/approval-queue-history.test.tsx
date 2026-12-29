@@ -6,6 +6,28 @@ import { changeLanguage } from '../../src/i18n'
 
 afterEach(cleanup)
 
+it('keeps a single keyboard target and moves the preview directly to the command for one request', async () => {
+  await changeLanguage('en')
+  const respond = vi.fn()
+  render(<ApprovalQueue items={[{
+    agent: 'Codex', conversation: 'Demo',
+    request: {
+      id: 'build', nativeId: '1', nativeMethod: 'command', kind: 'approval',
+      state: 'pending', createdAt: 1, generation: 1, title: 'Build project', command: 'npm run build'
+    }
+  }]} decided={[]} onRespond={respond} />)
+  const list = screen.getByRole('listbox')
+  const row = within(list).getByRole('option', { selected: true })
+  expect(list.getAttribute('aria-activedescendant')).toBe(row.id)
+  expect(screen.getAllByText('Build project')).toHaveLength(1)
+  expect(screen.getByText('1 waiting')).toBeTruthy()
+  expect(row.textContent).toContain('Codex · Demo')
+  expect(screen.getByRole('region', { name: 'Selected request impact' }).textContent).toContain('npm run build')
+  list.focus()
+  fireEvent.keyDown(list, { key: 'd' })
+  expect(respond).toHaveBeenCalledWith('build', { decision: 'decline' })
+})
+
 it('tracks the active request across the queue without answering it', async () => {
   await changeLanguage('en')
   const items = ['Build', 'Review', 'Test'].map((title, index) => ({

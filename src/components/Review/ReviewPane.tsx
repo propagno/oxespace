@@ -90,7 +90,7 @@ export function ReviewPane({ workspaceId, rootPath }: ReviewPaneProps): ReactEle
 
   // #7 Annotate AI Diffs — pending comments for this workspace + ship-to-agent.
   const allComments = useDiffCommentsStore((s) => s.comments)
-  const clearComments = useDiffCommentsStore((s) => s.clear)
+  const pasting = useRef(false)
   const wsComments = useMemo(
     () => allComments.filter((c) => c.workspaceId === workspaceId),
     [allComments, workspaceId]
@@ -98,16 +98,18 @@ export function ReviewPane({ workspaceId, rootPath }: ReviewPaneProps): ReactEle
   const [sendNotice, setSendNotice] = useState<string | null>(null)
 
   const sendCommentsToAgent = useCallback(async (): Promise<void> => {
-    if (wsComments.length === 0) return
+    if (wsComments.length === 0 || pasting.current) return
+    pasting.current = true
     const result = await pasteIntoAgentTerminal(workspaceId, formatDiffComments(wsComments))
+      .finally(() => { pasting.current = false })
     if (!result.ok) {
-      setSendNotice(t('review.noTerminal'))
+      setSendNotice(result.message)
       return
     }
-    clearComments(workspaceId)
+    // A paste is still a draft. Keep the notes, including edits made while choosing a destination.
     setSendNotice(t('review.pasted', { count: wsComments.length }))
     window.setTimeout(() => setSendNotice(null), 6000)
-  }, [wsComments, workspaceId, clearComments, t])
+  }, [wsComments, workspaceId, t])
 
   // The panel follows the active pane, so `rootPath` can change without the
   // workspace changing. The diff is cached per workspace, so it now belongs to

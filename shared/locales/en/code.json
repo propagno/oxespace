@@ -2579,12 +2579,33 @@
       "description": "This starts an independent provider session from the saved handoff and latest checkpoint. The previous conversation and worktree are preserved."
     },
     "confirmCancel": {
+      "queued": "Remove this task from the queue?",
       "title": "Cancel this task?",
       "keep": "Keep task",
       "description": "The delegated agent stops. Its worktree and conversation are kept, so you can inspect them later."
     },
     "notice": "Delegated task updated",
     "view": "View task",
+    "dependencies": {
+      "legacy": "Declared prerequisites · scheduling unverified",
+      "unavailable": "Dependency status unavailable",
+      "one": "Dependency · {{objective}} · {{state}}",
+      "progress": "Dependencies · {{approved}} of {{total}} approved"
+    },
+    "admission": {
+      "attempt": "Attempt {{attempt}}",
+      "waiting": "Waiting to start",
+      "eligible": "Ready to start",
+      "claimed": "Attempt reserved",
+      "held": "Start on hold",
+      "approval": "Waiting for approval of “{{objective}}”",
+      "dependency": "Waiting for prerequisites",
+      "capacity": "Waiting for an available slot",
+      "authorization": "Start on hold · authorization required",
+      "revision": "Start on hold · review changes",
+      "unavailable": "Start on hold · prerequisite unavailable",
+      "outcome_unknown": "Outcome unknown · check the session before retrying"
+    },
     "waitsForOne": "Waits for: {{objective}}",
     "waitsForMany": "Waits for: {{first}} and {{count}} more",
     "blocked": "Blocked: {{objective}} failed",
@@ -2930,6 +2951,16 @@
     }
   },
   "agentPaste": {
+    "title": "Paste into terminal",
+    "hint": "Review the text in the terminal and press Enter to submit.",
+    "destination": "Destination terminal",
+    "placeholder": "Choose a terminal",
+    "paste": "Paste",
+    "preview": "Show preview",
+    "hidePreview": "Hide preview",
+    "truncated": "Preview shortened. The full text will be pasted.",
+    "cancelled": "Paste cancelled.",
+    "changed": "Destination unavailable or changed. Check it before trying again.",
     "noTerminal": "No terminal pane available to receive the prompt.",
     "pasted": "Pasted into the agent — press Enter to submit."
   },

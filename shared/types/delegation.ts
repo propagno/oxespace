@@ -81,6 +81,8 @@ export interface DelegationInput {
   /** R0d: ignored since 1.5.0 (no AI Memory enrichment); kept on the wire for one release so older callers don't fail. */
   includeMemory?: boolean
   dependsOn?: string[]
+  /** Explicit subset whose clean approved commits must already be in this checkout. */
+  codeDependencies?: string[]
 }
 export interface DelegationSessionContext {
   threadId: string
@@ -89,7 +91,20 @@ export interface DelegationSessionContext {
   capturedAt: number
   text: string
 }
+export interface AdmissionV1 {
+  version: 1
+  revision: number
+  phase: 'waiting' | 'eligible' | 'claimed' | 'held'
+  reason?: 'dependency' | 'unavailable' | 'capacity' | 'authorization' | 'revision' | 'outcome_unknown'
+  pendingCount: number
+  attempt?: number
+}
+
 export interface DelegationTask extends DelegationInput {
+  /** Absent on legacy tasks. Only the main process can attest to a wait. */
+  admission?: AdmissionV1
+  /** Observed from Git at approval. Never accepted from a caller. */
+  approvedSha?: string
   id: string; workspaceId: string; project: string; originPaneId: string; originExecutionId: string
   destinationExecutionId?: string; paneId?: string; cwd: string; path: string; branch: string; baseSha: string
   localChanges: string; state: DelegationState; error?: string; context?: string; lastReport?: string; lastMessage?: string; createdAt: number; updatedAt: number

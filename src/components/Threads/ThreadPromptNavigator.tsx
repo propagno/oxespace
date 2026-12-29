@@ -68,6 +68,9 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
 }) {
   const { t } = useTranslation('thread')
   const [inView, setInView] = useState<{ turnId: string; hidden: boolean } | null>(null)
+  // Keep the pressed target stable until the click, even when the virtual
+  // window is replaced by a measurement between pointerdown and pointerup.
+  const [pressed, setPressed] = useState<string | null>(null)
   const onActiveTurnChangeRef = useRef(onActiveTurnChange)
   onActiveTurnChangeRef.current = onActiveTurnChange
   const { turnsKey, indexes: prompts, position } = useMemo(() => threadPromptIndex(rows), [rows])
@@ -102,10 +105,34 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
     const schedule = (): void => { if (!frame) frame = requestAnimationFrame(update) }
     schedule()
     scroller.addEventListener('scroll', schedule, { passive: true })
-    return () => { scroller.removeEventListener('scroll', schedule); if (frame) cancelAnimationFrame(frame) }
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    resize?.observe(scroller)
+    const column = scroller.querySelector('.thread-reading-column')
+    if (column) resize?.observe(column)
+    return () => {
+      resize?.disconnect()
+      scroller.removeEventListener('scroll', schedule)
+      if (frame) cancelAnimationFrame(frame)
+    }
   }, [scrollRef, turnsKey])
 
-  const turnPos = inView ? position.get(inView.turnId) ?? -1 : -1
+  useEffect(() => {
+    if (!pressed) return
+    let frame = 0
+    const release = () => setPressed(null)
+    const afterClick = () => { if (!frame) frame = requestAnimationFrame(release) }
+    window.addEventListener('pointerup', afterClick, true)
+    window.addEventListener('pointercancel', release, true)
+    window.addEventListener('blur', release)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      window.removeEventListener('pointerup', afterClick, true)
+      window.removeEventListener('pointercancel', release, true)
+      window.removeEventListener('blur', release)
+    }
+  }, [pressed])
+  const target = pressed ?? inView?.turnId
+  const turnPos = target ? position.get(target) ?? -1 : -1
   const current = prompts[turnPos] ?? -1
   const keyNavRef = useRef({ prompts, current, scrollTo })
   keyNavRef.current = { prompts, current, scrollTo }
@@ -124,7 +151,7 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
   }, [scrollRef])
 
   const prompt = current >= 0 ? rows[current].event : undefined
-  if (!inView?.hidden || prompt?.type !== 'message') return null
+  if ((!pressed && !inView?.hidden) || !target || prompt?.type !== 'message') return null
   return (
     <div className="thread-sticky-prompt-bar" data-ui="sticky-prompt-bar">
       <Button
@@ -132,7 +159,8 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
         size="sm"
         className="thread-sticky-prompt"
         data-testid="thread-sticky-prompt"
-        onClick={() => scrollTo(current)}
+        onPointerDown={event => { if (event.button === 0) setPressed(target) }}
+        onClick={() => { setPressed(null); scrollTo(current) }}
         title={t('navigator.back')}
         icon={<CornerUpLeft size={13} aria-hidden="true" />}
       >

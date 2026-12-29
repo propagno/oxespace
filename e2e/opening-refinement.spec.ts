@@ -55,6 +55,25 @@ for (const appearance of ['light', 'dark'] as const) {
         await page.keyboard.press('Enter')
         await expect(field).toHaveValue(prompt)
         await expect(field).toBeFocused()
+        // Verify the opening attachment flow on the real surface, without
+        // creating a thread or asking an agent to process the image.
+        const form = page.locator('[data-testid="new-conversation"] [data-ui="composer"]')
+        const name = 'example-'.repeat(15) + '.png'
+        const input = form.locator('input[type="file"]')
+        await input.setInputFiles({
+          name, mimeType: 'image/png',
+          buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+        })
+        const remove = form.getByRole('button', { name: messages.composer.remove.replace('{{name}}', name), exact: true })
+        await expect(remove).toBeVisible()
+        await expect(form.locator('[data-ui="new-conversation-resume"]')).toBeDisabled()
+        await remove.focus()
+        expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+        await capture('image')
+        await page.keyboard.press('Enter')
+        await expect(remove).toHaveCount(0)
+        await expect(field).toHaveValue(prompt)
+        await expect(field).toBeFocused()
       }
     } finally { await app.close() }
   })

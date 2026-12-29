@@ -99,8 +99,7 @@
 .thread-message-assistant > .thread-markdown { color: var(--tx-primary); }
 .thread-message-assistant :not(pre) > code { overflow-wrap: anywhere; }
 .thread-delivery-note { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
-/* Delivery progress occupies the live line already. Keep the accessible
-   status without resizing the prompt when the provider acknowledges it. */
+/* Keep delivery progress anchored to the prompt without resizing it on acknowledgement. */
 .thread-view .thread-message-user .thread-delivery-note.is-sending {
   position: absolute;
   inset-inline-end: 0;

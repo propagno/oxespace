@@ -90,9 +90,9 @@ export class ThreadPermissionStore {
   }
 
   /** The policy verdict for an approval in a project; undefined when no rule can reason about it. */
-  evaluate(projectRoot: string, request: Pick<ThreadRequest, 'kind' | 'command' | 'paths' | 'toolName'>): ThreadRequestPolicy | undefined {
+  evaluate(projectRoot: string, request: Pick<ThreadRequest, 'kind' | 'command' | 'paths' | 'toolName'>, fullAccess = false): ThreadRequestPolicy | undefined {
     if (request.kind !== 'approval') return undefined
-    return evaluatePermission(request, projectRoot, this.rules(projectRoot), { realpath, isDirectory }, { readOnlyList: this.autoApproveReads() })
+    return evaluatePermission(request, projectRoot, this.rules(projectRoot), { realpath, isDirectory }, { readOnlyList: this.autoApproveReads(), fullAccess })
   }
 
   /**

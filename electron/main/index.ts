@@ -684,7 +684,11 @@ function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> 
     })
   }
   mainWindow.once('ready-to-show', reveal)
-  if (parallelStartup && process.platform === 'win32') mainWindow.webContents.once('did-finish-load', reveal)
+  // The reveal signal depends on document readiness, independently of how
+  // services start. A bundled renderer can also load after IPC registration.
+  if (process.platform === 'win32' && !(isDev && process.env.ELECTRON_RENDERER_URL)) {
+    mainWindow.webContents.once('did-finish-load', reveal)
+  }
   installCloseGuard(mainWindow)
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {

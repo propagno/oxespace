@@ -109,8 +109,10 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       // An agent the policy blocks never starts; the conversation shows why.
       assertProviderAllowed(thread.provider, thread.rootPath)
       const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
-      // Claude's artifact tools (publish to claude.ai) when the person turned them on in Settings › Agents.
-      const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...claudeArtifactsEnvironment(thread.provider, thread.provider === 'claude' && readClaudeArtifacts(db)), ...extraEnv }
+      // Apply the default or saved preference only to the Claude session environment.
+      const artifacts = thread.provider === 'claude' && readClaudeArtifacts(db)
+      const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...extraEnv,
+        ...claudeArtifactsEnvironment(thread.provider, artifacts, { ...process.env, ...prepared, ...extraEnv }) }
       // Deny rules for MCP tools take effect when the session starts.
       // Policy denials by name too, so a server configured directly in the CLI is excluded as well.
       const permissionStore = new ThreadPermissionStore(db)
@@ -157,7 +159,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       const claudeFork = thread.provider === 'claude' && !thread.nativeSessionId && thread.forkFromNativeSessionId
         ? { sessionId: randomUUID(), args: [] as const }
         : undefined
-      const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport, claudeFork)
+      const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport, claudeFork, () => artifacts === readClaudeArtifacts(db))
         // Antigravity is started once per access level, and takes its MCP servers when the session opens.
         : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable), permissions: permissionStore })
           : (() => {
@@ -185,6 +187,9 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
             }
             return codex
           })()
+      if (adapter instanceof ClaudeConversationAdapter || adapter instanceof AntigravityConversationAdapter) {
+        releaseCatalog = commands.bindSession(thread.id, () => adapter.capabilities.sessionCommands)
+      }
       return bindThreadMcp(adapter, () => { releaseCatalog?.(); mcp.end(thread.id, executionId) }, config)
     } catch (error) { releaseCatalog?.(); if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {

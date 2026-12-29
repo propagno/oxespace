@@ -239,6 +239,12 @@ function Primitives152Gallery(): ReactElement {
   const [tags, setTags] = useState(['minimal', 'wcag-2.5.8'])
   const [query, setQuery] = useState('')
   const [sidebarQuery, setSidebarQuery] = useState('')
+  const sessions = [
+    { title: 'feat/oxe-460', state: 'working', label: 'Working', meta: '2m' },
+    { title: 'review-pr', state: 'needs-you', label: 'Waiting for approval', meta: '5m' }
+  ] as const
+  const [session, setSession] = useState<string>(sessions[0].title)
+  const visible = sessions.filter(item => item.title.includes(sidebarQuery.toLowerCase().trim()))
   const [selectedCard, setSelectedCard] = useState<'raised' | 'sunken' | 'base'>('raised')
 
   return <div className={styles.stack}>
@@ -307,8 +313,11 @@ function Primitives152Gallery(): ReactElement {
         <SidebarFilter aria-label="Filter preview sidebar" placeholder="Filter…" value={sidebarQuery} onChange={event => setSidebarQuery(event.target.value)} onClear={() => setSidebarQuery('')} clearLabel="Clear filter" />
         <SidebarSection label="Active" />
         <SidebarGroup title="oxespace" meta="2" />
-        <SidebarRow lead={<StatusSignal state="working" label="Working" size={14} />} title="feat/oxe-460" meta="2m" selected />
-        <SidebarRow lead={<StatusSignal state="needs-you" label="Needs you" size={14} />} title="review-pr" detail="Waiting for approval" meta="5m" />
+        {visible.map(item => <SidebarRow key={item.title}
+          lead={<StatusSignal state={item.state} label={item.label} size={14} />}
+          title={item.title} detail={item.state === 'needs-you' ? item.label : undefined}
+          meta={item.meta} selected={session === item.title} onSelect={() => setSession(item.title)} />)}
+        {!visible.length && <EmptyState compact title="No matching conversations" />}
       </DockPanel>
     </div>
   </div>

@@ -28,6 +28,7 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
     provider,
     ...(evidence?.providerVersion ? { providerVersion: evidence.providerVersion } : {}),
     ...(evidence?.protocolVersion ? { protocolVersion: evidence.protocolVersion } : {}),
+    ...(native?.commandRevision ? { commandRevision: native.commandRevision } : {}),
     platform: process.platform,
     authentication: 'subscription',
     features: {
@@ -40,10 +41,18 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
       permissions: feature('permissions', 'The provider does not expose incremental permission requests'),
       elicitation: feature('elicitation', 'The provider does not expose MCP elicitation'),
       attachments: feature('attachments', 'The provider does not accept image inputs in this transport'),
-      queue: feature('queue', 'Native provider queue is unavailable; follow-ups remain safe in the OXESpace local queue'),
-      localQueue: capability(true),
+      queue: native?.localQueueOnly ? capability(true, 'Handled by the durable OXESpace queue') : feature('queue', 'Native provider queue is unavailable; follow-ups remain safe in the OXESpace local queue'),
+      localQueue: capability(true, provider === 'codex' || native?.localQueueOnly || !native?.queue ? 'Follow-ups use the durable OXESpace queue' : undefined),
+      ...(provider === 'claude' ? { artifacts: configuration?.access === 'read-only' || !configuration?.access
+        ? { ...capability(false, 'Artifact publishing requires Ask or Full access'), implemented: true }
+        : native?.artifacts === true ? capability(true, 'Claude reported artifact tools for this session', 'native')
+        : capability(false, native?.artifacts === false ? 'Claude did not offer artifact tools. Check account, policy and Settings → Agents.' : 'Awaiting the Claude tool list') } : {}),
+      ...(provider === 'antigravity' ? {
+        redirect: capability(!!native?.redirectsTurn, native?.redirectsTurn ? 'Interrupts the current turn before sending the new instruction' : 'No redirect needed'),
+        compact: capability(!!native?.compact, native?.compact ? undefined : 'Waiting for /compact in the ACP command list', native?.compact ? 'native' : 'none')
+      } : {}),
       usageRefresh: capability(provider === 'codex', 'Live usage lookup unavailable'),
-      steering: feature('steering', provider === 'claude' ? 'Claude headless mode cannot steer an active turn' : 'Active-turn steering is unavailable'),
+      steering: native?.redirectsTurn ? capability(true, 'Interrupts and redirects the active turn') : feature('steering', provider === 'claude' ? 'Claude headless mode cannot steer an active turn' : 'Active-turn steering is unavailable'),
       historyPagination: capability(true),
       projectChanges: capability(true),
       slashCommands: capability(true),
@@ -59,7 +68,7 @@ export function threadCapabilityManifest(provider: ThreadProvider, native?: Conv
       voiceDraft: capability(true),
       subagentObservation: provider === 'codex'
         ? experimental(true, 'Codex reports collaboration events; lifecycle remains owned by the active native turn')
-        : provider === 'antigravity' ? capability(false, 'Antigravity does not report its subagents over ACP')
+        : provider === 'antigravity' ? experimental(true, 'Inferred from ACP tool events. Individual agent control is unavailable.')
         : experimental(true, 'Native task events are observed after the parent result; real-account lifecycle validation is pending'),
       subagentLifecycle: native?.stopTasks && native.taskStopScope !== 'tracking'
         ? capability(true, 'Running background tasks can be stopped; spawn, resume and retry stay with the provider', 'native')

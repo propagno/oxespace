@@ -48,6 +48,24 @@ afterEach(async () => {
 })
 
 describe('OXE-259 · PP-05.2 Changes view switcher and unpinned PanelScopeBadge', () => {
+  test('the compact review switch keeps expand and collapse in sequence for keyboard users', async () => {
+    await changeLanguage('en')
+    const user = userEvent.setup()
+    const expand = vi.fn()
+    const collapse = vi.fn()
+    render(<WorkspaceReviewPanel workspace={WORKSPACE} scope={SCOPE} isExpanded={false} onCollapse={collapse} onToggleExpanded={expand} />)
+
+    screen.getByRole('radio', { name: 'Changes' }).focus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Expand panel' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(expand).toHaveBeenCalledTimes(1)
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Collapse panel' })).toHaveFocus()
+    await user.keyboard(' ')
+    expect(collapse).toHaveBeenCalledTimes(1)
+  })
+
   test('WorkspaceReviewPanel renders a localized view switcher with consistent active state in pt-BR and en', async () => {
     await changeLanguage('pt-BR')
     render(

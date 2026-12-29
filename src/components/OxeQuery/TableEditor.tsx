@@ -240,7 +240,8 @@ export function ExportButton({ connection, source, label }: {
   const formats: ExportFormat[] = connection.engine === 'postgres' ? ['csv', 'xlsx', 'json', 'ndjson', 'sql'] : ['json', 'ndjson', 'csv', 'xlsx']
   return <span className="oq-export">
     <Menu label={t('export.format')} align="end" compact
-      trigger={<Button size="sm" icon={<Download size={13} aria-hidden="true" />} disabled={state.phase === 'running'}>{label ?? t('export.label')}</Button>}
+      trigger={<Button size="sm" icon={<Download size={13} aria-hidden="true" />} disabled={state.phase === 'running'}
+        aria-label={label ?? t('export.label')} title={label ?? t('export.label')}><span>{label ?? t('export.label')}</span></Button>}
       items={formats.map(format => ({ label: format.toUpperCase(), onSelect: () => void run(format) }))} />
     {state.phase === 'running' && <span className="oq-muted" role="status">{t('export.running', { count: state.rows, formatted: formatNumber(state.rows) })}
       <Button size="sm" variant="secondary" onClick={() => void oq('export.cancel', { exportId }).catch(cause => toast({ title: errorMessage(cause), intent: 'danger' }))}>{t('common.cancel')}</Button></span>}

@@ -28,7 +28,7 @@ export type NavigationMode = import('../../keyboard/keybindings').AppView
 function ActionButton({ action, size = 16, returnFocus }: { action: RailAction; size?: number; returnFocus?: boolean }) {
   const Icon = action.icon
   const button = <button type="button" className={cx('nav-rail-btn', styles.button)} aria-label={action.ariaLabel ?? action.label} title={action.label}
-    data-testid={action.testId} data-dialog-return={returnFocus ? '' : undefined} disabled={action.disabled} onClick={action.menu ? undefined : action.onClick}>
+    data-sidebar-action={action.id} data-testid={action.testId} data-dialog-return={returnFocus ? '' : undefined} disabled={action.disabled} onClick={action.menu ? undefined : action.onClick}>
     <Icon size={size} aria-hidden="true" /></button>
   return action.menu ? <Menu label={action.label} items={action.menu} trigger={button} /> : button
 }

@@ -113,7 +113,7 @@ function TreeRow({ node, depth, open, selected, viewed, onToggle, onSelect, plac
 interface ChangesPanelProps {
   workspaceId: string; rootPath: string; threadId?: string; currentProvider?: ThreadProvider; onClose?: () => void
   /** Receives the formatted review comments; resolve true when they were delivered so they can be cleared. */
-  onSendComments?: (text: string) => boolean | Promise<boolean>
+  onSendComments?: (text: string) => boolean | Promise<boolean | { ok: boolean; message: string }>
 }
 
 export function ChangesPanel(props: ChangesPanelProps): ReactElement {
@@ -364,8 +364,13 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     if (!onSendComments || !pendingComments.length || sending) return
     const batch = pendingComments
     setSending(true)
-    let delivered: boolean
+    let delivered: boolean | { ok: boolean; message: string }
     try { delivered = await onSendComments(formatDiffComments(batch)) } catch { delivered = false } finally { setSending(false) }
+    // Code only pastes into a PTY. A pending note must survive even a successful paste.
+    if (typeof delivered === 'object') {
+      setSendNotice({ kind: delivered.ok ? 'sent' : 'failed', text: delivered.message })
+      return
+    }
     if (delivered) {
       markSent(batch.map(item => item.id), Date.now())
       setSendNotice({ kind: 'sent', text: t('changes.comments.sent', { count: batch.length }) })
@@ -388,11 +393,12 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
   const hasFiles = (summary?.files.length ?? 0) > 0 || query.trim().length > 0
   const viewedCount = (summary?.files ?? []).filter(file => viewed.has(signature(file))).length
   const scopeKey = scopeTranslationKey(scope)
+  const scopeLabel = t(`changes.scope.${scopeKey}`) + (effectiveMode === 'direct' ? ` · ${t('changes.scope.directShort')}` : '')
 
   return <section ref={panelRef} className="changes-panel" aria-label={t('panels.changes')} data-testid="changes-panel">
     {/* A plain bar, not a <header>: inside the dock the DockPanel's header is the panel's one header (BRD-15). */}
     <div className="changes-toolbar">
-      <Menu label={t('changes.scope.label')} trigger={<button type="button" className="changes-pill" aria-label={`${t('changes.scope.label')}: ${t(`changes.scope.${scopeKey}`)}${effectiveMode === 'direct' ? ` · ${t('changes.scope.directShort')}` : ''}`}>{t(`changes.scope.${scopeKey}`)}{effectiveMode === 'direct' ? ` · ${t('changes.scope.directShort')}` : ''}<ChevronDown size={12} aria-hidden="true" /></button>} items={[
+      <Menu label={t('changes.scope.label')} trigger={<button type="button" className="changes-pill" aria-label={`${t('changes.scope.label')}: ${scopeLabel}`} title={scopeLabel}><span>{scopeLabel}</span><ChevronDown size={12} aria-hidden="true" /></button>} items={[
         { type: 'check', label: t('changes.scope.compareBranches'), checked: scope === 'branch', onSelect: () => { setScope('branch'); setSelectedPath(null) } },
         { type: 'check', label: t('changes.scope.uncommittedChanges'), checked: scope === 'uncommitted', onSelect: () => { setScope('uncommitted'); setSelectedPath(null) } },
         { type: 'check', label: t('changes.scope.staged'), checked: scope === 'staged', onSelect: () => { setScope('staged'); setSelectedPath(null) } },
@@ -402,7 +408,6 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
         { type: 'check', label: t('changes.scope.mergeBase'), checked: mode === 'merge-base', disabled: scope !== 'branch', onSelect: () => choose({ mode: 'merge-base' }) },
         { type: 'check', label: t('changes.scope.direct'), checked: mode === 'direct', disabled: scope !== 'branch', onSelect: () => choose({ mode: 'direct' }) }
       ]} />
-      {summary && (summary.additions > 0 || summary.deletions > 0) && <span className="changes-totals" role="img" aria-label={t('changes.totals', { additions: formatCount(summary.additions), deletions: formatCount(summary.deletions) })}><span className="is-add" aria-hidden="true">+{formatCount(summary.additions)}</span><span className="is-del" aria-hidden="true">−{formatCount(summary.deletions)}</span></span>}
       {scope === 'branch' && <span className="changes-sides" role="group" aria-label={t('changes.sides')}>
         <RefPicker label={t('changes.base')} value={effectiveBase ?? '…'} branches={branches} selected={`ref:${effectiveBase ?? ''}`} disabled={scope !== 'branch'} onPickRef={ref => choose({ base: ref })} />
         <button type="button" className="changes-icon" aria-label={t('changes.swap')} title={swapped ? t('changes.swap') : t('changes.swapDetached')} disabled={scope !== 'branch' || !swapped} onClick={() => { if (swapped) choose({ base: swapped.base, head: swapped.head }) }}><ArrowLeftRight size={14} aria-hidden="true" /></button>
@@ -410,28 +415,33 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
           onPickRef={ref => choose({ head: { kind: 'ref', ref } })}
           onPickWorktree={tree => choose({ head: samePath(tree.path, rootPath) ? null : { kind: 'worktree', path: tree.path, branch: tree.branch } })} />
       </span>}
-      <span className="changes-toolbar-spacer" />
-      {hasFiles && <button type="button" className="changes-icon" aria-label={t('changes.files')} title={t('changes.files')} aria-expanded={showFiles} onClick={() => setShowFiles(open => !open)}>
-        <PanelRight size={14} aria-hidden="true" />
-      </button>}
-      <Button
-        variant="secondary"
-        size="sm"
-        icon={<ShieldCheck size={14} aria-hidden="true" />}
-        disabled={(summary?.files.length ?? 0) === 0}
-        title={(summary?.files.length ?? 0) === 0 ? t('changes.reviewAgent.noFilesTitle') : t('changes.reviewAgent.triggerTitle')}
-        onClick={() => setReviewAgentOpen(true)}
-      >
-        {t('changes.reviewAgent.trigger')}
-      </Button>
-      {pendingComments.length > 0 && <span className="changes-review-comments" role="group" aria-label={t('changes.comments.label')}>
-        {/* The send button already says the count; the separate count shows only when there is no send button. */}
-        {!onSendComments && <span><b>{pendingComments.length}</b><span className="changes-review-label"> {t('changes.comments.count', { count: pendingComments.length })}</span></span>}
-        <button type="button" aria-label={t('changes.comments.discard')} title={t('changes.comments.discardTitle')} onClick={() => setDiscardFor(workspaceId)}><X size={14} aria-hidden="true" /></button>
-      </span>}
-      {pendingComments.length > 0 && onSendComments && <Button variant="primary" size="sm" loading={sending} title={t('changes.comments.sendTitle')} onClick={() => void sendComments()}>{t('changes.comments.sendCount', { count: pendingComments.length })}</Button>}
-      <button type="button" className="changes-icon" aria-label={t('changes.refresh')} title={t('changes.refresh')} onClick={() => void load()} disabled={loading}>{loading ? <Spinner size="sm" decorative /> : <RefreshCw size={14} aria-hidden="true" />}</button>
-      {onClose && <button type="button" className="changes-icon" aria-label={t('changes.close')} title={t('changes.close')} onClick={onClose}><X size={14} aria-hidden="true" /></button>}
+      <div className="changes-actions">
+        {summary && (summary.additions > 0 || summary.deletions > 0) && <span className="changes-totals" role="img" aria-label={t('changes.totals', { additions: formatCount(summary.additions), deletions: formatCount(summary.deletions) })}><span className="is-add" aria-hidden="true">+{formatCount(summary.additions)}</span><span className="is-del" aria-hidden="true">−{formatCount(summary.deletions)}</span></span>}
+        <span className="changes-toolbar-spacer" />
+        {hasFiles && <button type="button" className="changes-icon" aria-label={t('changes.files')} title={t('changes.files')} aria-expanded={showFiles} onClick={() => setShowFiles(open => !open)}>
+          <PanelRight size={14} aria-hidden="true" />
+        </button>}
+        <Button
+          className="changes-agent"
+          aria-label={t('changes.reviewAgent.trigger')}
+          variant="secondary"
+          size="sm"
+          icon={<ShieldCheck size={14} aria-hidden="true" />}
+          disabled={(summary?.files.length ?? 0) === 0}
+          title={(summary?.files.length ?? 0) === 0 ? t('changes.reviewAgent.noFilesTitle') : t('changes.reviewAgent.triggerTitle')}
+          onClick={() => setReviewAgentOpen(true)}
+        >
+          <span>{t('changes.reviewAgent.trigger')}</span>
+        </Button>
+        {pendingComments.length > 0 && <span className="changes-review-comments" role="group" aria-label={t('changes.comments.label')}>
+          {/* The send button already says the count; the separate count shows only when there is no send button. */}
+          {!onSendComments && <span><b>{pendingComments.length}</b><span className="changes-review-label"> {t('changes.comments.count', { count: pendingComments.length })}</span></span>}
+          <button type="button" aria-label={t('changes.comments.discard')} title={t('changes.comments.discardTitle')} onClick={() => setDiscardFor(workspaceId)}><X size={14} aria-hidden="true" /></button>
+        </span>}
+        {pendingComments.length > 0 && onSendComments && <Button variant="primary" size="sm" loading={sending} title={t('changes.comments.sendTitle')} onClick={() => void sendComments()}>{t('changes.comments.sendCount', { count: pendingComments.length })}</Button>}
+        <button type="button" className="changes-icon" aria-label={t('changes.refresh')} title={t('changes.refresh')} onClick={() => void load()} disabled={loading}>{loading ? <Spinner size="sm" decorative /> : <RefreshCw size={14} aria-hidden="true" />}</button>
+        {onClose && <button type="button" className="changes-icon" aria-label={t('changes.close')} title={t('changes.close')} onClick={onClose}><X size={14} aria-hidden="true" /></button>}
+      </div>
     </div>
     {large && <div className="changes-banner" role="note"><Info size={14} aria-hidden="true" /><span>{t('changes.large')}</span>
       <span className="changes-banner-nav"><button type="button" aria-label={t('changes.previousFile')} onClick={() => go(-1)} disabled={index <= 0}><ChevronLeft size={14} aria-hidden="true" /></button><button type="button" aria-label={t('changes.nextFile')} onClick={() => go(1)} disabled={index < 0 || index >= ordered.length - 1}><ChevronRight size={14} aria-hidden="true" /></button></span></div>}
@@ -466,7 +476,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
           : <>
             <div className="changes-file-header">
               <StatusIcon file={selected} /><span className="changes-file-path" title={selected.path}><span>{name!.directory}</span><strong>{name!.name}</strong></span>
-              {selected.oldPath && <small>{t('changes.renamedFrom', { path: selected.oldPath })}</small>}
+              {selected.oldPath && <small title={selected.oldPath}>{t('changes.renamedFrom', { path: selected.oldPath })}</small>}
               <Counts additions={selected.additions} deletions={selected.deletions} />
               <span className="changes-toolbar-spacer" />
               <IconButton size="sm" variant={wordWrap ? 'secondary' : 'ghost'} label={t('changes.wordWrap')} title={t('changes.wordWrap')} aria-pressed={wordWrap} icon={<WrapText size={14} aria-hidden="true" />} onClick={() => setWordWrap(value => !value)} />

@@ -22,6 +22,11 @@
   color: var(--tx-primary);
 }
 
+.surface:has(.queue[data-single]) {
+  width: min(100%, 900px);
+  height: min(100%, 520px);
+}
+
 .surface:has(.queue[data-clear]) {
   width: min(100%, 640px);
   height: auto;
@@ -190,6 +195,32 @@
   font-size: var(--fs-xs);
   line-height: var(--leading-snug);
   overflow-wrap: anywhere;
+}
+
+/* One request keeps its keyboard target and full title in the list. The
+   preview can start at the reason, with scope and risk in the facts below. */
+.queue[data-single] .option[aria-selected='true'] {
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+  cursor: default;
+  padding: var(--space-2);
+}
+.queue[data-single] .optionTitle {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.queue[data-single] .subtitle { flex-basis: auto; }
+@media (max-width: 860px) {
+  .queue[data-single] { grid-template-rows: fit-content(32%) minmax(0, 1fr); }
+  .queue[data-single] .left { gap: var(--space-1); padding-block: var(--space-2); }
+  .queue[data-single] .leftHeader {
+    top: calc(-1 * var(--space-2));
+    margin-top: calc(-1 * var(--space-2));
+    padding-block: var(--space-2);
+    border-bottom: 0;
+  }
+  .queue[data-single] .leftFooter { margin: 0; padding-top: 0; border-top: 0; }
 }
 
 .section {

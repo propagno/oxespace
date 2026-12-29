@@ -289,7 +289,7 @@
 .thread-composer .thread-chip.is-permissions[data-access='workspace-write'] > svg { color: var(--tx-accent); }
 .thread-composer .thread-chip.is-permissions[data-access='workspace-write']:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
 .thread-composer .thread-chip.is-permissions[data-access='full-access'] { background: transparent; color: var(--intent-danger-fg); border-color: transparent; }
-.thread-composer .thread-chip.is-permissions[data-access='full-access']:hover:not(:disabled) { background: var(--intent-danger-bg); border-color: var(--intent-danger-border); }
+.thread-composer .thread-chip.is-permissions[data-access='full-access']:hover:not(:disabled) { background: var(--intent-danger-bg); border-color: transparent; }
 .thread-composer .thread-chip-access-indicator { flex: none; color: var(--intent-danger-fg); }
 .thread-composer .thread-chip[data-pending] { border-style: dashed; border-color: var(--bd-control); }
 .thread-composer .thread-config-trigger[data-state='open'],

@@ -38,6 +38,8 @@ export interface ThreadTimelineItem extends ThreadTimelineRow {
   turnEvents: ThreadEvent[]
   firstInTurn: boolean
   lastInTurn: boolean
+  /** A single fold must cover the whole action count to replace the footer's count. */
+  summarizedActions?: number
 }
 
 
@@ -302,8 +304,11 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
   const raw = turns.flatMap(turn => {
     let items = flatCache.get(turn)
     if (!items) {
+      const fold = !turn.active && turn.rows.find(row => row.event.type === 'turn-fold')?.event
       items = turn.rows.map((row, index) => ({
         ...row,
+        ...(index === turn.rows.length - 1 && fold && fold.type === 'turn-fold' && fold.work
+          ? { summarizedActions: fold.steps } : {}),
         turnId: turn.id,
         active: turn.active,
         turnEvents: turn.events,

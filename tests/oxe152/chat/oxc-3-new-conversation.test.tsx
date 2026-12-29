@@ -27,7 +27,7 @@
 // - New strings in en and pt-BR: sidebar.draft and dialogs.inWorktreeShort.
 // - BRD-05 (PR #842): the card's measures are enforced and in enforced.lock.json, the new composer's radius included
 //   (OXC-2b lands first; the measure lives in this card's scene).
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -128,6 +128,43 @@ describe('OXE-168 OXC-3 new conversation (A13)', () => {
     expect(api.createChat).not.toHaveBeenCalled()
   })
 
+  it('keeps images local until the first send and clears only the sent attachments', async () => {
+    api.attach = vi.fn(async () => ({ id: 'img-1', name: 'demo.png', mimeType: 'image/png', bytes: 1 }))
+    useThreadStore.setState({ attachments: {} })
+    render(<NewConversationScreen projectId="p" />)
+    const file = new File(['x'], 'demo.png', { type: 'image/png' })
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(1) })
+    fireEvent.change(one('input[type="file"]'), { target: { files: [file] } })
+    expect(screen.getByText(file.name)).toBeVisible()
+    expect(api.attach).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: tt('composer.remove', { name: file.name }) }))
+    expect(message()).toHaveFocus()
+    expect(screen.queryByText(file.name)).toBeNull()
+    fireEvent.paste(message(), { clipboardData: { files: [file] } })
+    await sendFirst('Review this screenshot')
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith('t-new', 'Review this screenshot', ['img-1']))
+    expect(api.attach).toHaveBeenCalledTimes(1)
+    expect(useThreadStore.getState().attachments['t-new']).toEqual([])
+  })
+
+  it('explains unsupported files, blocks oversized batches and retains the draft on upload failure', async () => {
+    api.attach = vi.fn(async () => null)
+    useThreadStore.setState({ attachments: {}, drafts: {} })
+    render(<NewConversationScreen projectId="p" />)
+    const file = new File(['x'], 'demo.png', { type: 'image/png' })
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(1) })
+    const choose = (files: File[]) => fireEvent.change(one('input[type="file"]'), { target: { files } })
+    choose([new File(['x'], 'demo.txt', { type: 'text/plain' })])
+    expect(screen.getByText(tt('view.unsupportedImage', { name: 'demo.txt' }))).toBeVisible()
+    choose(Array(9).fill(file))
+    expect(screen.getByText(tt('opening.imageLimit'))).toBeVisible()
+    choose([file])
+    await sendFirst('Keep this text')
+    await waitFor(() => expect(useThreadStore.getState().drafts['t-new']).toBe('Keep this text'))
+    expect(api.attach).toHaveBeenCalledTimes(1)
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
   it('with the switch on, it asks for the worktree, and the choice is remembered for the project', async () => {
     const first = render(<NewConversationScreen projectId="p" />)
     fireEvent.click(screen.getByRole('switch', { name: tt('dialogs.inWorktree') }))
@@ -140,10 +177,9 @@ describe('OXE-168 OXC-3 new conversation (A13)', () => {
   })
 
   it('replaces the dialog: App mounts the screen and no longer the NewThreadDialog (SOURCE-TEXT check, marked)', () => {
-    const list = (dir: string): string[] => readdirSync(dir).flatMap(name => { const full = join(dir, name); return statSync(full).isDirectory() ? list(full) : /\.tsx?$/.test(name) ? [full] : [] })
-    expect(readFileSync(join(ROOT, 'src/App.tsx'), 'utf8')).not.toMatch(/NewThreadDialog/)
-    const users = list(join(ROOT, 'src')).filter(file => !file.endsWith('NewConversationScreen.tsx') && /NewConversationScreen/.test(readFileSync(file, 'utf8')))
-    expect(users.length, 'something in src opens NewConversationScreen').toBeGreaterThan(0)
+    const app = readFileSync(join(ROOT, 'src/App.tsx'), 'utf8')
+    expect(app).not.toMatch(/NewThreadDialog/)
+    expect(app).toMatch(/<NewConversationScreen\b/)
   })
 
   it.each(['en', 'pt-BR'])('the sidebar shows the draft row (%s) in its project as the one selection', async locale => {

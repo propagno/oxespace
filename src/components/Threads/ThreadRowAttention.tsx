@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Popover, cx } from '../../ui'
 import type { ThreadPendingRequestSummary } from '../../../shared/types/thread'
+import { useApprovalReview } from './useInlineApproval'
 import styles from './ThreadSidebar.module.css'
 
 /**
@@ -31,13 +32,14 @@ function commandClipped(node: HTMLElement): boolean {
 }
 
 /**
- * The needs-you mini card of a conversation row. Its data are window.oxe.thread.pendingRequestsAll()'s; Allow once goes
- * through window.oxe.thread.respondPending(), the same path as the approval center.
+ * An inline approval already has a decision surface. Link to it from the row.
+ * Background requests retain the guarded quick decision through respondPending.
  */
 export function ThreadRowAttention({ request, onOpen, onAnswered }: { request: ThreadPendingRequestSummary; onOpen: () => void; onAnswered?: () => void }): ReactElement {
   const { t } = useTranslation('thread')
   const [busy, setBusy] = useState(false)
   const kind = rowAttentionKind(request)
+  const review = useApprovalReview(request.threadId, request.requestId, request.generation)
   const command = useRef<HTMLElement>(null)
   const [clipped, setClipped] = useState(false)
   useLayoutEffect(() => {
@@ -49,7 +51,7 @@ export function ThreadRowAttention({ request, onOpen, onAnswered }: { request: T
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [kind, request.command, request.requestId, request.generation])
+  }, [kind, request.command, request.requestId, request.generation, review])
   const allowOnce = async (): Promise<void> => {
     const respond = window.oxe?.thread?.respondPending
     const node = command.current
@@ -60,6 +62,14 @@ export function ThreadRowAttention({ request, onOpen, onAnswered }: { request: T
       // A refused answer (answered elsewhere, a newer generation) leaves the decision to the conversation itself.
       if (!result?.ok) onOpen()
     } catch { onOpen() } finally { setBusy(false); onAnswered?.() }
+  }
+  if (review && kind === 'permission') {
+    return <div data-ui="row-attention" data-kind={kind} className={styles.reviewTarget} role="group" aria-label={t('status.attention')}>
+      <Button variant="ghost" size="sm" className={styles.reviewRequest} title={request.command} onClick={review}>
+        <code className={styles.attentionText}>{request.command}</code>
+        <span>{t('dockChanges.review')}</span>
+      </Button>
+    </div>
   }
   return <div data-ui="row-attention" data-kind={kind} className={styles.attention} role="group" aria-label={t('status.attention')}>
     {kind === 'permission' && request.command

@@ -61,6 +61,11 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     elicitation: boolean
     queue: boolean
     steering: boolean
+    redirectsTurn?: boolean
+    compact?: boolean
+    localQueueOnly?: boolean
+    sessionCommands?: readonly string[]
+    commandRevision?: string
     nativeSessions: boolean
     stopTasks: boolean
     taskStopScope?: 'tracking'
@@ -147,9 +152,26 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   private async connect(nativeSessionId: string | null): Promise<void> {
     const args = antigravityLaunchArgs({ access: this.access, approvalPolicy: this.approvalPolicy })
     const transport = this.createTransport(args, this.rootPath)
-    const rpc = new AgentRpcPeer(line => transport.write(line), message => this.notification(message), message => this.hostRequest(message), 30_000, MAX_ACP_FRAME_BYTES)
+    // Some ACP servers announce commands before session/new resolves. Buffer only
+    // validated names, then consume the list for the confirmed session alone.
+    const earlyCommands = new Map<string, string[]>()
+    let opening = true
+    const rpc = new AgentRpcPeer(line => transport.write(line), message => {
+      if (opening && message.method === 'session/update') {
+        const params = record(message.params), update = record(params.update)
+        if (update.sessionUpdate === 'available_commands_update') {
+          const id = text(params.sessionId)
+          if (id && id.length <= 512 && (earlyCommands.size < 4 || earlyCommands.has(id))) {
+            earlyCommands.set(id, this.commandNames(update))
+          }
+          return
+        }
+      }
+      this.notification(message)
+    }, message => this.hostRequest(message), 30_000, MAX_ACP_FRAME_BYTES)
     const connection = this.connection = { transport, rpc, args: args.join(' ') }
     transport.onData(chunk => {
+      if (this.connection !== connection || this.disposed) return
       try { rpc.push(chunk) } catch {
         if (this.connection !== connection) return
         this.fail('Invalid agent protocol stream')
@@ -171,6 +193,12 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     if (handshake.protocolVersion !== undefined) this.evidence.protocolVersion = String(handshake.protocolVersion).slice(0, 80)
     const agentCaps = record(handshake.agentCapabilities)
     this.supportsNativeSteer = agentCaps.steer === true || record(agentCaps.promptCapabilities).steer === true
+    this.capabilities.redirectsTurn = this.supportsNativeSteer === false && this.capabilities.steering
+    this.capabilities.localQueueOnly = true
+    this.capabilities.compact = false
+    this.capabilities.sessionCommands = undefined
+    this.capabilities.commandRevision = undefined
+    if (!this.options.sideChat) this.capabilities.attachments = record(agentCaps.promptCapabilities).image !== false
     this.evidence.verified = 'native'
     const mcpServers = this.options.mcpServers?.(this.access) ?? []
     let session: Record<string, unknown>
@@ -186,19 +214,26 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
         finally { this.replaying = false }
       }
     }
+    if (nativeSessionId && text(session.sessionId) && text(session.sessionId) !== nativeSessionId) throw Error('Antigravity resumed a different session')
     this.sessionId = text(session.sessionId) || nativeSessionId || ''
     if (!this.sessionId) throw new Error('Agent did not return a conversation identifier')
+    opening = false
+    const commands = earlyCommands.get(this.sessionId)
+    earlyCommands.clear()
+    if (commands) {
+      this.capabilities.commandRevision = randomUUID()
+      this.capabilities.sessionCommands = commands
+      this.capabilities.compact = commands.includes('compact')
+    }
     markChat('session')
     const available = list(record(session.models).availableModels).map(value => ({ id: text(record(value).modelId), label: text(record(value).name) }))
     if (available.length) this.models = antigravityModels(available)
     const modesInfo = record(session.modes)
     this.nativeMode = text(modesInfo.currentModeId)
     this.availableModes = list(modesInfo.availableModes).map(value => text(record(value).id)).filter(Boolean)
-    await Promise.all([
-      this.model ? this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: this.model }) : Promise.resolve(),
-      this.effort ? this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: this.effort }).catch(() => { this.effort = '' }) : Promise.resolve(),
-      this.applyMode(rpc)
-    ])
+    // Changing models can reset thought_level. Never silently discard a rejected selection.
+    await this.setModelOptions(rpc, this.model, this.effort)
+    await this.applyMode(rpc)
   }
 
   private async applyMode(rpc: AgentRpcPeer): Promise<void> {
@@ -225,6 +260,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   }
 
   private async buildPrompt(input: string, attachments: ThreadAttachment[] = []): Promise<Record<string, unknown>[]> {
+    if (attachments.length && !this.capabilities.attachments) throw Error('This Antigravity session does not accept image attachments')
     return [{ type: 'text', text: input }, ...await Promise.all(attachments.map(async attachment => {
       if (!attachment.path) throw Error('Attachment is unavailable')
       return { type: 'image', mimeType: attachment.mimeType, data: (await (this.options.readImage ?? readFile)(attachment.path)).toString('base64') }
@@ -232,6 +268,7 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   }
 
   private dispatchPrompt(rpc: AgentRpcPeer, turn: string, prompt: Record<string, unknown>[], attempt = 0): void {
+    if (this.disposed || !this.busy || this.turn !== turn || this.connection?.rpc !== rpc || this.cancelTimer) return
     let resolveDone!: () => void
     const settled = new Promise<void>(resolve => { resolveDone = resolve })
     const priorDone = this.promptDone
@@ -266,12 +303,15 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     this.reset()
     const turn = this.turn = randomUUID()
     try {
+      if (/^\/compact(?:\s|$)/.test(input.trim()) && !this.capabilities.compact) throw Error('This Antigravity session did not offer /compact')
       if (!skill && await this.slashCommand(rpc, input)) return
       const prompt = await this.buildPrompt(input, attachments)
       this.dispatchPrompt(rpc, turn, prompt)
     } catch (error) {
+      if (this.turn !== turn || this.disposed) return
       const failure = toThreadFailure(error)
       this.fail(failure)
+      if (!skill && /^\/model\s/.test(input.trim())) await this.dispose()
       throw new ThreadAgentError(failure)
     }
   }
@@ -326,11 +366,16 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const rpc = this.connection?.rpc
     if (!rpc || !this.sessionId || this.disposed || !this.busy) throw new Error('There is no active turn to steer')
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
+    const active = this.turn
     const prompt = await this.buildPrompt(input, attachments)
+    if (!this.busy || this.turn !== active || this.disposed || this.connection?.rpc !== rpc || this.cancelTimer || this.steering) throw Error('Turn ended before steering')
     if (this.supportsNativeSteer) {
       try { await this.request(rpc, 'session/steer', { sessionId: this.sessionId, prompt }); return } catch (error) {
         if (!isUnsupportedMethodError(error)) throw error
         this.supportsNativeSteer = false
+        this.capabilities.redirectsTurn = true
+        this.emitConfiguration()
+        throw Error('Native steering unavailable. Queue your message or explicitly interrupt and redirect.', { cause: error })
       }
     }
     this.clearReactiveTimer()
@@ -358,6 +403,21 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
   }
 
   /** `/model` and `/status` answer from the session itself; nothing is sent to the model. */
+  private async setModelOptions(rpc: AgentRpcPeer, model?: string, effort?: string, turn?: string): Promise<void> {
+    const set = async (configId: string, value: string) => {
+      const result = record(await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId, value }))
+      const options = list(result.configOptions).map(record)
+      const current = options.find(entry => entry.id === configId)?.currentValue
+      if (typeof current === 'string' && current !== value) throw Error('Antigravity did not confirm ' + configId)
+      return options
+    }
+    const options = model ? await set('model', model) : []
+    if (!effort || this.disposed || (turn && (this.turn !== turn || this.cancelTimer))) return
+    const levels = list(options.find(entry => entry.id === 'thought_level')?.options).map(entry => text(record(entry).value)).filter(Boolean)
+    if (levels.length && !levels.includes(effort)) throw Error('Unsupported reasoning effort. Available: ' + levels.join(', '))
+    await set('thought_level', effort)
+  }
+
   private async slashCommand(rpc: AgentRpcPeer, input: string): Promise<boolean> {
     const match = input.trim().match(/^\/(model|status)(?:\s+([\s\S]*))?$/)
     if (!match) return false
@@ -379,9 +439,10 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     const model = this.models.find(entry => entry.id === name)
     if (!model || extra) { this.reply('Model unavailable. Use `/model` to see the native model catalog.'); return true }
     if (effort && !model.efforts.includes(effort)) { this.reply(`Unsupported reasoning effort. Available: ${model.efforts.join(', ') || 'native default'}.`); return true }
-    await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: model.id })
     const chosen = effort || model.defaultEffort || ''
-    if (chosen) await this.request(rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: chosen })
+    const turn = this.turn
+    await this.setModelOptions(rpc, model.id, chosen, turn)
+    if (turn !== this.turn || this.disposed || this.cancelTimer) return true
     this.model = model.id
     this.effort = chosen
     this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
@@ -568,9 +629,14 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
       await current.transport.close()
       try { await this.connect(this.sessionId) } catch (error) { await this.dispose(); throw error }
     } else {
-      if (configuration.model) await this.request(current.rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'model', value: this.model })
-      if (this.effort) await this.request(current.rpc, 'session/set_config_option', { sessionId: this.sessionId, configId: 'thought_level', value: this.effort })
-      await this.applyMode(current.rpc)
+      try {
+        await this.setModelOptions(current.rpc, configuration.model, this.effort)
+        await this.applyMode(current.rpc)
+      } catch (error) {
+        // The server may have applied only part of the configuration. Reconnect from the saved settings.
+        await this.dispose()
+        throw error
+      }
     }
     this.emitConfiguration()
   }
@@ -638,11 +704,26 @@ export class AntigravityConversationAdapter implements AgentConversationAdapter 
     await connection?.transport.close()
   }
 
+  private commandNames(update: Record<string, unknown>): string[] {
+    return this.options.sideChat ? [] : list(update.availableCommands).slice(0, 256)
+      .map(item => text(record(item).name)).filter(name => /^[a-z0-9][a-z0-9_:-]{0,99}$/i.test(name))
+  }
+
   private notification(message: AgentRpcMessage): void {
     if (this.disposed || this.replaying || message.method !== 'session/update') return
     const params = record(message.params), update = record(params.update)
     if (params.sessionId !== this.sessionId) return
     const kind = text(update.sessionUpdate)
+    if (kind === 'available_commands_update') {
+      const commands = this.commandNames(update)
+      const prior = this.capabilities.sessionCommands
+      if (prior && prior.length === commands.length && commands.every((name, i) => name === prior[i])) return
+      this.capabilities.sessionCommands = commands
+      this.capabilities.commandRevision = randomUUID()
+      this.capabilities.compact = commands.includes('compact')
+      this.emitConfiguration()
+      return
+    }
     if (kind === 'usage_update') {
       const used = amount(update.used), size = amount(update.size)
       if (used !== undefined && size) this.emit({ type: 'context-usage', report: { ...(this.model ? { model: this.model } : {}), usedTokens: used, windowTokens: size, percentage: Math.min(100, Math.round(used / size * 100)), categories: [], capturedAt: Date.now(), source: 'antigravity-usage' } })

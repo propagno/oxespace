@@ -14,7 +14,9 @@ export const QUIET_TURN_SECONDS = 10
  * a failure, a warning or a turn longer than QUIET_TURN_SECONDS. Otherwise it stays for screen readers (sr-only), so
  * a 40-turn conversation no longer draws "Finished · 1 action" forty times.
  */
-export function ThreadTurnTiming({ threadId, turn, events, uncertainBackground }: { threadId?: string; turn?: ThreadTurn; events: ThreadEvent[]; uncertainBackground?: boolean }) {
+export function ThreadTurnTiming({ threadId, turn, events, uncertainBackground, summarizedActions }: {
+  threadId?: string; turn?: ThreadTurn; events: ThreadEvent[]; uncertainBackground?: boolean; summarizedActions?: number
+}) {
   const { t } = useTranslation('thread')
   // The time spent waiting for an approval or an answer is the person's, not the agent's.
   const { expanded, toggle } = useThreadFolds(threadId ? 'timing:' + threadId : undefined)
@@ -34,5 +36,23 @@ export function ThreadTurnTiming({ threadId, turn, events, uncertainBackground }
     : status === 'failed' ? t('turnTiming.failed') : t('turnTiming.interrupted')
   const changed = events.some(event => (event.type === 'tool' || event.type === 'turn-diff') && Boolean(event.files?.length))
   const quiet = status === 'completed' && !warning && !summary.recoveredActions && !changed && (worked === undefined || worked <= QUIET_TURN_SECONDS)
-  return <div className={`thread-turn-timing is-${warning ? 'warning' : status}${quiet ? ' sr-only' : ''}`} data-quiet={quiet ? 'true' : undefined}><span className="thread-turn-outcome">{status === 'completed' && !warning ? <Check size={12} /> : <AlertCircle size={12} />}{outcome}</span>{summary.recoveredActions > 0 && <span>{t('turnTiming.recovered', { count: summary.recoveredActions })}</span>}{!quiet && threadId && turn?.id && (worked !== undefined || turn.configuration.model || summary.actionCount > 0) && <Button variant="ghost" size="sm" type="button" className="thread-timing-toggle" aria-expanded={!minimized} onClick={() => toggle(key)}>{t(minimized ? 'turnTiming.expand' : 'turnTiming.collapse')}</Button>}{(!minimized || warning) && summary.actionCount > 0 && <span>{t('turnTiming.actions', { count: summary.actionCount })}{summary.failedActions > 0 ? t('turnTiming.failedCount', { count: summary.failedActions }) : ''}{summary.unconfirmedActions > 0 ? t('turnTiming.unconfirmedCount', { count: summary.unconfirmedActions }) : ''}</span>}{!minimized && worked !== undefined && <span title={waited ? t('turnTiming.workedTitle') : undefined}>{waited ? t('turnTiming.workedWaited', { worked: formatTurnSeconds(worked), waited: formatTurnSeconds(waited) }) : formatTurnSeconds(worked)}</span>}{!minimized && turn?.configuration.model && <span>{turn.configuration.model}{turn.configuration.reasoningEffort ? ` · ${turn.configuration.reasoningEffort}` : ''}</span>}</div>
+  // The fold counts raw tool failures. Retries and background tasks can change that total in the footer.
+  const repeated = warning && summary.failedActions > 0 && summarizedActions === summary.actionCount &&
+    !summary.recoveredActions && !summary.unconfirmedActions && !uncertainBackground &&
+    !events.some(event => event.type === 'subagent' && event.state === 'failed')
+  const hasDetails = worked !== undefined || turn?.configuration.model || (summary.actionCount > 0 && !warning)
+  return <div className={`thread-turn-timing is-${warning ? 'warning' : status}${quiet ? ' sr-only' : ''}`} data-quiet={quiet ? 'true' : undefined}>
+    <span className="thread-turn-outcome">{status === 'completed' && !warning ? <Check size={12} /> : <AlertCircle size={12} />}{outcome}</span>
+    {summary.recoveredActions > 0 && <span>{t('turnTiming.recovered', { count: summary.recoveredActions })}</span>}
+    {!quiet && threadId && turn?.id && hasDetails && <Button variant="ghost" size="sm" type="button" className="thread-timing-toggle" aria-expanded={!minimized} onClick={() => toggle(key)}>
+      {t(minimized ? 'turnTiming.expand' : 'turnTiming.collapse')}
+    </Button>}
+    {(!minimized || warning) && summary.actionCount > 0 && <span className={repeated ? 'sr-only' : undefined}>
+      {t('turnTiming.actions', { count: summary.actionCount })}
+      {summary.failedActions > 0 ? t('turnTiming.failedCount', { count: summary.failedActions }) : ''}
+      {summary.unconfirmedActions > 0 ? t('turnTiming.unconfirmedCount', { count: summary.unconfirmedActions }) : ''}
+    </span>}
+    {!minimized && worked !== undefined && <span title={waited ? t('turnTiming.workedTitle') : undefined}>{waited ? t('turnTiming.workedWaited', { worked: formatTurnSeconds(worked), waited: formatTurnSeconds(waited) }) : formatTurnSeconds(worked)}</span>}
+    {!minimized && turn?.configuration.model && <span>{turn.configuration.model}{turn.configuration.reasoningEffort ? ` · ${turn.configuration.reasoningEffort}` : ''}</span>}
+  </div>
 }

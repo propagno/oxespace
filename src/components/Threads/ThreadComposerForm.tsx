@@ -235,7 +235,9 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
     if (!sendDisabled) onSend(action)
   }
   const steerSupported = snapshot?.thread.capabilities?.features?.steering?.enabled !== false
-  const primaryActiveAction: 'queue' | 'steer' = activeTurnSendAction === 'steer' && steerSupported ? 'steer' : 'queue'
+  const redirects = snapshot?.thread.capabilities?.features?.redirect?.enabled === true
+  const steerLabel = t(redirects ? 'composer.redirect' : 'composer.steer')
+  const primaryActiveAction: 'queue' | 'steer' = activeTurnSendAction === 'steer' && steerSupported && !redirects ? 'steer' : 'queue'
   const oppositeActiveAction: 'queue' | 'steer' = primaryActiveAction === 'steer' ? 'queue' : (steerSupported ? 'steer' : 'queue')
   const hints = composerHints({
     status: deriveComposerHintStatus(snapshot?.thread, running, (snapshot?.pendingRequests?.length ?? 0) > 0),
@@ -253,12 +255,12 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const activeSendMenuItems: MenuEntry[] = running
     ? [
         primaryActiveAction === 'steer'
-          ? { label: t('composer.steer'), icon: <CornerDownLeft size={14} />, shortcut: sendKeyLabel(sendKey), disabled: sendDisabled, onSelect: () => submitDraft('steer') }
+          ? { label: steerLabel, icon: <CornerDownLeft size={14} />, shortcut: sendKeyLabel(sendKey), disabled: sendDisabled, onSelect: () => submitDraft('steer') }
           : { label: t('composer.queue'), icon: <ArrowUp size={14} />, shortcut: sendKeyLabel(sendKey), disabled: sendDisabled, onSelect: () => submitDraft('queue') },
         ...(steerSupported
           ? [
               oppositeActiveAction === 'steer'
-                ? { label: t('composer.steer'), icon: <CornerDownLeft size={14} />, shortcut: altSendKeyLabel(), disabled: sendDisabled, onSelect: () => submitDraft('steer') }
+                ? { label: steerLabel, icon: <CornerDownLeft size={14} />, shortcut: altSendKeyLabel(), disabled: sendDisabled, onSelect: () => submitDraft('steer') }
                 : { label: t('composer.queue'), icon: <ArrowUp size={14} />, shortcut: altSendKeyLabel(), disabled: sendDisabled, onSelect: () => submitDraft('queue') }
             ]
           : []),
@@ -267,11 +269,11 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
       ]
     : []
   const primarySubmitLabel = running
-    ? (primaryActiveAction === 'steer' ? t('composer.steer') : t('composer.queue'))
+    ? (primaryActiveAction === 'steer' ? steerLabel : t('composer.queue'))
     : t('composer.send')
   const primarySubmitTitle = running
     ? (primaryActiveAction === 'steer'
-      ? t('composer.steerActiveTitle', { key: sendKeyLabel(sendKey) })
+      ? t(redirects ? 'composer.redirectTitle' : 'composer.steerActiveTitle', { key: sendKeyLabel(sendKey) })
       : t('composer.queueTitle', { key: sendKeyLabel(sendKey) }))
     : t('composer.sendTitle', { key: sendKeyLabel(sendKey) })
   const desired = snapshot ? (snapshot.thread.pendingConfiguration ?? snapshot.thread) : null
@@ -568,8 +570,8 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
                   size="sm"
                   variant="ghost"
                   className="thread-command-trigger"
-                  label={oppositeActiveAction === 'steer' ? t('composer.steer') : t('composer.queue')}
-                  title={oppositeActiveAction === 'steer' ? t('composer.steerAltTitle', { key: altSendKeyLabel() }) : t('composer.queueTitle', { key: altSendKeyLabel() })}
+                  label={oppositeActiveAction === 'steer' ? steerLabel : t('composer.queue')}
+                  title={oppositeActiveAction === 'steer' ? t(redirects ? 'composer.redirectTitle' : 'composer.steerAltTitle', { key: altSendKeyLabel() }) : t('composer.queueTitle', { key: altSendKeyLabel() })}
                   disabled={sendDisabled}
                   onClick={() => submitDraft(oppositeActiveAction)}
                   icon={oppositeActiveAction === 'steer' ? <CornerDownLeft size={14} /> : <ArrowUp size={14} />}

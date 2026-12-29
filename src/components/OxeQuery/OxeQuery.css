@@ -24,9 +24,9 @@
 .oq-ok { margin: 6px 0; color: var(--intent-success-solid, var(--tx-secondary)); font-size: var(--fs-xs); }
 
 .oq-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--surface-canvas); color: var(--tx-primary); }
-.oq-tabs { display: flex; gap: var(--space-1); min-height: var(--bar-md); padding: var(--space-1-5) var(--space-3) 0; background: var(--surface-chrome); border-bottom: 1px solid color-mix(in srgb, var(--tx-primary) 10%, transparent); overflow-x: auto; }
+.oq-tabs { display: flex; gap: var(--space-1); min-height: var(--bar-md); padding: var(--space-1-5) var(--space-3) 0; background: var(--surface-chrome); border-bottom: 1px solid var(--bd-subtle); overflow-x: auto; scrollbar-width: thin; }
 .oq-tab { position: relative; display: inline-flex; align-items: center; border-radius: var(--radius-sm) var(--radius-sm) 0 0; color: var(--tx-muted); }
-.oq-tab:hover { color: var(--tx-primary); }
+.oq-tab:is(:hover, :focus-within), .oq-qtab:is(:hover, :focus-within) { color: var(--tx-primary); background: var(--fill-hover); }
 /* Keep both levels on one line. Only the label shrinks, never the production marker or close control. */
 .oq-tab, .oq-qtab { flex: none; max-width: min(32ch, 100%); }
 .oq-tab button[role='tab'], .oq-qtab button[role='tab'] { display: inline-flex; align-items: center; min-width: 0; white-space: nowrap; }
@@ -34,7 +34,7 @@
 .oq-tab .oq-tab-close, .oq-qtab .oq-tab-close { flex: none; }
 .oq-tab button:focus-visible, .oq-qtab button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
 .oq-tab[data-active='true'] { color: var(--tx-primary); background: var(--surface-base); box-shadow: inset 0 -2px 0 var(--accent); }
-.oq-tab button[role='tab'] { padding: 6px 10px; border: 0; color: inherit; background: transparent; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.oq-tab button[role='tab'] { padding: var(--space-1-5) var(--space-2-5, 10px); border: 0; color: inherit; background: transparent; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .oq-tab .oq-tab-close { display: inline-grid; place-items: center; min-width: var(--control-sm); min-height: var(--control-sm); color: var(--tx-muted); }
 .oq-panels { position: relative; flex: 1; min-height: 0; container: query-panels / inline-size; }
 .oq-panel { position: absolute; inset: 0; display: flex; min-height: 0; }
@@ -104,7 +104,8 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-tree-new { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); color: var(--tx-muted); background: transparent; font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
 .oq-tree-new:hover { color: var(--tx-primary); background: color-mix(in srgb, var(--tx-primary) 10%, transparent); }
 .oq-results { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; background: var(--surface-base); }
-.oq-results > .oq-results-bar { position: sticky; top: 0; z-index: var(--layer-sticky); background: var(--surface-canvas); }
+/* Keep the full height of wrapped actions above the disclosure controls. */
+.oq-results > .oq-results-bar { flex: none; position: sticky; top: 0; z-index: var(--layer-sticky); background: var(--surface-canvas); }
 .oq-columns { margin: 0 10px 6px; font-size: var(--fs-xs); }
 .oq-columns table { border-collapse: collapse; }
 .oq-columns td { padding: 2px 12px 2px 0; color: var(--tx-secondary); }
@@ -412,8 +413,24 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-editor-toolbar select, .oq-results-bar select { max-width: 140px; }
 .oq-editor-toolbar > span:has(> select), .oq-results-bar > span:has(> select) { width: auto; flex: none; }
 /* The things you can open above a result share a row, and the one you open takes the whole width. */
-.oq-extras { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px 14px; padding: 2px 10px; }
-.oq-extras > * { flex: 0 0 auto; margin: 0; min-width: 0; }
+.oq-extras { display: flex; flex: none; flex-wrap: wrap; align-items: flex-start; gap: 2px 14px; padding: 2px 10px; }
+.oq-extras > * { flex: 0 0 auto; margin: 0; min-width: 0; max-width: 100%; }
+.oq-extras .oq-editor-bar-row > .oq-muted { flex: 1 1 18ch; overflow-wrap: anywhere; }
+.oq-result-actions, .oq-results-paging { display: inline-flex; align-items: center; gap: var(--space-1); }
+.oq-result-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.oq-result-actions > span:has(> select) { width: auto; flex: none; }
+.oq-result-actions .oq-export { flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+.oq-results-title { min-width: 0; overflow-wrap: anywhere; }
+.oq-results-paging button > svg { display: none; }
+.oq-editor-toolbar .oq-plan-menu { display: none; }
+@container query-editor (max-width: 48rem) {
+  .oq-results > .oq-results-bar { gap: var(--space-1); padding-inline: var(--space-2); }
+  .oq-results-paging button > svg { display: block; }
+  .oq-results-paging button, .oq-result-actions .oq-export > button { padding-inline: var(--space-1); }
+  .oq-results-paging button span, .oq-result-actions .oq-export > button span { display: none; }
+  .oq-editor-toolbar .oq-plan-controls { display: none; }
+  .oq-editor-toolbar .oq-plan-menu { display: inline-flex; }
+}
 .oq-extras > :has(> [aria-expanded='true']), .oq-extras > form:has(select, input), .oq-extras > :has(.oq-edit-form), .oq-extras > :has(.oq-staged) { flex-basis: 100%; }
 .oq-extras .oq-disclosure { margin: 4px 0; }
 .oq-extras .oq-editor-bar { padding: 4px 0; border-bottom: 0; }

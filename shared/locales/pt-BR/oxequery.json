@@ -648,7 +648,7 @@
     "formatTitle": "Formatar o SQL (Shift+Alt+F)",
     "limit": "Limite",
     "limitTitle": "Linhas que uma consulta devolve. Limitado a {{formatted}} nesta conexão.",
-    "timeout": "Limite {{seconds}} s",
+    "timeout": "Tempo limite {{seconds}} s",
     "timeoutTitle": "O servidor interrompe uma instrução depois de {{seconds}} segundos nesta conexão.",
     "readOnlyPolicy": "somente leitura pela política",
     "readOnlyPolicyTitle": "A política da sua organização mantém esta conexão somente leitura. Não dá para desligar aqui.",
@@ -876,7 +876,7 @@
       "delete": "Excluir a linha onde {{key}}",
       "update": "Atualizar {{columns}} onde {{key}}"
     },
-    "readOnly": "Esta conexão é somente leitura. Desative isso nas configurações da conexão para editar.",
+    "readOnly": "Somente leitura. Ajuste o acesso na conexão.",
     "notEditable": "Esta tabela não pode ser editada.",
     "nothingChanged": "Nada mudou nesta linha.",
     "applied_one": "{{count}} alteração aplicada",
