@@ -612,6 +612,11 @@ async function previewInteract(args: unknown, ctx: ToolContext): Promise<Interna
     return { content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'ok', data: result }) }] }
   } catch (error) {
     // Never include fill values, page errors, tokens or stack traces.
+    if (error instanceof Error && error.message === 'Preview account check required') {
+      return { isError:true, content:[{type:'text', text:JSON.stringify({schemaVersion:1,status:'error',error:{
+        code:'PREVIEW_ACTION_FAILED',message:error.message,next:'Stop. Confirm the intended account in Browser and repeat inspect with expectedProfile and accountLabel.'
+      }})}] }
+    }
     const message = error instanceof Error && SAFE_PREVIEW_ERROR_PATTERN.test(error.message) ? error.message : 'Preview action failed. Verify scope, permission, preview and request parameters.'
     const guidance = error instanceof Error && error.message === 'Invalid preview receipt'
       ? { next: previewReceiptHint((args as { action?: unknown })?.action) }

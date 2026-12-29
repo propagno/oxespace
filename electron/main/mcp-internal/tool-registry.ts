@@ -484,9 +484,9 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Prefer integrated Browser. Check status, follow next, inspect for refs and expectedUrl.' +
-        (enabledActions().length ? ' Media needs targetToken, expectedUrl, operationId. mediaSeek in seconds.' : '') +
-        (enabledActions().includes('waitFor') ? ' Use inspect offset=nextOffset for more. Same IDs for verified actions. Use exact role/name, expectRole+expectName+expectCondition. Never retry uncertain effects.' : ''),
+      description: 'Browser: status then inspect. QA: expectedProfile+accountLabel, network. Never ask for tokens.' +
+        (enabledActions().length ? ' Media: targetToken,expectedUrl,operationId.' : '') +
+        (enabledActions().includes('waitFor') ? ' offset=nextOffset. Never repeat uncertain effects.' : ''),
       inputSchema: {
         type: 'object',
         properties: previewSchema(),

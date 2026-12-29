@@ -3090,6 +3090,8 @@
     "removeSite": "Remover {{origin}} da lista",
     "externalSiteHint": "Ative o acesso externo para reabrir sites externos.",
     "savedSiteError": "Não foi possível concluir a ação. Confira a aba e tente novamente.",
+    "profileSlot": "Perfil de login",
+    "profiles": {"default": "Padrão", "admin": "Administrador", "reseller": "Revenda", "customer": "Cliente"},
     "profileHint": "Use uma única aba vazia. Mudar de perfil encerra o acesso do agente.",
     "saved": "Manter login",
     "times": "Aprovação {{approval}} ms · Execução {{run}} ms",

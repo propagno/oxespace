@@ -3010,6 +3010,8 @@
     "removeSite": "Remove {{origin}} from saved sites",
     "externalSiteHint": "Enable External to reopen external sites.",
     "savedSiteError": "Could not complete this action. Check the tab and try again.",
+    "profileSlot": "Login profile",
+    "profiles": {"default": "Default", "admin": "Administrator", "reseller": "Reseller", "customer": "Customer"},
     "profileHint": "Use one blank tab. Switching profiles ends agent access.",
     "saved": "Keep login",
     "times": "Approval {{approval}} ms · Execution {{run}} ms",

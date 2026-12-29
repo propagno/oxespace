@@ -40,6 +40,7 @@ export interface BrowserPreviewSessionState {
   qaProfile?: boolean
   networkMode?: 'offline'|'slow'
   savedProfile?: boolean
+  profileSlot?: BrowserProfileSlot
   routineSites?: { origin: string; expiresAt: number }[]
   savedOrigins?: string[]
   observeBackground?: boolean
@@ -154,7 +155,7 @@ export interface BrowserPreviewSessionArtifact {
 export interface BrowserPreviewApi {
   /** Read existing pages without opening a session or changing agent access. */
   listTabs(input: { ownerKey: string }): Promise<Array<{ id: string; url: string }>>
-  session(input: SavedSiteInput | {ownerKey:string;action:'routineSite';tabId:string;origin:string;enabled:boolean} | {ownerKey:string;action:'network';tabId:string;mode:'normal'|'offline'|'slow'} | {ownerKey:string;action:'profile';tabId:string;workspaceId:string;choice:'saved'|'temporary'|'clear'|'qa'} | {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;fromDevServer?:boolean;allowExternal?:boolean}): Promise<BrowserPreviewSessionState>
+  session(input: SavedSiteInput | {ownerKey:string;action:'routineSite';tabId:string;origin:string;enabled:boolean} | {ownerKey:string;action:'network';tabId:string;mode:'normal'|'offline'|'slow'} | {ownerKey:string;action:'profile';tabId:string;workspaceId:string;choice:'saved'|'temporary'|'clear'|'qa';slot?:BrowserProfileSlot} | {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;fromDevServer?:boolean;allowExternal?:boolean}): Promise<BrowserPreviewSessionState>
   mount(input: BrowserPreviewMount): Promise<BrowserPreviewMountResult>
   bounds(input: BrowserPreviewBounds): Promise<void>
   /** `grant` only when the person confirms access (T43): without it, main can keep or lower agent access but never raise it. */
@@ -184,3 +185,5 @@ export interface SavedSiteInput {
   origin: string
   operation: 'save' | 'forget' | 'reopen'
 }
+
+export type BrowserProfileSlot = 'default' | 'admin' | 'reseller' | 'customer'

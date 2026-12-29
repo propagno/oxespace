@@ -246,7 +246,7 @@ export class BrowserPreviewService {
     delete state.networkMode
   }
   /** Panel only. A profile never restores a URL or an agent grant. Switching requires one empty tab. */
-  async profile(window:BrowserWindow,input:{ownerKey:string;workspaceId:string;tabId:string;choice:'saved'|'temporary'|'clear'|'qa'}):Promise<BrowserPreviewSessionState> {
+  async profile(window:BrowserWindow,input:{ownerKey:string;workspaceId:string;tabId:string;choice:'saved'|'temporary'|'clear'|'qa';slot?:BrowserPreviewSessionState['profileSlot']}):Promise<BrowserPreviewSessionState> {
     const {ownerKey,workspaceId,tabId,choice}=input
     const state=this.tabSessions.get(this.ownerKey(window,ownerKey))
     if (!state || state.tabs.length!==1 || state.activeTabId!==tabId || state.tabs[0].url ||
@@ -255,7 +255,7 @@ export class BrowserPreviewService {
     if ([...this.tabSessions.values()].some(other=>other!==state && other.ownerKey===ownerKey && other.savedProfile))
       throw Error('Profile already in use')
     this.applyAgentAccess(window,ownerKey,false,false,workspaceId)
-    await this.profiles.change(state, workspaceId, choice)
+    await this.profiles.change(state, workspaceId, choice, input.slot)
     return this.snapshot(window,state)
   }
   async savedSite(window: BrowserWindow, input: SavedSiteInput) {
@@ -398,7 +398,7 @@ export class BrowserPreviewService {
     settings.allowExternal = input.allowExternal === true
     let tab = this.tabs.get(key)
     if (!tab) {
-      const view = new WebContentsView({webPreferences:{session:state.qaProfile ? previewSessionFor('qa:'+randomUUID()) : previewSessionFor(input.ownerKey,this.profiles.get(state)?.workspaceId),preload:join(app.getAppPath(),'out','preload','design-guest.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,defaultEncoding:'UTF-8',...guestProbeWebPreferences()}})
+      const view = new WebContentsView({webPreferences:{session:state.qaProfile ? previewSessionFor('qa:'+randomUUID()) : previewSessionFor(this.profiles.get(state)?.partitionOwner ?? input.ownerKey,this.profiles.get(state)?.workspaceId),preload:join(app.getAppPath(),'out','preload','design-guest.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,defaultEncoding:'UTF-8',...guestProbeWebPreferences()}})
       this.watchSessionNetwork(view.webContents.session)
       view.setBackgroundColor('#07080e')
       if (settings.zoom !== undefined && typeof view.webContents.setZoomFactor === 'function') view.webContents.setZoomFactor(settings.zoom / 100)
@@ -537,7 +537,8 @@ export class BrowserPreviewService {
     }
     tab.allowExternal = input.allowExternal === true
     tab.autoVerify = settings.autoVerify ?? tab.autoVerify
-    this.applyAgentAccess(window,input.ownerKey,input.agentAccess === true,false,input.workspaceId)
+    const reuse = state.savedProfile && settings.mode !== 'assisted' && !state.paused && this.hasAgentAccess(window,input.ownerKey)
+    this.applyAgentAccess(window,input.ownerKey,reuse || input.agentAccess === true,false,input.workspaceId)
     const lease = randomUUID()
     tab.lease = lease
     tab.requestedUrl = undefined
@@ -712,6 +713,7 @@ export class BrowserPreviewService {
   allowsBackground(window: BrowserWindow, ownerKey:string): boolean {
     return this.tabSessions.get(this.ownerKey(window,ownerKey))?.observeBackground === true && this.hasAgentAccess(window,ownerKey)
   }
+  profileSlot(window: BrowserWindow, ownerKey: string) { return this.tabSessions.get(this.ownerKey(window,ownerKey))?.profileSlot }
   isPaused(window: BrowserWindow,ownerKey:string):boolean { return this.tabSessions.get(this.ownerKey(window,ownerKey))?.paused === true }
   isAssisted(window: BrowserWindow, ownerKey: string): boolean {
     return this.ownerSettings.get(this.ownerKey(window,ownerKey))?.mode === 'assisted'

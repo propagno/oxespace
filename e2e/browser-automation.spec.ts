@@ -31,6 +31,11 @@ async function fixture() {
   const events: string[] = []
   const server = createServer((req, res) => {
     if (req.url?.startsWith('/log/')) {
+      if (!req.headers.cookie?.includes('qa-session=fixture-only')) {
+        res.writeHead(403)
+        res.end()
+        return
+      }
       events.push(req.url)
       res.writeHead(204)
       res.end()
@@ -54,6 +59,7 @@ async function fixture() {
       res.end(media.subarray(start, end + 1))
       return
     }
+    res.setHeader('Set-Cookie','qa-session=fixture-only; HttpOnly; SameSite=Strict; Path=/')
     res.setHeader('Content-Type', 'text/html')
     res.end(player)
   })
@@ -129,6 +135,19 @@ for (const surface of ['Code', 'Chat'])
         } else await togglePanel(page, 'Browser')
         const panel = page.locator('.web-preview-panel:visible')
         const ownerKey = (await panel.getAttribute('data-browser-owner'))!
+        const qaProfile = process.env.OXE_BROWSER_AUTH_QA === '1'
+        if (qaProfile) {
+          const options = panel.locator('.browser-options summary')
+          await options.click()
+          const keep = panel.getByLabel(pt ? 'Manter login' : 'Keep login')
+          await keep.click()
+          await expect(keep).toBeChecked()
+          const slot = panel.getByRole('combobox',{name:pt ? 'Perfil de login' : 'Login profile'})
+          await slot.selectOption('reseller')
+          await expect(slot).toHaveValue('reseller')
+          await panel.screenshot({path:info.outputPath('profile.png')})
+          await options.click()
+        }
         const address = page.locator('.web-preview-address-input')
         await address.fill(url)
         await address.press('Enter')
@@ -171,6 +190,22 @@ for (const surface of ['Code', 'Chat'])
             },
             { args, workspaceId, repo, capture, ownerKey }
           )
+        if (qaProfile) {
+          await expect.poll(async () => (await drive({action:'status'})).availability).toBe('access_required')
+          await panel.getByLabel(pt ? 'Acesso de documentação dos agentes' : 'Agent documentation access').click()
+          await page.getByRole('button',{name:pt ? 'Permitir acesso' : 'Allow access',exact:true}).click()
+          await expect.poll(async () => (await drive({action:'status'})).profile).toBe('reseller')
+          const check = {action:'inspect',expectedProfile:'reseller',accountLabel:'Revisão de montagem'}
+          const wrong = await drive({...check,expectedProfile:'admin'})
+          expect(wrong.accountCheck).toBe('profile_mismatch')
+          expect(wrong.snapshot).toBeUndefined()
+          const absent = await drive({...check,accountLabel:'Cliente RN-42'})
+          expect(absent.accountCheck).toBe('not_confirmed')
+          expect(absent.targetToken).toBeUndefined()
+          const blocked = await drive({action:'click',selector:'#details',expectedUrl:url})
+          expect(blocked.code).toBe('PREVIEW_ACTION_FAILED')
+          expect((await drive(check)).accountCheck).toBe('label_visible')
+        }
         await expect.poll(async () => (await drive({ action: 'status' })).capabilities).toContain('mediaSeek')
         await expect.poll(async () => (await drive({ action: 'status' })).loading).toBe(false)
         expect((await drive({ action: 'status' })).capabilities).toHaveLength(16)
@@ -201,6 +236,13 @@ for (const surface of ['Code', 'Chat'])
         }
         await expect.poll(() => events.filter((e) => e === '/log/main/seeked').length).toBe(3)
         expect(events.some((e) => e.includes('other'))).toBe(false)
+        await expect.poll(async () => (await drive({action:'network'})).requests).toEqual(
+          expect.arrayContaining([expect.objectContaining({method:'GET',status:204,outcome:'response'})]))
+        const network = await drive({action:'network'})
+        expect(network.report.captures.length).toBeGreaterThanOrEqual(3)
+        expect(JSON.stringify(network)).not.toMatch(/fixture-only|qa-session|\/log\/main/)
+        if (qaProfile) expect(network.report.lastAccountCheck).toBe('label_visible')
+        writeFileSync(info.outputPath('network.json'),JSON.stringify(network,null,2))
         await expect(page.getByTestId('approval-dialog')).toHaveCount(0)
         await page.screenshot({ path: info.outputPath('controls.png') })
         const windowPng = await app.evaluate(async ({ BrowserWindow }) =>
@@ -311,6 +353,12 @@ for (const surface of ['Code', 'Chat'])
         await restoreAccess.click()
         await page.getByRole('button', { name: pt ? 'Permitir acesso' : 'Allow access', exact: true }).click()
         await expect(restoreAccess).toBeChecked()
+        await fixtureScript(`
+          document.body.insertAdjacentHTML('beforeend','<section id="sparse">' + '<button hidden></button>'.repeat(600) + '<button>Final item</button></section>')
+          true`)
+        const sparse = await drive({action:'inspect'})
+        expect(sparse.snapshot.elements).toContainEqual(expect.objectContaining({label:'Final item'}))
+        await fixtureScript("document.getElementById('sparse').remove();true")
         writeFileSync(info.outputPath('review.json'), JSON.stringify({ events, report }, null, 2))
         await app.evaluate(({webContents},target)=>webContents.getAllWebContents().find(item=>item.getURL()===target)!.executeJavaScript(
           `document.body.insertAdjacentHTML('beforeend','<section role="grid">'+Array.from({length:10000},(_,i)=>'<div role="row">Row '+i+'</div>').join('')+'</section>');true`),url)

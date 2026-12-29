@@ -61,6 +61,10 @@ export class PreviewOperations {
     return key
   }
 
+  unbind(guest: WebContents): void {
+    this.targets.delete(guest)
+  }
+
   invalidate(guest: WebContents, documentChanged = false): void {
     this.targets.delete(guest)
     this.generations.get(guest)?.abort()

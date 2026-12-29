@@ -21,7 +21,7 @@ test('a saved profile restores only after explicit selection, without agent acce
   if (!address || typeof address==='string') throw Error('Missing fixture port')
   const base='http://127.0.0.1:'+address.port
   try {
-    for (const phase of ['write','restore','clear']) {
+    for (const phase of ['write','reseller','restore','clear']) {
       const app = await electron.launch({
         args:[join(process.cwd(),'e2e/electron-main.cjs')],
         env:{...process.env,OXESPACE_LOCALE:'en-US',OXESPACE_DISABLE_SINGLE_INSTANCE:'1',OXESPACE_E2E_MOCK_NATIVE:'0',OXESPACE_DB_PATH:join(root,'db.sqlite3')}
@@ -44,6 +44,18 @@ test('a saved profile restores only after explicit selection, without agent acce
         await expect(access).not.toBeChecked()
         const forget = page.getByRole('button',{name:'Forget '+base})
         const reopen = page.getByRole('button',{name:'Reopen '+base,exact:true})
+        if (phase==='reseller') {
+          const slot = page.getByRole('combobox',{name:'Login profile'})
+          await expect(slot).toHaveValue('default')
+          await slot.focus()
+          await slot.press('ArrowDown')
+          await expect(slot).toHaveValue('admin')
+          await slot.selectOption('reseller')
+          await expect(slot).toHaveValue('reseller')
+          await expect(forget).toHaveCount(0)
+          await expect(reopen).toHaveCount(0)
+          await expect(access).not.toBeChecked()
+        }
         if (phase==='restore') {
           await expect(forget).toBeVisible()
           await forget.click()
@@ -74,7 +86,7 @@ test('a saved profile restores only after explicit selection, without agent acce
         await expect.poll(()=>app.evaluate(({webContents},target)=>webContents.getAllWebContents()
           .find(item=>item.getURL()===target)?.getTitle(),url)).toBe(phase==='restore'?'Saved':'Fresh')
         await expect(access).not.toBeChecked()
-        if (phase !== 'clear') {
+        if (phase === 'write' || phase === 'restore') {
           await access.click()
           await page.getByRole('button',{name:'Allow access', exact:true}).click()
           await expect(access).toBeChecked()

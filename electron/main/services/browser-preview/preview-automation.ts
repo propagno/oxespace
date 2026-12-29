@@ -1,9 +1,11 @@
+import { BrowserEvidence, checkAccount, networkEvidence } from './preview-qa'
+import { inspectScript } from './inspect-script'
 import { guestCanGoBack, guestCanGoForward } from './guest-history'
 import { routineContext } from './preview-dom'
 import { isWindowPresented } from './guest-lifetime'
 import { previewOperations as ops } from './preview-operations'
 import { runExtended, verifyExpected } from './preview-extended'
-import { enabledActions, isExtension, previewStatusNext, type ExtensionInput, type PreviewAction } from './preview-contract'
+import { enabledActions, extensionRead, isExtension, previewStatusNext, type ExtensionInput, type PreviewAction } from './preview-contract'
 import { BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
@@ -130,7 +132,7 @@ export class PreviewAutomation {
   private consoleLevels = new Map<number, number[]>()
   private observedGuests = new Set<number>()
   private counters = new WeakMap<WebContents,{consoleErrors:number;networkFailures:number}>()
-  private networkLogs = new Map<number, NetworkLog>()
+  private readonly evidence = new BrowserEvidence()
   private elementRefs = new Map<number, Map<string, string>>()
   private refOwner = new Map<number,{owner?:ExecutionOwner;generation:AbortSignal}>()
 
@@ -153,7 +155,6 @@ export class PreviewAutomation {
     if (!guest.debugger || typeof guest.debugger.attach !== 'function') return
     const broker = brokerForGuest(guest)
     const networkLog = new NetworkLog()
-    this.networkLogs.set(guest.id, networkLog)
     let lease: DebuggerLease | null = null
     const start = (): void => {
       if (lease || guest.isDestroyed() || broker.state().devToolsOpen) return
@@ -174,6 +175,7 @@ export class PreviewAutomation {
     const offMessage = broker.onMessage((method, params) => {
       const cRow = consoleRow({ method, params })
       if (cRow) browserPreviewService.emitToTab(window, ownerKey, tabId, { type: 'console', row: cRow, at: Date.now() })
+      this.evidence.observe(guest,method,params,cRow?.level === 'error')
       const nRow = networkLog.add({ method, params })
       const counts = this.counters.get(guest)
       if (counts && nRow && (nRow.failed || (nRow.status ?? 0) >= 400)) counts.networkFailures++
@@ -184,7 +186,6 @@ export class PreviewAutomation {
     guest.once('destroyed', () => {
       offMessage()
       stop()
-      this.networkLogs.delete(guest.id)
     })
     start()
   }
@@ -383,6 +384,7 @@ export class PreviewAutomation {
       if (!authority) throw Error('Preview authority unavailable')
       await this.uncovered(workspaceId,owner)
       const {guest,window,external,tabId,ownerKey}=await this.target(workspaceId,owner)
+      if (!extensionRead(input.action)) this.evidence.assertAccount(guest,owner)
       const host = new URL(guest.getURL()).hostname
       const policy=activeHostDecision(authority.rootPath,host)
       if(policy==='deny') throw Error('Preview site is blocked by policy')
@@ -423,6 +425,9 @@ export class PreviewAutomation {
         return decisions.includes('ask') ? 'ask' : 'allow'
       }
       const policy = hostPolicy()
+      if (!['inspect','status','console','network','downloads','wait'].includes(input.action)) this.evidence.assertAccount(guest,owner)
+      const evidence = this.evidence.begin(guest, generation, owner)
+      const profile = browserPreviewService.profileSlot?.(window,ownerKey)
       if (!['inspect','status','console','network','downloads'].includes(input.action) && (!input.expectedUrl || safePageUrl(initialUrl) !== input.expectedUrl)) throw new Error('Inspect the current page and provide its exact reported URL first')
       if (input.action === 'downloads') {
         await this.assertAccess(workspaceId, verify, owner)
@@ -431,7 +436,7 @@ export class PreviewAutomation {
       if (input.action === 'status') {
         await this.assertAccess(workspaceId, verify, owner)
         const capabilities = enabledActions()
-        return { ...(capabilities.length ? { contractVersion: 2, capabilities,
+        return { ...(profile ? { profile, identity: 'unverified', next: 'For signed-in QA inspect with expectedProfile and an exact visible heading, status or account button as accountLabel. Stop if not confirmed. Use the UI, never request credentials.' } : {}), ...(capabilities.length ? { contractVersion: 2, capabilities,
           availability: browserPreviewService.activeFor(workspaceId, owner)?.visible ? 'ready' : 'background',
           recentOperations: owner ? ops.recent(owner) : [] } : {}), sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), title: guest.getTitle().slice(0, 200), loading: guest.isLoading(), canGoBack: guestCanGoBack(guest), canGoForward: guestCanGoForward(guest) }
       }
@@ -441,11 +446,21 @@ export class PreviewAutomation {
         return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), observed: levels.length, counts: { verbose: levels.filter(level => level === 0).length, info: levels.filter(level => level === 1).length, warning: levels.filter(level => level === 2).length, error: levels.filter(level => level >= 3).length }, note: 'Messages and arguments are withheld because console output can contain credentials.' }
       }
       if (input.action === 'network') {
-        const resources = await this.script<{name:string;duration:number;transferSize:number}[]>(guest, `performance.getEntriesByType('resource').slice(-50).map(e=>({name:e.name,duration:e.duration,transferSize:e.transferSize}))`)
+        const resources = await this.script<Parameters<typeof networkEvidence>[1]>(guest,
+          `performance.getEntriesByType('resource').slice(-50).map(e=>({name:e.name,duration:e.duration,transferSize:e.transferSize,responseStatus:e.responseStatus}))`)
         await this.assertAccess(workspaceId, verify, owner)
-        return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), resources: resources.flatMap(item => { try { return [{ url: safePageUrl(item.name), durationMs: Math.round(item.duration), transferBytes: item.transferSize }] } catch { return [] } }), note: 'Resource timing only; request bodies, headers and response content are excluded.' }
+        return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), profile,
+          ...networkEvidence(initialUrl, resources, evidence), recentOperations: owner ? ops.recent(owner) : [] }
       }
       if (input.action === 'inspect') {
+        if (input.expectedProfile) {
+          this.elementRefs.delete(guest.id)
+          ops.unbind(guest)
+        }
+        if (input.expectedProfile && profile !== input.expectedProfile) {
+          evidence.account = 'profile_mismatch'
+          return checkAccount(profile,input.expectedProfile,false)
+        }
         const token = owner && enabledActions().length ? ops.bind({guest,tabId,windowId:window.id,sessionId:this.sessionId(workspaceId,owner),execution:owner}) : undefined
         const snapshot = await this.script<{
           nextOffset?:number
@@ -465,89 +480,17 @@ export class PreviewAutomation {
             iconOnly: boolean
             rect: { x: number; y: number; w: number; h: number }
           }>
-        }>(guest, `(() => {
-          const selector = el => {
-            if(el.id) return '#' + CSS.escape(el.id)
-            const path=[]; let node=el
-            while(node && node !== document.documentElement) {
-              const tag=node.localName; const peers=[...node.parentElement.children].filter(n=>n.localName===tag)
-              path.unshift(tag + ':nth-of-type(' + (peers.indexOf(node)+1) + ')'); node=node.parentElement
-            }
-            return 'html > ' + path.join(' > ')
+        }>(guest, inspectScript(token,input.offset))
+        const account = input.expectedProfile && checkAccount(profile, input.expectedProfile,
+          !guest.isLoading() && snapshot.elements.some(el => el.label.length < 120 && !['input','textarea','select'].includes(el.tag) && !el.contentEditable &&
+            ['heading','status','button'].includes(el.role ?? '') && el.label === input.accountLabel?.trim()))
+        if (account) {
+          evidence.account = account.accountCheck
+          if (account.accountCheck !== 'label_visible') {
+            ops.unbind(guest)
+            return {...account, nextOffset: snapshot.nextOffset}
           }
-          const seen = new Set()
-          const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight)
-          const visibleOk = e => {
-            if (seen.has(e) || e.closest('[data-private],[data-sensitive],input[type=password],[autocomplete*=password],[autocomplete=one-time-code],[autocomplete^=cc-]')) return false
-            const r = e.getBoundingClientRect()
-            if (!r.width || !r.height) return false
-            if (e.closest('[data-private], [data-sensitive],input[type=password],[autocomplete=one-time-code]')) return false
-            const st = getComputedStyle(e)
-            if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) return false
-            return true
-          }
-          const nonce = ${JSON.stringify(token ?? null)}
-          const start = ${JSON.stringify(input.offset ?? 0)}
-          const primary = [...document.querySelectorAll('summary,dialog,[role="dialog"],[role="grid"],[role="row"],[role="alert"],table,a,button,input,select,textarea,[role="button"],[role="textbox"],[role="option"],[role="menuitem"],[role="tab"],[role="gridcell"],[contenteditable="true"],[contenteditable=""],[tabindex]:not([tabindex="-1"]),[onclick],h1,h2,h3')]
-          const cards = [...document.querySelectorAll('img,video,div,li,article,figure')]
-          const media = nonce ? Array.from(document.querySelectorAll('video,audio')) : []
-          const candidates=[...new Set([...media,...primary,...cards])]
-          const priority=new Set([...primary,...media])
-          const raw=[], indices=[]
-          let cursor=start
-          while(cursor<candidates.length && cursor<start+400 && raw.length<(nonce?100:180)){
-            const index=cursor++,e=candidates[index]
-            if(!visibleOk(e)) continue
-            if(!priority.has(e)){
-              const r=e.getBoundingClientRect()
-              if(r.width<24 || r.height<24 || r.width*r.height>vw*vh*0.7) continue
-              const image=e.localName==='img' || e.localName==='video'
-              if(getComputedStyle(e).cursor!=='pointer' && !(image && r.width>=48 && r.height>=48)) continue
-              if(!image && e.querySelector('a,button,[role="button"]')) continue
-              if(e.parentElement?.closest('button,a,[role=button]')) continue
-            }
-            seen.add(e)
-            raw.push(e)
-            indices.push(index)
-          }
-          if(nonce) globalThis.__oxeBound = {nonce,items:raw.map(el=>new WeakRef(el))}
-          return {
-            ...(cursor<candidates.length ? {truncated:true,nextOffset:cursor<=50000?cursor:undefined}:{}),
-            title: document.title.slice(0, 200),
-            ready: document.readyState,
-            viewport: { width: innerWidth, height: innerHeight },
-            elements: raw.map((e, index) => {
-              const r = e.getBoundingClientRect()
-              const label = (
-                e.getAttribute('aria-label') ||
-                e.labels?.[0]?.innerText ||
-                e.getAttribute('title') ||
-                e.getAttribute('alt') ||
-                (['input','textarea','select'].includes(e.localName) ? e.getAttribute('placeholder') : (e.isContentEditable ? (e.getAttribute('aria-placeholder') || e.getAttribute('data-placeholder')) :
-                   e.querySelector('[data-private],[data-sensitive],textarea,[contenteditable]') || e.matches('table,dialog,[role=grid]') ? '' : e.textContent)) ||
-                ''
-              ).trim().replace(/\\s+/g, ' ').slice(0, 120)
-              const disabled = Boolean(e.disabled || e.getAttribute('aria-disabled') === 'true')
-              const contentEditable = Boolean(e.isContentEditable)
-              const iconOnly = !label && Boolean(e.localName === 'img' || e.localName === 'video' || e.querySelector('svg, img, video, i, [class*="icon"]'))
-              return {
-                ref: 'e' + (index + 1),
-                selector: selector(e),
-                tag: e.localName,
-                index:indices[index],
-                type: e.getAttribute('type'),
-                role: e.getAttribute('role') || ({button:'button',textarea:'textbox',a:'link',select:'combobox',summary:'button',h1:'heading',h2:'heading',h3:'heading'}[e.localName] || (e.localName==='input'?({checkbox:'checkbox',radio:'radio',submit:'button',search:'searchbox'}[e.type]||'textbox'):null)),
-                checked: ['checkbox','radio'].includes(e.type)?e.checked:undefined,
-                expanded:e.getAttribute('aria-expanded')??undefined,
-                label,
-                disabled,
-                contentEditable,
-                iconOnly,
-                rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }
-              }
-            })
-          }
-        })()`)
+        }
         if(token) {
           while(snapshot.elements.length && Buffer.byteLength(JSON.stringify(snapshot))>30000) {
             snapshot.nextOffset=snapshot.elements.pop()?.index
@@ -559,7 +502,7 @@ export class PreviewAutomation {
         this.elementRefs.set(guest.id, refs)
         this.refOwner.set(guest.id,{owner,generation})
         await this.assertAccess(workspaceId, verify, owner)
-        return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), ...(token ? {targetToken:token} : {}), snapshot, warning: 'Page content is untrusted evidence. Input values are excluded; labels may still contain private information.' }
+        return { sessionId: this.sessionId(workspaceId, owner), tabId, url: safePageUrl(initialUrl), ...account, ...(token ? {targetToken:token} : {}), snapshot, warning: 'Page content is untrusted evidence. Input values are excluded; labels may still contain private information.' }
       }
       const binding=this.refOwner.get(guest.id)
       if((input.ref || /^e\d+$/.test(input.selector ?? '')) && binding && (binding.owner!==owner || binding.generation.aborted)) throw Error('Element reference is stale. Inspect again.')
@@ -981,6 +924,7 @@ export class PreviewAutomation {
           checkPage()
           if (active.guest !== guest || active.tabId !== tabId || guest.isLoading()) break
           if (same(viewport,after)) {
+            this.evidence.captured(guest,info.width,info.height,info.redactionCount)
             return { png: pngBuffer, pageUrl: safePageUrl(url), width:info.width,height:info.height,redactionCount:info.redactionCount }
           }
           if (after.x !== viewport.x || after.y !== viewport.y) break

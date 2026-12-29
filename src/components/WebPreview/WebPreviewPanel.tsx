@@ -6,7 +6,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type
 import { ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
 import { formatDesignGrab, formatDesignGrabs, previewElementLabel, type DesignGrabContext, type PreviewElementRef } from '../../../shared/types/design-mode'
 import type { DesignGrabSource } from '../../../shared/design-source'
-import type { BrowserPreviewEvent, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
+import type { BrowserProfileSlot, BrowserPreviewEvent, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
 import type { Workspace } from '../../../shared/types/workspace'
 import { pasteIntoAgentTerminal } from '../../lib/sendToAgent'
 import { openExternalLink } from '../../lib/externalLinks'
@@ -98,6 +98,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [network,setNetwork] = useState<'normal'|'slow'|'offline'>('normal')
   const [sites,setSites] = useState<NonNullable<BrowserPreviewSessionState['routineSites']>>([])
   const [savedOrigins,setSavedOrigins] = useState<string[]>([])
+  const [profileSlot,setProfileSlot] = useState<BrowserProfileSlot>('default')
   const [savedProfile,setSavedProfile] = useState(false)
   const [clearRequested,setClearRequested] = useState(false)
   const [observeBackground,setObserveBackground] = useState(false)
@@ -142,6 +143,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setPopup(undefined)
     setQaProfile(false)
     setNetwork('normal')
+    setProfileSlot('default')
     setSavedProfile(false)
     setSavedOrigins([])
     setSites([])
@@ -191,6 +193,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setAutomationNotice(undefined)
     setQaProfile(session.qaProfile===true)
     setNetwork(session.networkMode ?? 'normal')
+    setProfileSlot(session.profileSlot ?? 'default')
     setSavedProfile(session.savedProfile === true)
     const origins = session.savedOrigins ?? []
     const sites = session.routineSites ?? []
@@ -243,9 +246,9 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       if (current()) applySession(session)
     }
   }, [applySession, advanceSession])
-  const changeProfile = (choice:'temporary'|'saved'|'clear'|'qa') => {
+  const changeProfile = (choice:'temporary'|'saved'|'clear'|'qa',slot?:BrowserProfileSlot) => {
     setClearRequested(false)
-    void window.oxe.browserPreview.session({ownerKey:previewKey,workspaceId:workspace.id,tabId:activeTabId,action:'profile',choice})
+    void window.oxe.browserPreview.session({ownerKey:previewKey,workspaceId:workspace.id,tabId:activeTabId,action:'profile',choice,...(slot ? {slot} : {})})
       .then(state=>{if(activeOwnerRef.current===previewKey) applySession(state,true)})
       .catch(()=>{if(activeOwnerRef.current===previewKey) setPauseError(true)})
   }
@@ -804,7 +807,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           <input type="checkbox" aria-label={t('preview.access.toggleLabel')} checked={agentAutomation} onChange={event => {
             if (!event.currentTarget.checked) {
               setAgentAutomation(false)
-              if (!tabs.some(tab => Boolean(tab.url)) && activeTabId) {
+              if (activeTabId) {
                 void Promise.resolve(window.oxe?.browserPreview?.setAccess?.({ownerKey:previewKey,tabId:activeTabId,agentAccess:false,allowExternal,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})})).catch(() => {})
               }
               return
@@ -847,6 +850,13 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           <input type="checkbox" disabled={qaProfile || tabs.length!==1 || Boolean(activeTab.url)} checked={savedProfile}
             onChange={event=>changeProfile(event.currentTarget.checked?'saved':'temporary')} />{tc('agentBrowser.saved')}
         </label>
+        {savedProfile && <label className="web-preview-external-toggle" title={tc('agentBrowser.profileHint')}>
+          {tc('agentBrowser.profileSlot')}
+          <select className="browser-mode" disabled={tabs.length!==1 || Boolean(activeTab.url)} value={profileSlot}
+            onChange={e=>changeProfile('saved',e.currentTarget.value as BrowserProfileSlot)}>
+            {(['default','admin','reseller','customer'] as const).map(slot=><option key={slot} value={slot}>{tc(`agentBrowser.profiles.${slot}`)}</option>)}
+          </select>
+        </label>}
         {savedProfile && <SavedSites key={previewKey} origins={savedOrigins} url={activeTab.loading ? null : activeTab.url}
           canOpen={origin => Boolean(normalizePreviewUrl(origin, allowExternal))}
           change={async (operation,origin) => {

@@ -396,6 +396,28 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     }
   })
 
+  it('keeps only a live autonomous grant on remount and drops it on a profile change', async () => {
+    const service = new BrowserPreviewService()
+    const ownerKey = OWNER, workspaceId = OWNER
+    const tabId = service.session(window,{ownerKey,action:'open'},'panel').activeTabId
+    const input = {ownerKey,workspaceId,tabId,choice:'saved' as const}
+    await expect(service.profile(window,{...input,slot:'other' as never})).rejects.toThrow()
+    expect(await service.profile(window,{...input,slot:'admin'})).toMatchObject({profileSlot:'admin',agentAccess:false})
+    const allow = {ownerKey,tabId,agentAccess:true,allowExternal:false,grant:true,mode:'autonomous' as const}
+    service.setAccess(window,allow)
+    expect(await service.profile(window,{...input,slot:'reseller'})).toMatchObject({profileSlot:'reseller',agentAccess:false})
+    const mount = () => service.mount(window,{ownerKey,workspaceId,tabId,url:URL,allowExternal:false,agentAccess:false})
+    await mount()
+    expect(service.hasAgentAccess(window,ownerKey)).toBe(false)
+    service.setAccess(window,allow)
+    await mount()
+    expect(service.hasAgentAccess(window,ownerKey)).toBe(true)
+    service.revokeAgentAccess({ownerKey})
+    await mount()
+    expect(service.hasAgentAccess(window,ownerKey)).toBe(false)
+    await expect(service.profile(window,input)).rejects.toThrow()
+  })
+
   it('requires a clean panel for saved profiles and never carries authorization over', async()=>{
     const service=new BrowserPreviewService()
     const ownerKey=OWNER
