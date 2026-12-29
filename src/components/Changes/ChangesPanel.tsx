@@ -1,10 +1,12 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import type { TerminalPasteResult } from '../../lib/sendToAgent'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { ArrowLeftRight, CheckCircle2, Circle, ChevronDown, ChevronLeft, ChevronRight, FileMinus2, FilePlus2, FileDiff, FileSymlink, FolderGit2, Info, PanelRight, RefreshCw, Search, ShieldCheck, WrapText, X } from 'lucide-react'
 import type { GitCompareMode, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal } from '../../../shared/types/git'
 import type { GitHubWorktree } from '../../../shared/types/github'
 import type { ThreadProvider } from '../../../shared/types/thread'
 import { threadProductName } from '../../../shared/threadProviders'
-import { formatDiffComments } from '../../../shared/types/diff-comments'
+import { ReviewNotes } from '../Review/ReviewNoteList'
+import { formatReviewNotes, inCheckout, locateText } from '../Review/reviewNotes'
 import { isElementVisible, useElementVisibility } from '../../hooks/useElementVisibility'
 import { useDiffCommentsStore } from '../../store/diff-comments.store'
 import { buildChangeTree, chooseBase, comparisonKey, filterChangedFiles, formatCount, headLabel, isLargeDiff, isValidRef, languageFor, normalizeBranchName, orderedFiles, splitPath, swapSides, type ChangeTreeNode, type CompareHead, type CompareMode } from './changesModel'
@@ -113,7 +115,7 @@ function TreeRow({ node, depth, open, selected, viewed, onToggle, onSelect, plac
 interface ChangesPanelProps {
   workspaceId: string; rootPath: string; threadId?: string; currentProvider?: ThreadProvider; onClose?: () => void
   /** Receives the formatted review comments; resolve true when they were delivered so they can be cleared. */
-  onSendComments?: (text: string) => boolean | Promise<boolean | { ok: boolean; message: string }>
+  onSendComments?: (text: string, stillCurrent?: () => boolean) => boolean | Promise<boolean | TerminalPasteResult>
 }
 
 export function ChangesPanel(props: ChangesPanelProps): ReactElement {
@@ -156,12 +158,8 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
   const allComments = useDiffCommentsStore(state => state.comments)
   const addComment = useDiffCommentsStore(state => state.add)
   const removeComment = useDiffCommentsStore(state => state.remove)
-  const clearComments = useDiffCommentsStore(state => state.clear)
   const markSent = useDiffCommentsStore(state => state.markSent)
-  const workspaceComments = useMemo(() => allComments.filter(comment => comment.workspaceId === workspaceId), [allComments, workspaceId])
-  // A comment already sent is kept (its card says so) but is no longer pending.
-  const pendingComments = useMemo(() => workspaceComments.filter(comment => comment.sentAt == null), [workspaceComments])
-  const [sendNotice, setSendNotice] = useState<{ kind: 'sent' | 'failed'; text: string } | null>(null)
+  const [sendNotice, setSendNotice] = useState<{ kind: 'sent' | 'failed' | 'uncertain' | 'cancelled' | 'pasted'; text: string } | null>(null)
   const [sending, setSending] = useState(false)
   const [reviewAgentOpen, setReviewAgentOpen] = useState(false)
   const [wordWrap, setWordWrap] = useState(false)
@@ -169,7 +167,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
   // The workspace whose comments are waiting for a confirmation, so switching workspaces never discards the other's.
   const [discardFor, setDiscardFor] = useState<string | null>(null)
   useEffect(() => {
-    if (sendNotice?.kind !== 'sent') return
+    if (!sendNotice || sendNotice.kind === 'failed' || sendNotice.kind === 'uncertain') return
     const timer = window.setTimeout(() => setSendNotice(null), 5000)
     return () => window.clearTimeout(timer)
   }, [sendNotice])
@@ -183,6 +181,16 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
   const defaultPair = head.kind === 'worktree' && head.path === rootPath && effectiveMode === 'merge-base'
   // The work tree being compared, which is where git and file reads run; a ref side runs in this checkout.
   const diffRoot = scope === 'last-turn' ? lastTurnRoot : head.kind === 'worktree' ? head.path : rootPath
+  const scopedNotes = useMemo(() => allComments.filter(note => inCheckout(note, workspaceId, diffRoot)
+    && !note.delivery), [allComments, workspaceId, diffRoot])
+  const workspaceComments = useMemo(() => scopedNotes.filter(note => !note.resolvedAt), [scopedNotes])
+  const locations = useMemo(() => new Map(scopedNotes.map(note => {
+    if (!note.checkout || !content || content.path !== note.filePath) return [note.id, note.lineNo] as const
+    const text = note.side === 'old' ? content.original.content : content.modified
+    return [note.id, locateText(note, text)] as const
+  })), [scopedNotes, content])
+  const pendingComments = useMemo(() => workspaceComments.filter(note => note.sentAt == null), [workspaceComments])
+  const sendingNow = useRef(false)
   const headRef = head.kind === 'ref' ? head.ref : undefined
   // "Viewed" marks persist per repository + comparison and reset when a file's numbers change. The default
   // pair keeps the key it always had, so marks made before both sides could be chosen survive.
@@ -360,19 +368,60 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     return () => { active = false }
   }, [visible, selected?.path, selected?.status, selected?.oldPath, selected?.binary, effectiveBase, compiledAt, workspaceId, rootPath, diffRoot, headRef, requestMode])
 
+  const scopeVersion = useRef(0)
+  useLayoutEffect(() => () => { scopeVersion.current++ }, [workspaceId, diffRoot, effectiveBase, headRef, requestMode, visible])
+
   const sendComments = async (): Promise<void> => {
-    if (!onSendComments || !pendingComments.length || sending) return
+    if (!onSendComments || !pendingComments.length || sendingNow.current) return
+    if (pendingComments.some(note => locations.get(note.id) !== note.lineNo)) {
+      setSendNotice({ kind: 'failed', text: t('review.checkNotes') })
+      return
+    }
+    setSendNotice(null)
+    sendingNow.current = true
     const batch = pendingComments
     setSending(true)
-    let delivered: boolean | { ok: boolean; message: string }
-    try { delivered = await onSendComments(formatDiffComments(batch)) } catch { delivered = false } finally { setSending(false) }
+    let delivered: boolean | TerminalPasteResult
+    const version = scopeVersion.current
+    const stillCurrent = (): boolean => {
+      const current = new Set(useDiffCommentsStore.getState().comments)
+      return version === scopeVersion.current && batch.every(item => current.has(item))
+    }
+    try {
+      // Validate every referenced file, even when hidden by the current tree filter.
+      for (const path of new Set(batch.filter(note => note.checkout).map(note => note.filePath))) {
+        const file = summary?.files.find(entry => entry.path === path)
+        if (!file || file.binary || !effectiveBase || !stillCurrent()) {
+          setSendNotice({ kind: 'failed', text: t('review.checkNotes') })
+          return
+        }
+        const notes = batch.filter(note => note.filePath === path && note.checkout)
+        for (const side of new Set(notes.map(note => note.side))) {
+          const source = side === 'old'
+            ? await window.oxe.git.getFileOriginal({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: requestMode !== 'staged', path, oldPath: file.oldPath, head: headRef, mode: requestMode })
+            : file.status === 'D' ? null
+            : requestMode === 'staged' ? await window.oxe.git.getFileOriginal({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: false, path, mode: 'staged', side: 'index' })
+            : headRef ? await window.oxe.git.getFileAtRef({ workspaceId, rootPath, ref: headRef, path })
+            : await window.oxe.fs.readFile({ workspaceId, rootPath: diffRoot, relativePath: path })
+          if (!source || ('truncated' in source && source.truncated) || notes.some(note => note.side === side && locateText(note, source.content) !== note.lineNo)) {
+            setSendNotice({ kind: 'failed', text: t('review.checkNotes') })
+            return
+          }
+        }
+      }
+      delivered = stillCurrent() && await onSendComments(formatReviewNotes(batch), stillCurrent)
+    } catch { delivered = false } finally { sendingNow.current = false; setSending(false) }
     // Code only pastes into a PTY. A pending note must survive even a successful paste.
     if (typeof delivered === 'object') {
-      setSendNotice({ kind: delivered.ok ? 'sent' : 'failed', text: delivered.message })
+      if (version !== scopeVersion.current) return
+      const kind = delivered.outcome === 'cancelled' || delivered.outcome === 'uncertain'
+        ? delivered.outcome : delivered.ok ? 'pasted' : 'failed'
+      setSendNotice({ kind, text: delivered.message })
       return
     }
     if (delivered) {
-      markSent(batch.map(item => item.id), Date.now())
+      const current = new Set(useDiffCommentsStore.getState().comments)
+      markSent(batch.filter(item => current.has(item)).map(item => item.id), Date.now())
       setSendNotice({ kind: 'sent', text: t('changes.comments.sent', { count: batch.length }) })
     } else setSendNotice({ kind: 'failed', text: t('changes.comments.notSent') })
   }
@@ -387,8 +436,8 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
   const fileReview = useMemo(() => selectedPathForReview ? {
     comments: workspaceComments.filter(comment => comment.filePath === selectedPathForReview),
     onRemove: removeComment,
-    onAdd: (side: 'old' | 'new', lineNo: number, lineContent: string, body: string) => addComment({ workspaceId, filePath: selectedPathForReview, side, lineNo, lineContent, body })
-  } : undefined, [workspaceComments, selectedPathForReview, removeComment, addComment, workspaceId])
+    onAdd: (side: 'old' | 'new', lineNo: number, lineContent: string, body: string, endLine?: number) => addComment({ workspaceId, checkout: diffRoot, endLine, filePath: selectedPathForReview, side, lineNo, lineContent, body })
+  } : undefined, [workspaceComments, selectedPathForReview, removeComment, addComment, workspaceId, diffRoot])
   const [showFiles, setShowFiles] = useState(true)
   const hasFiles = (summary?.files.length ?? 0) > 0 || query.trim().length > 0
   const viewedCount = (summary?.files ?? []).filter(file => viewed.has(signature(file))).length
@@ -446,9 +495,10 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     {large && <div className="changes-banner" role="note"><Info size={14} aria-hidden="true" /><span>{t('changes.large')}</span>
       <span className="changes-banner-nav"><button type="button" aria-label={t('changes.previousFile')} onClick={() => go(-1)} disabled={index <= 0}><ChevronLeft size={14} aria-hidden="true" /></button><button type="button" aria-label={t('changes.nextFile')} onClick={() => go(1)} disabled={index < 0 || index >= ordered.length - 1}><ChevronRight size={14} aria-hidden="true" /></button></span></div>}
     {error && <ErrorState compact title={t('changes.readFailed')} message={error} onRetry={() => void load()} />}
+    <ReviewNotes key={diffRoot} notes={scopedNotes} locations={locations} />
     {sendNotice && <div role="status" className="changes-note changes-send-notice"><span>{sendNotice.text}</span>{sendNotice.kind === 'failed' && <Button variant="secondary" size="sm" loading={sending} onClick={() => void sendComments()}>{t('changes.comments.retry')}</Button>}</div>}
     {discardFor === workspaceId && <ConfirmDialog danger title={t('changes.comments.discardConfirm')} description={t('changes.comments.discardConsequence', { count: workspaceComments.length })} confirmLabel={t('changes.comments.discardAction')}
-      onCancel={() => setDiscardFor(null)} onConfirm={() => { clearComments(workspaceId); setDiscardFor(null) }} />}
+      onCancel={() => setDiscardFor(null)} onConfirm={() => { for (const note of workspaceComments) removeComment(note.id); setDiscardFor(null) }} />}
     {reviewAgentOpen && summary && (
       <ReviewWithAgentDialog
         workspaceId={workspaceId}

@@ -326,3 +326,24 @@
   word-break: break-all;
 }
 .diff-line--blank { background: var(--surface-canvas); opacity: 0.4; }
+
+.review-note-list {
+  flex: none;
+  max-height: min(35vh, 22rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-chrome);
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  padding-inline: var(--space-3);
+}
+.review-note-list summary { cursor: pointer; padding-block: var(--space-2); }
+.review-note-list ul { list-style: none; margin: 0; padding: 0; }
+.review-note-list li { padding-block: var(--space-2); border-top: 1px solid var(--bd-subtle); overflow-wrap: anywhere; }
+.review-note-list strong { margin-inline-end: var(--space-2); font-family: var(--font-mono); }
+.review-note-list p { margin-block: var(--space-1); white-space: pre-wrap; }
+.review-note-list li > div, .diff-note-range { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.review-note-list textarea { width: 100%; resize: vertical; padding: var(--space-2); background: var(--surface-canvas); color: var(--tx-primary); }
+.diff-note-range { margin-block-end: var(--space-2); }
+.diff-note-range select { background: var(--surface-raised); color: var(--tx-primary); min-height: var(--control-sm); }
+.review-note-list :focus-visible, .diff-note-range select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

@@ -46,15 +46,15 @@ interface SchemeDefinition {
 }
 
 const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
-  /** Mandacaru: warm mineral charcoal dark (#0B0D0C / #121614) & crisp bone-white light with Verde Caatinga accent. */
+  /** Mandacaru: mineral graphite and warm porcelain with Verde Caatinga accent. */
   mandacaru: {
-    accent: { hue: 162, chroma: { light: 0.125, dark: 0.13 }, solid: { light: 0.45, dark: 0.75 } },
+    accent: { hue: 162, chroma: { light: 0.094, dark: 0.102 }, solid: { light: 0.45, dark: 0.75 } },
     light: {
       default: {
-        canvas: '#f9faf8', chrome: '#eff2ee', sunken: '#e6ebe5', raised: '#ffffff', overlay: '#ffffff', inverse: '#0b0d0c',
-        borderSubtle: '#e2e7e1', borderDefault: '#cdd5cc', borderStrong: '#b4bfb3', borderControl: '#6e7b71',
-        fillHover: '#ecf0eb', fillPressed: '#dfe6de', fillSelected: '#e5ece4', fillSelectedStrong: '#d5e0d4',
-        textPrimary: '#121814', textSecondary: '#3b4740', textMuted: '#47554d', textDisabled: '#7c8981',
+        canvas: '#faf9f6', chrome: '#f1f0eb', sunken: '#eae9e4', raised: '#ffffff', overlay: '#ffffff', inverse: '#141715',
+        borderSubtle: '#e4e3de', borderDefault: '#d4d4cd', borderStrong: '#b9bcb4', borderControl: '#717973',
+        fillHover: '#eae9e3', fillPressed: '#ddded7', fillSelected: '#e3e8e1', fillSelectedStrong: '#d4ded5',
+        textPrimary: '#20241f', textSecondary: '#414842', textMuted: '#515952', textDisabled: '#7c8981',
         termBg: '#171d1a', termFg: '#edf2ee', termLine: '#2c3730'
       },
       pure: {
@@ -65,10 +65,10 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
     },
     dark: {
       default: {
-        canvas: '#0b0d0c', chrome: '#121614', sunken: '#070908', raised: '#161b18', overlay: '#1d2420', inverse: '#f6f8f5',
-        borderSubtle: '#202823', borderDefault: '#2c3730', borderStrong: '#3c4a41', borderControl: '#708276',
-        fillHover: '#1a211d', fillPressed: '#232c27', fillSelected: '#1e2722', fillSelectedStrong: '#28342d',
-        textPrimary: '#edf2ee', textSecondary: '#b8c5bc', textMuted: '#9fafa4', textDisabled: '#6c7c72',
+        canvas: '#141715', chrome: '#101311', sunken: '#0d100f', raised: '#1e221f', overlay: '#242926', inverse: '#f6f8f5',
+        borderSubtle: '#292d2a', borderDefault: '#373d39', borderStrong: '#48514b', borderControl: '#818b85',
+        fillHover: '#222623', fillPressed: '#2d332f', fillSelected: '#28302b', fillSelectedStrong: '#333e37',
+        textPrimary: '#ecede9', textSecondary: '#c1c7c2', textMuted: '#a3aea7', textDisabled: '#6c7c72',
         termBg: '#0b0d0c', termFg: '#edf2ee', termLine: '#2c3730'
       },
       pure: {

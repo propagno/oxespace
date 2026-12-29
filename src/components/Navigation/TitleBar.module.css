@@ -52,6 +52,10 @@
   }
   .trailing {
     justify-self: stretch;
+    justify-content: safe flex-end;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-block: var(--space-1);
   }
 }
 
@@ -91,7 +95,6 @@
 @media (max-width: 600px) {
   .bar { padding-left: var(--space-1); column-gap: var(--space-2); }
   .brand, .trailing { gap: var(--space-1); }
-  .trailing { overflow-x: auto; justify-content: safe flex-end; scrollbar-width: none; }
   .trailing > * { flex-shrink: 0; }
   .needs { width: var(--control-md); justify-content: center; }
   .needs > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

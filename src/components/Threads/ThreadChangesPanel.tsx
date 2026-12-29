@@ -1,6 +1,6 @@
 import { respondToThreadRequest } from './respondToThreadRequest'
-import { Suspense, useId, useMemo, useState, type KeyboardEvent } from 'react'
-import { ChevronDown, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
+import { Suspense, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ChevronDown, ListTree, Minus, Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
 import { threadAgentName } from '../../../shared/threadProviders'
@@ -17,7 +17,8 @@ import { useAuxTabOverflow } from './useAuxTabOverflow'
 import { useThreadWorkbenchStore, type ThreadPanel } from '../../store/thread-workbench.store'
 import { useEditorStore } from '../../store/editor.store'
 import { threadCommitDraft } from '../../../shared/threadCommitDraft'
-import { Button, EmptyState, IconButton, LoadingState, Menu } from '../../ui'
+import { moveTool, useToolLayout } from './useToolLayout'
+import { Button, EmptyState, IconButton, LoadingState, Menu, toast, type MenuEntry } from '../../ui'
 import { threadWorkingRoot } from './threadChanges'
 import { ThreadTurnReview } from './ThreadTurnReview'
 import { ThreadSessionPanel } from './ThreadSessionPanel'
@@ -76,7 +77,7 @@ function collectRequests(snapshot: ThreadSnapshot): ThreadRequest[] {
   return [...byId.values()].sort((a, b) => Number(b.state === 'pending') - Number(a.state === 'pending') || b.createdAt - a.createdAt)
 }
 
-export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onClose, onSendToConversation, onCompact, maximized = false, onToggleMaximized }: { snapshot: ThreadSnapshot; workspace?: Workspace; comparison?: 'branches'; panel: ThreadPanel; onClose(): void; onSendToConversation?(prompt: string, extra?: { images?: PreviewAttachment[]; elements?: PreviewElementRef[] }): void | boolean | Promise<void | boolean>; /** Runs /compact in the conversation; without it the session panel offers no Compact. */ onCompact?(): void; maximized?: boolean; onToggleMaximized?(): void }) {
+export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onClose, onSendToConversation, onCompact, maximized = false, onToggleMaximized, onMinimize, layoutActions = [] }: { onMinimize?(): void; layoutActions?: MenuEntry[]; snapshot: ThreadSnapshot; workspace?: Workspace; comparison?: 'branches'; panel: ThreadPanel; onClose(): void; onSendToConversation?(prompt: string, extra?: { images?: PreviewAttachment[]; elements?: PreviewElementRef[] }): void | boolean | Promise<void | boolean>; /** Runs /compact in the conversation; without it the session panel offers no Compact. */ onCompact?(): void; maximized?: boolean; onToggleMaximized?(): void }) {
   const { t } = useTranslation('thread')
   const tabBase = useId()
   const subagents = useMemo(() => snapshot.events.filter((event): event is Extract<ThreadEvent, { type: 'subagent' }> => event.type === 'subagent'), [snapshot.events])
@@ -115,13 +116,27 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
   const radioOptions = THREAD_TOOL_PANELS.some(item => item.panel === panel)
     ? THREAD_TOOL_PANELS.map(item => ({ value: item.panel, label: item.label }))
     : [{ value: panel, label: currentLabel }, ...THREAD_TOOL_PANELS.map(item => ({ value: item.panel, label: item.label }))]
+  const { layout, update, enabled } = useToolLayout(snapshot.thread.projectId)
+  const dragging = useRef<ThreadPanel | null>(null)
+  const [drop, setDrop] = useState<ThreadPanel | null>(null)
   const visibleAuxTabs = useMemo(
-    () => AUX_TABS.filter(tab => tab.panel !== 'plan' || Boolean(latestPlan) || panel === 'plan'),
-    [latestPlan, panel]
+    () => AUX_TABS.filter(tab => tab.panel !== 'plan' || Boolean(latestPlan) || panel === 'plan')
+      .sort((a, b) => layout.order.indexOf(a.panel) - layout.order.indexOf(b.panel)),
+    [latestPlan, panel, layout.order]
   )
   const visibleAuxOrder = useMemo(() => visibleAuxTabs.map(tab => tab.panel), [visibleAuxTabs])
   const activeIsPrimaryTab = AUX_TAB_SET.has(panel)
   const tabId = (tabPanel: ThreadPanel): string => `${tabBase}-aux-${tabPanel}`
+  const move = (source: ThreadPanel, target?: ThreadPanel) => {
+    if (!enabled || !target || target === source) return
+    if (!update({ order: moveTool(layout.order, source, target) })) toast({ title: t('workbench.layoutFailed'), intent: 'danger' })
+  }
+  const position = visibleAuxOrder.indexOf(panel)
+  const moves: MenuEntry[] = !activeIsPrimaryTab || !enabled ? [] : [
+    { label: t('workbench.moveLeft'), disabled: position <= 0, onSelect: () => move(panel, visibleAuxOrder[position - 1]) },
+    { label: t('workbench.moveRight'), disabled: position >= visibleAuxOrder.length - 1, onSelect: () => move(panel, visibleAuxOrder[position + 1]) }
+  ]
+  const extra: MenuEntry[] = moves.length || layoutActions.length ? [{ type: 'separator' }, ...moves, ...layoutActions] : []
   const onTabKeyDown = (event: KeyboardEvent<HTMLElement>, currentPanel: ThreadPanel) => {
     const index = visibleAuxTabs.findIndex(item => item.panel === currentPanel)
     if (index < 0) return
@@ -167,7 +182,29 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
             aria-hidden={hidden || undefined}
             data-overflow={hidden || undefined}
             data-panel={tab.panel}
-            onClick={() => setPanel(tab.panel)}
+            draggable={enabled}
+            data-drop-target={drop === tab.panel || undefined}
+            onDragStart={event => {
+              dragging.current = tab.panel
+              event.dataTransfer.effectAllowed = 'move'
+              event.dataTransfer.setData('application/x-oxe-aux-tab', tab.panel)
+              event.stopPropagation()
+            }}
+            onDragOver={event => {
+              if (!dragging.current) return
+              event.preventDefault()
+              setDrop(tab.panel)
+            }}
+            onDrop={event => {
+              if (!dragging.current) return
+              event.preventDefault()
+              event.stopPropagation()
+              move(dragging.current, tab.panel)
+              dragging.current = null
+              setDrop(null)
+            }}
+            onDragEnd={() => { dragging.current = null; setDrop(null) }}
+            onClick={() => { if (!selected) setPanel(tab.panel) }}
             onKeyDown={event => onTabKeyDown(event, tab.panel)}
           >
             <span>{tabLabel(tab.key)}</span>
@@ -176,8 +213,9 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
         })}
       </div>
       <div className="thread-aux-actions">
-        <div className="thread-review-menu"><Menu label={t('workbench.panels')} items={[{ type: 'radio', value: panel, onValueChange: value => setPanel(value as ThreadPanel), options: menuOptions }]}
+        <div className="thread-review-menu"><Menu label={t('workbench.panels')} items={[{ type: 'radio', value: panel, onValueChange: value => setPanel(value as ThreadPanel), options: menuOptions }, ...extra]}
           trigger={<Button variant="ghost" size="sm" aria-label={t('workbench.select', { panel: currentLabel })}><ListTree size={14} aria-hidden="true" />{!activeIsPrimaryTab && <span className="thread-review-menu-label">{currentLabel}</span>}{overflow.length > 0 && activeIsPrimaryTab && <span className="thread-aux-tab-count" aria-hidden="true">+{overflow.length}</span>}<ChevronDown size={12} aria-hidden="true" /></Button>} /></div>
+        {onMinimize && <IconButton size="sm" label={t('workbench.minimizeTerminal')} title={t('workbench.minimizeTerminal')} icon={<Minus size={14} aria-hidden="true" />} onClick={onMinimize} />}
         {onToggleMaximized && <IconButton size="sm" label={maximized ? t('workbench.restore') : t('workbench.maximize')} aria-pressed={maximized} title={maximized ? t('workbench.restoreTitle') : t('workbench.maximizeTitle')} icon={maximized ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />} onClick={onToggleMaximized} />}
         <IconButton size="sm" label={t('workbench.close')} title={t('common.close')} icon={<X size={14} aria-hidden="true" />} onClick={onClose} />
       </div>

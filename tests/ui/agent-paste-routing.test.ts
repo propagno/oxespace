@@ -48,7 +48,33 @@ test('cancel, removed pane, control codes and stale targets do not choose an alt
   expect((await pasteIntoAgentTerminal('w', 'text\x1b[201~')).ok).toBe(false)
   expect(terminal.write).not.toHaveBeenCalled()
   terminal.write.mockRejectedValueOnce(new Error('gone'))
-  expect((await pasteIntoAgentTerminal('w', 'review')).ok).toBe(false)
+  const rejected = pasteIntoAgentTerminal('w', 'review')
+  await vi.waitFor(() => expect(useAgentPastePicker.getState().picker).toBeTruthy())
+  useAgentPastePicker.getState().picker!.choose('b')
+  expect((await rejected).ok).toBe(false)
   expect(terminal.write).toHaveBeenCalledOnce()
   expect(terminal.start).not.toHaveBeenCalled()
+})
+
+test('a review edited while the chooser is open cannot paste a stale revision', async () => {
+  const terminal = setup()
+  let current = true
+  const sending = pasteIntoAgentTerminal('w', 'draft', () => current)
+  await vi.waitFor(() => expect(useAgentPastePicker.getState().picker?.targets).toHaveLength(2))
+  current = false
+  useAgentPastePicker.getState().picker!.choose('b')
+  expect(await sending).toMatchObject({ ok: false })
+  expect(terminal.write).not.toHaveBeenCalled()
+})
+
+test('even one pane requires confirmation and a replacement PTY cannot inherit the choice', async () => {
+  fixture.panes = ['a']
+  const terminal = setup()
+  const result = pasteIntoAgentTerminal('w', 'notes')
+  await vi.waitFor(() => expect(useAgentPastePicker.getState().picker?.targets).toHaveLength(1))
+  expect(terminal.write).not.toHaveBeenCalled()
+  terminal.status.mockResolvedValueOnce({ running: true, sessionId: 'replacement' })
+  useAgentPastePicker.getState().picker!.choose('a')
+  expect((await result).ok).toBe(false)
+  expect(terminal.write).not.toHaveBeenCalled()
 })

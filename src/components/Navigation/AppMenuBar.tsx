@@ -75,6 +75,53 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
   useSettingsStore(s => s.uiScale)
   // Edit acts on the place the person was in before a menu took the focus; what it can do there is read as a menu opens.
   useEffect(watchEditTarget, [])
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let pending = false
+    let previous: HTMLElement | null = null
+    const reset = () => { pending = false; previous = null }
+    // A child can handle Alt+Arrow and stop propagation. Observe the chord before it reaches that child.
+    const cancelChord = (event: KeyboardEvent) => { if (event.key !== 'Alt') pending = false }
+    const triggers = () => Array.from(bar.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .filter(button => !button.disabled && button.getClientRects().length > 0)
+    const ownsFocus = () => bar.current?.contains(document.activeElement)
+    const restore = () => {
+      if (previous?.isConnected) previous.focus()
+      previous = null
+    }
+    const down = (event: KeyboardEvent) => {
+      pending = !event.defaultPrevented && event.key === 'Alt' && event.location !== 2 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.isComposing
+      if (pending || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || !ownsFocus()) return
+      if (event.key === 'Escape' && previous) { event.preventDefault(); restore(); return }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      const buttons = triggers()
+      const from = buttons.findIndex(button => button === document.activeElement)
+      if (from < 0) return
+      event.preventDefault()
+      buttons[(from + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length].focus()
+    }
+    const up = (event: KeyboardEvent) => {
+      if (!pending || event.key !== 'Alt') return
+      pending = false
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal="true"], [role="menu"], dialog[open]')) return
+      if (document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return
+      if (ownsFocus() && previous) { restore(); return }
+      previous = document.activeElement instanceof HTMLElement && !ownsFocus() ? document.activeElement : null
+      triggers()[0]?.focus()
+    }
+    window.addEventListener('keydown', cancelChord, true)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', reset)
+    window.addEventListener('pointerdown', reset, true)
+    return () => {
+      window.removeEventListener('keydown', cancelChord, true)
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('pointerdown', reset, true)
+    }
+  }, [])
   const [, setOpened] = useState(0)
   const onOpenChange = (open: boolean): void => {
     if (open) setOpened(count => count + 1)
@@ -83,7 +130,7 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
   const onCloseAutoFocus = (event: Event): void => { if (runPendingEdit()) event.preventDefault() }
   const menus = buildAppMenus(context)
   // Non-modal (CR-33, HML-F2-1): a modal menu sets aria-hidden on every sibling of its portal, <main> included, while <main> keeps focusable controls (axe aria-hidden-focus). Escape, a click outside and focus return still close it.
-  return <div className="app-menubar-wrap">
+  return <div ref={bar} className="app-menubar-wrap">
     <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger asChild>
         <IconButton size="sm" className="app-menu-button" label={t('nav.applicationMenu')} title={t('nav.menu')} icon={<Menu size={15} aria-hidden="true" />} />

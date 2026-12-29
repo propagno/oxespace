@@ -149,19 +149,19 @@
   inset: calc(-1 * var(--space-1)) 0 0;
   z-index: calc(-1 * var(--layer-raised));
   pointer-events: none;
-  background: color-mix(in srgb, var(--surface-sunken) 44%, transparent);
+  background: color-mix(in srgb, var(--surface-sunken) 20%, transparent);
   border-end-start-radius: var(--radius-xl);
   border-end-end-radius: var(--radius-xl);
 }
-.thread-composer[data-ui='composer'] textarea {
+.thread-view .thread-composer[data-ui='composer'] textarea {
   grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
   align-self: stretch;
   min-height: var(--control-md);
   max-height: min(40vh, calc(var(--control-lg) * 8));
   padding: var(--space-1) calc(var(--control-md) + var(--space-2)) var(--space-1) var(--space-1);
-  font-size: var(--fs-sm);
-  line-height: var(--leading-normal);
+  font-size: var(--chat-body-size);
+  line-height: var(--chat-body-leading);
 }
 .thread-composer[data-ui='composer'] .thread-composer-input-row[data-expanded='true'] textarea {
   height: 45cqh;
@@ -477,3 +477,19 @@
 .thread-working-set-stats { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .thread-working-set-add { color: var(--intent-success-fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .thread-working-set-del { color: var(--intent-danger-fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.thread-model-group {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-md);
+}
+.thread-model-group:is(:hover, :focus-within) { background: var(--fill-hover); }
+.thread-model-group:has(.is-effort) .is-model .lucide-chevron-down { display: none; }
+.thread-model-group .is-effort { flex-shrink: 0; }
+.thread-model-group .is-effort::before {
+  content: '';
+  width: 1px;
+  height: 1em;
+  background: var(--bd-subtle);
+}

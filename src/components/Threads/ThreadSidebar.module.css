@@ -7,12 +7,13 @@
 }
 .conversationHeader [data-sidebar-action='new-conversation']:not(:disabled) {
   border-radius: var(--radius-md);
-  background: var(--fill-selected);
-  color: var(--tx-primary);
+  background: var(--accent);
+  color: var(--tx-on-accent);
 }
 .conversationHeader [data-sidebar-action='new-conversation']:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--fill-pressed);
-  color: var(--tx-accent);
+  background: var(--accent-hover);
+  color: var(--tx-on-accent);
+  box-shadow: var(--elevation-1);
 }
 .conversationHeader > strong { container: chat-tabs / inline-size; }
 .conversationsIcon { display: none; }
@@ -123,7 +124,7 @@
 /* ── Project group: crisp parent anchor + recessed tree rail for child conversations ── */
 .group { margin: 0; }
 .group + .group { margin-top: var(--space-3); }
-.groupRow { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.groupRow { color: var(--tx-secondary); font-weight: var(--weight-medium); }
 .groupRow:hover { color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .groupRow[aria-expanded='false'] .chevron { transform: rotate(-90deg); }
@@ -132,7 +133,7 @@
 .projectFolder { flex: none; color: var(--ws, var(--accent)); margin-inline-end: var(--space-2); }
 .dupPath { flex: none; margin-inline-start: var(--space-1); color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-regular); }
 .count { color: var(--tx-muted); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
-.children { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: var(--space-0-5); margin-inline-start: var(--space-3); padding-inline-start: var(--space-1-5); border-inline-start: 1px solid color-mix(in srgb, var(--bd-subtle) 85%, transparent); }
+.children { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: var(--space-0-5); margin-inline-start: var(--space-3); padding-inline-start: var(--space-1-5); border-inline-start: 1px solid var(--bd-subtle); }
 .children .item { padding-inline-start: var(--space-2); }
 .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-0-5); }
 
@@ -166,7 +167,7 @@
 .glyph { display: inline-flex; align-items: center; vertical-align: middle; }
 .glyph svg { display: block; flex-shrink: 0; }
 .item :global(.agent-provider-icon) { border-radius: var(--radius-xs); }
-.rowTitleWrap { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+.rowTitleWrap { display: inline-flex; overflow: hidden; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
 .rowAgentIcon { display: inline-flex; align-items: center; flex-shrink: 0; opacity: 0.9; }
 .title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); font-size: var(--fs-sm); font-weight: var(--weight-medium); transition: color var(--duration-fast) var(--ease-standard); }
 .row:hover .title, .row:focus-within .title, .item[aria-current='page'] .title, .item[aria-current='true'] .title, .unread .title { color: var(--tx-primary); }
@@ -180,7 +181,7 @@
 .state[data-status='attention'] { color: var(--attn-fg); font-weight: var(--weight-medium); }
 .state[data-status='failed'] { color: var(--intent-danger-fg); }
 /* The age in the UI face with tabular figures: a quiet number, not code. */
-.rowMetaRight { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.rowMetaRight { display: inline-flex; font-variant-numeric: tabular-nums; align-items: center; gap: var(--space-1); flex-shrink: 0; }
 .time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
@@ -307,3 +308,7 @@
 .removedGroup:hover { color: var(--tx-primary); }
 .restore { justify-content: flex-start; width: 100%; color: var(--tx-secondary); }
 .restore small { margin-inline-start: auto; color: var(--tx-muted); }
+
+/* Indent the third level once, leaving space for actions on narrow sidebars. */
+.childGroup .childGroup { padding-inline-start: var(--space-3); }
+.childGroup .childGroup .childGroup { padding-inline-start: 0; }

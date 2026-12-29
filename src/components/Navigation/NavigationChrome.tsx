@@ -72,7 +72,7 @@ export function SidebarFooter({ context, onToggle, children }: { context: RailAc
 function ActionIconButton({ action, returnFocus, size = 'sm', iconSize = 14 }: { action: RailAction; returnFocus?: boolean; size?: 'sm' | 'md'; iconSize?: number }) {
   const Icon = action.icon
   const button = <IconButton size={size} label={action.ariaLabel ?? action.label} title={action.label} icon={<Icon size={iconSize} aria-hidden="true" />}
-    data-testid={action.testId} data-dialog-return={returnFocus ? '' : undefined} disabled={action.disabled} onClick={action.menu ? undefined : action.onClick} />
+    data-sidebar-action={action.id} data-testid={action.testId} data-dialog-return={returnFocus ? '' : undefined} disabled={action.disabled} onClick={action.menu ? undefined : action.onClick} />
   return action.menu ? <Menu label={action.label} items={action.menu} trigger={button} /> : button
 }
 

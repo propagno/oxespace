@@ -826,6 +826,10 @@
     "reset": "Reset",
     "offLabel": "Turn off shortcut for {{name}}",
     "off": "Turn off",
+    "fixedReason": "Reserved for keyboard navigation.",
+    "resetScope": "Includes shortcuts hidden by filters.",
+    "defaults": "All shortcuts use their defaults.",
+    "restored": "Shortcuts restored",
     "resetAll": "Reset all shortcuts",
     "fixed": "Always on"
   },

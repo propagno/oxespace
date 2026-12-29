@@ -316,6 +316,8 @@
     "detailsFor": "Details about {{field}}",
     "cancel": "Cancel",
     "undo": "Undo",
+    "expandDialog": "Expand dialog",
+    "restoreDialog": "Restore size",
     "close": "Close",
     "dismiss": "Dismiss",
     "toast": {

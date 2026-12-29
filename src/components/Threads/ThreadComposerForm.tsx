@@ -1,6 +1,7 @@
+import { composerCapabilities } from './composerCapabilities'
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
 import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plug, Maximize2, Minimize2, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
+import { ArrowUp, AtSign, ChevronDown, CornerDownLeft, Database, Folder, GitCompareArrows, MessageSquarePlus, MessageSquareText, Paperclip, Plus, Plug, Maximize2, Minimize2, Slash, Square, TerminalSquare, Wrench, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
 import {
@@ -178,7 +179,9 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
     requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(next, next); setCaret(next) })
   }
 
+  const available = composerCapabilities(snapshot?.thread.capabilities?.features, window.oxe)
   const mentions = useFileMentions({
+    includeChanges: available.changes,
     workspaceId: snapshot?.thread.workspaceId,
     rootPath: workingRoot,
     threadId,
@@ -374,6 +377,13 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
     }
   }
 
+  const uploadImages = (images: File[]): void => {
+    if (blocked || !images.length) return
+    if (!available.upload) { onError(t('composer.imagesUnavailable')); return }
+    if (images.length + attachments.length > 8) { onError(t('opening.imageLimit')); return }
+    onUpload(images)
+  }
+
   const handleDrop = (event: React.DragEvent<HTMLFormElement>): void => {
     setDropActive(false)
     if (blocked || !snapshot) return
@@ -384,7 +394,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
     )
     if (!images.length && !dropped.length) return
     event.preventDefault()
-    if (images.length) onUpload(images)
+    if (images.length) uploadImages(images)
     for (const item of dropped) attachContext(item)
   }
 
@@ -392,7 +402,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
     const files = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'))
     if (files.length) {
       event.preventDefault()
-      onUpload(files)
+      uploadImages(files)
       return
     }
     if (!snapshot || pasteThreshold <= 0) return
@@ -402,6 +412,21 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
       attachContext(createPastedTextItem(pastedText))
     }
   }
+
+  const contextMenu: MenuEntry[] = [
+    { label: t('composer.mention'), icon: <AtSign size={14} />, onSelect: insertMention },
+    ...(available.images ? [{ label: t('composer.attach'), icon: <Paperclip size={14} />, disabled: attachments.length >= 8 || !available.upload, onSelect: () => fileInput.current?.click() }] : []),
+    { type: 'separator' },
+    ...(available.changes ? [{ label: t('composer.contextSources.changes'), hint: CONTEXT_SOURCE_HINT.changes, icon: <GitCompareArrows size={14} />, onSelect: () => attachContext(createChangesContextItem()) }] : []),
+    { label: t('composer.contextSources.terminal'), hint: CONTEXT_SOURCE_HINT.terminal, icon: <TerminalSquare size={14} />, onSelect: () => attachContext(createTerminalContextItem(resolveActiveTerminalPaneId(threadId))) },
+    { label: t('composer.contextSources.folder'), hint: CONTEXT_SOURCE_HINT.folder, icon: <Folder size={14} />, onSelect: () => insertToken('@folder:') },
+    { label: t('composer.contextSources.thread'), hint: CONTEXT_SOURCE_HINT.thread, icon: <MessageSquareText size={14} />, onSelect: () => insertToken('@thread:') },
+    ...(available.commands || available.tools || available.resources || available.manage ? [{ type: 'separator' as const }] : []),
+    ...(available.commands ? [{ label: t('composer.commands'), icon: <Slash size={14} />, shortcut: 'Ctrl+/', disabled: blocked, onSelect: commands.show }] : []),
+    ...(available.tools ? [{ label: t('mcpPicker.menuTools'), icon: <Wrench size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('tools') }] : []),
+    ...(available.resources ? [{ label: t('mcpPicker.menuResources'), icon: <Database size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('resources') }] : []),
+    ...(available.manage ? [{ label: t('moreActions.mcp'), icon: <Plug size={14} />, disabled: !window.oxe?.mcp?.list, onSelect: () => useUIStore.getState().openMcpPanel() }] : []),
+  ]
 
   return <form className="thread-composer" data-ui="composer" data-state={composerState} data-drop-active={dropActive ? 'true' : undefined} aria-busy={pending}
     onSubmit={e => { e.preventDefault(); submitDraft(running ? primaryActiveAction : 'queue') }}
@@ -484,7 +509,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
           })}
         </div>
       )}
-      <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { onUpload(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+      <input ref={fileInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" onChange={event => { uploadImages(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       <div className="thread-composer-input-row" data-expanded={expanded}>
         <textarea ref={textarea} rows={1} data-thread-composer="true" data-dialog-return aria-label={active ? t('composer.message') : t('composer.messageIn', { title: snapshot ? displayThreadTitle(snapshot.thread.title) : t('composer.conversation') })} {...commands.inputProps}
           aria-invalid={tooLong || undefined} aria-errormessage={tooLong ? limitErrorId : undefined}
@@ -519,20 +544,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
             textarea.current?.focus({ preventScroll: true })
           }}
         />
-        <Menu label={t('composer.context')} side="top" items={[
-          { label: t('composer.mention'), icon: <AtSign size={14} />, onSelect: insertMention },
-          { label: t('composer.attach'), icon: <Paperclip size={14} />, disabled: attachments.length >= 8 || !api?.attach, onSelect: () => fileInput.current?.click() },
-          { type: 'separator' },
-          { label: t('composer.contextSources.changes'), hint: CONTEXT_SOURCE_HINT.changes, icon: <GitCompareArrows size={14} />, onSelect: () => attachContext(createChangesContextItem()) },
-          { label: t('composer.contextSources.terminal'), hint: CONTEXT_SOURCE_HINT.terminal, icon: <TerminalSquare size={14} />, onSelect: () => attachContext(createTerminalContextItem(resolveActiveTerminalPaneId(threadId))) },
-          { label: t('composer.contextSources.folder'), hint: CONTEXT_SOURCE_HINT.folder, icon: <Folder size={14} />, onSelect: () => insertToken('@folder:') },
-          { label: t('composer.contextSources.thread'), hint: CONTEXT_SOURCE_HINT.thread, icon: <MessageSquareText size={14} />, onSelect: () => insertToken('@thread:') },
-          { type: 'separator' },
-          { label: t('composer.commands'), icon: <Slash size={14} />, shortcut: 'Ctrl+/', disabled: blocked, onSelect: commands.show },
-          { label: t('mcpPicker.menuTools'), icon: <Wrench size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('tools') },
-          { label: t('mcpPicker.menuResources'), icon: <Database size={14} />, disabled: !snapshot, onSelect: () => setMcpPickerTab('resources') },
-          { label: t('moreActions.mcp'), icon: <Plug size={14} />, onSelect: () => useUIStore.getState().openMcpPanel() }
-        ]} trigger={<IconButton type="button" size="sm" variant="ghost" className="thread-context-trigger" label={t('composer.context')} title={t('composer.addTitle')} disabled={!snapshot || pending} icon={<Paperclip size={16} aria-hidden="true" />} />} />
+        <Menu label={t('composer.context')} side="top" items={contextMenu} trigger={<IconButton type="button" size="sm" variant="ghost" className="thread-context-trigger" label={t('composer.context')} title={t('composer.addTitle')} disabled={blocked} icon={<Plus size={16} aria-hidden="true" />} />} />
         <footer ref={toolbarRef} data-ui="composer-toolbar" data-width={narrow ? 'narrow' : 'full'}>
           {!compactChips && <div className="thread-mode-toggle" data-ui="mode-switch" role="group" aria-label={t('config.mode')} title={t('config.modeTitle')}>
             <Button variant="ghost" size="sm" data-ui="segment" aria-pressed={agentActive} disabled={!snapshot || modeSaving} onClick={() => void setMode(false)}>{t('config.agent')}</Button>
@@ -623,7 +635,7 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
         </div>
       </div>
     </div>
-    {snapshot && mcpPickerTab !== null && <Suspense fallback={null}><LazyMcpToolPickerPopover workspaceId={snapshot.thread.workspaceId} threadId={snapshot.thread.id} snapshot={snapshot} open initialTab={mcpPickerTab} onOpenChange={open => { if (!open) setMcpPickerTab(null) }} onError={onError} trigger={<span aria-hidden="true" />} /></Suspense>}
+    {snapshot && mcpPickerTab !== null && (mcpPickerTab === 'tools' ? available.tools : available.resources) && <Suspense fallback={null}><LazyMcpToolPickerPopover workspaceId={snapshot.thread.workspaceId} threadId={snapshot.thread.id} snapshot={snapshot} open initialTab={mcpPickerTab} onOpenChange={open => { if (!open) setMcpPickerTab(null) }} onError={onError} trigger={<span aria-hidden="true" />} /></Suspense>}
     {running && stopArmed && <p className="thread-stop-hint" role="status">{t('composer.stopAgain')}</p>}
     {tooLong && <div id={limitErrorId}><ErrorState compact title={t('composer.tooLong', { length: formatNumber(totalLength), limit: formatNumber(THREAD_MESSAGE_MAX_CHARS) })} /></div>}
   </form>

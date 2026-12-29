@@ -51,7 +51,7 @@ export function WorkspaceReviewPanel({ isExpanded, onCollapse, onToggleExpanded,
       <div className="workspace-editor-content">
         {view === 'classic'
           ? <ReviewPane workspaceId={workspace.id} rootPath={scope.rootPath} />
-          : <Suspense fallback={<Skeleton lines={6} />}><ChangesPanel workspaceId={workspace.id} rootPath={scope.rootPath} onSendComments={text => pasteIntoAgentTerminal(workspace.id, text)} /></Suspense>}
+          : <Suspense fallback={<Skeleton lines={6} />}><ChangesPanel workspaceId={workspace.id} rootPath={scope.rootPath} onSendComments={(text, stillCurrent) => pasteIntoAgentTerminal(workspace.id, text, stillCurrent)} /></Suspense>}
       </div>
     </DockPanel>
   )

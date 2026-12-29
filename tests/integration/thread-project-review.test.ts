@@ -56,3 +56,19 @@ describe('Thread project review scope', () => {
     expect(JSON.stringify(diff.files)).not.toContain('staged')
   })
 })
+
+it('omits a restored file from the net project diff while keeping the remaining change', async () => {
+  const f = fixture()
+  const first = 'component one.ts'
+  const second = 'component two.ts'
+  for (const path of [first, second]) writeFileSync(join(f.repo, path), 'base\n')
+  f.git(['add', first, second])
+  f.git(['commit', '-m', 'Baseline'])
+  const id = f.create()
+  for (const path of [first, second]) writeFileSync(join(f.repo, path), 'edited\n')
+  expect((await f.manager.projectDiff(id)).files.map(file => file.path).sort()).toEqual([first, second])
+  writeFileSync(join(f.repo, first), 'base\n')
+  expect((await f.manager.projectDiff(id)).files.map(file => file.path)).toEqual([second])
+  writeFileSync(join(f.repo, second), 'base\n')
+  expect((await f.manager.projectDiff(id)).files).toEqual([])
+})

@@ -178,7 +178,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
   const {
     timeline,
     content: timelineContent,
-    following: timelineFollowing,
+    following: timelineFollowing, pauseFollowing,
     updateTimelineViewport,
     timelineProps,
     showEnd,
@@ -297,6 +297,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     const root = timeline.current
     if (!root || !id) return
     const ticket = ++requestFocus.current
+    pauseFollowing()
     if (focusRequest(id, root)) return
     const index = timelineRows.findIndex(row => row.event.type === 'request' && row.event.request.id === id)
     if (index < 0) return
@@ -306,7 +307,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
       if (requestFocus.current === ticket && timeline.current === root && !focusRequest(id, root) && ++tries < 30) requestAnimationFrame(focus)
     }
     requestAnimationFrame(focus)
-  }, [scrollTo, timeline, timelineRows])
+  }, [pauseFollowing, scrollTo, timeline, timelineRows])
   useEffect(() => () => { requestFocus.current++ }, [shownThreadId])
   // Precompute effective turn durations (combining trailing continuation turns) once per structural change, not per 60fps text delta.
   const eventsRef = useRef(events)
@@ -589,6 +590,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     () => (snapshot ? pendingRequests.filter(req => !snapshot.events.some(ev => ev.type === 'request' && ev.request.id === req.id && ev.request.generation === req.generation && ev.request.state === 'pending')) : NO_REQUESTS),
     [snapshot, pendingRequests]
   )
+  const compactRequests = pendingRequests.length - orphanPendingRequests.length > 3
   const actionsThreadId = snapshot?.thread.id ?? null
   const singleApprovalVisible = useSingleApprovalVisible(shownThreadId, pendingRequests, orphanPendingRequests, jumpToRequest)
   const actionsWorkspaceId = snapshot?.thread.workspaceId ?? null
@@ -859,9 +861,10 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     </RequestNavigation.Provider>
     {(Boolean(snapshot) || Boolean(error) || !api) && <div className="thread-composer-dock"><div className="thread-composer-column">
       {snapshot && <ThreadAnnouncer requestKey={JSON.stringify(pendingRequests.map(item => [item.generation, item.id]))} thread={snapshot.thread} pendingRequests={pendingRequests.length} />}
-      {!singleApprovalVisible && pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" aria-label={t('requests.positionLabel')} aria-keyshortcuts="Alt+Shift+J">
+      {!singleApprovalVisible && pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" data-compact={compactRequests || undefined} aria-label={t('requests.positionLabel')} aria-keyshortcuts="Alt+Shift+J">
+        {compactRequests && <span aria-hidden="true">{t('panels.requests')}</span>}
         {pendingRequests.map((request, index) => orphanPendingRequests.includes(request) ? null :
-          <Button key={request.id} size="sm" variant="secondary" aria-label={[t('requests.jumpTo', { position: index + 1 }), request.title].filter(Boolean).join(' · ')} title={request.title} onClick={() => jumpToRequest(request.id)}>{t('requests.jumpTo', { position: index + 1 })}</Button>)}
+          <Button key={request.id} size="sm" variant={compactRequests ? "ghost" : "secondary"} aria-label={[t('requests.jumpTo', { position: index + 1 }), request.title].filter(Boolean).join(' · ')} title={request.title} onClick={() => jumpToRequest(request.id)}>{compactRequests ? index + 1 : t('requests.jumpTo', { position: index + 1 })}</Button>)}
       </nav>}
       {snapshot && <ThreadDockRequests key={`requests:${snapshot.thread.id}`} jumpRef={jumpToDockRequest} snapshot={snapshot} pendingRequests={orphanPendingRequests} waiting={pendingRequests.length} pending={pending} action={action} />}
       {showEnd && <Button size="sm" variant="secondary" className="thread-scroll-end" icon={<ArrowDown size={12} aria-hidden="true" />} onClick={scrollEnd}>{newMessages > 0 ? t('view.latestCount', { count: newMessages }) : newActivity ? t('view.newActivity') : t('view.latest')}</Button>}

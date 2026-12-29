@@ -3,14 +3,13 @@ import { SavedSites } from './SavedSites'
 import { useBrowserActivity } from '../../store/browser-activity.store'
 import { AlertCircle, ArrowLeft, ArrowRight, Camera, ExternalLink, ImagePlus, MousePointerClick, Minus, MonitorPlay, MoreHorizontal, Plus, RotateCw, X } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactElement } from 'react'
-import { ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
+import { ConfirmDialog, ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
 import { formatDesignGrab, formatDesignGrabs, previewElementLabel, type DesignGrabContext, type PreviewElementRef } from '../../../shared/types/design-mode'
 import type { DesignGrabSource } from '../../../shared/design-source'
 import type { BrowserProfileSlot, BrowserPreviewEvent, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
 import type { Workspace } from '../../../shared/types/workspace'
-import { pasteIntoAgentTerminal } from '../../lib/sendToAgent'
+import { usePreviewPaste } from './usePreviewPaste'
 import { openExternalLink } from '../../lib/externalLinks'
-import { ConfirmDialog } from '../../ui'
 import { useUIStore } from '../../store/ui.store'
 import { useEditorStore } from '../../store/editor.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
@@ -106,9 +105,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   // here or by `autoVerify: false` in the project's launch file); and what broke since the page loaded is counted here.
   const [autoVerifyChoice, setAutoVerifyChoiceState] = useState<boolean | null>(() => readKeptSettings(previewKey).autoVerifyChoice)
   const [problems, setProblems] = useState<PreviewProblems>(NO_PREVIEW_PROBLEMS)
-  // #3 Design Mode: pick an element in the previewed page and hand it to an agent.
   const [designMode, setDesignMode] = useState(false)
-  // Escape first leaves Design Mode (the hint says so), then closes the panel.
   // Every element picked since the sheet opened: one click each, or several in a row with Shift or "Select another".
   const [grabTick, setGrabTick] = useState(0)
   // keptGrabs outlives the panel; grabTick says it changed.
@@ -273,6 +270,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     window.addEventListener('focus', onFocus)
     return () => { advanceSession(); window.removeEventListener('focus', onFocus) }
   },[previewKey, applySession, advanceSession])
+  const addressBeforeEdit = useRef({ tab: activeTabId, text: draftUrl })
   const setDraftUrl = (value: string): void => updateTab(activeTabId, tab => ({ ...tab, draftUrl: value }))
   const normalizedUrl = useMemo(() => normalizePreviewUrl(draftUrl, allowExternal), [draftUrl, allowExternal])
   const canOpen = normalizedUrl !== null
@@ -314,13 +312,15 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     return () => window.clearTimeout(timer)
   }, [settle, showPage, starting])
   const firstServer = dev.servers.find(config => config.command && !dev.isRunning(config)) ?? null
+  const pasteProblems = usePreviewPaste(workspace.id, activeTabId, url, problems)
+  const pasteGrabs = usePreviewPaste(workspace.id, activeTabId, url, grabs)
   const sendProblemsToAgent = useCallback(async (): Promise<void> => {
     if (!url || previewProblemCount(problems) === 0) return
     const prompt = formatPreviewProblems(url, problems)
     if (onSendToAgent) { await onSendToAgent(prompt); setCaptureNotice(tc('preview.addedToDraft')) }
-    else setCaptureNotice((await pasteIntoAgentTerminal(workspace.id, prompt)).message)
-    setProblems(NO_PREVIEW_PROBLEMS)
-  }, [onSendToAgent, problems, url, workspace.id])
+    else return pasteProblems(prompt, setCaptureNotice, () => setProblems(NO_PREVIEW_PROBLEMS))
+    setProblems(current => current === problems ? NO_PREVIEW_PROBLEMS : current)
+  }, [onSendToAgent, pasteProblems, problems, url])
 
   const goBack = (): void => {
     if (!canGoBack) return
@@ -515,11 +515,9 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         return
       }
       const prompt = formatDesignGrabs(grabs.map(item => ({ payload: item.payload, context: item.context })), note)
-      const result = await pasteIntoAgentTerminal(workspace.id, prompt)
-      closeGrabs()
-      setCaptureNotice(result.message)
+      await pasteGrabs(prompt, setCaptureNotice, closeGrabs)
     },
-    [closeGrabs, grabs, onSendToAgent, workspace.id]
+    [closeGrabs, grabs, onSendToAgent, pasteGrabs]
   )
   const openSource = useCallback((source: DesignGrabSource): void => {
     if (onOpenFile) { void useEditorStore.getState().openFile({ workspaceId: workspace.id, rootPath: workspace.rootPath, relativePath: source.file, line: source.line ?? undefined }); onOpenFile(source.file, source.line ?? undefined); return }
@@ -702,10 +700,22 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           aria-label={t('preview.address')}
           disabled={!activeTabId || changingTab}
           value={draftUrl}
-          onChange={(event) => setDraftUrl(event.currentTarget.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') open() }}
-          placeholder="http://localhost:3000"
-          spellCheck={false}
+          onFocus={() => { addressBeforeEdit.current = { tab: activeTabId, text: draftUrl } }}
+          onChange={event => {
+            if (addressBeforeEdit.current.tab !== activeTabId) addressBeforeEdit.current = { tab: activeTabId, text: draftUrl }
+            setDraftUrl(event.currentTarget.value)
+          }}
+          autoComplete="off" autoCapitalize="off" autoCorrect="off"
+          dir="ltr" onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return
+            const previous = url || (addressBeforeEdit.current.tab === activeTabId ? addressBeforeEdit.current.text : draftUrl)
+            if (event.key === 'Escape' && draftUrl !== previous) {
+              event.preventDefault(); event.stopPropagation()
+              setDraftUrl(previous); return
+            }
+            if (event.key === 'Enter' && canOpen && !changingTab) { event.preventDefault(); open() }
+          }}
+          placeholder="http://localhost:3000" spellCheck={false}
         />
         <Button size="sm" variant="primary" className="web-preview-go-button" disabled={!canOpen || !activeTabId || changingTab} onClick={open}>
           {t('preview.go')}

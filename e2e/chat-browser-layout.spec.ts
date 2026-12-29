@@ -64,6 +64,7 @@ for (const appearance of ['dark', 'light'] as const) {
         const shell = page.locator('.thread-composer-shell:visible')
         await expect(shell).toBeVisible()
         await expect(nav.locator('.agent-provider-icon').first()).toBeVisible()
+        await expect(shell.locator('textarea:visible')).toHaveCSS('font-size', '15px')
         const composer = await shell.boundingBox()
         const turn = await page.locator('.thread-turn-fold:visible').first().boundingBox()
         expect(turn?.x).toBeCloseTo(composer!.x,0)
@@ -80,6 +81,9 @@ for (const appearance of ['dark', 'light'] as const) {
         const bounds = (await nav.boundingBox())!
         await page.screenshot({ path: info.outputPath(appearance + '-sidebar-' + width + '.png'), clip: { ...bounds, height: 310 } })
         const header = nav.locator('[data-ui=sidebar-header]')
+        const create = header.locator('[data-sidebar-action="new-conversation"]')
+        await expect(create).toBeEnabled()
+        await expect(create).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
         const tabs = header.getByRole('radio')
         await expect(tabs).toHaveCount(2)
         const active = tabs.first()
@@ -134,7 +138,54 @@ for (const appearance of ['dark', 'light'] as const) {
         await checkSearchAlignment(search)
         await tabs.first().click()
         await expect(tabs.first()).toHaveAttribute('aria-checked', 'true')
+        const recent = nav.getByTestId('resume-recent')
+        await recent.press('Enter')
+        const recentMenu = page.getByRole('menu').filter({ hasText: 'Try another approach' })
+        await expect(recentMenu).toBeVisible()
+        await expect(recentMenu).not.toContainText('Authentication flow')
+        await page.screenshot({ animations: 'disabled', path: info.outputPath(appearance + '-recent-' + width + '.png') })
+        await page.keyboard.press('Escape')
+        await expect(recent).toBeFocused()
+        const effort = shell.locator('.thread-model-group .is-effort')
+        await effort.press('Enter')
+        await expect(page.getByTestId('unified-effort-footer')).toBeVisible()
+        await page.screenshot({ animations: 'disabled', path: info.outputPath(appearance + '-model-' + width + '.png') })
+        await page.keyboard.press('Escape')
+        await expect(effort).toBeFocused()
       }
+
+      // The shared fixture normally returns the parent snapshot for every ID.
+      // Supply the actual second session before testing the switch and draft isolation.
+      const sessions = await page.evaluate(async () => ({
+        current: await window.oxe.thread!.read('e2e-thread'),
+        child: (await window.oxe.thread!.list()).find(item => item.id === 'e2e-thread-chat')
+      }))
+      expect(sessions.child).toBeDefined()
+      await app.evaluate(({ ipcMain }, { current, child }) => {
+        ipcMain.removeHandler('thread:read')
+        ipcMain.handle('thread:read', (_event, id: string) => {
+          if (id === child?.id) return { thread: child, events: [] }
+          if (id === current.thread.id) return current
+          throw new Error('Unexpected session in recent menu')
+        })
+      }, sessions)
+      const recordedSends = () => app.evaluate(() => [...((globalThis as Record<string, unknown>).e2eThreadSends as string[])])
+      const sentBefore = await recordedSends()
+      const editor = page.locator('textarea[data-thread-composer]:visible')
+      await editor.fill('Local draft for authentication')
+      const resume = async (name: string) => {
+        await page.getByTestId('resume-recent').press('Enter')
+        await page.getByRole('menuitem').filter({ hasText: name }).press('Enter')
+        await expect(page.locator('.thread-heading:visible')).toContainText(name)
+      }
+      await resume('Try another approach')
+      await expect(editor).toHaveValue('')
+      await editor.fill('Local draft for the second chat')
+      await resume('Authentication flow')
+      await expect(editor).toHaveValue('Local draft for authentication')
+      await resume('Try another approach')
+      await expect(editor).toHaveValue('Local draft for the second chat')
+      expect(await recordedSends()).toEqual(sentBefore)
     } finally { await app.close() }
   })
 }

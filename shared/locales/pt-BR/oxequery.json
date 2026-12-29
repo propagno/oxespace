@@ -908,6 +908,8 @@
     "confirmApply": "Aplicar alterações",
     "confirmDescription": "Confira estes pontos antes de aplicar as alterações.",
     "viewSql": "Ver SQL",
+    "finishEdits": "Aplique ou descarte as alterações nesta aba primeiro.",
+    "unsaved": "Alterações pendentes",
     "discardAll": "Descartar tudo",
     "applyCount_one": "Aplicar {{count}}",
     "applyCount_other": "Aplicar {{count}}",

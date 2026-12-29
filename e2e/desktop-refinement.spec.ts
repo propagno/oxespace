@@ -10,9 +10,8 @@ import type Catalog from '../shared/locales/en/oxequery.json'
 
 const pt = JSON.parse(readFileSync('shared/locales/pt-BR/oxequery.json', 'utf8')) as typeof Catalog
 
-for (const appearance of ['dark', 'light'] as const) for (const locale of ['en-US', 'pt-BR'] as const) {
+for (const appearance of ['dark', 'light'] as const) for (const density of ['compact', 'comfortable'] as const) for (const locale of ['en-US', 'pt-BR'] as const) {
   const english = locale === 'en-US'
-  const density = appearance === 'dark' ? 'compact' : 'comfortable'
   test(`Desktop surfaces · ${appearance} · ${density} · ${locale}`, async ({ browserName }, info) => {
     expect(browserName).toBe('chromium')
     test.setTimeout(150000)

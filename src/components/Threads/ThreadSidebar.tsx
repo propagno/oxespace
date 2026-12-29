@@ -1,13 +1,14 @@
 import { ThreadSidebarFilters } from './ThreadSidebarFilters'
 import { useShallow } from 'zustand/react/shallow'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton, LoadingState, Menu, Notice, SegmentedControl, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Spinner, Splitter, cx, TextField } from '../../ui'
 import styles from './ThreadSidebar.module.css'
 import { snippetParts, useThreadContentMatches } from '../../hooks/useThreadContentSearch'
-import { Folder, MessagesSquare, ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, MoreHorizontal, Pencil, Pin, Plus, Sparkles, Trash2, UserRound } from 'lucide-react'
+import { Folder, MessagesSquare, ArrowDown, ArrowUp, AlignJustify, Archive, ArchiveRestore, CalendarClock, Check, ChevronDown, Circle, Columns2, FolderPlus, Hash, History, MoreHorizontal, Pencil, Pin, Plus, Sparkles, Trash2, UserRound } from 'lucide-react'
 import type { Channel } from '../../../shared/types/channel'
+import { pinnedFamilyIds, threadBranches } from './threadBranches'
 import type { ConversationThread, ThreadPendingRequestSummary, ThreadProjectSummary } from '../../../shared/types/thread'
 import type { SessionChanges } from '../../../shared/types/thread-session'
 import { useThreadStore } from '../../store/thread.store'
@@ -38,6 +39,7 @@ import { ThreadWorktreeFinishDialog } from './ThreadWorktreeFinishDialog'
 import { ArchivedThreadsDialog } from './ArchivedThreadsDialog'
 import { useThreadWorktreeFinishStore } from '../../store/thread-worktree-finish.store'
 import { humanizeError } from '../../utils/humanizeError'
+import { recentThreadOptions } from './recentThreadOptions'
 import { displayThreadTitle, namedThreadTitle } from './threadTitle'
 import type { OpenThreadInCodeTarget } from './threadMoreActions'
 import { useListKeyboard } from '../../hooks/useListKeyboard'
@@ -273,20 +275,8 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   }, [active, refreshSessions])
 
   // A parallel chat is drawn under its parent, never as a conversation of its own; one whose parent is not listed stays a row.
-  const childrenOf = useMemo(() => {
-    const listed = new Set(threads.filter(thread => !thread.archived).map(thread => thread.id))
-    const byParent = new Map<string, ConversationThread[]>()
-    for (const thread of threads) {
-      if (thread.archived || !thread.parentThreadId || !listed.has(thread.parentThreadId)) continue
-      byParent.set(thread.parentThreadId, [...(byParent.get(thread.parentThreadId) ?? []), thread])
-    }
-    for (const [parentId, list] of byParent) {
-      const order = chatOrder.get(parentId) ?? []
-      const at = (id: string): number => { const index = order.indexOf(id); return index < 0 ? Infinity : index }
-      list.sort((a, b) => at(a.id) - at(b.id) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    }
-    return byParent
-  }, [threads, chatOrder])
+  const inPinned = useMemo(() => pinnedFamilyIds(threads), [threads])
+  const mapRows = useMemo(() => threadBranches(threads, chatOrder), [threads, chatOrder])
   // Also matches by conversation content (native transcript index), not just title/path.
   const contentMatches = useThreadContentMatches(query)
   const contentHit = useCallback((thread: ConversationThread) => !!thread.nativeSessionId && contentMatches.has(thread.nativeSessionId), [contentMatches])
@@ -336,17 +326,17 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     }
     return [...catalog.values()].map(g => {
       const all = arrange(g.id, g.threads)
-      return { ...g, all, threads: all.filter(t => !t.pinned && textMatches(t, g.name) && matchesSelectedStates(t)) }
+      return { ...g, all, threads: all.filter(t => !inPinned.has(t.id) && textMatches(t, g.name) && matchesSelectedStates(t)) }
     })
       .filter(g => !hiddenProjects.includes(g.id) && (!hasStateFilter || g.threads.length > 0) && (!query || g.threads.length || (!hasStateFilter && g.name.toLowerCase().includes(query.toLowerCase()))))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-  }, [arrange, projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter, isStandaloneAgentThread])
+  }, [arrange, inPinned, projects, threads, query, hiddenProjects, textMatches, matchesSelectedStates, hasStateFilter, isStandaloneAgentThread])
   const { groupIndex, colorByPath } = useThreadProjectIndexes(groups, workspaces)
   const personalThreads = useMemo(
     () => threads
-      .filter(thread => isStandaloneAgentThread(thread) && !thread.archived && !thread.pinned && textMatches(thread, personalAgentNameFor(thread)) && matchesSelectedStates(thread))
+      .filter(thread => isStandaloneAgentThread(thread) && !thread.archived && !inPinned.has(thread.id) && !hiddenProjects.includes(thread.projectId) && textMatches(thread, personalAgentNameFor(thread)) && matchesSelectedStates(thread))
       .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)),
-    [threads, isStandaloneAgentThread, textMatches, personalAgentNameFor, matchesSelectedStates]
+    [threads, inPinned, hiddenProjects, isStandaloneAgentThread, textMatches, personalAgentNameFor, matchesSelectedStates]
   )
   const personalAgentGroups = useMemo(() => {
     const map = new Map<string, { slug: string; agent: typeof personalAgents[number] | null; name: string; threads: ConversationThread[] }>()
@@ -421,8 +411,8 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     && (`${displayThreadTitle(thread.title)} ${thread.provider} ${thread.rootPath} ${isStandaloneAgentThread(thread) ? personalAgentNameFor(thread) : (projects.find(project => project.projectId === thread.projectId)?.displayName ?? '')}`.toLowerCase().includes(query.toLowerCase()) || contentHit(thread)))
     .sort((a, b) => b.updatedAt - a.updatedAt), [threads, projects, hiddenProjects, query, contentHit, isStandaloneAgentThread, personalAgentNameFor])
   const pinned = useMemo(() => threads
-    .filter(t => t.pinned && matches(t, isStandaloneAgentThread(t) ? personalAgentNameFor(t) : (projects.find(p => p.projectId === t.projectId)?.displayName ?? '')))
-    .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [threads, projects, hiddenProjects, query, textMatches, matchesSelectedStates, isStandaloneAgentThread, personalAgentNameFor])
+    .filter(t => inPinned.has(t.id) && matches(t, isStandaloneAgentThread(t) ? personalAgentNameFor(t) : (projects.find(p => p.projectId === t.projectId)?.displayName ?? '')))
+    .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)), [threads, inPinned, projects, hiddenProjects, query, textMatches, matchesSelectedStates, isStandaloneAgentThread, personalAgentNameFor])
   const removedProjects = useMemo(() => hiddenProjects
     .map(id => projects.find(item => item.projectId === id))
     .filter((project): project is ThreadProjectSummary => Boolean(project)), [hiddenProjects, projects])
@@ -525,28 +515,25 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
    * OXE-346). A child whose parent this list does not show stays a row of its own.
    */
   const rowsOf = (list: readonly ConversationThread[], agentGrouped = false) => {
-    const shown = new Set(list.map(thread => thread.id))
     const project = list[0]?.projectId
-    const all = !fromCache && !list[0]?.pinned && groupIndex.byId.get(project)?.all
+    const all = !fromCache && !inPinned.has(list[0]?.id) && groupIndex.byId.get(project)?.all
     const siblings = all ? list.filter(item => !item.parentThreadId && !isStandaloneAgentThread(item)).map(item => item.id) : []
     const positions = new Map(siblings.map((id, index) => [id, index]))
     const move = all && siblings.length > 1 ? place(project, all, siblings, (thread, position) => {
       sections.announce(t('sidebar.movedPosition', { name: displayThreadTitle(thread.title), position, total: siblings.length }))
     }) : undefined
-    return list.flatMap(thread => {
-      if (thread.parentThreadId && shown.has(thread.parentThreadId) && childrenOf.has(thread.parentThreadId)) return []
-      const children = (childrenOf.get(thread.id) ?? []).filter(child => shown.has(child.id))
+    return mapRows<ReactElement>(list, (thread, children) => {
       const position = positions.get(thread.id)
       const parent = row(thread, !!thread.parentThreadId, agentGrouped, siblings, position === undefined ? undefined : move, position)
-      if (children.length === 0) return [parent]
-      return [
+      if (children.length === 0) return parent
+      return (
         <div key={thread.id} className={cx('thread-navigation-item', styles.branch)} data-thread-branch={thread.id}>
           {parent}
           <div role="group" aria-label={t('sidebar.childConversations', { name: displayThreadTitle(thread.title) })} className={styles.childGroup} onDragStart={event => event.stopPropagation()}>
-            {children.map(child => row(child, true, agentGrouped))}
+            {children}
           </div>
         </div>
-      ]
+      )
     })
   }
   // New conversation goes to the synced OxeCode project (if just switched), the selected conversation's project, the active OxeCode workspace, or the first listed.
@@ -580,6 +567,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       if (typeof off === 'function') off()
     }
   }, [])
+  const recentSessions = useMemo(() => collapsed || !listLoaded ? [] : recentThreadOptions({
+    threads, projects, excludedProjects: [...hiddenProjects, ...unavailableProjects], open: [selectedId, secondaryId],
+    agentName: item => isStandaloneAgentThread(item) ? personalAgentNameFor(item) : undefined
+  }), [collapsed, listLoaded, threads, projects, hiddenProjects, unavailableProjects, selectedId, secondaryId, isStandaloneAgentThread, personalAgentNameFor])
   const railPrimary: RailAction[] = [
     { id: 'new-conversation', label: t('view.newConversation'), icon: Plus, disabled: !createTarget || unavailableProjects.includes(createTarget.id), onClick: () => { closeOxeAgents(); setSidebarTab('conversations'); if (createTarget) onCreate(createTarget.id, createTarget.rootPath) } },
     { id: 'schedules', label: reviewPendingCount > 0 ? t('schedules.titleWithReview', { count: reviewPendingCount }) : t('schedules.title'), icon: CalendarClock, onClick: () => useUIStore.getState().openSchedules(reviewPendingCount > 0 ? 'review' : 'schedules') }
@@ -689,6 +680,13 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           <div className={cx('thread-pinned-rows', styles.rows)}>{rowsOf(pinned)}</div>
         </section>}
         {!coldSkeleton && <SidebarSection label={t('sidebar.projects')} alwaysShowAction action={<>
+          {recentSessions.length > 0 && <Menu label={t('sidebar.resumeRecent')} align="end"
+            trigger={<IconButton size="sm" data-testid="resume-recent" label={t('sidebar.resumeRecent')}
+              title={t('sidebar.resumeRecent')} icon={<History size={14} aria-hidden="true" />} />}
+            items={recentSessions.map(item => ({
+              label: item.label, hint: item.hint, ariaLabel: [item.label, item.hint].filter(Boolean).join(' · '),
+              onSelect: () => { closeOxeAgents(); void select(item.id) }
+            }))} />}
           {removedProjects.length > 0 && <Menu label={t('sidebar.removedProjects')} align="end"
             trigger={<IconButton size="sm" data-ui="removed-projects-trigger" label={`${t('sidebar.removedProjects')} (${removedProjects.length})`} title={`${t('sidebar.removedProjects')} (${removedProjects.length})`} icon={<ArchiveRestore size={14} aria-hidden="true" />} />}
             items={[
