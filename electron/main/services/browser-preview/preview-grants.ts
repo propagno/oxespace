@@ -18,8 +18,8 @@ export function previewApprovalFailure(by?: ApprovalResolvedBy): string {
  *              `session`. The dialog can still choose 'once'. An explicit session grant is bound to the
  *              principal and origin until End, the preview closing or the conversation ending.
  *   elsewhere  every action asks unless the person explicitly granted this origin for the session.
- *   full access  routine loopback actions may proceed without creating a transferable session grant.
- *   navigate   a target that is not loopback always asks with scope `action` and url = target.
+ *   full access  authenticated autonomous actions are approved per invocation, with no reusable grant.
+ *   navigate   outside autonomous Full Access, a non-loopback target asks with scope `action` and url = target.
  *
  * A denial grants nothing. Every action is judged on the page's current URL (or the frame's, for an iframe), so a
  * page that left a granted origin by itself asks again. A URL with credentials, or a scheme other than http(s), is
@@ -67,6 +67,7 @@ export interface PreviewAuthorizeInput {
   frameUrl?: string
   /** Main-only decisions. Never accepted from the MCP request. */
   principal?: string
+  fullAccess?: boolean
   routineFullAccess?: boolean
   confirmOnce?: boolean
   label?: string
@@ -129,6 +130,14 @@ export class PreviewGrants {
 
   async authorize(input: PreviewAuthorizeInput): Promise<boolean> {
     const page = judgePreviewUrl(input.url)
+    // Only the main-process caller can assert effective Full Access for this invocation.
+    // Keep URL checks, explicit revocation and the redirect guard independent of the prompt.
+    if (input.fullAccess && input.principal && this.session(input.previewSessionId).automatic) {
+      if (page.kind === 'refused' || (input.frameUrl !== undefined && judgePreviewUrl(input.frameUrl).kind === 'refused') ||
+          (input.action === 'navigate' && judgePreviewUrl(input.target ?? '').kind === 'refused')) return false
+      if (page.kind === 'loopback') this.session(input.previewSessionId).local.add(page.origin)
+      return true
+    }
     // Coalesce session grants only. One-time consent must never authorize a second effect.
     if (page.kind === 'refused' || input.frameUrl !== undefined || input.confirmOnce || !input.principal ||
         input.action === 'navigate' || input.action === 'uploadFile' ||

@@ -6,9 +6,9 @@ import type { ToolContext } from '../electron/main/mcp-internal/tool-registry'
 import { AgentActions } from '../electron/main/services/agent-actions/agent-actions'
 import { ApprovalBroker, type ApprovalDecision, type ApprovalPrompter, type ApprovalRequest } from '../electron/main/services/agent-actions/approval-broker'
 
-function context(owner: {kind:'pane'|'thread';id:string}, workspaceId: string, panePresent: boolean) {
+function context(owner: {kind:'pane'|'thread';id:string}, workspaceId: string, panePresent: boolean, access?: 'full-access') {
   const executions = new ExecutionRegistry()
-  const env = executions.register({ owner, workspaceId, cwd: process.cwd() })
+  const env = executions.register({ owner, workspaceId, cwd: process.cwd(), access })
   const emitPreview = vi.fn()
   const ctx = {
     executions, executionId:env.OXESPACE_EXECUTION_ID, executionToken:env.OXESPACE_EXECUTION_TOKEN,
@@ -240,6 +240,34 @@ describe('Web Preview URL level (B15)', () => {
       expect(emitPreview.mock.calls.filter(([e]) => !e.permission)).toHaveLength(1)
       expect(probe).toHaveBeenCalledWith('thread:thread-a', 'https://example.com/', 8000)
     } finally { clock.mockRestore() }
+  })
+
+  test('a live Full Access execution opens allowed external sites without approval', async () => {
+    const {ctx,emitPreview} = context({kind:'thread',id:'thread-a'},'thread:project-a',false,'full-access')
+    const broker = approvals()
+    ctx.agentActions = broker.actions
+    ctx.webPreview.confirmLoad = async () => 'loaded'
+    ctx.webPreview.projectTab = async () => ({state:'blocked'})
+    expect(reply(await open(ctx,'https://example.org'))).toMatchObject({opened:false})
+    expect(emitPreview).not.toHaveBeenCalled()
+    ctx.webPreview.projectTab = async () => ({state:'active',href:'https://example.org/',external:true})
+    expect((await open(ctx,'https://example.org')).isError).not.toBe(true)
+    expect(broker.asked).toHaveLength(0)
+    expect(emitPreview).toHaveBeenCalledOnce()
+  })
+
+  test('rechecks the project ceiling before dispatching an automatic external navigation', async () => {
+    const {ctx,emitPreview} = context({kind:'thread',id:'thread-a'},'thread:project-a',false,'full-access')
+    ctx.agentActions = approvals().actions
+    let probes = 0
+    ctx.webPreview.projectTab = async () => {
+      if (++probes === 2) Object.assign(ctx.workspaceServ, {
+        list: () => [{rootPath: process.cwd(), accessCeiling: 'workspace-write'}]
+      })
+      return {state:'active',href:'https://example.org/',external:true}
+    }
+    await expect(open(ctx,'https://example.org')).rejects.toThrow('Preview authorization changed')
+    expect(emitPreview).not.toHaveBeenCalled()
   })
 
   test('an external page raises an approval request and nothing opens until it is approved', async () => {

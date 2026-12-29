@@ -1,6 +1,8 @@
 # Browser QA with an authorized session
 
-An operator selects one saved profile on a single blank tab, signs in manually, then grants control. Reuse the existing Browser session and its live grant. Never restore access on profile changes, login challenges, pause or revocation. Keep the legacy default partition intact. Segregate cookies, saved sites and routine preferences per workspace, owner and profile. Only the panel may switch or clear a profile.
+The panel starts with agent access enabled unless the operator turned it off for that workspace or conversation. Only a negative preference is persisted. Changing profiles clears origin-specific consent and keeps the current toggle. Login challenges, pause, crash and revocation retain their own controls.
+
+Autonomous Full Access uses the authenticated execution, project ceiling and current session restriction to authorize each Browser action independently. This includes form submission, uploads within the allowed file scope, external navigation, and closing tabs. No reusable origin grant is created. Assisted mode and explicit site rules remain effective. Page-initiated redirects do not inherit the agent's authority. Keep the legacy default partition intact. Segregate cookies, saved sites and routine preferences per workspace, owner and profile. Only the panel may switch or clear a profile.
 
 The agent checks status and verifies a visible account marker before testing. A profile label alone cannot prove identity. Stop on ambiguity or missing authorization. Use the application UI for authenticated operations. Never request tokens, export session state or replay HTTP requests.
 
@@ -8,8 +10,8 @@ Network evidence must be bounded and limited to the authorized document. Report 
 
 ## Operator workflow
 
-1. Open Browser with a single blank tab. Under Permissions enable Keep login and select Default, Administrator, Reseller or Customer. Changing the selection drops the live grant. Clear profile only affects the selected partition. Disposable QA stays separate.
-2. Open the test site, sign in directly and verify the account. Enable Agent access after login. An autonomous remount can reuse a live grant on the same saved profile. Revocation and manual login still take precedence.
+1. Open Browser with a single blank tab. Under Permissions enable Keep login and select Default, Administrator, Reseller or Customer. Changing the selection preserves the panel toggle and clears per-origin approvals. Clear profile only affects the selected partition. Disposable QA stays separate.
+2. Open the test site, sign in directly and verify the account. If login protection stopped agent access, re-enable it after login. An autonomous remount can reuse a live grant on the same saved profile. Revocation and manual login still take precedence.
 3. For an authenticated check, give the agent a non-sensitive, visible account heading or badge. Keep secrets out of chat. Verify a business outcome rather than treating a successful click as proof.
 
 ## Agent workflow

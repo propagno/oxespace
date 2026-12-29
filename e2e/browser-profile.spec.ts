@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { togglePanel } from './helpers/panels'
 
-test('a saved profile restores only after explicit selection, without agent access', async () => {
+test('saved profiles isolate data and preserve the default Browser access toggle', async () => {
   test.setTimeout(120000)
   const root = mkdtempSync(join(tmpdir(), 'oxe-profile-'))
   const repo = join(root, 'repo')
@@ -41,7 +41,7 @@ test('a saved profile restores only after explicit selection, without agent acce
         await keep.click()
         await expect(keep).toBeChecked()
         const access=page.getByLabel('Agent documentation access')
-        await expect(access).not.toBeChecked()
+        await expect(access).toBeChecked()
         const forget = page.getByRole('button',{name:'Forget '+base})
         const reopen = page.getByRole('button',{name:'Reopen '+base,exact:true})
         if (phase==='reseller') {
@@ -54,7 +54,7 @@ test('a saved profile restores only after explicit selection, without agent acce
           await expect(slot).toHaveValue('reseller')
           await expect(forget).toHaveCount(0)
           await expect(reopen).toHaveCount(0)
-          await expect(access).not.toBeChecked()
+          await expect(access).toBeChecked()
         }
         if (phase==='restore') {
           await expect(forget).toBeVisible()
@@ -85,11 +85,8 @@ test('a saved profile restores only after explicit selection, without agent acce
         }
         await expect.poll(()=>app.evaluate(({webContents},target)=>webContents.getAllWebContents()
           .find(item=>item.getURL()===target)?.getTitle(),url)).toBe(phase==='restore'?'Saved':'Fresh')
-        await expect(access).not.toBeChecked()
+        await expect(access).toBeChecked()
         if (phase === 'write' || phase === 'restore') {
-          await access.click()
-          await page.getByRole('button',{name:'Allow access', exact:true}).click()
-          await expect(access).toBeChecked()
           await options.click()
           if (phase==='write') {
             await page.getByRole('button',{name:'Save '+base+' for later'}).click()

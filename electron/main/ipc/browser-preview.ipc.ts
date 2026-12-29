@@ -27,6 +27,8 @@ function listTabsInput(value: unknown): Input<'listTabs'> {
 
 function sessionInput(value: unknown): Input<'session'> {
   const input = owned(value)
+  if (input.agentDisabled !== undefined && (input.action !== 'open' || typeof input.agentDisabled !== 'boolean'))
+    throw Error('Invalid Browser opt-out')
   if (input.fromDevServer !== undefined) {
     expectBoolean(input.fromDevServer, 'fromDevServer')
     if (input.action !== 'navigate') throw Error('Expected dev server navigation')

@@ -14,6 +14,7 @@ export interface PreviewOwnerSettings {
 const DEFAULT_DEVICE_CHOICE: PreviewDeviceChoice = { deviceId: null, rotated: false }
 const DEFAULT_OWNER_SETTINGS: PreviewOwnerSettings = {
   allowExternal: false,
+  // Main activates a new panel by default. Never show another owner as authorized before hydration.
   agentAutomation: false,
   autoVerifyChoice: null,
   zoom: 100,
@@ -35,4 +36,19 @@ export function writeKeptSettings(ownerKey: string, patch: Partial<PreviewOwnerS
 /** Resets cached per-owner preview settings (intended for test isolation). */
 export function resetKeptPreviewSettings(): void {
   keptSettings.clear()
+}
+
+// Persist only a user's opt-out. A stored preference cannot grant access in main.
+function accessKey(ownerKey: string): string { return 'oxe.browser.agent-off.' + ownerKey }
+
+export function agentOptOut(ownerKey: string): boolean {
+  try { return localStorage.getItem(accessKey(ownerKey)) === '1' }
+  catch { return true }
+}
+
+export function rememberAgentChoice(ownerKey: string, enabled: boolean): void {
+  try {
+    if (enabled) localStorage.removeItem(accessKey(ownerKey))
+    else localStorage.setItem(accessKey(ownerKey), '1')
+  } catch { /* The live session still enforces the choice when storage is unavailable. */ }
 }

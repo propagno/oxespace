@@ -230,14 +230,19 @@ export class PreviewAutomation {
     }
     checkPanel()
     const verifiedTabs = tabs.map(tab => ({id:tab.id,active:tab.active,label:tab.title || (tab.url ? new URL(tab.url).hostname : 'New tab')}))
-    verify(true)
+    const authority = verify(true)
     if (input.action === 'tabs') return { sessionId:this.sessionId(workspaceId, owner), tabs:verifiedTabs }
     if (input.action === 'newTab') {
       const created = browserPreviewService.session(window, { ownerKey: key, action: 'new' })
       return { sessionId:this.sessionId(workspaceId, owner), tabId: created.activeTabId, dispatched:true, next:'Use oxespace_open_web_preview with a URL, then inspect the active tab.' }
     }
     if (!input.tabId || !verifiedTabs.some(tab => tab.id === input.tabId)) throw new Error('Select a tab ID returned by tabs')
-    if (input.action === 'closeTab') {
+    const closing = tabs.find(tab => tab.id === input.tabId)
+    const closePolicy = () => authority && closing?.url ? activeHostDecision(authority.rootPath,new URL(closing.url).hostname) : 'allow'
+    const automatic = () => !!owner && authority?.access === 'full-access' && !browserPreviewService.isAssisted?.(window,key) && closePolicy() === 'allow'
+    const autoClose = input.action === 'closeTab' && automatic()
+    if (input.action === 'closeTab' && closePolicy() === 'deny') throw Error('Preview site is blocked by policy')
+    if (input.action === 'closeTab' && !autoClose) {
       // B10: the app's approval modal; the tab title comes from the page, so it is the untrusted text.
       const confirmation = await approvalCenter.ask(previewDraft({ requester: previewRequester(owner, workspaceId), action: 'closeTab', page: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '', text: verifiedTabs.find(tab => tab.id === input.tabId)?.label ?? '' }), executionSignal(owner))
       if (confirmation.intent !== 'allow') throw new Error(previewApprovalFailure(confirmation.by))
@@ -245,11 +250,13 @@ export class PreviewAutomation {
     if (input.action === 'closeTab') {
       if (selected.url) await this.uncovered(workspaceId,owner)
       if (await this.panel(workspaceId, owner) !== window) throw new Error('Preview window changed')
-      verify(true)
+      const refreshed = verify(true)
+      if (closePolicy() === 'deny' || (autoClose && (!refreshed || refreshed.access !== 'full-access' || !automatic())))
+        throw Error('Preview authorization changed')
       checkPanel()
     }
     const currentTab = browserPreviewService.tabsFor(window,key).find(tab => tab.id === input.tabId)
-    if (!currentTab || (input.action === 'closeTab' && currentTab.title !== tabs.find(tab => tab.id === input.tabId)?.title)) throw new Error('Preview tab changed while awaiting approval; list tabs again')
+    if (!currentTab || (input.action === 'closeTab' && (currentTab.title !== closing?.title || currentTab.url !== closing?.url))) throw new Error('Preview tab changed while awaiting approval; list tabs again')
     browserPreviewService.session(window,{ownerKey:key,action:input.action === 'selectTab' ? 'select' : 'close',tabId:input.tabId})
     return { sessionId:this.sessionId(workspaceId, owner), tabId:input.tabId, dispatched:true, verificationRequired:true }
   }
@@ -397,7 +404,7 @@ export class PreviewAutomation {
         guest,window,tabId,sessionId,execution:owner,policy:policy==='ask'?'ask':'allow',
         counters:()=>({...this.counters.get(guest)!}),
         assisted:browserPreviewService.isAssisted?.(window,ownerKey),
-        full:authority.access==='full-access' || preferred,safeUrl:safePageUrl(guest.getURL()),
+        full:authority.access==='full-access', preferred,safeUrl:safePageUrl(guest.getURL()),
         uncovered:()=>this.uncovered(workspaceId,owner),
         emit:event=>browserPreviewService.emitToTab(window,ownerKey,tabId,event),
         recheck:()=>{
@@ -561,7 +568,8 @@ export class PreviewAutomation {
       const allowed = await previewGrants.authorize({
         previewSessionId, url: initialUrl, action: input.action,
         principal: owner ? ops.principal(owner)+'/'+window.id+'/control' : undefined,
-        routineFullAccess: authority?.access === 'full-access' || preferred, confirmOnce,
+        fullAccess: authority?.access === 'full-access' && policy === 'allow' && !browserPreviewService.isAssisted?.(window,ownerKey),
+        routineFullAccess: preferred, confirmOnce,
         ...(input.action === 'navigate' ? { target: input.url ?? '' } : {}),
         ...(input.frameUrl ? { frameUrl: input.frameUrl } : {}),
         ...(approvalText ? { label: approvalText.slice(0, 200) } : {}),

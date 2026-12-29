@@ -157,6 +157,12 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     rendererSaysOn = true
     await automation.run(workspace, { action: 'selectTab', tabId }, () => undefined, owner)
     expect(service.tabsFor(window, ownerKey).find(tab => tab.active)?.id).toBe(tabId)
+    service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 400, height: 300, visible: true })
+    await automation.run(workspace, { action: 'selectTab', tabId: blank.id }, () => undefined, owner)
+    await expect(automation.run(workspace, { action: 'closeTab', tabId: blank.id },
+      () => ({ access: 'full-access', rootPath: '/project' }), owner)).resolves.toMatchObject({ dispatched: true })
+    expect(service.tabsFor(window, ownerKey).some(tab => tab.id === blank.id)).toBe(false)
+    expect(service.tabsFor(window, ownerKey).find(tab => tab.active)?.id).toBe(tabId)
   })
 
   it('isolates native visibility, background consent and stale operations across two windows', async () => {
@@ -348,7 +354,7 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     expect(service.isServerTab(window,ownerKey,tabId,URL)).toBe(false)
   })
 
-  it('reopens only saved origins after restart, without restoring agent access or replacing a page', async () => {
+  it('reopens only saved origins after restart, preserving the live toggle without replacing a page', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'oxe-site-restart-'))
     const {app} = await import('electron')
     const getPath = vi.spyOn(app,'getPath').mockReturnValue(dir)
@@ -383,7 +389,7 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
       await expect(next.savedSite(window,{...reopen,origin:external})).rejects.toThrow(/External/)
       expect(next.hasAgentAccess(window,ownerKey)).toBe(true)
       const opened = await next.savedSite(window,reopen)
-      expect(opened).toMatchObject({agentAccess:false,tabs:[{id:reopen.tabId,url:URL}]})
+      expect(opened).toMatchObject({agentAccess:true,tabs:[{id:reopen.tabId,url:URL}]})
       const second = await next.savedSite(window,reopen)
       expect(second.tabs).toHaveLength(2)
       expect(second.activeTabId).not.toBe(reopen.tabId)
@@ -396,15 +402,15 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     }
   })
 
-  it('keeps only a live autonomous grant on remount and drops it on a profile change', async () => {
+  it('keeps the active toggle across profile selection and honors explicit revocation', async () => {
     const service = new BrowserPreviewService()
     const ownerKey = OWNER, workspaceId = OWNER
     const tabId = service.session(window,{ownerKey,action:'open'},'panel').activeTabId
     const input = {ownerKey,workspaceId,tabId,choice:'saved' as const}
     await expect(service.profile(window,{...input,slot:'other' as never})).rejects.toThrow()
-    expect(await service.profile(window,{...input,slot:'admin'})).toMatchObject({profileSlot:'admin',agentAccess:false})
+    expect(await service.profile(window,{...input,slot:'admin'})).toMatchObject({profileSlot:'admin',agentAccess:true})
     const allow = {ownerKey,tabId,agentAccess:true,allowExternal:false,grant:true,mode:'autonomous' as const}
-    service.setAccess(window,allow)
+    service.setAccess(window,{ownerKey,tabId,agentAccess:false,allowExternal:false})
     expect(await service.profile(window,{...input,slot:'reseller'})).toMatchObject({profileSlot:'reseller',agentAccess:false})
     const mount = () => service.mount(window,{ownerKey,workspaceId,tabId,url:URL,allowExternal:false,agentAccess:false})
     await mount()
@@ -418,14 +424,14 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     await expect(service.profile(window,input)).rejects.toThrow()
   })
 
-  it('requires a clean panel for saved profiles and never carries authorization over', async()=>{
+  it('requires a clean panel for saved profiles and defaults to enabled', async()=>{
     const service=new BrowserPreviewService()
     const ownerKey=OWNER
     const tabId=service.session(window,{ownerKey,action:'open'},'panel').activeTabId
     const option={ownerKey,workspaceId:ownerKey,tabId,choice:'saved' as const}
     await expect(service.profile(window,{...option,workspaceId:'other'})).rejects.toThrow()
-    expect(await service.profile(window,option)).toMatchObject({savedProfile:true,agentAccess:false})
-    expect(service.hasAgentAccess(window,ownerKey)).toBe(false)
+    expect(await service.profile(window,option)).toMatchObject({savedProfile:true,agentAccess:true})
+    expect(service.hasAgentAccess(window,ownerKey)).toBe(true)
     await service.profile(window,{...option,choice:'temporary'})
     expect(service.session(window,{ownerKey,action:'open'}).savedProfile).toBeUndefined()
     service.session(window,{ownerKey,action:'new'})

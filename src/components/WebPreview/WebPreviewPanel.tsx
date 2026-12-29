@@ -18,7 +18,7 @@ import { DesignGrabSheet, type DesignGrabItem } from './DesignGrabSheet'
 import { NO_TAB, reconcileTabs, updatePreviewTab, type PreviewTab } from './previewTabs'
 import { locateDesignSource } from './designSource'
 import { buildDevServerMenuItems, DevServerMenu, useDevServers } from './DevServerMenu'
-import { readKeptSettings, writeKeptSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
+import { agentOptOut, rememberAgentChoice, readKeptSettings, writeKeptSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
 export { resetKeptPreviewSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
 import { useSessionRevision } from './useSessionRevision'
 import type { DevServerConfig } from '../../../shared/dev-server'
@@ -33,9 +33,7 @@ import { humanizeError } from '../../utils/humanizeError'
 import { useTranslation } from 'react-i18next'
 import { useKeybindings } from '../../keyboard/keybindings'
 import { i18n } from '../../i18n'
-
 const tc = i18n.getFixedT(null, 'code')
-
 interface WebPreviewPanelProps {
   workspace: Workspace
   threadId?: string
@@ -261,7 +259,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     lastDesignMode.current = null
     const syncSession = (): void => {
       const current = advanceSession()
-      void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open'}).then(session => {
+      void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open',...(agentOptOut(previewKey) ? {agentDisabled:true} : {})}).then(session => {
         if (!current()) return
         activeUrlRef.current = session.tabs.find(tab => tab.id === session.activeTabId)?.url ?? null
         const initial = hydratedRef.current !== previewKey
@@ -763,6 +761,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           void Promise.resolve(window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,grant:true,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})}))
             .then(result => {
               const granted = result ? result.agentAccess !== false : true
+              if (granted) rememberAgentChoice(previewKey,true)
               setAgentAutomation(granted)
             })
             .catch(() => { setAgentAutomation(false) })
@@ -798,14 +797,15 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           </Button>
           <Button variant="ghost" size="sm" onClick={()=>{
             void window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:false,allowExternal})
-              .then(()=>{setAgentAutomation(false);setAutomationPaused(false)}).catch(()=>setPauseError(true))
+              .then(()=>{rememberAgentChoice(previewKey,false);setAgentAutomation(false);setAutomationPaused(false)}).catch(()=>setPauseError(true))
           }}>{tc('agentBrowser.stop')}</Button>
         </div>
       )}
-      <div className="web-preview-agent-access">
+      <div className="web-preview-agent-access" data-tooltip-side="top">
         <label className="web-preview-external-toggle" title={t('preview.access.toggleTitle')}>
           <input type="checkbox" aria-label={t('preview.access.toggleLabel')} checked={agentAutomation} onChange={event => {
             if (!event.currentTarget.checked) {
+              rememberAgentChoice(previewKey,false)
               setAgentAutomation(false)
               if (activeTabId) {
                 void Promise.resolve(window.oxe?.browserPreview?.setAccess?.({ownerKey:previewKey,tabId:activeTabId,agentAccess:false,allowExternal,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})})).catch(() => {})
