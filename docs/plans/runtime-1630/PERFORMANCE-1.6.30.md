@@ -679,3 +679,38 @@ pwsh -NoProfile -File scripts/qualify-chat-packaged.ps1 -Executable dist/qaAM-pa
 - 143 testes em 15 suítes e repetição dos 13 testes de suspensão com mais um caso, todos aprovados. Total de 144 casos distintos. TypeScript do aplicativo, de E2E e direcionado aos testes aprovado. Verificação nativa ABI 149, limite de arquivos e diff passaram. Lint direcionado com oito avisos de diretivas antigas não utilizadas em `mcp.service.ts`. Sem execução integral de lint, suíte de testes ou E2E. Evidências em `dist/AM2-final-tests.log`, `dist/AM-providers.log`, `dist/AM-main.log`, `dist/AM2-e2e.log`, `dist/AM-scoped3.log` e `dist/AM2-lint.log`.
 - Medir em ambiente dedicado, repetir a saída com foco no trecho entre o último evento JS e o término nativo e correlacionar atividade gráfica, repetições de frames e preparação da janela. Conferir estabilidade antes de ampliar para oito horas. Permanecem sem qualificação desta candidata a carga com contas reais simultâneas, recuperação forçada, suíte completa de distribuição, instalação, atualização, Linux e macOS.
 - Reversão por domínio. Reverter `88ce3d79c` para descartar a reutilização em novas linhas ou `7a70a50e7` para retornar ao tratamento anterior das tentativas SSE, considerando que isso reintroduz a falta de controle de fila e de cancelamento da tentativa alternativa. Sem alteração de banco, protocolo ou configuração dos providers.
+
+## AN — Medições da timeline e dependências de inicialização
+
+Windows x64, 29/12/2026. Base `3d2363e8f` na worktree de qualificação. O pacote anterior de AM não contém as mudanças desta seção.
+
+- **Streaming.** Ao receber uma nova linha, o estimador de alturas mudava de identidade. Isso reinstalava os observadores das linhas já montadas e do contêiner e media novamente suas alturas. Os efeitos agora mantêm a assinatura durante a vida da linha com a mesma chave e índice e usam o último callback confirmado pelo React. Uma mudança real de altura continua sendo entregue por ResizeObserver. A mudança de chave, índice ou desmontagem ainda limpa a assinatura. A geometria atualiza o viewport no efeito de commit que já existia. Esta otimização local dispensa transporte nativo.
+- **Abertura.** O intervalo histórico `workspace-imports` inclui a espera por `coreReady`. A nova medição `service-imports` cobre o grupo de módulos sem incluir essa espera. Os cenários de reabertura e workspace reportam o intervalo exclusivo de cada dependência e a sobreposição. Preservada a barreira de registro dos serviços. Nenhum ganho de abertura atribuído somente à instrumentação.
+- **Encerramento.** O teste de streaming usa o pedido de saída da aplicação. O caminho da janela usa outra marca. A coleta da saída sintética agora preserva o primeiro pedido e separa espera pela confirmação, resposta e aceite no relógio do main, inclusive quando a saída resulta em novo pedido. Prazos e reprovações preservados.
+- **Memória.** O cenário de alternância identifica as dez conversas pela linha da barra lateral. A timeline também emite `data-thread-row` em mensagens renderizadas e essas linhas não devem entrar na amostra de conversas.
+
+### Evidência do componente
+
+No mesmo ambiente Node 22 e jsdom, React em modo de produção via esbuild, abertura com 5.000 linhas, viewport sintético de 720 px e alturas de 132 px. Fixada a janela inicial sem avançar requestAnimationFrame, sem seguir o fim da conversa. Em 32 acréscimos, as seis linhas visíveis permaneceram montadas nas duas versões. Contagens após a abertura em `dist/probeAN.log`.
+
+| Operação | AM | AN |
+| --- | ---: | ---: |
+| Leitura de altura nas linhas existentes | 192 | 0 |
+| Registro de observador, incluindo o contêiner | 224 | 0 |
+| Remoção de observador, incluindo o contêiner | 224 | 0 |
+
+O primeiro teste unitário usou a geometria padrão do jsdom, que atribui altura zero a todos os elementos. A janela mudou para ocupar o espaço e o teste falhou. A fixture corrigida dá altura realista às linhas e verifica que cada elemento inicial continua montado, que houve medição inicial e que a troca de chave e a desmontagem liberam os observadores. Cenário reproduzível em `tests/unit/thread-timeline-append-observer.test.tsx`. A comparação não mede composição, rolagem real nem a latência do provider.
+
+### Validação
+
+Mudanças em `3bcae5e79` (timeline), `38c323942` (startup) e `50f39893b` (observação de encerramento e memória). Reversão independente por commit. Sem alterações de esquema, processo nativo, autorização, política de saída ou atualização da instalação em uso.
+
+- A segunda rodada encontrou uma regressão de montagem em viewport alto. A separação dos observadores havia removido a sincronização inicial. O teste existente para 30 linhas em 5.000 px encontrou 6. A sincronização voltou em efeito independente, mantendo a expectativa original de 30.
+- Última rodada com 96 testes aprovados em 11 suítes e um worker no Electron. Inclui a fixture nova e a regressão de viewport alto. A comparação direta em jsdom foi repetida após a correção e manteve as contagens. Evidências em `dist/AN3-final-tests.log`, `dist/probeAN3.log` e `dist/probeAN.cjs`.
+- TypeScript de E2E, checagem direcionada do aplicativo e testes, limite de arquivos e verificação de diff passaram. O lint direcionado terminou sem erros e com 59 avisos envolvendo referências do React durante renderização. Não houve checagem integral de tipos do aplicativo nem suítes completas nesta rodada. Logs em `dist/AN2-e2e.log`, `dist/AN3-scoped.log`, `dist/AN2-lint.log` e `dist/AN2-size.log`.
+
+### Verificação no Chromium e limites
+
+No Electron 44.12.2 em janela isolada, mesmo componente com React em modo de produção compilado por esbuild, viewport de 640 × 720 px e o mesmo histórico. Após a abertura e inclusão das linhas fora da área visível, permaneceram 12 linhas montadas nos dois casos. Durante 32 acréscimos houve 384 leituras de altura, 416 registros e 416 remoções na base. Em AN os três contadores permaneceram zerados. Após as inserções, a primeira mensagem passou de 132 para 200 px. Nas duas versões a altura total cresceu mais 68 px, o histórico chegou a 5.032 linhas e o salto até a primeira resposta nova funcionou. Evidências em `dist/visualAN.cjs` e `dist/visualANagain.log`. A primeira tentativa gerou os arquivos e parou por pressão de memória antes de abrir o Electron. A segunda reutilizou esses arquivos em perfil isolado.
+
+**Não promover.** Main e preload compilados. A compilação do renderer de produção começou com 4.265 MiB livres e nenhum outro build detectado. A proteção interrompeu o compilador após 69 s com apenas 1.016 MiB livres. Evidências em `dist/guards.log` e `dist/rendererAN.log`. O pacote AM foi preservado. Não há pacote AN validado. Repetir em máquina dedicada a compilação, verificação do bundle, empacotamento, abertura e reabertura com `-RequireStartupPhases`, encerramento com 16 shells e timeline de 5 mil eventos. Medir a distribuição de atraso com CPU livre antes de concluir sobre os ganhos de latência. Continuam abertas as qualificações de carga prolongada, providers reais e demais plataformas.
