@@ -3,17 +3,17 @@ import assert from 'node:assert/strict'
 import { verifyPublisher } from './windows-publisher.mjs'
 
 const env = {
-  GITHUB_REPOSITORY: 'propagno/oxespace', GITHUB_REF: 'refs/tags/v1.6.30', VERSION: '1.6.30',
+  GITHUB_REPOSITORY: 'propagno/oxespace', GITHUB_REF: 'refs/tags/v1.6.31', VERSION: '1.6.31',
   REQUIRED: 'false', EXPECTED: 'unconfigured', HAS_CERTIFICATE: 'false', HAS_PASSWORD: 'false'
 }
 const unsigned = { status: 'NotSigned', signer: '', timestamp: false }
 const valid = { status: 'Valid', signer: 'A'.repeat(40), timestamp: true }
 
-test('unsigned artifacts fail outside the authorized 1.6.30 release context', () => {
+test('unsigned artifacts fail outside the authorized 1.6.31 release context', () => {
   const files = [unsigned, unsigned]
   assert.throws(() => verifyPublisher(env, files))
   const release = { ...env, GITHUB_ACTOR: 'propagno', GITHUB_TRIGGERING_ACTOR: 'propagno', GITHUB_REF_PROTECTED: 'true',
-    GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.30' }
+    GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.31' }
   assert.equal(verifyPublisher(release, files), 'unsigned')
   for (const change of [
     { GITHUB_ACTOR: 'other' }, { GITHUB_REF_PROTECTED: 'false' }, { GITHUB_WORKFLOW_REF: 'ci.yml' },
@@ -28,6 +28,12 @@ test('unsigned artifacts fail outside the authorized 1.6.30 release context', ()
       GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.28' },
     { GITHUB_REF: 'refs/tags/v1.6.29', VERSION: '1.6.29',
       GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.29' },
+    { GITHUB_REF: 'refs/tags/v1.6.30', VERSION: '1.6.30',
+      GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.30' },
+    { GITHUB_REF: 'refs/tags/v1.6.31-beta.1', VERSION: '1.6.31-beta.1',
+      GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.31-beta.1' },
+    { GITHUB_REF: 'refs/tags/v1.6.32', VERSION: '1.6.32',
+      GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.32' },
     { GITHUB_REF: 'refs/tags/v1.6.30-beta.2', VERSION: '1.6.30-beta.2',
       GITHUB_WORKFLOW_REF: 'propagno/oxespace/.github/workflows/release.yml@refs/tags/v1.6.30-beta.2' },
     { VERSION: '1.6.30-beta.1' }, { GITHUB_REPOSITORY: 'other/oxespace' },

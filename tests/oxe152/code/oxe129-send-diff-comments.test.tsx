@@ -1,5 +1,6 @@
 // Frozen acceptance test for 1.5.2 OxeCode F4 (OXE program oxespace-152-code, phase F4, task T19, Jira OXE-129).
-// Written by the planner; the executor must not edit it. It renders the real ChangesPanel (inside the real
+// Owner-approved 1.6.31 migration of CA-3/5/6 to D03/D05. Keep frozen outside contract reviews.
+// Renders the real ChangesPanel (inside the real
 // WorkspaceReviewPanel for the OxeCode path) over the real preload (tests/acceptance/f4/crf4-8-preload.ts, read only),
 // and the real line comments of the Monaco diff (attachLineComments) over a small fake editor.
 // Contract (BRD-03 / OXE-63 for the control: src/ui Button, variant primary, size sm or md = 24 or 28 px, 12 or 13 px
@@ -9,16 +10,10 @@
 //   workspace only (a comment already sent is not pending). With N = 0 the button is not there. It is the src/ui
 //   Button (data-ui="button", data-variant="primary"), not a raw <button>.
 // - CA-2 (guard, holds today): Ctrl+Enter in the comment box saves the comment and sends nothing.
-// - CA-3 (OxeCode): the send pastes formatDiffComments(<the pending comments>) into the workspace's agent terminal as
-//   one bracketed paste, with no Enter (shared/types/diff-comments.ts, src/lib/sendToAgent.ts). F4 covers OxeCode's
-//   ChangesPanel only (coordination 14/11); the conversation side is OXE-150 (1.5.3).
+// - CA-3: single paste to a verified PTY chosen by the user, without Enter.
 // - CA-4 (guard, holds today): for 3 comments in 2 files the text carries, for each, the file, the side (old/new), the
 //   line number and the line's content.
-// - CA-5: a send that worked marks each sent comment `sentAt` (ms) in src/store/diff-comments.store.ts, keeps it (it is
-//   not cleared), and takes it out of the count; a send that failed leaves every comment pending, and the panel says so
-//   in a role="status" notice whose text comes from both catalogs (en and pt-BR, never a raw key) and which carries the
-//   action "Tentar de novo" (en: "Try again", a src/ui Button): pressing it sends the pending comments again
-//   (coordination 14/11).
+// - CA-5: preserve unsubmitted drafts and offer localized retry for missing terminals.
 // - CA-6: `sentAt` is persisted with the comments (the store's persist key, oxe-diff-comments-v1), so it survives a
 //   restart. In the diff, a sent comment's card says "Enviado" (en: "Sent") with the time (HH:MM), and it stays while its
 //   line still reads as it did when the comment was made (lineContent); once that line changes it is no longer shown.
@@ -26,7 +21,9 @@
 // - CA-7 (perf budget) is the CI perf-gate and the bundle report, not this file.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { changeLanguage } from '../../../src/i18n'
+import { useAgentPastePicker } from '../../../src/lib/agentPastePicker'
+import { AgentPasteDialog } from '../../../src/components/Review/AgentPasteDialog'
+import { changeLanguage, i18n } from '../../../src/i18n'
 import { useDiffCommentsStore } from '../../../src/store/diff-comments.store'
 import { useTerminalStore } from '../../../src/store/terminal.store'
 import { useWorkspaceStore } from '../../../src/store/workspace.store'
@@ -60,16 +57,34 @@ function main() {
     'github.listBranches': () => [],
     'github.listWorktrees': () => [],
     'github.resolveWorktreeBase': () => ({ baseRef: 'main' }),
+    'terminal.status': () => ({ running: true, sessionId: 'pty-1' }),
     'terminal.write': () => undefined,
     'terminal.start': () => undefined
   })
+}
+
+function Picker() {
+  const picker = useAgentPastePicker(state => state.picker)
+  return picker ? <AgentPasteDialog prompt={picker.prompt} targets={picker.targets} onChoose={picker.choose}
+    onCancel={() => picker.choose()} /> : null
+}
+
+async function confirmPaste(ipc: ReturnType<typeof main>) {
+  const select = await screen.findByRole('combobox', { name: 'Terminal de destino' })
+  const paste = screen.getByRole('button', { name: 'Colar' })
+  expect(paste).toBeDisabled()
+  fireEvent.change(select, { target: { value: 'p1' } })
+  expect(ipc.invoked.some(([key]) => key === 'terminal.write')).toBe(false)
+  fireEvent.click(paste)
+  await screen.findByText(i18n.t('agentPaste.pasted', { ns: 'code' }))
+  expect(ipc.invoked.filter(([key]) => key === 'terminal.write')).toHaveLength(1)
 }
 
 async function renderCode(panes: WorkspacePane[] = [pane]) {
   const ipc = main()
   useWorkspaceStore.setState({ workspaces: [workspace(panes)], activeWorkspaceId: 'ws-1', shellProfiles: [] })
   const { WorkspaceReviewPanel } = await import('../../../src/components/Workspace/WorkspaceReviewPanel')
-  render(<WorkspaceReviewPanel workspace={workspace(panes)} scope={SCOPE as never} isExpanded={false} onCollapse={() => undefined} onToggleExpanded={() => undefined} />)
+  render(<><Picker /><WorkspaceReviewPanel workspace={workspace(panes)} scope={SCOPE as never} isExpanded={false} onCollapse={() => undefined} onToggleExpanded={() => undefined} /></>)
   await screen.findByTestId('changes-panel', undefined, { timeout: 10_000 })
   return ipc
 }
@@ -105,7 +120,7 @@ beforeEach(async () => {
   useDiffCommentsStore.setState({ comments: [SENT, ...PENDING, OTHER] })
   useTerminalStore.setState({ panes: { p1: { ...useTerminalStore.getState().getStatus('p1'), status: 'running' } }, activePaneId: 'p1' })
 })
-afterEach(() => { cleanup(); document.body.innerHTML = ''; vi.restoreAllMocks() })
+afterEach(() => { cleanup(); useAgentPastePicker.getState().picker?.choose(); document.body.innerHTML = ''; vi.restoreAllMocks() })
 
 describe('OXE-129 · send the diff line comments to the agent', () => {
   test('CA-1 · botão com a contagem: the primary Button says "Enviar N comentários ao agente", N the pending comments; none pending, no button', async () => {
@@ -140,9 +155,9 @@ describe('OXE-129 · send the diff line comments to the agent', () => {
   test('CA-3 · destino por superfície: in OxeCode the comments are pasted into the agent terminal as one bracketed paste, with no Enter', async () => {
     const ipc = await renderCode()
     fireEvent.click(await sendButton('Enviar 3 comentários ao agente'))
-    await waitFor(() => expect(ipc.invoked.some(([key]) => key === 'terminal.write')).toBe(true))
+    await confirmPaste(ipc)
     const writes = ipc.invoked.filter(([key]) => key === 'terminal.write').map(([, args]) => args[0] as { paneId: string; data: string })
-    expect(writes).toEqual([{ paneId: 'p1', data: `\u001b[200~${formatDiffComments(PENDING)}\u001b[201~` }])
+    expect(writes).toEqual([{ paneId: 'p1', pasteTarget: { workspaceId: 'ws-1', sessionId: 'pty-1' }, data: `\u001b[200~${formatDiffComments(PENDING)}\u001b[201~` }])
     expect(writes.some(write => /[\r\n]$/.test(write.data))).toBe(false)
   }, 20_000)
 
@@ -154,17 +169,16 @@ describe('OXE-129 · send the diff line comments to the agent', () => {
     expect(text).toContain('File: src/b.ts\nLine: 4 (new side)\nCode: export const b = 2\nUser comment: add a test')
   })
 
-  test('CA-5 · enviado e erro: a send that worked marks the comments sent and takes them out of the count; one that failed keeps them all pending and offers Tentar de novo', async () => {
-    const before = Date.now()
-    await renderCode()
+  test('CA-5 · pasting keeps drafts pending and a missing terminal offers localized retry', async () => {
+    const ipc = await renderCode()
     fireEvent.click(await sendButton('Enviar 3 comentários ao agente'))
-    await waitFor(() => expect(useDiffCommentsStore.getState().comments.filter(item => ((item as { sentAt?: number }).sentAt ?? 0) >= before).map(item => item.id).sort()).toEqual(['c1', 'c2', 'c3']))
-    expect(useDiffCommentsStore.getState().comments.map(item => item.id).sort()).toEqual(['c0', 'c1', 'c2', 'c3', 'x1'])
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Enviar \d+ comentários? ao agente/ })).toBeNull())
+    await confirmPaste(ipc)
+    expect(useDiffCommentsStore.getState().comments).toEqual([SENT, ...PENDING, OTHER])
+    expect(await sendButton('Enviar 3 comentários ao agente')).toBeEnabled()
     cleanup()
 
     useDiffCommentsStore.setState({ comments: [SENT, ...PENDING, OTHER] })
-    await renderCode([])
+    const retryIpc = await renderCode([])
     fireEvent.click(await sendButton('Enviar 3 comentários ao agente'))
     const retry = await screen.findByRole('button', { name: 'Tentar de novo' }, { timeout: 10_000 })
     const notice = retry.closest('[role="status"]') as HTMLElement
@@ -175,10 +189,10 @@ describe('OXE-129 · send the diff line comments to the agent', () => {
     const textPt = notice.textContent
     expect(useDiffCommentsStore.getState().comments.filter(item => (item as { sentAt?: number }).sentAt !== undefined).map(item => item.id)).toEqual(['c0'])
     expect(await sendButton('Enviar 3 comentários ao agente')).toBeInTheDocument()
-    // The agent's terminal is back: "Tentar de novo" sends the pending comments again.
-    useWorkspaceStore.setState({ workspaces: [workspace([pane])] })
+    act(() => useWorkspaceStore.setState({ workspaces: [workspace([pane])] }))
     fireEvent.click(retry)
-    await waitFor(() => expect(useDiffCommentsStore.getState().comments.filter(item => (item as { sentAt?: number }).sentAt !== undefined).map(item => item.id).sort()).toEqual(['c0', 'c1', 'c2', 'c3']))
+    await confirmPaste(retryIpc)
+    expect(useDiffCommentsStore.getState().comments).toEqual([SENT, ...PENDING, OTHER])
     cleanup()
 
     await changeLanguage('en')
@@ -194,10 +208,14 @@ describe('OXE-129 · send the diff line comments to the agent', () => {
   }, 40_000)
 
   test('CA-6 · Enviado persiste até a linha mudar: sentAt survives a restart, and the sent card shows "Enviado" and the time until its line changes', async () => {
-    await renderCode()
+    const ipc = await renderCode()
     fireEvent.click(await sendButton('Enviar 3 comentários ao agente'))
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('oxe-diff-comments-v1') ?? '{}')?.state?.comments?.filter((item: { sentAt?: number }) => typeof item.sentAt === 'number').length).toBe(4))
+    await confirmPaste(ipc)
+    expect(JSON.parse(localStorage.getItem('oxe-diff-comments-v1') ?? '{}').state.comments)
+      .toEqual([SENT, ...PENDING, OTHER])
     cleanup()
+    await act(async () => { await useDiffCommentsStore.persist.rehydrate() })
+    expect(useDiffCommentsStore.getState().comments).toEqual([SENT, ...PENDING, OTHER])
 
     const lines = { old: ['x'], new: ['const a = 1', 'still here', 'const a = 1'] }
     const { diff, monaco } = fakeDiff(lines)
