@@ -89,14 +89,18 @@ export class ThreadPlaceStore {
   /**
    * The places, root first; the root is made here the first time. `current` is read now.
    */
-  async list(thread: PlaceThread, onlyPlaceId?: string): Promise<ThreadPlaces> {
+  async list(thread: PlaceThread, onlyPlaceId?: string, purpose: 'display' | 'drift' = 'display'): Promise<ThreadPlaces> {
     await this.idle(thread.id)
     this.ensureRoot(thread)
     const rows = this.db.prepare(`SELECT * FROM thread_places WHERE thread_id = ?
       ORDER BY CASE kind WHEN 'root' THEN 0 ELSE 1 END, first_seen_at, rowid`).all(thread.id) as PlaceRow[]
     const filesOf = this.db.prepare('SELECT path, turn_id FROM thread_place_writes WHERE thread_id = ? AND place_id = ? ORDER BY at DESC, rowid DESC')
     // A single diff must not resolve HEAD or load evidence for sibling worktrees.
-    const selected = onlyPlaceId === undefined ? rows : rows.filter(row => row.id === onlyPlaceId)
+    // An automatic drift check cannot compare a place until its base is
+    // captured. Filter after idle() so writes already queued are respected.
+    // Explicit place and diff requests still need the full current HEAD.
+    const selected = rows.filter(row => (onlyPlaceId === undefined || row.id === onlyPlaceId) &&
+      (purpose !== 'drift' || (row.kind !== 'outside' && row.base_captured_at !== null)))
     const places = await Promise.all(selected.map(async (row): Promise<ThreadPlace> => {
       const files = (filesOf.all(thread.id, row.id) as Array<{ path: string; turn_id: string | null }>).map(value => value.path)
       return {

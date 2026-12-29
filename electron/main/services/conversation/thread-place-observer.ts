@@ -139,7 +139,7 @@ export class ThreadPlaceObserver {
 
   /** A15 read points: a turn's begin and end (and places()/placeDiff()); never a timer or a watcher. */
   queuePlaceRead(id: string): void {
-    void this.inDriftQueue(id, () => this.observePlaces(id)).catch(() => undefined)
+    void this.inDriftQueue(id, () => this.observePlaces(id, undefined, 'drift')).catch(() => undefined)
   }
 
   private headsSeen(id: string): Map<string, ThreadPlaceHead> {
@@ -224,8 +224,8 @@ export class ThreadPlaceObserver {
   }
 
   /** The places with their drift read now; a new drift is stored and saved as one place-drift event. */
-  private async observePlaces(id: string, onlyPlaceId?: string): Promise<ThreadPlaces> {
-    const result = await this.deps.placeStore.list(this.deps.readThread(id), onlyPlaceId)
+  private async observePlaces(id: string, onlyPlaceId?: string, purpose: 'display' | 'drift' = 'display'): Promise<ThreadPlaces> {
+    const result = await this.deps.placeStore.list(this.deps.readThread(id), onlyPlaceId, purpose)
     const shellRunning = (this.shellTools.get(id)?.size ?? 0) > 0
     const seen = this.headsSeen(id)
     const places: ThreadPlace[] = []

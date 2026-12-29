@@ -17,6 +17,21 @@ if (process.env.OXE_CHAT_LIVE) {
       counts[key] = (counts[key] ?? 0) + 1
     }
   })
+  // A single live turn can overlap other Git work in main. Record only fixed
+  // categories and timings during preparation, never argv, cwd or output.
+  channel('child_process').subscribe(({ process: child }) => {
+    const sample = globalThis.chatMainSample
+    const events = globalThis.chatGitProcesses
+    if (!events || !sample || sample.persisted === undefined || sample.ready !== undefined || events.length >= 32) return
+    const start = performance.now()
+    child.once('spawn', () => {
+      if (!/(?:^|[\\/])git(?:\.exe)?$/i.test(child.spawnfile) || events.length >= 32) return
+      const kind = ['rev-parse', 'config', 'status', 'diff'].find(name => child.spawnargs?.includes(name)) ?? 'other'
+      const event = { kind, offsetMs: Math.round(start - sample.persisted), durationMs: null }
+      events.push(event)
+      child.once('close', () => { event.durationMs = Math.round(performance.now() - start) })
+    })
+  })
   timing.subscribe(stage => {
     const sample = globalThis.chatMainSample
     if (sample && sample.dispatch === undefined) sample[stage] ??= performance.now()
