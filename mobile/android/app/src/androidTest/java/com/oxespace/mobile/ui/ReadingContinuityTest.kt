@@ -1,6 +1,15 @@
 package com.oxespace.mobile.ui
 
 import androidx.activity.ComponentActivity
+import android.view.FrameMetrics
+import android.view.Window
+import android.os.Handler
+import android.os.Looper
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
+import org.junit.Before
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -30,6 +39,34 @@ import org.junit.runner.RunWith
 /** Exercise the production timeline with synthetic content and no remote gateway. */
 @RunWith(AndroidJUnit4::class)
 class ReadingContinuityTest {
+    private val durations = ConcurrentLinkedQueue<Long>()
+    private val droppedReports = AtomicInteger()
+    private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+        val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+        if (total > 0) durations.add(total)
+        droppedReports.addAndGet(dropped)
+    }
+
+    @Before
+    fun observeReaderFrames() {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.window.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    @After
+    fun saveAggregateOnly() {
+        compose.activityRule.scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
+        val sorted = durations.sorted()
+        check(sorted.isNotEmpty())
+        val p50 = sorted[(sorted.lastIndex * 50) / 100]
+        val p95 = sorted[(sorted.lastIndex * 95) / 100]
+        val values = listOf(sorted.size, p50, p95, sorted.count { it > 16_666_667L }, droppedReports.get()).joinToString(",")
+        val device = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val file = device.executeShellCommand("sh -c 'mkdir -p /sdcard/Pictures/OxeReview && echo $values > /sdcard/Pictures/OxeReview/frame-times.csv'")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes() }
+    }
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
