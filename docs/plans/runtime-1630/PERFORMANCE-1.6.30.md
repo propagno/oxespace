@@ -442,3 +442,77 @@ A checagem de tipos dirigida do produto e E2E passou. A checagem estendida inclu
 O destino compartilhado de node_modules ficou incompleto durante a rodada. A primeira tentativa de empacotar parou antes dos testes. Apenas a junção desta worktree foi redirecionada para dependências de outra worktree com o mesmo lockfile, após preservar a anterior em `dist/prior-dependency-link-AB`. Foram verificadas 353 versões de produção, cinco ferramentas e a compatibilidade nativa. O pacote anterior de laboratório foi arquivado com compactação NTFS e hash conferido. A instalação em uso permaneceu intacta.
 
 **Decisão de qualificação** — manter a candidata fora de promoção até que abertura e encerramento atendam aos critérios. Os resultados de Git justificam revisar a alteração isoladamente, com nova verificação em repositórios com histórico. Não há ganho demonstrado de memória ou de latência do provider nesta rodada.
+
+## AG · Sincronização de projetos e encerramento sem depurador
+
+29/12/2026, Windows x64, base de código `fe4020646`, Electron 44.12.2, mesma máquina compartilhada. Os testes em perfis temporários usaram um worker. As medições desta rodada separam tempo da rotina, janela interativa e saída externa.
+
+### MCP · reconciliação sem gravações redundantes
+
+A inicialização executa `primeConfigs()` e volta a reconciliar os projetos quando o RPC confirma a porta. A segunda passagem é necessária para corrigir portas antigas. Antes, mesmo uma reconciliação idêntica regravava o arquivo de cada projeto e o registro de chaves gerenciadas. Agora a rotina compara o texto lido nessa própria passagem com o conteúdo que escreveria. O campo `updatedAtMs` do registro local passa a refletir a última materialização ou reparo. Nenhum consumidor desse campo fora da rotina foi encontrado no repositório.
+
+As verificações de política e confiança, escopo, porta, entradas manuais, arquivo de exclusões do Git e sincronização das aprovações existentes continuam em todas as passagens. Sem cache entre chamadas, compartilhamento de credenciais ou nova interface. Alterações continuam usando o caminho de escrita existente. A rotina ainda tem leituras síncronas, inclusive em volumes lentos.
+
+| Uma reconciliação estável em 30 projetos | Controle | Candidata |
+| --- | ---: | ---: |
+| Escritas de configuração e registro | 60 | 0 |
+| Mediana | 158,5 ms | 37,3 ms |
+| Máximo e p95 observado | 193,7 ms | 54,3 ms |
+
+Medição local da rotina TypeScript via Vitest no Node do Electron. SQLite em memória e diretórios reais temporários, um servidor interno sintético confiável, sem Claude externo nem processos de IA. Antes de medir, materializar os arquivos e guardar os textos de referência. Dois pares de aquecimento, doze pares medidos com ordem alternada, um `syncAll()` por amostra. Contar apenas `writeFileSync` para `.mcp.json` e `.oxespace/mcp-managed.json`. Validar após cada amostra a igualdade dos 30 arquivos de projeto. A candidata ganhou nos doze pares. P95 pelo posto mais próximo com 12 amostras coincide com o máximo. A redução de 76,5% na mediana desta operação não permite inferir o ganho na abertura completa, o consumo de memória ou a latência de um modelo.
+
+Para reproduzir, a cópia de controle em `dist/baselineAG.ts` usa o arquivo original da base, apenas com os imports relativos redirecionados. A comparação usa `dist/benchAG.test.ts` e `dist/benchAG.config.ts`, com amostras em `dist/syncAG.ndjson` fora do Git. O teste permanente `tests/integration/mcp-sync-idempotent.test.ts` usa datas fixas de modificação, verifica reparo de registro ausente e inválido, preservação de alterações manuais, troca de porta, rejeição de segredos em configuração sem confiança e remoção após revogação.
+
+### Janela nativa do Windows
+
+O teste mantém o limite de 2.000 ms de CloseMainWindow até WaitForExit. Captura os handles antes da solicitação, sem depurador no executável medido. As diferenças entre saídas usam os horários do Windows. O observador omite durações inválidas ou se o relógio civil divergir do cronômetro em 25 ms ou mais. As medições internas usam o relógio monotônico do processo principal. Os dois grupos não são somados. Atrasos de escalonamento podem afetar o observador. O rastreamento da aplicação exige `OXESPACE_QUIT_TRACE=1`. A observação dos filhos gráficos exige `OXE_QUIT_ROLES=1`, com saída limitada a papéis e tempos.
+
+| Execução com 16 shells | Último shell | Daemon saiu | GPU saiu | Principal saiu | Janela até retorno do Windows | Confirmação RPC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Controle anterior | 399 | 624 | 1.559 | 1.704 | 1.735 | 493 |
+| AG 1 | 313 | 2.075 | 2.965 | 3.133 | 3.169 | 751 |
+| AG 2 | 446 | 679 | 1.024 | 1.197 | 1.213 | 548 |
+| AG série isolada 1 | 286 | 655 | 1.058 | 1.193 | 1.247 | 556 |
+| AG série isolada 2 | 128 | 460 | 786 | 883 | 920 | 329 |
+
+Valores em ms. As primeiras duas execuções AG coincidiram em parte com a repetição de testes de política. Na primeira, o guard respondeu em 13 ms, a sequência interna durou 827 ms após aceitação e o processo principal ainda saiu 1.058 ms após o daemon. O intervalo entre último shell e daemon foi de 1.762 ms. O horário de saída da GPU é uma correlação e não determina qual processo bloqueou outro. Em todas as amostras houve confirmação e saída com código zero, sem sobreviventes entre os 17 processos observados. O excesso permanece registrado. O diagnóstico não modifica o protocolo, o prazo nem a política de encerramento.
+
+### Critérios na candidata AG
+
+Duas séries de quatro aberturas falharam. O p95 de interação usado pelo critério foi de 1.936,9 e 1.645,1 ms, com a regra de descarte descrita em AE. Mediana bruta de 1.842 ms nas oito aberturas. A mediana do trabalho adiado foi de 10 ms em perfil vazio. A economia medida em 30 projetos não resolve a abertura nesse perfil. Os números da rodada AE foram melhores, sob carga diferente. Não houve comparação pareada do pacote inteiro.
+
+A resposta persistida e o estado da fila foram recuperados após encerramento forçado, mas o rascunho esperado ficou vazio na primeira reabertura. A verificação de recuperação completa falhou. O teste simula uma gravação direta no armazenamento do renderer enquanto o aplicativo está ativo. Os dados não distinguem uma gravação posterior do aplicativo de uma gravação que ainda não chegou ao disco.
+
+As mudanças desta etapa estão em `644a1adee` e `be664176e`. Nos testes dirigidos, um caso novo inicialmente tentou retirar confiança mantendo um segredo. O teste agora verifica a recusa e só então remove o segredo. Três casos de política excederam 5 s sob carga. A repetição serial dos três arquivos afetados passou com 51 testes, sem mudar limites. Os outros sete arquivos passaram na execução anterior, totalizando 179 casos distintos. Lint, tamanho, verificação dirigida de tipos, verificação nativa e de bundle passaram. Para reverter, desfazer a mudança de sincronização e a de instrumentação separadamente. Não há migração de armazenamento.
+
+## AH · Preservação de rascunhos ao atualizar a lista
+
+O store usava o catálogo local como se fosse uma resposta completa após falha de leitura, inclusive quando a lista local estava vazia. Além disso, recriava o objeto de rascunhos mesmo quando nada era removido. Isso notificava a assinatura que agenda uma gravação com atraso de 400 ms. Um objeto vazio pode remover a chave inteira. A nova implementação mantém a referência durante falhas e enquanto nenhuma remoção for necessária. Uma consulta bem-sucedida ainda retira IDs ausentes e mantém os rascunhos de conversas novas. O formato, o limite de tamanho, a expiração, o debounce e o fechamento continuam iguais.
+
+Dois testes novos falharam na implementação anterior e passaram após a correção. Os 54 casos de `tests/thread-store.test.ts` e `tests/thread-drafts.test.ts` passaram. Esta evidência confirma os defeitos na atualização da lista. Não identifica de forma conclusiva a causa da falha de recuperação em AG.
+
+## AJ · Requalificação em Windows após a correção de rascunhos
+
+Código `638e12020`. O primeiro build da interface excedeu 2.300 MiB de heap do Node. Uma tentativa posterior manteve a saída antiga e foi descartada antes do teste. A interface válida foi gerada com o Node 24.23.0 integrado ao Electron, com compressão de ponteiros, heap limitado a 3.080 MiB e dois threads para as ferramentas do build. O lançamento foi supervisionado e a data do novo index.html foi comparada com a do código antes de testar. O pacote win-unpacked foi gerado com electron-builder sem publicação. Lint e checagem de tipos dirigidos da interface passaram. Os limites de tamanho passaram em 3.792 arquivos e a verificação de bundle incluiu os workers de renderização e dados.
+
+| Ensaio | Resultado |
+| --- | --- |
+| Recuperação após encerramento forçado | 3/3 passaram com rascunho, resposta, operação e fila preservados conforme o contrato de recuperação, sem repetição no segundo reinício |
+| Janela pronta para exibição, p95 do critério | 1.433,1 e 1.148,8 ms |
+| Interação, p95 do critério | 1.535,9 e 1.325,2 ms, primeira série reprovada |
+| Interação bruta, 8 aberturas | Mediana 1.346,3 ms, duas acima de 1.500 ms |
+| Fechamento nativo, 16 shells | 723 e 604 ms, confirmações em 381 e 275 ms, nenhum sobrevivente e ambos com código zero |
+| Saídas do último shell, daemon, GPU e processo principal | 225, 457, 615 e 700 ms na primeira execução. 123, 340, 474 e 571 ms na segunda |
+
+Não houve teste pareado das duas compilações sob a mesma carga. App-ready passou de 534 ms em AG para 365 ms em AJ, antes mesmo da atuação do store. A mediana de IPC passou de 722 para 511 ms. Esses resultados impedem atribuir os ganhos globais à correção. A reprodução do defeito na unidade e as três recuperações aprovadas justificam manter a proteção. O rollback é isolado ao filtro de rascunhos e não exige alteração de dados.
+
+### Decisão e continuidade
+
+**Manter fora de promoção** enquanto a meta de abertura e a estabilidade de fechamento sob carga permanecerem inconsistentes. Nenhuma política de encerramento foi relaxada. As rodadas não exercitaram clientes de IA reais, Linux, macOS, instalador e atualização, oito horas de carga ou a suíte completa. A recuperação usa uma conversa sintética e não comprova reconexão de uma execução remota.
+
+1. No primeiro frame, medir os imports do núcleo e do workspace com perfis vazios e com 30 projetos. Em AJ, as medianas de 162 e 226 ms se sobrepõem. Separar tarefas indispensáveis, ativação sob demanda e trabalho ociável. Manter a barreira de IPC e os testes de falha de inicialização. O teste anterior de antecipar todos os imports continua inconclusivo.
+2. No fechamento, comparar as saídas do dono das sessões e do processo gráfico com e sem carga concorrente controlada. Medir o intervalo pós-resposta do daemon antes de mudar o caminho Rust. Manter o veto da janela, a confirmação autenticada, zero sobreviventes e limite de 2 s.
+3. No primeiro turno, comparar conexões frias, ativas e retomadas de diferentes providers. A fila MCP já admite três inicializações, reserva uma vaga interativa e compartilha a conexão por ID. Medir colisões entre IDs distintos no mesmo destino remoto antes de implementar exclusão por destino. Manter isolamento por conta, perfil, projeto e política.
+4. No renderer, usar a identidade de dados inalterados para evitar notificações redundantes. Verificar renderizações, tempo de layout e p95 até texto visível sem coalescer os eventos persistidos de aprovações, falhas ou conclusão.
+
+Os dados filtrados estão em `dist/results-1630-AG.json` nesta worktree. Scripts locais de reprodução em `dist/validateAJ.ps1`, `dist/retryAJ.ps1` e `dist/renderer-AJ.cjs`. O pacote válido fica em `dist/qaAJ-package/win-unpacked`. Os comandos dos cenários usam Playwright com `playwright.tools.config.ts`, um worker, zero retentativas e os executáveis verificados pelo teste de fuses. Os testes correspondem a `e2e/packaged-recovery.spec.ts`, `e2e/perf-benchmark.spec.ts` e `e2e/quit-many-shells.spec.ts`. Os dados e perfis são de laboratório e os artefatos de build não fazem parte do Git.
