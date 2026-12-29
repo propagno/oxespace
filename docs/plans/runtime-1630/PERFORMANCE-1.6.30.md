@@ -576,3 +576,30 @@ pwsh -NoProfile -File scripts/qualify-chat-packaged.ps1 -Executable dist/qaAK-pa
 - A tentativa de comparação pareada não encontrou dois intervalos seguidos com CPU abaixo de 60% e mais de 3.200 MiB disponíveis em quatro minutos. Repetir a abertura em pares AJ, AK, AK, AJ em condições equivalentes. Registrar carga e memória, separar fase do Chromium e importações do workspace. Medir primeiro turno real com perfis isolados e autorização de cada provider, sem compartilhar credenciais. Repetir com múltiplos MCPs ativos e com suspensão. Revalidar teclado e ambas as aparências e línguas em aplicativo real.
 - A matriz Rust do workflow `nightly.yml` verifica o SHA da main ou o de `integration/stable-1619` em modo full ou stress. Na inspeção, as referências remotas estavam em `a40bc0c91` e `6912faa6d`, respectivamente. Nenhuma era esta candidata. A segunda tem histórico divergente. Necessária integração autorizada para qualificar o SHA correto em Linux e macOS x64/ARM64 e Windows x64. A matriz nativa não substitui o teste de instalador, upgrade ou carga prolongada.
 - Rollback do produto por reversão seletiva de `584c65cfc` (inicialização), `f2d09ede1` (coordenação MCP), `d45427790` (preparação dos providers) e `4d4b4ff87` (renderer). Nenhuma migração de dados. Manter o diagnóstico e os testes de regressão.
+
+## AL — Navegação durante streaming e diagnóstico de abertura e saída
+
+Windows x64, 29/12/2026, mesma máquina de AK, base `93528bca4`. Mudanças locais, sem alteração de esquema, políticas de encerramento ou ativação de novos caminhos Rust.
+
+- `1a8c719b7` divide o intervalo até `app-ready` em entrada no main, preparação, lock, preparação dos diagnósticos e espera do Electron. A primeira parcela inclui Chromium e importações estáticas. Não somá-la novamente ao total. Com `OXESPACE_QUIT_TRACE=1`, o teste de fechamento nativo distingue fim da sequência, eventos do Electron, saída JS e término observado no Windows. Uma marca ausente ou diferença de 25 ms ou mais entre os relógios durante o trecho medido invalida a correlação. O limite de 2 s segue vigente.
+- `a4628c42d` encerra a leitura do resumo ao encontrar a primeira linha útil. O minimapa reutiliza os botões cujos dados permanecem iguais. Os atalhos usam a navegação da última renderização confirmada. Em `tests/ui/thread-minimap-stream.test.tsx`, 3.000 prompts, 23 botões e 32 atualizações de resposta produziram zero novas formatações no minimapa. A edição de um prompt visível produziu uma. O teste cobre teclado e clique.
+- Decisão de arquitetura para o resumo do OxeChat (P1). A leitura desnecessária ocorria no renderer a cada mudança de linhas. Interromper a varredura e reutilizar o resultado evita atravessar IPC, worker ou FFI. Rever se perfis do aplicativo ainda apontarem o resumo como custo dominante. Reversão independente de cada commit, sem migração de dados.
+
+### Medições locais do formatador
+
+Duas rodadas com Node 22.22.2, comparando a função da base com a de AL. Entrada com título Markdown útil na primeira linha, seguida de 0, 1.000 ou 20.000 linhas de código sintético com CRLF. Cinco pares de aquecimento e 60 pares alternando a ordem, respectivamente 1.000, 10 e 1 execuções por amostra. Mediana e p95 em **microssegundos por chamada**. Logs locais `dist/labelAL.log` e `dist/labelAL-2.log`. Saída idêntica nas mesmas 5.488 combinações de três linhas, inclusive cercas Markdown, acentos, emoji, LF e CRLF.
+
+| Linhas adicionais | Base p50 / p95 | AL p50 / p95 | Base p50 / p95, repetição | AL p50 / p95, repetição |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 9,65 / 15,04 | 8,28 / 20,58 | 7,32 / 15,23 | 5,90 / 15,61 |
+| 1.000 | 269 / 981,94 | 3,92 / 9,37 | 196,91 / 513,26 | 4,39 / 17,90 |
+| 20.000 | 7.806,8 / 33.772 | 6,25 / 14,70 | 9.324,5 / 29.762,2 | 6,35 / 17,20 |
+
+Ganho consistente com conteúdo longo após o título. O p95 de entradas curtas piorou nas duas séries, em ambiente compartilhado. O custo pode continuar linear se o texto só tiver separadores ou a primeira linha for muito longa. Não extrapolar para latência de um turno inteiro.
+
+### Validação
+
+- 108 testes de abertura e encerramento e 31 testes do renderer passaram em 14 suítes, incluindo as medições de projeção. Passaram ABI nativa, lint dos 12 arquivos da alteração, tamanho de arquivos, diff, TypeScript de E2E e TypeScript direcionado às mudanças e dependências. A configuração local direcionada precisou incluir os tipos de `@testing-library/jest-dom/vitest`.
+- Comparação do componente isolado no Electron com Playwright, JavaScript de produção via esbuild, a mesma massa de 3.000 prompts, temas claro e escuro, en e pt-BR. As quatro capturas do minimapa foram idênticas às da base. Rótulo acessível, Enter no turno 78, ocultação em 960 px e retorno em 1.030 px passaram. O primeiro ensaio expirou sem navegação inicial no aplicativo de teste. A repetição carregou a página explicitamente. Evidências locais em `dist/visualAL2.log` e `dist/AL-visual-u6p08p`.
+- **Qualificação parcial.** O build do main e preload passou. A checagem integral de tipos do aplicativo passou na base, mas foi interrompida em AL com 1.011 e 998 MiB livres. A proteção também parou o build do renderer de produção com 906 MiB livres. Não considerar a verificação prévia do bundle com o renderer de AK como validação de AL. Logs locais em `dist/rendererAL.log`, `dist/focusedAL.log`, `dist/finalUiAL.log`, `dist/testAL.log` e `dist/guards.log`.
+- **Não promover.** Em ambiente com memória disponível, repetir checagem integral, build, verificações completas, empacotamento e o roteiro de AK com os dois executáveis de AL. Priorizar as quatro aberturas, fechamento com 16 shells e timeline de 5.000 eventos. Continuam sem resultado desta candidata os testes prolongados, providers reais e matriz de sistemas. Não há evidência de que AL atenda aos limites de abertura e fechamento.
