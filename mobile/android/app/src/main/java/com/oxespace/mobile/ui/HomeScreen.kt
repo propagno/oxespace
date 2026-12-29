@@ -146,20 +146,20 @@ private fun Unpaired(status: DesktopStatus.Unpaired, onPair: () -> Unit, onSetti
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
     ) {
         Text(
             stringResource(R.string.home_title),
             style = MaterialTheme.typography.headlineMedium,
             color = colors.textPrimary,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             modifier = Modifier.semantics { heading() },
         )
         Text(
             stringResource(R.string.home_body),
             style = MaterialTheme.typography.bodyLarge,
             color = colors.textSecondary,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
         )
     }
     OxeButton(stringResource(R.string.home_pair), onClick = onPair, modifier = Modifier.fillMaxWidth())

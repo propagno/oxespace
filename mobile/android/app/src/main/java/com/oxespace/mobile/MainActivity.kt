@@ -43,6 +43,7 @@ import com.oxespace.mobile.ui.LocalNetworkScreen
 import com.oxespace.mobile.ui.live.AskForNotifications
 import com.oxespace.mobile.ui.live.ChannelScreen
 import com.oxespace.mobile.ui.live.LiveHome
+import com.oxespace.mobile.ui.live.LiveTab
 import com.oxespace.mobile.ui.live.rememberLiveHomeState
 import com.oxespace.mobile.ui.live.RequestScreen
 import com.oxespace.mobile.ui.live.TerminalScreen
@@ -217,7 +218,12 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
 
-        val homeState = rememberLiveHomeState()
+        // Enable conversation-first navigation only in this isolated design review build.
+        val conversationFirst = BuildConfig.DEBUG
+        val homeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else LiveTab.REQUESTS)
+        val positions = remember(desktop.fingerprint, desktop.deviceId) {
+            com.oxespace.mobile.ui.live.ReaderPositions()
+        }
         val openThread = threadId
         val openPane = paneId?.let { id -> workspaces.flatMap { it.panes }.firstOrNull { it.id == id } }
         val openRequest = requestKey
@@ -260,6 +266,7 @@ class MainActivity : ComponentActivity() {
                     knownTitle = threads.firstOrNull { it.id == openThread }?.title,
                     pending = requests.filter { it.threadId == openThread },
                     onOpenRequest = { requestKey = "$openThread/$it" },
+                    positions = positions,
                     onBack = { threadId = null },
                 )
             }
@@ -287,6 +294,7 @@ class MainActivity : ComponentActivity() {
             }
             else -> LiveHome(
                 homeState = homeState,
+                conversationFirst = conversationFirst,
                 desktopName = name,
                 banner = banner,
                 showWarning = status.showConnectionWarning(retryVisible),
