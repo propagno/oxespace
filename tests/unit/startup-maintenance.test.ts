@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { verifyEarlyStartup } from '../../e2e/perf/startup-phases'
+import { serviceWaits, verifyEarlyStartup } from '../../e2e/perf/startup-phases'
 import { SkillService } from '../../electron/main/services/skill.service'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { createFakeIpcMain } from '../helpers/fake-ipc-main'
@@ -105,4 +105,21 @@ it('distinguishes older startup profiles from incomplete or inconsistent measure
   // Summing durations would miss this overlap followed by a matching gap.
   phases[2].start -= 0.5
   expect(() => verifyEarlyStartup([ready, ...phases], false)).toThrow(/overlap/)
+})
+
+it('isolates service waits by completion time, including a core that was ready before the barrier', () => {
+  const entries = [
+    { phase: 'oxe:core-services', start: 5, ms: 23 },
+    { phase: 'oxe:workspace-imports', start: 10, ms: 20 },
+    { phase: 'oxe:service-imports', start: 11, ms: 15 }
+  ]
+  expect(serviceWaits(entries, false)).toEqual({ coreOnlyMs: 2, importsOnlyMs: 0, overlapMs: 15 })
+  entries[0].ms = 17
+  expect(serviceWaits(entries, false)).toEqual({ coreOnlyMs: 0, importsOnlyMs: 4, overlapMs: 11 })
+  entries[0].ms = 2
+  expect(serviceWaits(entries, false)).toEqual({ coreOnlyMs: 0, importsOnlyMs: 15, overlapMs: 0 })
+  entries[0].ms = 30
+  expect(() => serviceWaits(entries, true)).toThrow('Inconsistent')
+  expect(() => serviceWaits(entries.slice(0, 2), false)).toThrow('Invalid')
+  expect(serviceWaits(entries.slice(0, 2), true)).toBeNull()
 })

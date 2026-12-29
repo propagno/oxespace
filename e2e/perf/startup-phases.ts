@@ -29,3 +29,28 @@ export function verifyEarlyStartup(entries: Interval[], allowLegacy: boolean): I
   if (Math.abs(end - ready.ms) > 0.001) throw Error('Early phases must cover app-ready')
   return spans
 }
+
+export const serviceMeasures = ['oxe:core-services', 'oxe:service-imports', 'oxe:workspace-imports']
+
+// Attribute only the portion of the workspace barrier spent waiting on
+// one dependency alone. Core may have finished before the barrier began.
+export function serviceWaits(entries: Interval[], allowLegacy: boolean) {
+  if (allowLegacy && !entries.some(e => e.phase === 'oxe:service-imports')) return null
+  const [core, modules, barrier] = serviceMeasures.map(name => {
+    const matches = entries.filter(e => e.phase === name)
+    const entry = matches[0]
+    if (matches.length !== 1 || !Number.isFinite(entry.start) || !Number.isFinite(entry.ms) ||
+      entry.start < 0 || entry.ms < 0) throw Error('Invalid dependency timing for ' + name)
+    return entry
+  })
+  const coreEnd = core.start + core.ms
+  const modulesEnd = modules.start + modules.ms
+  const end = barrier.start + barrier.ms
+  if (core.start > barrier.start + 0.001 || modules.start < barrier.start - 0.001 ||
+    Math.max(coreEnd, modulesEnd) > end + 0.001) throw Error('Inconsistent workspace dependency interval')
+  return {
+    coreOnlyMs: Math.max(0, coreEnd - modulesEnd),
+    importsOnlyMs: Math.max(0, modulesEnd - Math.max(modules.start, coreEnd)),
+    overlapMs: Math.max(0, Math.min(coreEnd, modulesEnd) - modules.start)
+  }
+}

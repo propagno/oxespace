@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { killApp } from '../helpers/perf-harness'
 import { launchForPerf, packagedExecutable } from '../helpers/perf-launch'
-import { earlyMeasures, verifyEarlyStartup } from './startup-phases'
+import { earlyMeasures, serviceMeasures, serviceWaits, verifyEarlyStartup } from './startup-phases'
 
 // Exercise the actual bootstrap and IPC. Keep profiles synthetic and never open
 // an agent, even when the host has a signed-in CLI.
@@ -44,7 +44,7 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
             .filter(entry => names.includes(entry.name))
             .map(entry => ({ phase: entry.name, start: entry.startTime, ms: entry.duration }))
         }), [
-          ...earlyMeasures, 'oxe:database', 'oxe:core-imports', 'oxe:media-imports', 'oxe:thread-runtime-import',
+          ...earlyMeasures, ...serviceMeasures, 'oxe:database', 'oxe:core-imports', 'oxe:media-imports', 'oxe:thread-runtime-import',
           'oxe:thread-manager-create', 'oxe:ipc-handlers', 'oxe:interactive'
         ])
         const allowLegacy = Boolean(packagedExecutable()) && process.env.OXE_BOOT_REQUIRE_PHASES !== '1'
@@ -88,7 +88,7 @@ test('workspace phases on first launch, 30 projects and one unavailable root', a
           expect(restore.start + restore.ms).toBeLessThanOrEqual(entry.start + 0.1)
         }
         expect(renderer.marks.map(entry => entry.phase)).toContain('oxe:first-commit')
-        console.log('[startup-breakdown]', JSON.stringify({ scenario, main: main.phases, preReady, renderer }))
+        console.log('[startup-breakdown]', JSON.stringify({ scenario, main: main.phases, preReady, waits: serviceWaits(main.phases, allowLegacy), renderer }))
       }
       if (scenario === 'fresh' && process.env.OXESPACE_PTY_HOST === 'rust-daemon') {
         // The daemon owns PTYs and VT state. Loading either fallback in main costs memory
