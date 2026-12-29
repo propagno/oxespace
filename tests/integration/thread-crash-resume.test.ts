@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
-import { runStartupRecovery } from '../../electron/main/services/conversation/thread-orchestrator-helpers'
+import { enqueueThreadInput, runStartupRecovery } from '../../electron/main/services/conversation/thread-orchestrator-helpers'
 import { settleVolatileThreadSnapshot } from '../../electron/main/services/conversation/thread-recovery.service'
 import { INTERRUPTED_TOOL_NOTE, pendingInterruptedTools, runCrashRecoveryCommand } from '../../electron/main/services/conversation/thread-crash-recovery'
-import type { ThreadSnapshot } from '../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadSnapshot } from '../../shared/types/thread'
 import { removeTempDir } from '../helpers/removeTempDir'
 
 const dirs: string[] = []
@@ -51,6 +51,107 @@ describe('restart with an idle conversation and unfinished work', () => {
     })
     return { snapshot, history, recover, path: join(dir, 'x.db') }
   }
+
+  function nativeQueue(enqueue: () => Promise<string>, isConnected?: () => boolean) {
+    const f = fixture()
+    f.snapshot.thread.provider = 'antigravity'
+    f.snapshot.events.pop()
+    f.history.write(f.snapshot)
+    const submit = () => enqueueThreadInput({
+      id: 'thread', text: 'next', attachmentIds: [], attachments: [], isBusy: true,
+      snapshot: f.snapshot, isConnected, adapter: { enqueue } as unknown as AgentConversationAdapter,
+      history: f.history, save: (value, options) => f.history.write(value, options)
+    })
+    return { ...f, submit }
+  }
+
+  it('does not route a late native queue id through a replacement adapter', async () => {
+    let connected = true
+    const f = nativeQueue(async () => { connected = false; return 'detached' }, () => connected)
+    await f.submit()
+    expect(f.history.read('thread').thread.queue).toMatchObject([{ state: 'unknown', text: 'next' }])
+    expect(f.snapshot.thread.queue?.[0].nativeId).toBeUndefined()
+    expect(f.history.operations('thread')).toMatchObject([{ state: 'unknown' }])
+  })
+
+  it('rolls back the queued operation before calling the adapter when reservation fails', async () => {
+    let attempts = 0
+    const f = nativeQueue(async () => { attempts++; return 'provider-1' })
+    const db = openDatabase(f.path)
+    open.push(db)
+    db.exec("CREATE TRIGGER fail_reservation BEFORE UPDATE ON conversation_threads BEGIN SELECT RAISE(ABORT, 'reservation interrupted'); END")
+    await expect(f.submit()).rejects.toThrow('reservation interrupted')
+    expect(attempts).toBe(0)
+    expect(f.history.operations('thread')).toEqual([])
+    expect(f.snapshot.thread.queue ?? []).toEqual([])
+    db.exec('DROP TRIGGER fail_reservation')
+    await f.submit()
+    expect(attempts).toBe(1)
+    expect(f.history.read('thread').thread.queue).toMatchObject([{ state: 'queued', nativeId: 'provider-1' }])
+    expect(f.history.operations('thread')).toMatchObject([{ state: 'acknowledged' }])
+  })
+
+  it('preserves the input on disk before a provider call and rejects a stale reply after recovery', async () => {
+    let release!: (value: string) => void
+    const f = nativeQueue(() => new Promise(resolve => { release = resolve }))
+    const sending = f.submit()
+    const db = openDatabase(f.path)
+    open.push(db)
+    const persisted = new ThreadHistory(db)
+    expect(persisted.read('thread').thread.queue).toMatchObject([{ state: 'sending', text: 'next' }])
+    f.recover()
+    release('late')
+    await sending
+    const result = persisted.read('thread')
+    expect(result.thread.queue).toMatchObject([{ state: 'unknown', text: 'next' }])
+    expect(result.thread.queue?.[0].nativeId).toBeUndefined()
+    expect(persisted.operations('thread')).toMatchObject([{ state: 'unknown' }])
+    f.recover(true)
+  })
+
+  it('keeps the original input uncertain across ten restarts if the adapter receipt cannot be committed', async () => {
+    let attempts = 0
+    const f = nativeQueue(async () => {
+      attempts++
+      const db = openDatabase(f.path)
+      open.push(db)
+      db.exec("CREATE TRIGGER fail_receipt BEFORE UPDATE ON conversation_threads BEGIN SELECT RAISE(ABORT, 'receipt interrupted'); END")
+      return 'provider-1'
+    })
+    await expect(f.submit()).rejects.toThrow('receipt interrupted')
+    const db = openDatabase(f.path)
+    open.push(db)
+    db.exec('DROP TRIGGER fail_receipt')
+    for (let i = 0; i < 10; i++) {
+      const conn = openDatabase(f.path)
+      try {
+        const history = new ThreadHistory(conn)
+        runStartupRecovery({ db: conn, history, sessions: { close() { throw Error('unexpected connection') } },
+          checkpoints: { failAllOpen() {}, delete() {} }, clearCached() {},
+          save: (value, options) => history.write(value, options) })
+        expect(history.read('thread').thread.queue).toMatchObject([{ state: 'unknown', text: 'next' }])
+        expect(history.operations('thread')).toMatchObject([{ state: 'unknown' }])
+        expect(conn.pragma('quick_check', { simple: true })).toBe('ok')
+      } finally { conn.close() }
+    }
+    expect(attempts).toBe(1)
+  })
+
+  it('repairs a stale background summary atomically without replaying a confirmed turn', () => {
+    const { snapshot, history, recover } = fixture()
+    snapshot.events = [{ type: 'completed', status: 'completed' }]
+    snapshot.thread.background = { running: 1, since: Date.now() }
+    history.write(snapshot)
+    expect(() => recover(true)).toThrow('injected failure')
+    expect(history.read('thread').thread.background).toEqual(snapshot.thread.background)
+    recover()
+    // A second boot must no longer select this row for a recovery write.
+    recover(true)
+    const after = history.read('thread')
+    expect(after.thread.background).toBeUndefined()
+    expect(after.thread.status).toBe('idle')
+    expect(after.events).toEqual(snapshot.events)
+  })
 
   it('expires orphan approvals on an idle parent exactly once across SQLite recovery', () => {
     const { snapshot, history, recover, path } = fixture()
@@ -163,6 +264,37 @@ describe('restart with an idle conversation and unfinished work', () => {
     recover()
     expect(history.read('thread').thread).toMatchObject({ status: 'idle', queue: [{ id: 'q', state: 'unknown', text: 'next' }] })
     recover(true)
+  })
+
+  it.each(['idle', 'running'] as const)('preserves only an undispatched local queue claim on %s restart', status => {
+    const { snapshot, history, recover, path } = fixture()
+    snapshot.thread.status = status
+    snapshot.thread.generation = 3
+    snapshot.events.pop()
+    const entry = (id: string) => ({ id, operationId: id, text: id, createdAt: 2, state: 'queued' as const })
+    snapshot.thread.queue = [
+      entry('local'), entry('stale'), entry('dispatched'), entry('missing'), { ...entry('native'), nativeId: 'provider' },
+      { ...entry('sending'), state: 'sending' }, { id: 'legacy', text: 'legacy', createdAt: 2, state: 'queued' }
+    ]
+    history.write(snapshot)
+    for (const id of ['local', 'stale', 'dispatched', 'native', 'sending', 'orphan']) {
+      history.beginOperation({ id, threadId: 'thread', generation: id === 'stale' ? 2 : 3, kind: 'queue',
+        state: id === 'dispatched' ? 'sent' : 'created' })
+    }
+    recover()
+    recover(true)
+    const db = openDatabase(path)
+    open.push(db)
+    const reopened = new ThreadHistory(db)
+    expect(Object.fromEntries(reopened.operations('thread').map(op => [op.id, op.state]))).toEqual({
+      local: 'created', stale: 'unknown', dispatched: 'unknown', native: 'unknown', sending: 'unknown', orphan: 'unknown'
+    })
+    const queue = reopened.read('thread').thread.queue!
+    expect(queue.filter(item => item.state === 'queued').map(item => item.id)).toEqual(['local', 'legacy'])
+    expect(queue.filter(item => item.state === 'unknown').map(item => item.id)).toEqual(['stale', 'dispatched', 'missing', 'native', 'sending'])
+    expect(queue[0]).toEqual(entry('local'))
+    expect(reopened.transitionOperation('thread', 'local', 'sent')?.state).toBe('sent')
+    expect(reopened.transitionOperation('thread', 'local', 'completed')?.state).toBe('completed')
   })
 
   it('settles an orphan operation without rewriting the conversation', () => {

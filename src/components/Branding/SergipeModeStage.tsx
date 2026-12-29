@@ -30,6 +30,7 @@ export function SergipeModeStage({ mascot, modeLabel, hideBadge = false }: Sergi
   const identity = getThemeIdentity(activeScheme) ?? SIGNATURE_THEME_IDENTITIES.mandacaru
   const [smiling, setSmiling] = useState(false)
   const verseIdx = useRef(0)
+  const originPlace = i18n.language.startsWith('en') ? identity.originEn : identity.origin
   const shape = mascot ?? identity.mascotShape
 
   const handleCelebrate = (): void => {
@@ -38,7 +39,7 @@ export function SergipeModeStage({ mascot, modeLabel, hideBadge = false }: Sergi
     setSmiling(true)
     window.setTimeout(() => setSmiling(false), 1400)
     toast({
-      title: `${identity.title} · ${identity.origin}`,
+      title: `${identity.title} · ${originPlace}`,
       description: formatThemeEasterEgg(egg, i18n.language),
       intent: 'info'
     })
@@ -56,14 +57,14 @@ export function SergipeModeStage({ mascot, modeLabel, hideBadge = false }: Sergi
             onClick={handleCelebrate}
             onMouseEnter={() => setSmiling(true)}
             onMouseLeave={() => setSmiling(false)}
-            title={`${identity.title} · ${identity.origin}`}
+            title={`${identity.title} · ${originPlace}`}
           >
             <SergipeMascot face={{ shape }} size={20} state={smiling ? 'done' : 'idle'} decorative />
             <span className={styles.modeTag}>{modeLabel}</span>
             <span className={styles.sep} aria-hidden="true">·</span>
             <span className={styles.coords}>{identity.coordinates}</span>
             <span className={styles.sep} aria-hidden="true">·</span>
-            <span className={styles.materiality}>{identity.origin}</span>
+            <span className={styles.materiality}>{originPlace}</span>
           </Button>
         </div>
       )}

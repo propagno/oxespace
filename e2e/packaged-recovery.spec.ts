@@ -1,24 +1,28 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join, sep } from 'node:path'
-import { preparePerfProfile } from './helpers/perf-profile'
-import { packagedLauncher } from './maturity-flows'
+import { DRAFTS_STORAGE_KEY } from '../src/utils/threadDrafts'
+import { modeButton } from './helpers/modes'
+import { launchForPerf } from './helpers/perf-launch'
 
 // Commit a synthetic in-flight send after startup. No provider, terminal or user workspace is involved.
-async function seed(database: string, root: string, id: string): Promise<void> {
-  const { default: Database } = await import('better-sqlite3')
-  const db = new Database(database, { fileMustExist: true })
+function seed(database: string, root: string, id: string, nativeSessionId: string): void {
+  // Playwright runs on Node. Keep the app's native addon built for Electron.
+  expect(statSync(database).isFile()).toBe(true)
+  const db = new DatabaseSync(database)
   try {
     const now = Date.now()
     const projectId = randomUUID()
     const thread = {
-      id, projectId, workspaceId: projectId, rootPath: root, title: 'Recovery fixture', provider: 'claude',
+      id, projectId, workspaceId: projectId, rootPath: root, title: 'Recovery fixture', provider: 'claude', nativeSessionId,
       createdAt: now, updatedAt: now, pinned: false, status: 'idle',
       queue: [{ id: 'q', operationId: 'send', text: 'Synthetic pending send', state: 'sending', createdAt: now }]
     }
-    db.transaction(() => {
+    db.exec('BEGIN IMMEDIATE')
+    try {
       db.prepare('INSERT INTO thread_projects (id, identity, root_path, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(projectId, root, root, 'Recovery fixture', now, now)
       db.prepare('INSERT INTO thread_project_contexts (project_id, root_path) VALUES (?, ?)').run(projectId, root)
@@ -26,16 +30,23 @@ async function seed(database: string, root: string, id: string): Promise<void> {
         .run(id, projectId, projectId, JSON.stringify(thread))
       db.prepare('INSERT INTO conversation_events (thread_id, seq, data_json) VALUES (?, 0, ?)')
         .run(id, JSON.stringify({ type: 'tool', id: 'check', name: 'Read', detail: 'fixture.txt', state: 'running', startedAt: now }))
+      db.prepare('INSERT INTO conversation_events (thread_id, seq, data_json) VALUES (?, 1, ?)')
+        .run(id, JSON.stringify({ type: 'message', role: 'assistant', id: 'answer', text: 'Persisted reply' }))
       db.prepare("INSERT INTO conversation_operations (id, thread_id, generation, kind, state, created_at, updated_at) VALUES ('send', ?, 1, 'queue', 'sent', ?, ?)")
         .run(id, now, now)
-    })()
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
   } finally { db.close() }
 }
 
-async function inspect(database: string, id: string) {
-  const { default: Database } = await import('better-sqlite3')
-  const db = new Database(database, { readonly: true, fileMustExist: true })
+function inspect(database: string, id: string) {
+  const db = new DatabaseSync(database, { readOnly: true })
   try {
+    expect(db.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
     return {
       events: db.prepare("SELECT json_extract(data_json, '$.state') AS state, json_extract(data_json, '$.interrupted') AS interrupted, data_json AS payload FROM conversation_events WHERE thread_id = ? ORDER BY seq").all(id),
       operations: db.prepare('SELECT id, state, updated_at FROM conversation_operations WHERE thread_id = ? ORDER BY id').all(id)
@@ -55,12 +66,17 @@ test('packaged app recovers an interrupted send and tool exactly once after forc
   mkdirSync(profile)
   mkdirSync(root)
   const database = join(profile, 'oxespace.sqlite3')
-  preparePerfProfile(database)
   const id = randomUUID()
+  const nativeSessionId = randomUUID()
+  const draft = 'Rascunho local • 🚀'
   let app: ElectronApplication | undefined
   let mainPid = 0
   const boot = async () => {
-    app = await packagedLauncher()({ OXESPACE_DB_PATH: database, OXESPACE_DISABLE_SINGLE_INSTANCE: '1' })
+    // Reuse the synthetic profile, provider homes and update guard on all three launches.
+    app = await launchForPerf({
+      ...process.env, OXESPACE_DB_PATH: database, OXESPACE_DISABLE_SINGLE_INSTANCE: '1',
+      OXESPACE_DISABLE_AUTO_UPDATE: '1', OXESPACE_E2E_FIRST_RUN: 'stay', OXESPACE_UPDATE_FEED_URL: 'http://127.0.0.1:1/'
+    })
     const info = await app.evaluate(({ app: main }) => ({
       packaged: main.isPackaged, profile: main.getPath('userData'), executable: process.execPath, pid: process.pid, parent: process.ppid
     }))
@@ -71,9 +87,23 @@ test('packaged app recovers an interrupted send and tool exactly once after forc
     expect([info.pid, info.parent]).toContain(app.process().pid)
     mainPid = info.pid
     const page = await app.firstWindow()
+    // Reopening can restore Chat after the draft verification. Check Code explicitly.
+    await modeButton(page, 'code').click({ timeout: 30_000 })
     await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible', timeout: 30_000 })
     // Await the thread manager before injecting data or asserting recovery.
     return page.evaluate(async threadId => (await window.oxe.thread!.list()).find(t => t.id === threadId), id)
+  }
+  const verifyConversation = async () => {
+    const page = await app!.firstWindow()
+    const snapshot = await page.evaluate(id => window.oxe.thread!.read(id), id)
+    expect(snapshot.thread).toMatchObject({ id, nativeSessionId, provider: 'claude' })
+    expect(snapshot.events.filter(event => event.type === 'message')).toEqual([
+      expect.objectContaining({ id: 'answer', role: 'assistant', text: 'Persisted reply' })
+    ])
+    await modeButton(page, 'thread').click()
+    await page.locator('.thread-navigation-item').filter({ hasText: 'Recovery fixture' }).click()
+    await expect(page.locator('.thread-composer textarea')).toHaveValue(draft)
+    await expect(page.getByText('Persisted reply', { exact: true })).toBeVisible()
   }
   const close = async () => {
     const instance = app
@@ -85,8 +115,14 @@ test('packaged app recovers an interrupted send and tool exactly once after forc
   }
   try {
     expect(await boot()).toBeUndefined()
-    await seed(database, root, id)
-    expect(await inspect(database, id)).toMatchObject({ events: [{ state: 'running' }], operations: [{ state: 'sent' }] })
+    seed(database, root, id, nativeSessionId)
+    // Model an already persisted draft, independent of a pending queue entry.
+    const page = await app!.firstWindow()
+    await page.evaluate(({ key, id, draft }) => {
+      localStorage.setItem(key, JSON.stringify({ [id]: { text: draft, at: Date.now() } }))
+    }, { key: DRAFTS_STORAGE_KEY, id, draft })
+    await app!.evaluate(({ session }) => session.defaultSession.flushStorageData())
+    expect(inspect(database, id)).toMatchObject({ events: [{ state: 'running' }, { payload: expect.stringContaining('Persisted reply') }], operations: [{ state: 'sent' }] })
     // Some Windows launchers exit after spawning Electron. Have the verified
     // main process terminate itself, never the launcher or a PID from a lookup.
     await app!.evaluate(({ app: main }, expected) => {
@@ -99,11 +135,13 @@ test('packaged app recovers an interrupted send and tool exactly once after forc
     app = undefined
     const expected = { status: 'idle', queue: [{ id: 'q', state: 'unknown', text: 'Synthetic pending send' }] }
     expect(await boot()).toMatchObject(expected)
-    const first = await inspect(database, id)
-    expect(first).toMatchObject({ events: [{ state: 'unknown', interrupted: 1 }], operations: [{ id: 'send', state: 'unknown' }] })
+    await verifyConversation()
+    const first = inspect(database, id)
+    expect(first).toMatchObject({ events: [{ state: 'unknown', interrupted: 1 }, { payload: expect.stringContaining('Persisted reply') }], operations: [{ id: 'send', state: 'unknown' }] })
     await close()
     expect(await boot()).toMatchObject(expected)
-    expect(await inspect(database, id)).toEqual(first)
+    await verifyConversation()
+    expect(inspect(database, id)).toEqual(first)
     // Load the packaged bridge itself. A successful local TS fallback would
     // otherwise hide a missing addon or an ABI mismatch on this platform.
     const probe = await app!.evaluate(async ({ app: main }) => {

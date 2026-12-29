@@ -1,7 +1,6 @@
 package com.oxespace.mobile.ui.live
 
 import com.oxespace.mobile.ui.components.Segmented
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TopAppBarDefaults
@@ -318,8 +317,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                             .fillMaxWidth()
                             .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space1)
                             .clip(bannerShape)
-                            .background(colors.surfaceRaised, bannerShape)
-                            .border(1.dp, colors.borderSubtle.copy(alpha = 0.42f), bannerShape)
+                            .background(colors.surfaceSunken, bannerShape)
                             .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                         verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
                     ) {
@@ -657,7 +655,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
         ) {
             message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             val clipboard = LocalClipboard.current
-            var showKeys by remember(typing) { mutableStateOf(!typing) }
+            var showKeys by remember(typing, compact) { mutableStateOf(!typing && !compact) }
             if (showKeys || ctrlActive) KeyRow(
                 enabled = !busy,
                 ctrlActive = ctrlActive,
@@ -680,7 +678,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                 fadeColor = Oxe.colors.surfaceCanvas,
             )
             Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                if (typing) OxeIconButton(
+                if (typing || compact) OxeIconButton(
                     icon = OxeIcons.Keyboard,
                     variant = if (showKeys || ctrlActive) OxeIconButtonVariant.Inverse else OxeIconButtonVariant.Default,
                     contentDescription = stringResource(R.string.terminal_keys_toggle),

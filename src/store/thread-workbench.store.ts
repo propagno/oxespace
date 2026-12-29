@@ -16,7 +16,7 @@ export interface ConversationReview {
   selected: number
 }
 /** `turnId`: Changes shows only what that turn changed. `width`: this conversation's panel width (OXC-4). */
-export interface ThreadWorkbenchView { panel: ThreadPanel | null; selection?: string; turnId?: string; conversationReview?: ConversationReview; width?: number; compare?: ThreadChangesCompare }
+export interface ThreadWorkbenchView { panel: ThreadPanel | null; selection?: string; turnId?: string; conversationReview?: ConversationReview; width?: number; browserWidth?: number; compare?: ThreadChangesCompare }
 interface WorkbenchState {
   views: Record<string, ThreadWorkbenchView>
   /** The width of the focused conversation's panel; each conversation keeps its own in `views[id].width`. */
@@ -39,7 +39,8 @@ export const useThreadWorkbenchStore = create<WorkbenchState>()(persist(set => (
     ...(state.views[id] ?? { panel: null }),
     ...(value.panel !== undefined ? { turnId: undefined, conversationReview: undefined, selection: undefined } : {}),
     ...value,
-    ...(value.width !== undefined ? { width: saneWidth(value.width) } : {})
+    ...(value.width !== undefined ? { width: saneWidth(value.width) } : {}),
+    ...(value.browserWidth !== undefined ? { browserWidth: saneWidth(value.browserWidth) } : {})
   } }, ...(value.width !== undefined && id === state.focusedId ? { width: saneWidth(value.width) } : {}) })),
   setWidth: width => set(state => {
     const next = saneWidth(width), id = state.focusedId
@@ -52,8 +53,8 @@ export const useThreadWorkbenchStore = create<WorkbenchState>()(persist(set => (
   name: 'oxespace-thread-workbench',
   partialize: state => ({
     width: state.width,
-    views: Object.fromEntries(Object.entries(state.views).flatMap(([id, view]): Array<[string, ThreadWorkbenchView]> => view.width === undefined ? [] : [[id, {
-      panel: null, width: view.width
+    views: Object.fromEntries(Object.entries(state.views).flatMap(([id, view]): Array<[string, ThreadWorkbenchView]> => view.width === undefined && view.browserWidth === undefined ? [] : [[id, {
+      panel: null, width: view.width, browserWidth: view.browserWidth
     }]]))
   })
 }))

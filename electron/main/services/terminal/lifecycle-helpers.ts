@@ -1,3 +1,4 @@
+import { quitMark } from '../../quit-marks'
 import { QUIT_DRAIN_DEADLINE_MS, QUIT_DRAIN_GRACE_MS, QUIT_TREE_GRACE_MS, type PtyExitDrain, type QuitDrainOptions, type QuitDrainResult } from './quit-drain'
 import { basename } from 'node:path'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
@@ -196,24 +197,61 @@ export async function drainTerminalProcesses(
 ): Promise<QuitDrainResult> {
   // The RPC can close the daemon pipe before its last exit events arrive.
   // Local node-pty must still drain its native callbacks even after OS exit.
-  // The daemon's normal 1.5 s RPC timeout exceeds the entire 1.2 s quit
-  // budget. Bound the reply wait to the same deadline as the shell drain
-  // so a lost reply cannot starve the final MCP stop.
+  // The daemon's own 1.5 s timeout exceeds the entire 1.2 s quit budget.
+  // ConPTY can still be releasing console masters after all exits reached JS.
+  // Only a drained Windows grid can spend up to 200 ms more on the same RPC.
+  // Keep at least 200 ms of the nominal budget for the final MCP stop.
+  quitMark('terminal-start')
+  // Only proxies owned by this daemon can lose their exit notification
+  // with the pipe. Local node-pty still owes JS its native callback.
+  const exitedProxy = (pty: StartedProcess['ptyProcess']) =>
+    platform === 'win32' && daemon?.owns?.(pty) === true && daemonPtyExited(pty)
   let daemonTimeout = false
+  let daemonError = false
   const deadline = Math.max(options.graceMs ?? QUIT_DRAIN_GRACE_MS, options.deadlineMs ?? QUIT_DRAIN_DEADLINE_MS)
-  const shutdown = daemon && raceWithTimeout(daemon.shutdown(), deadline, () => {
-    daemonTimeout = true
-    daemon.dispose()
-  }).then(() => {
-    if (platform === 'win32') exitDrain.settleWhere(daemonPtyExited)
-  })
+  const largeGrid = platform === 'win32' && exitDrain.size >= 16 &&
+    options.deadlineMs === undefined && options.graceMs === undefined
+  let drainedInTime = false
+  const started = performance.now()
+  const shutdown = daemon && (async () => {
+    const reply = daemon.shutdown().catch(() => {
+      // Disposal after a timeout can also reject the pending request.
+      if (!daemonTimeout) daemonError = true
+    })
+    const expire = () => {
+      quitMark('daemon-timeout')
+      daemonTimeout = true
+      daemon.dispose()
+    }
+    let tail = false
+    await raceWithTimeout(reply, deadline, () => {
+      if (largeGrid && drainedInTime && exitDrain.size === 0) tail = true
+      else expire()
+    })
+    if (tail) {
+      // Use an absolute deadline. A late timer cannot buy another 200 ms.
+      const remaining = Math.floor(started + QUIT_DRAIN_DEADLINE_MS + 200 - performance.now())
+      if (remaining <= 0) expire()
+      else {
+        quitMark('daemon-tail')
+        await raceWithTimeout(reply, remaining, expire)
+      }
+    }
+    exitDrain.settleWhere(exitedProxy)
+  })()
   const forceKill = options.forceKill ?? (pty => forceKillPty(pty, platform, QUIT_TREE_GRACE_MS))
   const [drained] = await Promise.all([
     exitDrain.drain({ ...options, forceKill: pty => {
-      if (daemon && platform === 'win32' && daemonPtyExited(pty)) exitDrain.settle(pty)
+      if (exitedProxy(pty)) exitDrain.settle(pty)
       else forceKill(pty)
-    } }),
+    } }).then(result => {
+      drainedInTime = result.exited >= 16 && result.pending === 0 && performance.now() - started <= deadline
+      quitMark('shell-drain')
+      return result
+    }),
     shutdown
   ])
-  return daemonTimeout ? { ...drained, daemonTimeout } : drained
+  quitMark('terminal-end')
+  if (daemonTimeout) return { ...drained, daemonTimeout }
+  return daemonError ? { ...drained, daemonError } : drained
 }

@@ -1,10 +1,24 @@
-type Metric = 'ipc' | 'commit' | 'frame' | 'first'
+type RenderPhase = 'split' | 'parse' | 'queue' | 'worker' | 'tree'
+type Metric = 'open' | 'interactive' | 'ipc' | 'commit' | 'frame' | 'first' | RenderPhase
 type Sample = { at: number; length: number; first: boolean }
 type Track = { owner: string; messages: Map<string, Sample>; first?: string }
 
 // Only the live windows feed this observer. IDs are local lookup keys and
 // never reach the journal. No message bodies, snapshots or DOM nodes are held.
 export class ThreadTiming {
+  private opening?: { id: string; at: number }
+  beginOpen(id: string): void { this.opening = { id, at: performance.now() } }
+  mounted(id: string): void {
+    const opening = this.opening
+    if (opening?.id !== id || typeof requestAnimationFrame === 'undefined') return
+    this.opening = undefined
+    const elapsed = performance.now() - opening.at
+    if (elapsed > 30000) return
+    this.add('open', elapsed)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!this.opening && document.visibilityState === 'visible') this.add('interactive', performance.now() - opening.at)
+    }))
+  }
   private tracks = new Map<string, Track>()
   private readonly work = { subscriptions: 0, suspensions: 0, resumedTargets: 0, liveBatches: 0, paints: 0, rowMeasures: 0, stablePasses: 0 }
   count(kind: keyof ThreadTiming['work'], by = 1): void { this.work[kind] += by }
@@ -16,6 +30,19 @@ export class ThreadTiming {
   rowCommits(): Readonly<typeof this.commits> { return { ...this.commits } }
 
   constructor(private readonly add: (name: Metric, ms: number) => void) {}
+
+  // Worker time includes scheduling and both structured clones. These are
+  // aggregate local durations, never text, message IDs or provider timings.
+  measure<T>(phase: RenderPhase, fn: () => T): T {
+    const start = performance.now()
+    const result = fn()
+    this.elapsed(phase, start)
+    return result
+  }
+
+  elapsed(phase: RenderPhase, start: number): void {
+    this.add(phase, performance.now() - start)
+  }
 
   receive(id: string, owner: string, message: string, offset: number, length: number, sent?: number): void {
     let track = this.tracks.get(id)
@@ -55,7 +82,7 @@ export class ThreadTiming {
     })
   }
 
-  clear(): void { this.tracks.clear() }
+  clear(): void { this.opening = undefined; this.tracks.clear() }
 }
 
 export let threadTiming: ThreadTiming | undefined

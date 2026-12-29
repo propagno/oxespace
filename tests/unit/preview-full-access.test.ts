@@ -6,7 +6,7 @@ import { PreviewAutomation } from '../../electron/main/services/browser-preview/
 import { previewGrants, PreviewGrants } from '../../electron/main/services/browser-preview/preview-grants'
 
 const mocks = vi.hoisted(() => ({
-  ask: vi.fn(), policy: vi.fn(), activeFor: vi.fn(), covered: vi.fn(), emit: vi.fn(),
+  sites: vi.fn(), assisted: vi.fn(), ask: vi.fn(), policy: vi.fn(), activeFor: vi.fn(), covered: vi.fn(), emit: vi.fn(),
   capture: vi.fn(), release: vi.fn()
 }))
 vi.mock('../../electron/main/services/browser-preview/debugger-broker', () => ({
@@ -16,7 +16,7 @@ vi.mock('../../electron/main/services/approvals', () => ({ approvalCenter: { ask
 vi.mock('../../electron/main/services/approvals/agent-permissions', () => ({ activeHostDecision: mocks.policy }))
 vi.mock('../../electron/main/services/browser-preview.service', () => ({
   browserPreviewService: {
-    activeFor: mocks.activeFor, coveredWithAccess: mocks.covered, sessionId: () => 'preview',
+    prefersRoutine: mocks.sites, isAssisted: mocks.assisted, activeFor: mocks.activeFor, coveredWithAccess: mocks.covered, sessionId: () => 'preview',
     emitToTab: mocks.emit, isAutonomousAccess: () => true, automationAvailability: () => 'ready'
   }
 }))
@@ -57,6 +57,58 @@ function fixture(access?: WorkspaceAccessLevel, ceiling: WorkspaceAccessLevel = 
 }
 
 describe('authenticated browser actions', () => {
+  it('offers a session on localhost, honors once, then reuses explicit consent for routine actions only', async () => {
+    const f = fixture('workspace-write')
+    mocks.ask.mockResolvedValueOnce({ intent: 'allow', optionId: 'allow-once' })
+    expect((await f.run('hover')).isError).not.toBe(true)
+    expect(mocks.ask.mock.calls[0][0].options.map((option: { id: string }) => option.id))
+      .toEqual(['deny', 'allow-once', 'allow-origin-session'])
+    expect(previewGrants.list('preview')).toEqual([])
+
+    mocks.ask.mockResolvedValueOnce({ intent: 'allow', optionId: 'allow-origin-session' })
+    expect((await f.run('scroll')).isError).not.toBe(true)
+    for (let i = 0; i < 100; i++) {
+      expect((await f.run('hover')).isError).not.toBe(true)
+    }
+    expect(mocks.ask).toHaveBeenCalledTimes(2)
+    expect(previewGrants.list('preview')).toMatchObject([{ origin: 'http://localhost:5173' }])
+    mocks.assisted.mockReturnValue(true)
+    expect((await f.run('hover')).isError).toBe(true)
+    expect(mocks.ask.mock.calls[2][0].options.map((option: { id: string }) => option.id))
+      .toEqual(['deny', 'allow-once'])
+    expect(previewGrants.list('preview')).toEqual([])
+  })
+
+  it('does not offer the session for an unclassified click even on localhost', async () => {
+    const f = fixture('full-access')
+    f.guest.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce({ __oxeOk: true, value: { label: 'Details', routine: false } })
+    expect((await f.run('click')).isError).toBe(true)
+    expect(mocks.ask.mock.calls[0][0].options).toHaveLength(2)
+    expect(f.guest.sendInputEvent).not.toHaveBeenCalled()
+  })
+
+  it('honors a routine preference only for eligible local actions while current', async () => {
+    const f = fixture('workspace-write')
+    mocks.sites.mockReturnValue(true)
+    expect((await f.run('hover')).isError).not.toBe(true)
+    expect(mocks.sites).toHaveBeenCalledWith(expect.anything(), 'thread:t', 'http://localhost:5173')
+    expect(mocks.ask).not.toHaveBeenCalled()
+    expect(previewGrants.list('preview')).toEqual([])
+    mocks.assisted.mockReturnValue(true)
+    expect((await f.run('scroll')).isError).toBe(true)
+    expect(mocks.ask).toHaveBeenCalledOnce()
+  })
+
+  it.each(['read-only','explicit ask','expiry','external','destructive'])('does not carry a routine preference into %s', async scenario => {
+    const f = fixture('workspace-write',scenario === 'read-only' ? 'read-only' : 'full-access',scenario === 'external' ? remote : local)
+    mocks.sites.mockReturnValue(true)
+    if (scenario === 'explicit ask') mocks.policy.mockReturnValue('ask')
+    if (scenario === 'expiry') mocks.sites.mockReturnValue(false).mockReturnValueOnce(true)
+    if (scenario === 'destructive') f.guest.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce({ __oxeOk:true, value:{label:'Delete',routine:false} })
+    expect((await f.run(scenario === 'destructive' ? 'click' : 'hover')).isError).toBe(true)
+    expect(f.guest.sendInputEvent).not.toHaveBeenCalled()
+  })
+
   it('repeats routine local actions without asking or minting a reusable grant', async () => {
     const f = fixture('full-access')
     for (const action of ['hover', 'scroll', 'fill']) expect((await f.run(action, { text: 'fixture' })).isError).not.toBe(true)

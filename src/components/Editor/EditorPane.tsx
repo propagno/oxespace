@@ -1,6 +1,6 @@
 import Editor from '@monaco-editor/react'
-import { Suspense, useEffect, useMemo, useRef, useState, useCallback, type ReactElement } from 'react'
-import { Code2, Eye, GitCompareArrows, Pencil, RotateCcw, Save } from 'lucide-react'
+import { Suspense, useLayoutEffect, useEffect, useMemo, useRef, useState, useCallback, type ReactElement } from 'react'
+import { Code2, Eye, GitCompareArrows, Pencil, RotateCcw, Copy } from 'lucide-react'
 import { openInChanges } from '../../store/changes-request.store'
 import { WORKBENCH_PANELS } from '../Workbench/panelCatalog'
 import type { editor as monacoEditor } from 'monaco-editor'
@@ -18,7 +18,7 @@ import { Button } from '../../ui/Button'
 import { EditorTabs } from './EditorTabs'
 import { FileBrowser } from './FileBrowser'
 import { useTranslation } from 'react-i18next'
-import { EmptyState, ErrorState, LoadingState, SearchInput, toast } from '../../ui'
+import { EmptyState, ErrorState, LoadingState, SearchInput, copyText, toast } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { chunk, lazyFrom } from '../../lib/chunk'
 
@@ -28,6 +28,7 @@ const MarkdownPreview = lazyFrom(chunk(() => import('../Preview/MarkdownPreview'
 const BinaryPreview = lazyFrom(chunk(() => import('../Preview/BinaryPreview')), m => m.BinaryPreview)
 
 interface EditorPaneProps {
+  draftOwner?: string
   workspaceId: string
   rootPath: string
   /** Suppresses the redundant sidebar "Files" subheading when hosted inside a DockPanel that already shows it. */
@@ -140,7 +141,14 @@ export function filterFileTree(nodes: readonly FileTreeNode[], query: string): F
   return result
 }
 
-export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: EditorPaneProps): ReactElement {
+export function EditorPane(props: EditorPaneProps): ReactElement {
+  const scope = JSON.stringify([props.workspaceId, props.rootPath, props.draftOwner])
+  return <ScopedEditor key={scope} {...props} scope={scope} />
+}
+
+// Session drafts never cross a workspace, worktree or conversation boundary.
+const drafts = new Map<string, Record<string, string>>()
+function ScopedEditor({ scope, hideSidebarTitle = false, rootPath, workspaceId }: EditorPaneProps & { scope: string }): ReactElement {
   const { t } = useTranslation('code')
   const paneRef = useRef<HTMLDivElement | null>(null)
   const resizeFrameRef = useRef<number | null>(null)
@@ -189,9 +197,12 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
     return !path || path !== active[workspaceId] || previewKind(path) !== 'markdown'
   })
   const [showNoEditorNote, setShowNoEditorNote] = useState(false)
-  const [quickEditMode, setQuickEditMode] = useState(false)
-  const [draftByPath, setDraftByPath] = useState<Record<string, string>>({})
-  const [savingFile, setSavingFile] = useState(false)
+  const [quickEditMode, setQuickEditMode] = useState(() => drafts.has(scope))
+  const [draftByPath, setDraftByPath] = useState<Record<string, string>>(() => drafts.get(scope) ?? {})
+  useLayoutEffect(() => {
+    if (Object.keys(draftByPath).length) drafts.set(scope, draftByPath)
+    else drafts.delete(scope)
+  }, [scope, draftByPath])
 
   useEffect(() => {
     window.localStorage.setItem('oxe.editor-tree-width', String(treeWidth))
@@ -295,31 +306,19 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
   const activeDraft = activePath !== null && activePath in draftByPath ? draftByPath[activePath] : file?.content ?? ''
   const isDirty = Boolean(activePath && file && activePath in draftByPath && draftByPath[activePath] !== file.content)
 
-  const handleSaveQuickEdit = useCallback(async (): Promise<void> => {
-    if (!activePath || !file || !isDirty || savingFile) return
-    const nextContent = draftByPath[activePath]
-    if (typeof nextContent !== 'string') return
-    setSavingFile(true)
+  const [exporting, setExporting] = useState(false)
+  const exportCopy = async () => {
+    if (exporting || !window.oxe?.thread?.exportDraft) return
+    setExporting(true)
     try {
-      const fsApi = window.oxe?.fs as { writeFile?: (input: { workspaceId: string; rootPath: string; relativePath: string; content: string }) => Promise<unknown> } | undefined
-      if (typeof fsApi?.writeFile === 'function') {
-        await fsApi.writeFile({ workspaceId, rootPath, relativePath: activePath, content: nextContent })
-        setDraftByPath(prev => {
-          const copy = { ...prev }
-          delete copy[activePath]
-          return copy
-        })
-        void openFile({ workspaceId, rootPath, relativePath: activePath })
-        toast({ intent: 'success', title: t('editor.savedToast', { file: activePath }) })
-      } else {
-        toast({ intent: 'warning', title: t('editor.saveUnavailableToast') })
-      }
+      const status = await window.oxe.thread.exportDraft(activeDraft)
+      if (status === 'saved') toast({ intent: 'success', title: t('editor.draftSaved') })
+      if (status === 'exists') toast({ intent: 'warning', title: t('editor.draftExists') })
+      if (status === 'too-large') toast({ intent: 'warning', title: t('editor.draftTooLarge') })
     } catch (error) {
       toast({ intent: 'danger', title: humanizeError(error) })
-    } finally {
-      setSavingFile(false)
-    }
-  }, [activePath, draftByPath, file, isDirty, openFile, rootPath, savingFile, t, workspaceId])
+    } finally { setExporting(false) }
+  }
 
   const handleDiscardQuickEdit = useCallback((): void => {
     if (!activePath) return
@@ -331,18 +330,6 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
     })
     toast({ intent: 'info', title: t('editor.discardedToast') })
   }, [activePath, t])
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && file) {
-        event.preventDefault()
-        if (quickEditMode && isDirty) void handleSaveQuickEdit()
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [file, quickEditMode, isDirty, handleSaveQuickEdit])
 
   useEffect(() => {
     const element = monacoHostRef.current
@@ -499,13 +486,14 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
             {activePath ?? t('editor.noFile')}
             {isDirty ? <span aria-label={t('editor.unsavedIndicator')} data-testid="editor-dirty-dot"> •</span> : null}
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="editor-toolbar-actions">
             {activePath && !file?.virtual && (
               <>
                 <Button
                   variant={quickEditMode ? 'secondary' : 'ghost'}
                   size="sm"
                   aria-pressed={quickEditMode}
+                  title={t('editor.draftHint')}
                   data-testid="editor-quick-edit-toggle"
                   icon={<Pencil size={12} aria-hidden="true" />}
                   onClick={() => {
@@ -517,20 +505,23 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
                 </Button>
                 {isDirty && (
                   <>
+                    {window.oxe?.thread?.exportDraft && (
+                      <Button variant="primary" size="sm" disabled={exporting} onClick={() => void exportCopy()}>
+                        {t('editor.exportDraft')}
+                      </Button>
+                    )}
                     <Button
-                      variant="primary"
+                      variant="ghost"
                       size="sm"
-                      disabled={savingFile}
-                      data-testid="editor-quick-edit-save"
-                      icon={<Save size={12} aria-hidden="true" />}
-                      onClick={() => void handleSaveQuickEdit()}
+                      data-testid="editor-copy-draft"
+                      icon={<Copy size={12} aria-hidden="true" />}
+                      onClick={() => void copyText(activeDraft, t('editor.quickEdit'))}
                     >
-                      {t('editor.save')}
+                      {t('editor.copyDraft')}
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={savingFile}
                       data-testid="editor-quick-edit-discard"
                       icon={<RotateCcw size={12} aria-hidden="true" />}
                       onClick={handleDiscardQuickEdit}
@@ -586,7 +577,7 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
                               {!binaryFile && file && isMarkdown && showRendered ? (
             <div className="editor-preview-host scrollbar-sleek">
               <Suspense fallback={<LoadingState label={t('editor.loadingPreview')} />}>
-                <MarkdownPreview content={file.content} />
+                <MarkdownPreview content={activeDraft} />
               </Suspense>
             </div>
           ) : null}
@@ -601,7 +592,11 @@ export function EditorPane({ hideSidebarTitle = false, rootPath, workspaceId }: 
                 loading={<LoadingState label={t('editor.loadingEditor')} />}
                 onChange={(nextValue) => {
                   if (!quickEditMode || !activePath || nextValue === undefined) return
-                  setDraftByPath(prev => ({ ...prev, [activePath]: nextValue }))
+                  setDraftByPath(prev => {
+                    const next = { ...prev, [activePath]: nextValue }
+                    if (nextValue === file?.content) delete next[activePath]
+                    return next
+                  })
                 }}
                 options={{
                   minimap: { enabled: false },

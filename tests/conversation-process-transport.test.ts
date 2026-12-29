@@ -54,6 +54,32 @@ it.skipIf(process.platform !== 'win32')('starts a hidden native Codex process di
   } finally { vi.unstubAllEnvs(); removeTempDir(target) }
 })
 
+it('only forwards valid scoped discovery keys supplied by main, never inherited relay variables', async () => {
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: 0 }) as ChildProcessWithoutNullStreams
+  vi.mocked(spawn).mockReturnValueOnce(child)
+  const prefix = 'OXESPACE_LAZY_MCP_'
+  const key = 'a'.repeat(64)
+  const scope = 'b'.repeat(24)
+  const simple = prefix + scope
+  const stateless = prefix + 'STATELESS_' + scope
+  vi.stubEnv(prefix + 'c'.repeat(24), key)
+  vi.stubEnv(prefix + 'STATELESS_' + 'd'.repeat(24), key)
+  try {
+    const transport = new AgentProcessTransport(resolve('package.json'), [], process.cwd(), {
+      [simple]: key, [stateless]: key, [stateless + 'a']: key, [stateless.slice(0, -1)]: key,
+      [prefix + 'STATELESS_' + 'z'.repeat(24)]: key, [prefix + 'UNKNOWN_' + scope]: key,
+      [prefix + 'e'.repeat(24)]: key + 'f', [prefix + 'STATELESS_' + 'f'.repeat(24)]: 'g'.repeat(64)
+    })
+    await transport.close()
+    const env = vi.mocked(spawn).mock.calls.at(-1)?.[2]?.env ?? {}
+    expect(Object.keys(env).filter(k => k.startsWith(prefix)).sort()).toEqual([simple, stateless].sort())
+    expect(env[simple] === key && env[stateless] === key).toBe(true)
+  } finally {
+    vi.unstubAllEnvs()
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+  }
+})
+
 it('closing a conversation whose agent already died by a signal signals nothing (its pid may be reused)', async () => {
   const child = Object.assign(new EventEmitter(), { pid: 456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null }) as unknown as ChildProcessWithoutNullStreams
   vi.mocked(spawn).mockReturnValue(child)
@@ -98,6 +124,32 @@ it('registers the spawned agent PID immediately and keeps it managed on stdin er
     await transport.close()
   } finally {
     managedAgentProcessRegistry.unregister(7788)
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+  }
+})
+
+it.each([undefined, 'thread'] as const)('retains the explicit idle owner %s across spawn and clears it on PID reuse', async idleOwner => {
+  const pid = 71946
+  const child = Object.assign(new EventEmitter(), {
+    pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null
+  }) as unknown as ChildProcessWithoutNullStreams
+  vi.mocked(spawn).mockReturnValueOnce(child)
+  try {
+    new AgentProcessTransport(resolve('package.json'), [], process.cwd(), {}, { thread: 'test' }, undefined, idleOwner)
+    const registry = managedAgentProcessRegistry
+    expect(registry.get(pid)?.contextId).toBe('thread:test')
+    expect(registry.get(pid)?.idleOwner).toBe(idleOwner)
+    child.emit('spawn')
+    const record = registry.get(pid)!
+    expect(record.idleOwner).toBe(idleOwner)
+    const next = registry.register({
+      rootPid: pid, provider: 'codex', contextId: 'process:next', label: 'Next', kind: 'chat', startedAt: record.startedAt + 1
+    })
+    expect(next.idleOwner).toBeUndefined()
+    child.emit('close', 0, null)
+    expect(registry.get(pid)).toBe(next)
+  } finally {
+    managedAgentProcessRegistry.unregister(pid)
     child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
   }
 })

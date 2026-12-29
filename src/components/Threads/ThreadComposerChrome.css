@@ -8,33 +8,19 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid var(--bd-subtle);
+  border: 1px solid color-mix(in srgb, var(--bd-subtle) 60%, var(--bd-default));
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
-  box-shadow: var(--elevation-2), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 5%, transparent);
+  box-shadow: var(--elevation-2);
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-base) var(--ease-out), background var(--duration-fast) var(--ease-standard);
 }
 :root[data-motion='full'] .thread-host:not(.thread-host-hidden) .thread-composer-shell {
   view-transition-name: oxe-composer-shell;
 }
-.thread-composer-shell:focus-within {
+/* The active field owns the focus cue. Toolbar buttons have their own focus rings. */
+:where(.thread-composer:has(textarea:focus-visible:not([aria-invalid='true']))) .thread-composer-shell:focus-within {
   border-color: var(--accent-border);
-  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-/* Semantic mode/risk top hairline rim scoped to the input surface so docked working-set files never look errored. */
-.thread-composer[data-ui='composer']:has([data-mode='plan'][aria-pressed='true']) .thread-composer-shell:not(:has(.thread-dock-changes)) {
-  border-top-color: var(--intent-warning-border);
-  box-shadow: var(--elevation-2), inset 0 2px 0 color-mix(in srgb, var(--intent-warning-solid) 65%, transparent);
-}
-.thread-composer[data-ui='composer']:has([data-mode='plan'][aria-pressed='true']) .thread-composer-shell:has(.thread-dock-changes) .thread-composer-input-row {
-  border-top: 2px solid color-mix(in srgb, var(--intent-warning-solid) 65%, transparent);
-}
-.thread-composer[data-ui='composer']:has(.is-permissions[data-access='full-access']) .thread-composer-shell:not(:has(.thread-dock-changes)) {
-  border-top-color: color-mix(in srgb, var(--intent-danger-border) 60%, transparent);
-  box-shadow: var(--elevation-2), inset 0 1.5px 0 color-mix(in srgb, var(--intent-danger-solid) 42%, transparent);
-}
-.thread-composer[data-ui='composer']:has(.is-permissions[data-access='full-access']) .thread-composer-shell:has(.thread-dock-changes) .thread-composer-input-row {
-  border-top: 1px solid color-mix(in srgb, var(--intent-danger-solid) 42%, transparent);
+  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 5%, transparent);
 }
 /* OXE-478: quiet Obsidian Minimal hairline dropzone highlight when dragging files or folders over the composer. */
 .thread-composer[data-ui='composer'][data-drop-active='true'] .thread-composer-shell {
@@ -142,14 +128,30 @@
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
 }
-/* Keep the field at full width when a draft wraps or the send actions change. */
+/* One stable grid minimum for empty and short drafts. Native field-sizing
+   grows the textarea only as its content needs additional lines. */
 .thread-composer-input-row {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: minmax(calc(var(--control-lg) + var(--space-5)), auto) auto;
   align-items: center;
   gap: var(--space-2) var(--space-1);
-  padding: var(--space-3) var(--space-2-5) var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+/* Keep the toolbar wash behind both rows on narrow layouts without changing
+   field sizing or clipping menus, focus rings or attachment previews. */
+.thread-composer-input-row::before {
+  content: '';
+  position: absolute;
+  grid-row: 2 / auto;
+  inset: calc(-1 * var(--space-1)) 0 0;
+  z-index: calc(-1 * var(--layer-raised));
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface-sunken) 44%, transparent);
+  border-end-start-radius: var(--radius-xl);
+  border-end-end-radius: var(--radius-xl);
 }
 .thread-composer[data-ui='composer'] textarea {
   grid-area: 1 / 1 / 2 / -1;
@@ -157,12 +159,9 @@
   align-self: stretch;
   min-height: var(--control-md);
   max-height: min(40vh, calc(var(--control-lg) * 8));
-  padding: var(--space-1) calc(var(--control-md) + var(--space-2)) var(--space-1) var(--space-1-5);
+  padding: var(--space-1) calc(var(--control-md) + var(--space-2)) var(--space-1) var(--space-1);
   font-size: var(--fs-sm);
   line-height: var(--leading-normal);
-}
-.thread-composer-input-row.is-multiline > textarea {
-  min-height: calc(var(--control-md) * 2);
 }
 .thread-composer[data-ui='composer'] .thread-composer-input-row[data-expanded='true'] textarea {
   height: 45cqh;
@@ -175,6 +174,10 @@
   color: var(--tx-muted);
 }
 .thread-composer .thread-composer-expand:hover { color: var(--tx-primary); }
+.thread-composer-shell:has(textarea[aria-invalid='true']) {
+  outline: 2px solid var(--intent-danger-border);
+  outline-offset: 1px;
+}
 .thread-composer-meter { display: inline-flex; color: var(--accent); margin-inline: var(--space-1); }
 .thread-composer-meter[data-high='true'] { color: var(--intent-warning-fg); }
 .thread-composer-input-row > .thread-context-trigger { grid-area: 2 / 1; }
@@ -235,6 +238,13 @@
 /* OXE-338: the quiet line between the two Escapes that stop a running turn. */
 .thread-composer .thread-stop-hint { margin: var(--space-1) var(--space-1) 0; color: var(--tx-muted); font-size: var(--fs-xs); }
 .thread-composer-right { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; flex: 1 1 auto; }
+.thread-mode-more + .thread-composer-right::before {
+  content: '';
+  flex: none;
+  width: 1px;
+  height: var(--space-3);
+  background: var(--bd-default);
+}
 .thread-composer .thread-configuration { min-width: 0; flex: 0 1 auto; }
 
 /* Mode, model, effort and permissions sit beside the attachment menu. */
@@ -296,6 +306,7 @@
 
 @container thread-composer (max-width: 735px) {
   .thread-composer .thread-draft-saved { display: none; }
+  .thread-mode-more + .thread-composer-right::before { display: none; }
 }
 @container thread-composer (max-width: 460px) {
   .thread-composer-input-row { row-gap: var(--space-1); }
@@ -383,7 +394,35 @@
   text-transform: uppercase;
   color: var(--tx-muted);
 }
-/* Show model and permission descriptions as a subtle secondary line below the option title. */
+.thread-permission-options > .thread-config-section-label {
+  min-height: var(--control-sm);
+  margin: 0;
+  gap: var(--space-2);
+}
+.thread-permission-options > .thread-config-section-label:not(:first-child) {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--bd-subtle);
+}
+.thread-permission-options .thread-permission-project {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: var(--weight-regular);
+}
+.thread-permission-project:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+.thread-config-popover .thread-permission-options > button > span { flex: 1; }
+.thread-config-popover .thread-permission-options > button > svg:first-child { color: var(--tx-muted); }
+.thread-config-popover .thread-permission-options > button > .lucide-shield-alert:first-child { color: var(--intent-danger-fg); }
+.thread-config-popover .thread-permission-options [data-ui='info-hint'] { padding: 0; }
+/* Secondary descriptions for models and conditional permission switches. */
 .thread-config-options button > span { min-width: 0; text-align: left; }
 .thread-config-options button small {
   display: block;
@@ -411,7 +450,7 @@
 .thread-composer-actions .thread-send { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); padding: 0; justify-content: center; border-radius: 50%; }
 .thread-composer-actions .thread-send-menu-trigger { flex: none; width: var(--control-sm); height: var(--control-sm); padding: 0; justify-content: center; color: var(--tx-secondary); border-radius: var(--radius-full); }
 .thread-composer-actions .thread-send-menu-trigger:hover:not(:disabled) { background: var(--fill-hover); color: var(--tx-primary); }
-.thread-composer-actions .thread-stop { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); min-height: var(--control-md); padding: 0; justify-content: center; border: 1px solid var(--intent-danger-border); border-radius: 50%; background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
+.thread-composer-actions .thread-stop { flex: 0 0 var(--control-md); width: var(--control-md); height: var(--control-md); min-height: var(--control-md); padding: 0; justify-content: center; border: 0; border-radius: 50%; background: var(--intent-danger-bg); color: var(--intent-danger-fg); }
 .thread-composer-actions .thread-stop:hover:not(:disabled) { background: color-mix(in srgb, var(--intent-danger-fg) 14%, var(--intent-danger-bg)); color: var(--intent-danger-fg); }
 .thread-composer-actions .thread-send:disabled { border: 1px solid var(--bd-default); background: transparent; color: var(--tx-muted); opacity: 1; }
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { redactSecrets } from '../../../shared/secrets'
 import { formatDateTime } from '../../utils/formatTime'
 import { useResources } from './useResources'
-import type { ObservedCommand } from './commandObservations'
+import { observedAt, type ObservedCommand } from './commandObservations'
 
 function CommandRow({ row, threadId, sample }: { row: ObservedCommand; threadId: string; sample?: ResourceSnapshot }) {
   const { t } = useTranslation('code')
@@ -12,8 +12,7 @@ function CommandRow({ row, threadId, sample }: { row: ObservedCommand; threadId:
   const { launch, report, latest, external } = row
   const start = report?.start ?? launch.startedAt
   const at = latest.completedAt ?? latest.startedAt
-  const matched = report?.state === 'running' && sample && sample.at >= report.start &&
-    sample.groups.some(group => group.kind === 'agent' && group.threadId === threadId && group.pids.includes(report.pid))
+  const matched = open ? observedAt(report, threadId, sample) : undefined
   const label = !external ? 'activeCommand' : report ? report.state : launch.state === 'failed' ? 'launchFailed' : 'unknown'
   return <details className="bg-observed-command" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
@@ -24,7 +23,7 @@ function CommandRow({ row, threadId, sample }: { row: ObservedCommand; threadId:
     {open && <>
       {start && <small>{t('background.observed.start', { time: formatDateTime(start) })}</small>}
       {report?.finished && <small>{t('background.observed.end', { time: formatDateTime(report.finished) })}</small>}
-      {matched && <small>{t('background.observed.sample', { time: formatDateTime(sample.at) })}</small>}
+      {matched !== undefined && <small>{t('background.observed.sample', { time: formatDateTime(matched) })}</small>}
       <pre>{redactSecrets(launch.detail).slice(0, 2000)}{launch.detail.length > 2000 && '…'}</pre>
       {latest.output && <pre>{(latest.outputTruncated || latest.output.length > 2000) && '…'}{redactSecrets(latest.output).slice(-2000)}</pre>}
     </>}

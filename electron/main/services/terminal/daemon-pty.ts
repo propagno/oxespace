@@ -1,3 +1,4 @@
+import { quitMark } from '../../quit-marks'
 import { DaemonOperations, type PtyDaemonPayload } from './daemon-operations'
 import { connect, type Socket } from 'node:net'
 import type { DaemonPtyClientOptions, DaemonSpawnInput, DaemonAttachedSession } from './daemon-pty-transport'
@@ -182,7 +183,10 @@ export class DaemonPtyClient extends DaemonOperations {
   }
 
   /** Disconnects this client cleanly without killing any daemon-owned PTY sessions. */
-  async detachClient(): Promise<void> {
+  async detachClient(reason?: 'quit'): Promise<void> {
+    // Detach preserves the daemon for the next app. Only the exiting client
+    // must stop reconnecting before it rejects any pending RPC callbacks.
+    if (reason === 'quit') this.shuttingDown = true
     this.generation++
     const socket = this.socket
     this.socket = null
@@ -209,10 +213,17 @@ export class DaemonPtyClient extends DaemonOperations {
   /** Explicitly terminates all active PTY trees in the daemon and shuts the daemon down. */
   async shutdown(timeoutMs = 1_500): Promise<{ terminated: number }> {
     this.shuttingDown = true
+    quitMark('daemon-request')
     try {
-      return await this.request<{ terminated: number }>({ type: 'shutdown' }, timeoutMs)
+      const reply = await this.request<{ terminated: number; shutdownTiming?: unknown }>({ type: 'shutdown' }, timeoutMs)
+      quitMark('daemon-reply', reply.shutdownTiming)
+      return { terminated: reply.terminated }
+    } catch (error) {
+      quitMark('daemon-error')
+      throw error
     } finally {
       await this.detachClient()
+      quitMark('daemon-detached')
     }
   }
 

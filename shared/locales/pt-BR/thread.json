@@ -182,7 +182,9 @@
       "completed": "Concluída"
     },
     "interrupted": "Interrompida",
-    "interruptedHint": "O app fechou antes da confirmação. Continuar verifica o resultado sem repetir a ação automaticamente.",
+    "interruptedHint": "O app fechou antes da confirmação. Verificar o turno não envia mensagens. Continuar pede ao agente que confira o resultado antes de prosseguir.",
+    "checkTurn": "Verificar turno",
+    "checkedTurn": "Turno {{state}}. O resultado desta ação ainda não foi confirmado.",
     "continue": "Continuar",
     "dismiss": "Dispensar",
     "interruptedHandled": {
@@ -626,13 +628,17 @@
     "approvals": "Aprovações",
     "untrusted": "Só comandos não confiáveis",
     "onRequest": "Perguntar quando precisar",
-    "never": "Nunca perguntar",
+    "never": "Recusar",
+    "denyRequests": "Recusar automaticamente",
     "neverHint": "Recusar os pedidos de aprovação em vez de perguntar.",
     "native": "Configuração nativa",
     "hooks": "Hooks do provedor",
     "hooksOn": "Os hooks da configuração ativa do Claude podem rodar.",
     "hooksOff": "Desativados nesta conversa.",
     "autoAccept": "Aceitar edições automaticamente",
+    "enabledHere": "Ativos",
+    "disabledHere": "Inativos",
+    "commandsAsk": "Comandos ainda pedem aprovação.",
     "autoAcceptHint": "As edições de arquivos neste projeto são aplicadas sem perguntar. Comandos e outras ferramentas continuam perguntando.",
     "codexHint": "Acesso e aprovações são separados. Servidores MCP ainda podem perguntar, mesmo com Nunca perguntar.",
     "expandTitle": "Permitir acesso ampliado?",
@@ -646,7 +652,7 @@
     "networkTitle": "Permitir acesso à rede?",
     "networkBody": "Os comandos do workspace nesta conversa vão poder acessar a rede.",
     "networkConfirm": "Permitir a rede",
-    "neverTitle": "Nunca pedir aprovação?",
+    "neverTitle": "Recusar pedidos automaticamente?",
     "neverBody": "As ações que exigem aprovação serão recusadas automaticamente em vez de perguntar a você. Servidores MCP ainda podem perguntar.",
     "hooksTitle": "Ativar os hooks do provedor?",
     "hooksBody": "Os hooks da configuração ativa do Claude podem executar comandos antes ou depois das chamadas de ferramentas nesta conversa.",
@@ -1057,6 +1063,8 @@
     "single": "Conversa"
   },
   "header": {
+    "browserRetention": "Até quatro páginas ocultas são mantidas por até dez minutos. Salve as alterações antes de sair.",
+    "countScope": "Arquivos da conversa ou da worktree isolada. A comparação de branches pode incluir outros arquivos.",
     "movedTitle": "O agente está trabalhando em {{checkout}}\nConversa aberta em {{root}}",
     "ownedTitle": "Worktree isolada na branch {{branch}}, criada a partir de {{root}}",
     "outsideTitle": "{{root}}\nO agente informa que está trabalhando fora deste repositório: {{cwd}}",
@@ -1788,7 +1796,7 @@
       }
     },
     "outputs": {
-      "files": "Arquivos alterados",
+      "files": "Arquivos alterados na conversa",
       "summary_one": "{{count}} arquivo",
       "summary_many": "{{count}} arquivos",
       "summary_other": "{{count}} arquivos",
@@ -2104,6 +2112,9 @@
     "showLessFinished": "Mostrar menos"
   },
   "terminal": {
+    "jobCommand": "/bg",
+    "runJob": "Executar em segundo plano",
+    "job": "Comando em segundo plano",
     "tab": "Terminal {{number}}",
     "closeTab": "Fechar {{label}}",
     "label": "Terminal do projeto",
@@ -2319,7 +2330,7 @@
       "label": "Visões do painel auxiliar",
       "changes": "Alterações",
       "plan": "Plano",
-      "preview": "Prévia",
+      "preview": "Navegador",
       "terminal": "Terminal",
       "requests": "Pedidos",
       "noPlan": "Nenhum passo de plano registrado nesta conversa ainda.",
@@ -2405,6 +2416,14 @@
     "looked": "Procurado em: {{places}}"
   },
   "pathLink": {
+    "searchRows": "Buscar nas linhas",
+    "clearSearch": "Limpar busca",
+    "previousPage": "Página anterior",
+    "nextPage": "Próxima página",
+    "rows": "{{start}}–{{end}} de {{total}}",
+    "noRows": "Nenhuma linha encontrada",
+    "previewLimit": "Este documento excede o limite da prévia interativa. Exibindo o código-fonte.",
+    "staticHtml": "Prévia estática do HTML com scripts e conteúdo remoto desativados",
     "which": "Qual deles?",
     "candidate": "{{place}} · {{path}}",
     "missing": "{{path}} não foi encontrado. Procurei, em ordem:",

@@ -72,6 +72,21 @@ describe('switching views (F7.2, docs/design/motion.md)', () => {
     expect(screen.getByTestId('current')).toHaveTextContent('code')
   })
 
+  it('returns to Code in the click task and ignores the previous pending import', async () => {
+    const commit = vi.fn()
+    render(<Harness onCommit={commit} />)
+    act(() => { button('Query').click() })
+    await act(async () => { vi.advanceTimersByTime(SKELETON_AFTER_MS) })
+    expect(commit).toHaveBeenCalledWith('data')
+    act(() => { button('Code').click() })
+    expect(screen.getByTestId('current')).toHaveTextContent('code')
+    expect(button('Code')).toHaveAttribute('aria-busy', 'false')
+    await act(async () => { release() })
+    expect(commit.mock.calls).toEqual([['data'], ['code']])
+    act(() => { button('Query').click() })
+    expect(screen.getByTestId('current')).toHaveTextContent('data')
+  })
+
   it('announces the view and moves focus into it at the commit, not at the click', async () => {
     render(<Harness onCommit={() => undefined} />)
     act(() => { button('Query').click() })

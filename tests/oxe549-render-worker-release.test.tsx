@@ -35,9 +35,10 @@ describe('OXE-549 · the render worker follows OxeChat', () => {
 
   it('an answer still waiting when the worker ends is parsed on the main thread, and a hidden view starts no worker', () => {
     const results: unknown[] = []
+    requestThreadTree('first', () => undefined)
     requestThreadTree('**waiting**', tree => results.push(tree))
     // The worker is up (it answered its first request), so nothing parses this one at boot: it waits for the worker.
-    workers()[0].reply({ id: 999_999, tree: { type: 'root', children: [] } })
+    workers()[0].reply({ id: workers()[0].posted[0].id, tree: { type: 'root', children: [] } })
     vi.advanceTimersByTime(100)
     expect(results).toHaveLength(0)
     noteThreadViewShown(false)

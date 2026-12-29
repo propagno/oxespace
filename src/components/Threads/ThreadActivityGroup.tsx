@@ -1,3 +1,4 @@
+import { turnCompletion } from './threadTimelineModel'
 import { ToolRowView } from './ToolRowView'
 import { needsAttention, operations, toolKey } from './threadPresentation'
 export { toolActionKind, groupThreadEvents } from './threadPresentation'
@@ -8,7 +9,7 @@ import { threadToolSummary as toolSummary } from '../../../shared/threadToolSumm
 import { threadActionFailure } from '../../../shared/threadActionFailure'
 import { Check, ChevronDown, ChevronRight, CircleAlert, CircleHelp, TerminalSquare } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { ThreadEvent } from '../../../shared/types/thread'
+import type { ThreadEvent, ThreadProviderObservation } from '../../../shared/types/thread'
 import type { ThreadMediaGalleryItem } from '../../../shared/types/media'
 import type { ThreadViewMode } from '../../store/thread-view-mode.store'
 import { recoveryReference, RECOVERY_PREFIX } from '../../../shared/threadRecoveryIdentity'
@@ -32,20 +33,42 @@ const LazyMediaThumbStrip = lazyFrom(chunk(() => import('../Media/MediaThumbStri
 
 export function filterMediaForEvents(items: readonly ThreadMediaGalleryItem[] | undefined, events: readonly Tool[], turnId?: string, turnEvents: readonly ThreadEvent[] = events): ThreadMediaGalleryItem[] {
   if (!items?.length || !events.length) return []
-  const matches = (item: ThreadMediaGalleryItem, tool: Tool) =>
-    item.eventId === tool.id && item.toolName === tool.name && item.turnId === (tool.turnId ?? turnId) &&
-    item.agentId === tool.agentId && item.attempt === tool.attempt
+  if (events.length === 1 && events === turnEvents) {
+    const tool = events[0]
+    return items.filter(item => item.source === 'tool' && !!item.eventId && item.eventId === tool.id &&
+      item.toolName === tool.name && item.turnId === (tool.turnId ?? turnId) &&
+      item.agentId === tool.agentId && item.attempt === tool.attempt)
+  }
+  const index = toolsById(turnEvents)
+  const group = new Set(events)
   return items.filter(item => {
-    if (item.source !== 'tool' || !item.eventId || !events.some(tool => matches(item, tool))) return false
-    // An ambiguous legacy occurrence stays in the gallery, never on two tool rows.
-    let found = false
-    for (const event of turnEvents) {
-      if (event.type !== 'tool' || !matches(item, event)) continue
-      if (found) return false
-      found = true
+    if (item.source !== 'tool' || !item.eventId) return false
+    let matched: Tool | undefined
+    for (const tool of index.get(item.eventId) ?? []) {
+      if (item.toolName !== tool.name || item.turnId !== (tool.turnId ?? turnId) ||
+        item.agentId !== tool.agentId || item.attempt !== tool.attempt) continue
+      if (matched) return false
+      matched = tool
     }
-    return found
+    return matched && (group.has(matched) || events.some(tool => tool.id === matched.id &&
+      tool.name === matched.name && tool.agentId === matched.agentId && tool.attempt === matched.attempt &&
+      (tool.turnId ?? turnId) === (matched.turnId ?? turnId)))
   })
+}
+
+const byTurn = new WeakMap<readonly ThreadEvent[], Map<string, Tool[]>>()
+function toolsById(events: readonly ThreadEvent[]) {
+  const cached = byTurn.get(events)
+  if (cached) return cached
+  const index = new Map<string, Tool[]>()
+  for (const event of events) {
+    if (event.type !== 'tool') continue
+    const bucket = index.get(event.id)
+    if (bucket) bucket.push(event)
+    else index.set(event.id, [event])
+  }
+  byTurn.set(events, index)
+  return index
 }
 type Tool = Extract<ThreadEvent, { type: 'tool' }>
 const NAMED = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'contextCompaction', 'Read', 'Glob', 'Grep', 'Bash', 'Edit', 'Write', 'Tool result'])
@@ -97,14 +120,30 @@ export function stripToolUseErrorTags(text: string): string {
 export type ResolveInterrupted = (command: string) => void
 type ResolveTool = (command: string, event: Tool) => void
 
-function ToolRecovery({ event, onResolve }: { event: Tool; onResolve?: ResolveTool }) {
+function ToolRecovery({ event, onResolve, threadId, reference }: {
+  event: Tool; onResolve?: ResolveTool; threadId?: string; reference: string
+}) {
   const { t } = useTranslation('thread')
+  const [state, setState] = useState<ThreadProviderObservation['state'] | 'checking'>()
+  const check = async () => {
+    if (!threadId || state === 'checking') return
+    setState('checking')
+    try {
+      const result = await window.oxe.thread?.observe?.(threadId, reference)
+      setState(result?.state ?? 'unknown')
+    } catch { setState('unknown') }
+  }
+  const message = state === 'checking' ? t('live.checking')
+    : state === 'completed' || state === 'interrupted' || state === 'failed' ? t('activity.checkedTurn', { state: t(`live.state.${state}`) })
+    : state === 'running' ? t('live.confirmsActiveFull')
+    : state === 'awaiting-input' ? t('live.waitingInputFull') : t('live.notConfirmed')
   if (!event.interrupted && !event.interruptedHandled) return null
   return <div className="thread-tool-diagnostic">
     {event.interrupted && !event.interruptedHandled && <><p>{t('activity.interruptedHint')}</p>{onResolve && <div className="thread-tool-diagnostic-actions">
-      <Button size="sm" variant="primary" onClick={() => onResolve('/continue-interrupted', event)}>{t('activity.continue')}</Button>
+      {threadId && <Button type="button" size="sm" disabled={state === 'checking'} onClick={check}>{t('activity.checkTurn')}</Button>}
+      <Button size="sm" variant="primary" disabled={state === 'checking'} onClick={() => onResolve('/continue-interrupted', event)}>{t('activity.continue')}</Button>
       <Button size="sm" onClick={() => onResolve('/dismiss-interrupted', event)}>{t('activity.dismiss')}</Button>
-    </div>}</>}
+    </div>}{state && <p role="status">{message}</p>}</>}
     {event.interruptedHandled && <p>{t(`activity.interruptedHandled.${event.interruptedHandled}`)}</p>}
   </div>
 }
@@ -255,13 +294,13 @@ function RunningFor({ startedAt }: { startedAt: number }) {
 }
 
 /** One tool that is not part of an exploration: its state signal, and the detail it keeps closed. */
-function ToolStep({ event, root, threadId, onDraft, stepMedia, retried }: { retried: boolean; event: Tool; stepMedia: ThreadMediaGalleryItem[]; root: string; threadId?: string; onDraft?: (text: string) => void }) {
+function ToolStep({ event, root, threadId, onDraft, stepMedia, suppressAutoOpen }: { suppressAutoOpen: boolean; event: Tool; stepMedia: ThreadMediaGalleryItem[]; root: string; threadId?: string; onDraft?: (text: string) => void }) {
   const { t } = useTranslation('thread')
   const autoExpandFailures = useThreadPrefs(store => store.autoExpandFailures)
   const row = toolRow(event, root)
   const state = stepState(event)
   const [manualOpen, setManualOpen] = useState<boolean>()
-  const open = manualOpen ?? (!retried && autoExpandFailures && state === 'failed' && row.kind === 'run')
+  const open = manualOpen ?? (!suppressAutoOpen && autoExpandFailures && state === 'failed' && row.kind === 'run')
   const toggleOpen = (): void => setManualOpen(!open)
   const [visibleLines, setVisibleLines] = useState(STEP_OUTPUT_TAIL)
   const recordedCut = useToolOutputCuts(store => store.cuts[event.id])
@@ -302,6 +341,7 @@ function ToolStep({ event, root, threadId, onDraft, stepMedia, retried }: { retr
       <span className="thread-step-signal">
         {state === 'unknown' || state === 'cancelled' ? <CircleHelp size={14} aria-hidden="true" /> : state === 'running' ? <Spinner size="sm" decorative /> : <StatusSignal state={state === 'failed' ? 'failed' : 'done'} label={t(`activity.state.${state === 'failed' ? 'failed' : 'completed'}`)} size={14} />}
       </span>
+      {state === 'failed' && <span className="thread-failure-label" aria-hidden="true">{t('activity.state.failed')}</span>}
       {(state === 'unknown' || state === 'cancelled') && <span className="thread-activity-state">{t(state === 'unknown' ? 'activity.unconfirmed' : 'presentation.cancelled')}</span>}
       {BADGED.has(row.kind) && <span data-ui="kind-badge" data-kind={row.kind}>{t(`fold.kinds.${row.kind}`)}</span>}
       {isEditWithTarget ? (
@@ -389,12 +429,15 @@ export function ThreadActivityGroup({ events, turnId, turnEvents, mode = 'verbos
   })
   return <>
     <ActivityRows turnEvents={turnEvents} turnId={turnId} events={events} mode={mode} rootPath={rootPath} threadId={threadId} onDraft={onDraft} />
-    {events.map(event => event.interrupted || event.interruptedHandled
-      ? <ToolRecovery key={toolKey(event)} event={event} onResolve={resolve} /> : null)}
+    {events.map(event => {
+      if (!event.interrupted && !event.interruptedHandled) return null
+      const reference = recoveryReference(event, generation)
+      return <ToolRecovery key={JSON.stringify([threadId, reference])} threadId={threadId} reference={reference} event={event} onResolve={resolve} />
+    })}
   </>
 }
 
-// Only a confirmed success of the same command within this group supersedes its automatic expansion.
+// During a turn, only a confirmed retry of the same command closes its automatic preview.
 function successfulRetries(events: readonly Tool[]): Set<Tool> {
   const retried = new Set<Tool>()
   if (!events.some(failedCommand)) return retried
@@ -415,12 +458,13 @@ function ActivityRows({ events, turnId, turnEvents, mode, rootPath, threadId, on
   const gallery = useThreadMediaGallery()
   const groupMedia = useMemo(() => filterMediaForEvents(gallery?.items, events, turnId, turnEvents), [gallery?.items, events, turnId, turnEvents])
   const running = events.some(event => event.state === 'running'), failures = events.filter(event => event.state === 'failed').length, unconfirmed = events.filter(event => event.state === 'unknown').length
-  const retried = useMemo(() => mode === 'normal' ? successfulRetries(events) : undefined, [mode, events])
+  const finished = mode === 'normal' && !!turnEvents && !!turnCompletion(turnEvents)
+  const retried = useMemo(() => mode === 'normal' && !finished ? successfulRetries(events) : undefined, [mode, events, finished])
   if (mode === 'debug') return <>{events.map(event => <DebugTool key={toolKey(event)} event={event} root={rootPath} />)}</>
   if (mode === 'normal') {
     return <>{segmentTools(events).map(part => part.kind === 'explore'
       ? <ExploreGroup groupMedia={filterMediaForEvents(groupMedia, part.events, turnId)} key={toolKey(part.events[0])} events={part.events} root={rootPath} threadId={threadId} />
-      : part.events.map(event => <ToolStep retried={retried?.has(event) ?? false} stepMedia={filterMediaForEvents(groupMedia, [event], turnId)} key={toolKey(event)} event={event} root={rootPath} threadId={threadId} onDraft={onDraft} />))}</>
+      : part.events.map(event => <ToolStep suppressAutoOpen={finished || !!retried?.has(event)} stepMedia={filterMediaForEvents(groupMedia, [event], turnId)} key={toolKey(event)} event={event} root={rootPath} threadId={threadId} onDraft={onDraft} />))}</>
   }
   const commands = events.every(event => COMMANDS.has(event.name))
   const reading = events.every(event => READS.has(event.name) || SEARCHES.has(event.name))

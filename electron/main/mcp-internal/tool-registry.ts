@@ -459,24 +459,24 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_open_web_preview',
-      description: 'Open HTTP(S) in Browser. Check oxespace_preview_interact status. Retry an external URL only after approval.',
+      description: 'Prefer Browser. HTTP(S) or project. Local inspect=true.',
       inputSchema: {
         type: 'object',
         properties: {
-          url: { type: 'string' }
+          url: { type: 'string' }, inspect: { type: 'boolean' }
         },
         required: ['url'],
         additionalProperties: false
       }
     },
     requiresWorkspace: true,
-    handler: async (args, ctx) => handlers.openWebPreview(args, { ...ctx, sessionAccess: previewAuthority(ctx).access })
+    handler: async (args, ctx) => handlers.openWebPreview(args, { ...previewContext(ctx), sessionAccess: previewAuthority(ctx).access })
   },
   {
     descriptor: {
       name: 'oxespace_capture_web_preview',
-      description: 'Capture masked PNG. fileName saves, element retrieves.',
-      inputSchema: { type: 'object', properties: { ...(enabledActions().length ? {targetToken:{type:'string'}} : {}), fileName: { type: 'string', description: 'PNG name [A-Za-z0-9_-]+.png' }, element: { type: 'string', description: 'Element capture filename' } }, additionalProperties: false }
+      description: 'Masked PNG. Crop with selector+targetToken. Save fileName, read element.',
+      inputSchema: { type: 'object', properties: { ...(enabledActions().length ? {targetToken:{type:'string'},selector:{type:'string',maxLength:512}} : {}), fileName: { type: 'string', description: 'PNG name [A-Za-z0-9_-]+.png' }, element: { type: 'string' } }, additionalProperties: false }
     },
     requiresWorkspace: true,
     handler: (args, ctx) => handlers.captureWebPreview(args, previewContext(ctx))
@@ -484,9 +484,9 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Prefer integrated Browser over external scripts. Check status, follow next, then inspect for refs and url (expectedUrl).' +
-        (enabledActions().length ? ' For video use mediaState, mediaPlay, mediaPause and mediaSeek (seconds). Extended actions need inspect targetToken, expectedUrl and unique operationId. Reinspect uncertain results.' : '') +
-        (enabledActions().includes('waitFor') ? ' Use exact role/name. With waitFor defer=true poll operationResult with same IDs and URL.' : ''),
+      description: 'Prefer integrated Browser. Check status, follow next, inspect for refs and expectedUrl.' +
+        (enabledActions().length ? ' Media needs targetToken, expectedUrl, operationId. mediaSeek in seconds.' : '') +
+        (enabledActions().includes('waitFor') ? ' Use inspect offset=nextOffset for more. Same IDs for verified actions. Use exact role/name, expectRole+expectName+expectCondition. Never retry uncertain effects.' : ''),
       inputSchema: {
         type: 'object',
         properties: previewSchema(),

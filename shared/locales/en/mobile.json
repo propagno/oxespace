@@ -91,6 +91,11 @@
     "waitingComputer": "Waiting for the computer…"
   },
   "live": {
+    "navigation": "Open navigation",
+    "recent": "Recent conversations",
+    "changes": "Review changes",
+    "patch": "Changes from this step",
+    "sessionDetails": "Conversation details",
     "tabs": {
       "threads": "Conversations",
       "requests": "Requests",

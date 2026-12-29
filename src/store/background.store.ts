@@ -6,6 +6,7 @@ import type {
   BackgroundJobUpdateEvent,
   StartBackgroundJobInput
 } from '../../shared/types/background'
+import { reconcileCatalog } from './catalogReads'
 import { useActivityStore } from './activity.store'
 import { useWorkspaceStore } from './workspace.store'
 
@@ -33,6 +34,7 @@ const OUTPUT_LIMIT = 1000
 // flush them in a single set() on a ~50ms timer. setTimeout (not rAF) so output
 // still flushes while the OXESpace window is in the background.
 const FLUSH_INTERVAL_MS = 50
+const jobReads = new Map<string, Promise<void>>()
 const pendingOutput = new Map<string, string[]>()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -41,13 +43,22 @@ export const useBackgroundStore = create<BackgroundStoreState>((set, get) => ({
   outputByJob: {},
   expandedJobId: null,
 
-  loadJobs: async (workspaceId) => {
-    try {
+  loadJobs: workspaceId => {
+    const pending = jobReads.get(workspaceId)
+    if (pending) return pending
+    const before = get().jobsByWorkspace[workspaceId]
+    const request = (async () => {
       const jobs = await window.oxe.background.list(workspaceId)
-      set((s) => ({ jobsByWorkspace: { ...s.jobsByWorkspace, [workspaceId]: jobs } }))
-    } catch {
-      // ignore — keep stale data
-    }
+      if (jobs.some(job => job.workspaceId !== workspaceId)) return
+      set(state => {
+        const current = state.jobsByWorkspace[workspaceId]
+        const rows = reconcileCatalog(before ?? [], current ?? [], jobs)
+        return { jobsByWorkspace: { ...state.jobsByWorkspace, [workspaceId]: rows } }
+      })
+    })().catch(() => { /* Keep the last good result when IPC is unavailable. */ })
+      .finally(() => jobReads.delete(workspaceId))
+    jobReads.set(workspaceId, request)
+    return request
   },
 
   startJob: async (input) => {
@@ -195,5 +206,8 @@ export function recordJobOutcome(previous: BackgroundJob | undefined, job: Backg
 function upsertJob(list: BackgroundJob[], job: BackgroundJob): BackgroundJob[] {
   const existingIndex = list.findIndex((item) => item.id === job.id)
   if (existingIndex === -1) return [job, ...list]
+  // start() can resolve after onUpdate has already reported this job's exit.
+  const existing = list[existingIndex]
+  if (existing.startedAtMs === job.startedAtMs && !ACTIVE.has(existing.status) && ACTIVE.has(job.status)) return list
   return list.map((item, index) => index === existingIndex ? job : item)
 }

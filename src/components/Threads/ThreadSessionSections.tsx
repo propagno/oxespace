@@ -346,7 +346,13 @@ export function SessionOutputs({ snapshot, onOpenPanel }: SessionSectionProps): 
         <h4 className={styles.subheading}>{t('sessionPanel.outputs.previews')}</h4>
         <Button size="sm" variant="secondary" onClick={() => onOpenPanel('preview')}>{t('sessionPanel.outputs.openBrowser')}</Button>
       </div>
-      {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><Globe size={13} className={styles.itemIcon} aria-hidden="true" /><span className={styles.name} title={page.url}>{page.url}</span></li>)}</ul>
+      {pages?.length ? <ul className={styles.list} aria-label={t('sessionPanel.outputs.previews')}>{pages.slice(0, LISTED).map(page => <li key={page.id}><Globe size={13} className={styles.itemIcon} aria-hidden="true" /><Button variant="ghost" size="sm" className={styles.name} title={page.url} onClick={() => {
+          const ownerKey = 'thread:' + id
+          void window.oxe.browserPreview.session({ownerKey, action:'select', tabId:page.id}).then(session => {
+            window.dispatchEvent(new CustomEvent('oxe:preview-selected', { detail: session }))
+            onOpenPanel('preview')
+          }).catch(() => onOpenPanel('preview'))
+        }}>{page.url}</Button></li>)}</ul>
         : <div className={styles.cardBlock}><p className={styles.emptyLine}>{t('sessionPanel.outputs.noPreviews')}</p></div>}
     </div>
   </div>

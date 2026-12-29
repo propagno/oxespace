@@ -9,6 +9,7 @@ export interface ManagedAgentProcessRegistration {
   startedAt?: number
   state?: AgentProcessState
   idleSinceMs?: number | null
+  idleOwner?: 'thread'
   priority?: AgentProcessPriority
   jobGoverned?: boolean
   nativeSessionId?: string | null
@@ -26,6 +27,7 @@ export interface ManagedAgentProcessRecord {
   startedAt: number
   state: AgentProcessState
   idleSinceMs: number | null
+  idleOwner?: 'thread'
   priority: AgentProcessPriority
   jobGoverned: boolean
   nativeSessionId: string | null
@@ -68,6 +70,7 @@ export class ManagedAgentProcessRegistry {
       startedAt: input.startedAt ?? existing?.startedAt ?? now,
       state,
       idleSinceMs,
+      idleOwner: input.idleOwner ?? existing?.idleOwner,
       priority: input.priority ?? existing?.priority ?? 'normal',
       jobGoverned: input.jobGoverned ?? existing?.jobGoverned ?? false,
       nativeSessionId: input.nativeSessionId !== undefined ? input.nativeSessionId : (existing?.nativeSessionId ?? null),

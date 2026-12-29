@@ -129,6 +129,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn desligamento_antes_da_primeira_espera_nao_se_perde() {
+        for ms in [0, 100] {
+            let state = estado(ms);
+            state.signal_shutdown();
+            let mut espera = std::pin::pin!(wait_for_shutdown(&state));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(espera.as_mut().poll(&mut cx).is_ready());
+        }
+    }
+
+    #[tokio::test]
     async fn desligamento_explicito_funciona_com_e_sem_prazo() {
         for ms in [0, 100] {
             let state = estado(ms);
@@ -136,7 +147,7 @@ mod tests {
             let mut cx = Context::from_waker(Waker::noop());
             state.idle_activity_notify.notify_one();
             assert!(espera.as_mut().poll(&mut cx).is_pending());
-            state.shutdown_notify.notify_waiters();
+            state.signal_shutdown();
             assert!(espera.as_mut().poll(&mut cx).is_ready());
         }
     }

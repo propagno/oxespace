@@ -1,6 +1,6 @@
 .viewport {
   position: fixed;
-  inset: 36px 0 0;
+  inset: var(--bar-lg) 0 0;
   z-index: calc(var(--layer-modal) - 5);
   display: flex;
   align-items: center;
@@ -127,19 +127,21 @@
 .listbox {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
-.listbox:focus-visible {
+.listbox:focus-visible .option[aria-selected='true'] {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: -2px;
   border-radius: var(--radius-md);
 }
+.listbox:focus-visible:has([aria-selected=true]) { outline-color: transparent; }
 
 .option {
   scroll-margin-top: 7rem;
   display: grid;
-  gap: 3px;
+  gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--space-3);
   border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
@@ -154,7 +156,8 @@
 }
 
 .option[aria-selected='true'] {
-  border-color: var(--accent);
+  border-color: var(--accent-border);
+  box-shadow: inset 3px 0 var(--accent);
   background: var(--fill-selected);
 }
 
@@ -181,6 +184,8 @@
 }
 
 .optionMeta {
+  padding-inline-start: calc(var(--space-3) + var(--space-2));
+  font-variant-numeric: tabular-nums;
   color: var(--tx-secondary);
   font-size: var(--fs-xs);
   line-height: var(--leading-snug);
@@ -325,6 +330,9 @@
 }
 
 .rightBody {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

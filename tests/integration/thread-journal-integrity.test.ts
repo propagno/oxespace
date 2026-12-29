@@ -106,3 +106,48 @@ describe('execution journal integrity', () => {
     expect(() => history.replayExecution('t')).toThrow('head mismatch')
   })
 })
+
+function checkpointFixture() {
+  const { history, snapshot } = fixture()
+  while (snapshot.events.length < 512) {
+    snapshot.events.push({ type: 'message', id: 'e' + snapshot.events.length, role: 'assistant', text: 'ação' })
+  }
+  history.write(snapshot, { eventsFrom: 2 })
+  snapshot.events.push({ type: 'message', id: 'tail', role: 'assistant', text: 'temporary' })
+  history.write(snapshot, { eventsFrom: 512 })
+  snapshot.events.pop()
+  return { snapshot, history }
+}
+
+it('rewinds a pure suffix and prunes old facts without changing the retained projection', () => {
+  const { snapshot, history } = checkpointFixture()
+  const expected = history.replayExecution('t').events.slice(0, 512)
+  snapshot.events[0] = { type: 'message', id: 'u', role: 'user', text: 'speculative' }
+  history.write(snapshot, { eventsFrom: 512 })
+  expect(new ThreadHistory(db).replayExecution('t').events).toEqual(expected)
+  expect(db.prepare('SELECT COUNT(*) FROM thread_execution_snapshots').pluck().get()).toBe(1)
+  expect(db.prepare('SELECT COUNT(*) FROM thread_execution_v3').pluck().get()).toBe(1)
+})
+
+it('a rewind to the checkpoint length preserves intervening edits inside its prefix', () => {
+  const { snapshot, history } = checkpointFixture()
+  snapshot.events[511] = { type: 'message', id: 'replacement', role: 'assistant', text: 'new text' }
+  history.write(snapshot, { eventsFrom: 511 })
+  expect(history.replayExecution('t').events[511]).toEqual(snapshot.events[511])
+})
+
+it('repairs a corrupted checkpoint by replaying contiguous facts before pruning', () => {
+  const { snapshot, history } = checkpointFixture()
+  const expected = history.replayExecution('t').events.slice(0, 512)
+  db.exec("UPDATE thread_execution_snapshots SET data=x'00'")
+  history.write(snapshot, { eventsFrom: 512 })
+  expect(new ThreadHistory(db).replayExecution('t').events).toEqual(expected)
+})
+
+it('refuses rewind when neither a verified checkpoint nor a complete journal survives', () => {
+  const { snapshot, history } = checkpointFixture()
+  db.exec("UPDATE thread_execution_snapshots SET data=x'00'")
+  db.exec("DELETE FROM thread_execution_v3 WHERE thread_id='t' AND seq=2")
+  expect(() => history.write(snapshot, { eventsFrom: 512 })).toThrow('Timeline gap')
+  expect(db.prepare('SELECT COUNT(*) FROM conversation_events').pluck().get()).toBe(513)
+})

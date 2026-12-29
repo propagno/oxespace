@@ -109,6 +109,7 @@ export interface WorkspaceCreateTiming {
 export type AppMode = 'code' | 'thread' | 'data'
 
 export interface MainMemorySample {
+  beforeGc?: { rss: number; heap: number; young: number; external: number }
   rss: number
   heap: number
   gc: boolean
@@ -381,7 +382,12 @@ export async function installLongThreadReadPath(
     })
     ipcMain.handle('thread:send', (_event, _id, text: string) => {
       // Synthetic same-message IPC stream, in addition to the append-only workload.
-      if (text.startsWith('same-id-')) {
+      const code = text.startsWith('same-code-')
+      if (code || text.startsWith('same-id-')) {
+        if (code) {
+          text = text.slice('same-code-'.length)
+          thread.status = 'running'
+        }
         let row = list.at(-1)!
         if (row.id !== 'live-answer') {
           row = { type: 'message', role: 'assistant', id: 'live-answer', text: '' }
@@ -496,10 +502,20 @@ export async function measureThreadScrollFrames(page: Page): Promise<number[]> {
  * a burst of work stays resident with nothing live in it), what it allocated outside the heap, and Buffers.
  * `young` is what V8's young generation holds resident (its semi-spaces and its large objects), in MB.
  */
-export async function sampleMainProcessMemory(app: ElectronApplication): Promise<MainMemorySample> {
-  return app.evaluate(() => {
+export async function sampleMainProcessMemory(app: ElectronApplication, naturalGc = false): Promise<MainMemorySample> {
+  return app.evaluate((_, { trace, naturalGc }) => {
+    // Keep the ordinary post-GC assertions. Capture the same process before
+    // collection to distinguish discarded V8 pages from live data.
+    let beforeGc
+    if (trace) {
+      const memory = process.memoryUsage()
+      const spaces = process.getBuiltinModule('node:v8').getHeapSpaceStatistics()
+      const young = spaces.filter(space => space.space_name === 'new_space' || space.space_name === 'new_large_object_space')
+        .reduce((sum, space) => sum + space.physical_space_size, 0)
+      beforeGc = { rss: memory.rss / 1048576, heap: memory.heapUsed / 1048576, young: young / 1048576, external: memory.external / 1048576 }
+    }
     let gc = false
-    try {
+    if (!naturalGc) try {
       // evaluate() has no require; the builtin loader is on process.
       process.getBuiltinModule('node:v8').setFlagsFromString('--expose_gc')
       const collect = process.getBuiltinModule('node:vm').runInNewContext('gc') as () => void
@@ -527,8 +543,17 @@ export async function sampleMainProcessMemory(app: ElectronApplication): Promise
     const young = all.filter(space => space.space_name === 'new_space' || space.space_name === 'new_large_object_space')
       .reduce((sum, space) => sum + space.physical_space_size, 0) / 1024 / 1024
     const detail = `v8 resident=${mb(heap.total_physical_size)} (${spaces}) malloced=${mb(heap.malloced_memory)} external=${mb(usage.external)} buffers=${mb(usage.arrayBuffers)}`
-    return { rss: usage.rss / 1024 / 1024, heap: usage.heapUsed / 1024 / 1024, gc, anon, file, detail, young }
-  })
+    return { rss: usage.rss / 1024 / 1024, heap: usage.heapUsed / 1024 / 1024, gc, anon, file, detail, young, beforeGc }
+  }, { trace: process.env.OXE_MAIN_MEMORY_TRACE === '1', naturalGc })
+}
+
+// Windows can report an unchanged working set in the same sample that
+// V8 drops a semi-space. Require the gated quantity to settle as well.
+type ResidentSample = Pick<MainMemorySample, 'rss' | 'young'>
+export function mainMemoryStable(last: ResidentSample, next: ResidentSample): boolean {
+  const rssChange = next.rss - last.rss
+  const outsideChange = rssChange - (next.young - last.young)
+  return Math.abs(rssChange) < 0.25 && Math.abs(outsideChange) < 0.25
 }
 
 /**
@@ -538,13 +563,15 @@ export async function sampleMainProcessMemory(app: ElectronApplication): Promise
  */
 export async function waitForSettledMainMemory(
   app: ElectronApplication,
-  page: Page
+  page: Page,
+  naturalGc = false
 ): Promise<SettledMainMemorySample> {
-  let last = await sampleMainProcessMemory(app)
+  let last = await sampleMainProcessMemory(app, naturalGc)
   for (let waits = 1; waits <= 16; waits++) {
     await page.waitForTimeout(750)
-    const next = await sampleMainProcessMemory(app)
-    if (Math.abs(next.rss - last.rss) < 0.25) return { ...next, waits }
+    const next = await sampleMainProcessMemory(app, naturalGc)
+    if (next.beforeGc) console.log('[memory-settling]', JSON.stringify({ waits, rss: next.rss, young: next.young, beforeGc: next.beforeGc }))
+    if (mainMemoryStable(last, next)) return { ...next, waits }
     last = next
   }
   return { ...last, waits: 17 }

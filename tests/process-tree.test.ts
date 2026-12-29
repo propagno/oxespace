@@ -54,6 +54,21 @@ describe('process tree cleanup (BE-M-08)', () => {
     expect(os.runs[1][1]).toEqual(['/pid', '4200005', '/T', '/F'])
   })
 
+  test('a POSIX child that exits during ps cannot authorize signalling a recycled root or its new children', async () => {
+    const root = 4200001
+    const alive = new Set([root, root + 1])
+    const os = fakeOs('linux', alive)
+    let current = true
+    const run = async () => {
+      current = false
+      return '4200001 9000 8000\n4200002 4200001 8000\n'
+    }
+    await killProcessTree(root, { ...os.deps, self: { pid: 9000, ppid: 8000 }, isCurrentChild: () => current, run })
+    expect(os.calls).toHaveLength(0)
+    await killProcessTree(root, { ...os.deps, self: { pid: 9001, ppid: 8000 }, isCurrentChild: () => true, run })
+    expect(os.calls).toHaveLength(0)
+  })
+
   test('reads descendants from ps output, across job groups, closest first', () => {
     const ps = ' 1 0 1\n 100 1 100\n 101 100 100\n 102 101 102\n 103 101 102\n 200 1 200\n 104 102 102\n garbage\n'
     expect(descendantsFromPs(ps, 100)).toEqual([101, 102, 103, 104])

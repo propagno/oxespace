@@ -67,7 +67,7 @@ import com.oxespace.mobile.ui.theme.OxeSpace
 internal fun StepRow(tool: RemoteThreadItem.Tool, indent: Boolean = false) {
     var open by rememberSaveable(tool.id) { mutableStateOf(false) }
     val output = tool.output?.takeIf { it.isNotEmpty() }
-    // The diff opens with the output, behind the same tap, inside a screen that already blocks screenshots.
+    // Only the desktop-provided patch can be opened from this tool.
     val diff = tool.diff?.takeIf { it.files.isNotEmpty() || !it.patch.isNullOrEmpty() }
     val opens = output != null || diff != null
     val enlarged = LocalDensity.current.fontScale > 1.3f
@@ -146,7 +146,7 @@ internal fun StepRow(tool: RemoteThreadItem.Tool, indent: Boolean = false) {
         }
         // What is shown is what Copiar copies: hidden characters written out, never obeyed.
         if (open && output != null) Box { CodeBlock(showHidden(output)) }
-        if (open && diff != null) ToolDiffView(diff)
+        if (open && diff != null) PatchAction(diff)
     }
 }
 

@@ -5,7 +5,7 @@ import { COLOR_SCHEMES, colorSchemePreference, currentColorScheme, currentSurfac
 import { colorRoles } from '../../design/tokens/semantic'
 import { palette, SCALE_SPECS, type ScaleName } from '../../design/tokens/palette'
 import { MOTION, RADIUS, REDUCED_MOTION, SPACE, TEXT } from '../../design/tokens/scales'
-import { Badge, BrandLoader, Button, ButtonGroup, Card, Checkbox, Chip, Dialog, DockPanel, EmptyState, Notice, OfflineState, PaneHeader, SuccessState, ErrorState, IconButton, Kbd, LoadingState, Menu, Meter, Panel, SearchInput, SegmentedControl, Select, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Slider, Spinner, StatusDot, StatusSignal, SIGNAL_STATES, Switch, Tabs, TextArea, TextField, Toolbar, ToolbarSpacer, Tooltip, toast, useModalSurface } from '../../ui'
+import { Badge, BrandLoader, Button, ButtonGroup, Card, Checkbox, Chip, ConfirmDialog, FieldError, InfoHint, SwatchPicker, Dialog, DockPanel, EmptyState, Notice, OfflineState, PaneHeader, SuccessState, ErrorState, IconButton, Kbd, LoadingState, Menu, Meter, Panel, SearchInput, SegmentedControl, Select, SidebarFilter, SidebarGroup, SidebarHeader, SidebarRow, SidebarSection, Skeleton, Slider, Spinner, StatusDot, StatusSignal, SIGNAL_STATES, Switch, Tabs, TextArea, TextField, Toolbar, ToolbarSpacer, Tooltip, toast, useModalSurface } from '../../ui'
 import styles from './DesignSystemPage.module.css'
 
 type Section = 'brand' | 'color' | 'type' | 'shape' | 'motion' | 'components' | 'primitives' | 'states'
@@ -232,6 +232,9 @@ function Gallery(): ReactElement {
 
 /** 1.5.2 primitives and Obsidian Minimal building blocks: StatusSignal, Chip, SearchInput, Card, PaneHeader, DockPanel and Sidebar. */
 function Primitives152Gallery(): ReactElement {
+  const [confirm, setConfirm] = useState(false)
+  const [color, setColor] = useState('none')
+  const [sample, setSample] = useState('Example')
   const [activeFilter, setActiveFilter] = useState(true)
   const [tags, setTags] = useState(['minimal', 'wcag-2.5.8'])
   const [query, setQuery] = useState('')
@@ -239,6 +242,19 @@ function Primitives152Gallery(): ReactElement {
   const [selectedCard, setSelectedCard] = useState<'raised' | 'sunken' | 'base'>('raised')
 
   return <div className={styles.stack}>
+    <h3 className={styles.sectionTitle}>Form and confirmation</h3>
+    <div className={styles.stack}>
+      <TextField label="Label" value={sample} aria-invalid={!sample.trim()} aria-describedby={!sample.trim() ? 'sample-error' : undefined} onChange={event => setSample(event.target.value)} />
+      {!sample.trim() && <FieldError id="sample-error">Enter a label to continue.</FieldError>}
+      <SwatchPicker label="Label color" value={color} onChange={setColor} options={[
+        { value: 'none', label: 'Default' }, { value: 'accent', label: 'Accent', color: 'var(--accent)' }, { value: 'success', label: 'Success', color: 'var(--intent-success-fg)' }
+      ]} />
+      <div className={styles.row}>
+        <Button size="sm" disabled={!sample.trim()} onClick={() => setConfirm(true)}>Reset sample</Button>
+        <InfoHint field="Reset sample" content="Only the sample in this gallery will change." />
+      </div>
+      {confirm && <ConfirmDialog title="Reset this sample?" description={sample} confirmLabel="Reset" onCancel={() => setConfirm(false)} onConfirm={() => { setColor('none'); setSample('Example'); setConfirm(false) }} />}
+    </div>
     <h3 className={styles.sectionTitle}>StatusSignal</h3>
     <div className={styles.signalGrid}>
       {SIGNAL_STATES.map(state => (

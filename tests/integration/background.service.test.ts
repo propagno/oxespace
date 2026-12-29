@@ -93,6 +93,12 @@ describe('BackgroundManager gates', () => {
       await finished
       expect(manager.list('thread:proj-1').some(j => j.id === codeJob.id)).toBe(true)
 
+      // An unavailable chat folder must not silently run in another directory.
+      expect(() => manager.start({
+        workspaceId: 'thread:proj-1', workspaceRootPath: rootPath,
+        paneRootPath: rootPath + '/missing-chat-folder', command: 'echo unexpected', confirmed: true
+      })).toThrow(/conversation directory/)
+
       // Start directly from OxeChat thread:<projectId> -> does not throw Workspace not found and is visible in both
       let resolveChatFinished!: () => void
       const chatFinished = new Promise<void>(resolve => { resolveChatFinished = resolve })

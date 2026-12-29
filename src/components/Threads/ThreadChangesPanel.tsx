@@ -3,6 +3,7 @@ import { Suspense, useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PreviewElementRef } from '../../../shared/types/design-mode'
+import { threadAgentName } from '../../../shared/threadProviders'
 import { latestPlanEvent } from './threadPresentation'
 import type { ThreadEvent, ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
@@ -189,10 +190,10 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
         <ThreadTurnReview key={turnId} snapshot={snapshot} turnId={turnId} conversationReview={conversationReview}
           onShowAll={() => setPanel('changes')} onComment={text => onSendToConversation?.(text)} />
       </div>
-      : panel === 'changes' && standalonePlaces ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><PlacesChanges threadId={id} workspaceId={snapshot.thread.workspaceId} onSend={onSendToConversation} /></Suspense></div>
+      : panel === 'changes' && standalonePlaces ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><PlacesChanges reviewThread={snapshot.thread} threadId={id} workspaceId={snapshot.thread.workspaceId} onSend={onSendToConversation} /></Suspense></div>
       : panel === 'changes' ? <div className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('changes')}><Suspense fallback={<LoadingState label={t('workbench.loadingChanges')} />}><ChangesPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} threadId={snapshot.thread.id} currentProvider={snapshot.thread.provider} onSendComments={onSendToConversation ? async text => (await onSendToConversation(text)) !== false : undefined} /></Suspense></div>
       : panel === 'git' ? <div className="thread-review-body thread-tool-surface"><Suspense fallback={<LoadingState label={t('workbench.loadingGit')} />}><GitControlPanel workspaceId={snapshot.thread.workspaceId} rootPath={root} onOpenFile={openSearchFile} draft={() => threadCommitDraft(snapshot)} /></Suspense></div>
-      : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>
+      : panel === 'files' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingFiles')} />}><EditorPane key={previewOwner} draftOwner={id} workspaceId={snapshot.thread.workspaceId} rootPath={root} /></Suspense> : unavailable}</div>
       : panel === 'search' ? <div className="thread-review-body thread-tool-surface">{scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingSearch')} />}><SearchPanel workspace={scopedWorkspace} onOpenFile={openSearchFile} /></Suspense> : unavailable}</div>
       : panel === 'background' ? <div className="thread-review-body thread-tool-surface thread-background-surface">{subagents.length > 0 && <section aria-label={t('workbench.nativeActivity')}><ThreadBackgroundTaskList events={subagents} stopThreadId={stopThreadId} /></section>}<Suspense fallback={<LoadingState label={t('workbench.loadingBackground')} />}><BackgroundJobsPanel conversation={snapshot} workspaceId={snapshot.thread.workspaceId} inConversation quietWhenEmpty={subagents.length > 0} /></Suspense></div>
       : panel === 'preview' ? null
@@ -204,7 +205,8 @@ export function ThreadChangesPanel({ snapshot, workspace, comparison, panel, onC
     {(panel === 'preview' || retainPreview) && <div key={previewOwner} className="thread-review-body thread-tool-surface" role="tabpanel" aria-labelledby={tabId('preview')}
       hidden={panel !== 'preview'} data-preview-background="" style={panel === 'preview' ? undefined : { display: 'none' }}>
       {scopedWorkspace ? <Suspense fallback={<LoadingState label={t('workbench.loadingPreview')} />}>
-        <WebPreviewPanel workspace={scopedWorkspace} threadId={id} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} />
+        <WebPreviewPanel workspace={scopedWorkspace} threadId={id}
+          threadAgent={snapshot.thread.provider && threadAgentName(snapshot.thread.provider)} embedded onClose={onClose} onRunCommand={() => {}} onSendToAgent={onSendToConversation ? prompt => { void onSendToConversation(prompt) } : undefined} onOpenFile={openSearchFile} />
       </Suspense> : unavailable}
     </div>}
   </aside>

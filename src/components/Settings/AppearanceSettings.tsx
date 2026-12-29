@@ -87,7 +87,8 @@ function ColorSchemeOptions(): ReactElement {
                   interactive
                   padding="sm"
                   role="radio"
-                  aria-label={optionLabel}
+                  aria-label={identity?.title ?? optionLabel}
+                  aria-description={identity ? (isEnglish ? identity.originEn : identity.origin) : undefined}
                   aria-checked={colorScheme === id}
                   className={styles.schemeCard}
                   data-signature={identity ? 'true' : undefined}
@@ -102,7 +103,7 @@ function ColorSchemeOptions(): ReactElement {
                     {colorScheme === id && <Check size={14} className="oxe-confirm" aria-hidden="true" />}
                   </span>
                   {identity && <span className={styles.schemeSubtitle}>{isEnglish ? identity.subtitleEn : identity.subtitle}</span>}
-                  {identity && <span className={styles.schemeOrigin}>{identity.origin}</span>}
+                  {identity && <span className={styles.schemeOrigin}>{isEnglish ? identity.originEn : identity.origin}</span>}
                 </Card>
               )
             })}

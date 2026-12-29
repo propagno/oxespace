@@ -175,6 +175,8 @@ export function rankToolCandidates(
   const tokens = query ? tokenize(query) : []
 
   if (query && needsContext(tokens)) return { totalMatches: 0, items: [], needsClarification: true }
+  // Rank only tools already allowed for this session. Keep explicit tool and server choices intact.
+  const browserTool = !category && query && !query.includes('_') ? preferredPreviewTool(query, tokens) : undefined
   const mutation = tokens.some(t => mutations.has(t))
   const scored: Array<{ candidate: ToolSearchCandidate; score: number }> = []
 
@@ -219,6 +221,7 @@ export function rankToolCandidates(
         if (schemaLower.includes(token)) score += 6
       }
 
+      if (candidate.source === 'internal' && nameLower === browserTool) score += 160
       if (score === 0) continue
       if (candidate.source === 'internal' && exact) {
         if (parts.includes('change')) score += mutation ? 35 : -25
@@ -252,6 +255,21 @@ export function rankToolCandidates(
     totalMatches: scored.length,
     items
   }
+}
+
+// Only influence discovery, never the policy-filtered set of available tools.
+function preferredPreviewTool(query: string, tokens: string[]): string | undefined {
+  if (/playwright|selenium|puppeteer|external|extern[oa]/.test(query)) return
+  const words = tokens.join(' ')
+  const capture = /\b(screenshot|print|captura|capture|capturar)\b/.test(words)
+  const navigate = /\b(open|acesse|acessar|visit|navigate|navegue)\b/.test(words)
+  if (!/\b(browser|navegador|preview|previa)\b/.test(words)) {
+    const webTarget = /\b(site|website|webpage|web page|pagina|localhost)\b/.test(words) || /https?:\/\/|127\.0\.0\.1/.test(query)
+    const interact = /\b(click|clique|preencha|fill|formulario|hover|scroll|role|inspect|inspecione)\b/.test(words)
+    if (!webTarget || !(capture || navigate || interact)) return
+  }
+  if (capture) return 'oxespace_capture_web_preview'
+  return navigate ? 'oxespace_open_web_preview' : 'oxespace_preview_interact'
 }
 
 const INTERNAL_TOOL_GROUP_MAP = (() => {

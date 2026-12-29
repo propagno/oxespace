@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { removeTempDir } from '../helpers/removeTempDir'
@@ -39,6 +40,8 @@ const ipc = hooks.ipcMain
 const { openInMemoryDatabase } = await import('../../electron/main/db/index')
 const { installIpcSenderGuard, trustAppWindow, IPC_SENDER_REFUSED } = await import('../../electron/main/ipc/ipc-sender-guard')
 const { registerThreadIpc } = await import('../../electron/main/ipc/thread.ipc')
+// Load the shared runtime fixture before either IPC test starts its database lifecycle.
+await import('../../electron/main/services/conversation/thread-runtime')
 const { registerE2eMockIpcHandlers } = await import('../../electron/main/e2e/mock-ipc')
 const { AgentActivity } = await import('../../electron/main/services/agent-activity/read-model')
 const { IPC_CHANNELS } = await import('../../shared/types/ipc')
@@ -60,6 +63,41 @@ afterEach(async () => {
 })
 
 describe('T21 · thread:agent-summary over IPC and E2E mock', () => {
+  test('catalog shadow observes only authorized list and background reads and never changes IPC payloads', async () => {
+    installIpcSenderGuard(ipc, null)
+    const dir = mkdtempSync(join(tmpdir(), 'oxe-catalog-'))
+    cleanups.push(() => removeTempDir(dir))
+    const db = openInMemoryDatabase()
+    cleanups.push(() => db.close())
+    vi.stubEnv('OXESPACE_CATALOG_SHADOW', '1')
+    cleanups.push(() => { vi.unstubAllEnvs() })
+    const runtime = registerThreadIpc(db, {
+      bridge: join(dir, 'bridge.cjs'), prepare: async () => ({ OXESPACE_EXECUTION_ID: 'e1', OXESPACE_EXECUTION_TOKEN: 't1' }), end: () => {}
+    })
+    cleanups.push(() => runtime.stop())
+    const manager = await runtime.manager
+    const { thread } = manager.create({ workspaceId: 'thread:p1', projectId: 'p1', rootPath: dir, provider: 'claude' })
+    const samples: unknown[] = []
+    const trace = channel('oxespace.chat.catalog')
+    const record = (x: unknown) => { samples.push(x) }
+    trace.subscribe(record)
+    cleanups.push(() => { trace.unsubscribe(record) })
+    const { list, background } = IPC_CHANNELS.thread
+    await expect(ipc.invoke(list, fromStranger)).rejects.toMatchObject({ code: IPC_SENDER_REFUSED })
+    await expect(ipc.invoke(background, fromStranger, thread.id)).rejects.toMatchObject({ code: IPC_SENDER_REFUSED })
+    await expect(ipc.invoke(list, fromApp, Array(65).fill(thread.id))).rejects.toThrow()
+    expect(samples).toHaveLength(0)
+    await expect(ipc.invoke(list, fromApp)).resolves.toEqual(manager.list())
+    await expect(ipc.invoke(list, fromApp, [thread.id])).resolves.toEqual(manager.list([thread.id]))
+    await expect(ipc.invoke(background, fromApp, thread.id)).resolves.toEqual([])
+    expect(samples).toMatchObject([
+      { kind: 'thread', equal: true, reset: true, filtered: false },
+      { kind: 'thread', equal: true, reset: false, filtered: true },
+      { kind: 'shell', equal: true, reset: true }
+    ])
+    expect(JSON.stringify(samples)).not.toContain(thread.id)
+  })
+
   test('validates input, guards sender, returns null for unknown thread, and aggregates thread + agent panes', async () => {
     installIpcSenderGuard(ipc, null)
     const dir = mkdtempSync(join(tmpdir(), 'oxe-t21-summary-'))

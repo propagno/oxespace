@@ -1,17 +1,38 @@
 import { useMemo, useState, type ReactElement } from 'react'
+import { Activity, Cpu, HardDrive, MemoryStick } from 'lucide-react'
+import { SearchInput } from '../../ui/SearchInput'
 import { useTranslation } from 'react-i18next'
 import { useThreadStore } from '../../store/thread.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useBackgroundStore } from '../../store/background.store'
-import { Button, ConfirmDialog, ErrorState } from '../../ui'
+import { Button, ConfirmDialog, Dialog, ErrorState } from '../../ui'
 import { cpu, memory, rate, refreshResources, resourceAlert, useResources } from './useResources'
 import { providerTotals } from './providerTotals'
+import { HISTORY_MS, memoryPeak, primaryMemory } from './resourceHistory'
 import styles from './Resources.module.css'
 
-export function ResourcePanel(): ReactElement {
+export function ResourcePanel({ onClose }: { onClose?: () => void } = {}): ReactElement {
+  const { t } = useTranslation('code')
+  const [query, setQuery] = useState('')
+  const content = <ResourceContent query={query} setQuery={setQuery} />
+  if (!onClose) return content
+  return <Dialog title={t('resources.title')} size="lg" onClose={onClose} testId="resource-monitor"
+    onEscapeKeyDown={event => {
+      // Radix handles Escape in capture, before the search input sees it.
+      if (query && event.target instanceof HTMLInputElement && event.target.type === 'search') {
+        event.preventDefault()
+        setQuery('')
+      }
+    }}>
+    {content}
+  </Dialog>
+}
+
+function ResourceContent({ query, setQuery }: { query: string; setQuery: (value: string) => void }): ReactElement {
   const { t } = useTranslation('code')
   const state = useResources()
   const { sample, failed, history } = state
+  const [order, setOrder] = useState('memory')
   const [minutes, setMinutes] = useState(5)
   const [job, setJob] = useState<string | null>(null)
   const [stopFailed, setStopFailed] = useState(false)
@@ -21,11 +42,20 @@ export function ResourcePanel(): ReactElement {
   const threadById = useMemo(() => new Map(threads.map(thread => [thread.id, thread])), [threads])
   const providers = useMemo(() => providerTotals(sample?.groups ?? []), [sample])
   if (!sample) return <p role="status">{t(failed ? 'resources.failed' : 'resources.loading')}</p>
+  const primary = primaryMemory(sample, window.oxe.app?.platform)
+  // Compare like with like, even with older daemons that omit counters on individual groups.
+  const metric = primary.metric === 'privateRam' && sample.groups.every(g => g.privateResidentBytes !== undefined)
+    ? 'privateRam' : primary.metric === 'pss' && sample.groups.every(g => g.pssBytes !== undefined) ? 'pss' : 'ram'
+  const total = metric === 'ram' ? sample.memoryBytes : primary.bytes
   const rows = sample.groups.map(group => {
     const thread = group.threadId ? threadById.get(group.threadId) : undefined
     const workspace = workspaces.find(item => item.id === (group.workspaceId ?? thread?.workspaceId)
       || (group.paneId && item.panes.some(pane => pane.id === group.paneId)))
-    return { group, thread, workspace }
+    const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : undefined
+    const kind = t(`resources.kinds.${group.kind}`)
+    const label = [group.provider || kind, group.detachedTerminal && 'PID ' + group.rootPid, workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
+    const bytes = metric === 'privateRam' ? group.privateResidentBytes! : metric === 'pss' ? group.pssBytes! : group.memoryBytes
+    return { group, workspace, label, kind, local, bytes }
   })
   const projects = new Map<string, { name: string; memory: number; cpu: number }>()
   for (const { group, workspace } of rows) {
@@ -37,18 +67,32 @@ export function ResourcePanel(): ReactElement {
   }
   const span = minutes * 60000
   const recent = history.filter(p => p.at >= sample.at - span && p.partial === sample.partial)
-  const peaks = recent.reduce((max, p) => ({ cpu: Math.max(max.cpu, p.cpu), memory: Math.max(max.memory, p.memory) }), { cpu: 0, memory: 0 })
+  const peaks = recent.reduce((max, p) => ({
+    cpu: Math.max(max.cpu, p.cpu), rss: Math.max(max.rss, p.memory)
+  }), { cpu: 0, rss: 0 })
+  const { peak, gap } = memoryPeak(state.memoryHistory, sample.at)
   const alert = resourceAlert(state)
   const ready = !sample.warming
-  const unattached = rows.filter(row => row.group.detachedTerminal)
-  const renderGroup = ({ group, thread, workspace }: typeof rows[number]): ReactElement => {
-    const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : null
-    const label = [group.provider || t(`resources.kinds.${group.kind}`), group.detachedTerminal && 'PID ' + group.rootPid, workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
+  const filter = query.trim().toLowerCase()
+  const visible = rows.filter(({ label, kind, group }) => !filter || label.toLowerCase().includes(filter)
+    || kind.toLowerCase().includes(filter) || group.pids.some(pid => String(pid) === filter))
+  const value = (row: typeof rows[number]) => order === 'cpu' ? row.group.cpuPercent
+    : order === 'processes' ? row.group.processes : row.bytes
+  visible.sort((a, b) => value(b) - value(a) || a.group.rootPid - b.group.rootPid)
+  const unattached = visible.filter(row => row.group.detachedTerminal)
+  const renderGroup = ({ group, label, local, bytes }: typeof rows[number]): ReactElement => {
     return <details key={group.rootPid} className={styles.row}>
-      <summary>
+      <summary className={styles.group}>
         <strong>{label}</strong>
-        <span>{group.processes} {group.detachedTerminal ? t(group.processes === 1 ? 'resources.process' : 'resources.processes') : 'PID'} · {ready ? cpu(group) : '…'} · {memory(group.memoryBytes)}</span>
+        <span className={styles.usage}>{group.processes} {group.detachedTerminal ? t(group.processes === 1 ? 'resources.process' : 'resources.processes') : 'PID'} · {ready ? cpu(group) : '…'}</span>
+        <span className={styles.amount}>
+          {memory(bytes)} {t(`resources.short.${metric}`)}
+          <svg width="100%" height="3" aria-hidden="true">
+            <rect width={Math.min(100, total > 0 ? bytes / total * 100 : 0) + '%'} height="3" fill="currentColor" />
+          </svg>
+        </span>
       </summary>
+      {metric !== 'ram' && <p>{t('resources.ram')} · {memory(group.memoryBytes)}</p>}
       {group.detachedTerminal?.startedAt && <p>{t('resources.terminalStart')} · {new Date(group.detachedTerminal.startedAt).toLocaleString()}</p>}
       {group.idleReason && <p>{t('resources.idleSession')} · {t(`resources.idleReason.${group.idleReason}`)}</p>}
       <p>PID {group.pids.join(', ')}</p>
@@ -70,45 +114,75 @@ export function ResourcePanel(): ReactElement {
     {sample.partial && <p role="status">{t('resources.partial')}</p>}
     {alert && <p className={styles.warning} role="status">{t(alert === 'low' ? 'resources.low' : 'resources.high')}</p>}
     <div className={styles.metrics}>
-      <span>{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
-      <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>
+      <span className={styles.primary}><MemoryStick size={15} aria-hidden="true" />{t(`resources.${primary.metric}`)} <b>{memory(primary.bytes)}</b></span>
+      <span><Cpu size={15} aria-hidden="true" />{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
+      <span><HardDrive size={15} aria-hidden="true" />{t('resources.available')} <b>{memory(sample.availableMemory)}</b></span>
+    </div>
+    <div className={styles.secondary}>
+      {primary.metric !== 'ram' && <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>}
       {sample.pssProcesses !== undefined && <>
-        <span>{t('resources.pss')} <b>{sample.pssBytes === undefined ? '—' : memory(sample.pssBytes)}</b></span>
+        {primary.metric !== 'pss' && <span>{t('resources.pss')} <b>{sample.pssBytes === undefined ? '—' : memory(sample.pssBytes)}</b></span>}
         <span>{t('resources.pssCoverage')} <b>{sample.pssProcesses}/{sample.processes}
           {sample.pssSampledAt !== undefined && <> · {Math.ceil((sample.at - sample.pssSampledAt) / 1000)} s</>}</b></span>
         {sample.swapPssBytes !== undefined && <span>{t('resources.swapPss')} <b>{memory(sample.swapPssBytes)}</b></span>}
       </>}
-      {sample.privateResidentBytes !== undefined &&
+      {primary.metric !== 'privateRam' && sample.privateResidentBytes !== undefined &&
         <span>{t('resources.privateRam')} <b>{memory(sample.privateResidentBytes)}</b></span>}
       {sample.privateCommitBytes !== undefined &&
         <span>{t('resources.privateCommit')} <b>{memory(sample.privateCommitBytes)}</b></span>}
-      <span>{t('resources.available')} <b>{memory(sample.availableMemory)}</b></span>
       <span>{t('resources.read')} <b>{sample.ioAvailable ? rate(sample.readBps) : '—'}</b></span>
       <span>{t('resources.write')} <b>{sample.ioAvailable ? rate(sample.writeBps) : '—'}</b></span>
     </div>
-    <div className={styles.line}>
-      <span>{t('resources.peak')} {recent.length ? peaks.cpu.toFixed(1) + '% · ' + memory(peaks.memory) : '—'}</span>
+    <div className={styles.trend}>
+      <strong><Activity size={14} aria-hidden="true" />{t('resources.history')}</strong>
+      <span>{t('resources.peak')} {recent.length ? `${peaks.cpu.toFixed(1)}% · ${memory(peaks.rss)} RSS` : '—'}</span>
       <select aria-label={t('resources.history')} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>
         {[5, 15, 60].map(n => <option key={n} value={n}>{n} min</option>)}
       </select>
     </div>
     <svg viewBox="0 0 360 54" preserveAspectRatio="none" className={styles.chart} role="img" aria-label={t('resources.history')}>
-      {recent.map(p => <path key={p.at} stroke="currentColor" strokeWidth={Math.max(0.5, 1500 / (minutes * 60))}
-        d={'M' + (359 - (sample.at - p.at) * 358 / span) + ' 54 v-' + Math.min(53, p.cpu * 0.52 + 1)} />)}
+      <path stroke="currentColor" strokeWidth={Math.max(0.5, 1500 / (minutes * 60))}
+        d={recent.map(p => 'M' + (359 - (sample.at - p.at) * 358 / span) + ' 54 v-' + Math.min(53, p.cpu * 0.52 + 1)).join(' ')} />
     </svg>
+    {peak && <details className={styles.row} data-testid="resource-memory-peak">
+      <summary>
+        <strong>{t('resources.rssPeak')} · {HISTORY_MS / 60_000} min</strong>
+        <span>{new Date(peak.at).toLocaleTimeString()} · {peak.partial && '≈ '}{memory(peak.bytes)} RSS</span>
+      </summary>
+      <p>{t('resources.available')} · {memory(peak.available)}</p>
+      {peak.partial && <p>{t('resources.partialPeak')}</p>}
+      {peak.top.map((row, i) => <p className={styles.line} key={i}>
+        <strong>{[t(`resources.kinds.${row.kind}`), row.provider, row.job && t(`resources.jobType.${row.job}`)].filter(Boolean).join(' · ')}</strong>
+        <span>{row.processes} PID · {memory(row.bytes)} RSS</span>
+      </p>)}
+      {peak.remaining > 0 && <p className={styles.line}><strong>{t('resources.remaining')}</strong><span>{memory(peak.remaining)} RSS</span></p>}
+      {gap && <p>{t('resources.gap')}</p>}
+      <p>{t('resources.sampledPeak')}</p>
+    </details>}
     {providers.length > 0 && <details className={styles.row}>
       <summary><strong>{t('resources.providers')}</strong></summary>
       {providers.map(provider => <div key={provider.name}>
         <p className={styles.line}><strong>{provider.name}</strong>
-          <span>{provider.processes} PID · {ready ? provider.cpu.toFixed(1) + '%' : '…'} · {memory(provider.memory)}</span></p>
+          <span>{provider.processes} PID · {ready ? provider.cpu.toFixed(1) + '%' : '…'} · {memory(provider.memory)} RSS</span></p>
         {provider.privateRam !== undefined && <p>{t('resources.privateRam')} · {memory(provider.privateRam)}</p>}
       </div>)}
     </details>}
     {projects.size > 0 && <details className={styles.row}>
       <summary><strong>{t('resources.projects')}</strong></summary>
       {[...projects].map(([id, project]) => <p className={styles.line} key={id}><strong>{project.name}</strong>
-        <span>{ready ? project.cpu.toFixed(1) + '%' : '…'} · {memory(project.memory)}</span></p>)}
+        <span>{ready ? project.cpu.toFixed(1) + '%' : '…'} · {memory(project.memory)} RSS</span></p>)}
     </details>}
+    <div className={styles.tools}>
+      <SearchInput size="sm" aria-label={t('resources.filter')} placeholder={t('resources.filter')} value={query} onChange={setQuery} />
+      <label>{t('resources.sort')}
+        <select value={order} onChange={event => setOrder(event.target.value)}>
+          <option value="memory">{t('resources.memory')}</option>
+          <option value="cpu">{t('resources.cpu')}</option>
+          <option value="processes">{t('resources.count')}</option>
+        </select>
+      </label>
+    </div>
+    {filter && !visible.length && <p role="status">{t('resources.noMatches')}</p>}
     {unattached.length > 0 && <details className={styles.row} data-testid="detached-terminals">
       <summary>
         <strong>{t('resources.detachedTerminals')} ({unattached.length})</strong>
@@ -117,7 +191,7 @@ export function ResourcePanel(): ReactElement {
       <p>{t('resources.detachedHint')}</p>
       <div className={styles.detached}>{unattached.map(renderGroup)}</div>
     </details>}
-    {rows.filter(row => !row.group.detachedTerminal).map(renderGroup)}
+    {visible.filter(row => !row.group.detachedTerminal).map(renderGroup)}
     <p>{t('resources.note')}</p>
     {stopFailed && <ErrorState compact title={t('resources.stopFailed')} />}
     {job && <ConfirmDialog danger title={t('resources.stop')} description={t('resources.confirm')}

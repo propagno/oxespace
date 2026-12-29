@@ -33,6 +33,7 @@ export interface ThemeIdentity {
   readonly materialityEn: string
   readonly badgeLabel: string
   readonly origin: string
+  readonly originEn: string
   readonly coordinates: string
   readonly easterEggs: readonly ThemeEasterEgg[]
 }
@@ -49,6 +50,7 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
     materialityEn: 'Botanical · Night bloom',
     badgeLabel: 'Sertão',
     origin: 'Caatinga · Sertão Sergipano',
+    originEn: 'Caatinga · Sergipe hinterland',
     coordinates: '10°12\'S 37°25\'W',
     easterEggs: [
       {
@@ -88,6 +90,7 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
     materialityEn: 'Mineral · Canyon strata',
     badgeLabel: 'Xingó',
     origin: 'Canindé de São Francisco, SE',
+    originEn: 'Canindé de São Francisco, Sergipe',
     coordinates: '09°37\'S 37°47\'W',
     easterEggs: [
       {
@@ -127,6 +130,7 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
     materialityEn: 'Organic · Sculpted clay',
     badgeLabel: 'Barro',
     origin: 'Santana do São Francisco, SE',
+    originEn: 'Santana do São Francisco, Sergipe',
     coordinates: '10°17\'S 36°36\'W',
     easterEggs: [
       {
@@ -166,6 +170,7 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
     materialityEn: 'Coastal · Frosted breeze',
     badgeLabel: 'Orla',
     origin: 'Aracaju, SE',
+    originEn: 'Aracaju, Sergipe',
     coordinates: '10°59\'S 37°03\'W',
     easterEggs: [
       {
@@ -205,6 +210,7 @@ export const SIGNATURE_THEME_IDENTITIES: Record<SignatureThemeId, ThemeIdentity>
     materialityEn: 'Woodcut · Sharp press & serif',
     badgeLabel: 'Cordel',
     origin: 'Imprensa de Cordel · Nordeste',
+    originEn: 'Cordel printmaking · Northeast Brazil',
     coordinates: '10°54\'S 37°04\'W',
     easterEggs: [
       {

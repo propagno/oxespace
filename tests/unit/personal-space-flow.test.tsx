@@ -214,6 +214,7 @@ describe('Fluxo 2 · Conversas de agentes em Espaço Pessoal vivem na aba Conver
     expect(within(personalSection).getByText('Briefing diário')).toBeTruthy()
 
     // State counts reflect the running personal space conversation
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por estado' }))
     const stateFilterGroup = document.querySelector('.sidebar-state-filter') as HTMLElement
     expect(within(stateFilterGroup).getByRole('radio', { name: /Todos/i })).toHaveTextContent('1')
     expect(within(stateFilterGroup).getByRole('radio', { name: /Trabalhando/i })).toHaveTextContent('1')

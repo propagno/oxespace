@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { recoveryReference } from '../shared/threadRecoveryIdentity'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { pendingInterruptedTools, runCrashRecoveryCommand, type ToolEvent } from '../electron/main/services/conversation/thread-crash-recovery'
 import type { ThreadSnapshot } from '../shared/types/thread'
@@ -91,4 +92,27 @@ it('keeps failed sends pending and never transfers acceptance to a new generatio
   expect(host.send).toHaveBeenCalledTimes(2)
   expect(host.save).not.toHaveBeenCalled()
   expect(pendingInterruptedTools(snapshot)).toHaveLength(1)
+})
+
+it('checks a specific occurrence without submitting a continuation or hiding its controls', async () => {
+  const target = interrupted()
+  const { snapshot } = setup(target)
+  const previous = useThreadStore.getState()
+  const observe = vi.fn().mockResolvedValue({ state: 'completed' })
+  const resolve = vi.fn()
+  vi.stubGlobal('oxe', { thread: { observe } })
+  try {
+    useThreadStore.setState({ selectedId: 't', snapshot })
+    render(<ThreadActivityGroup threadId="t" events={[target]} onResolveInterrupted={resolve} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check turn' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Turn completed'))
+    expect(observe).toHaveBeenCalledWith('t', recoveryReference(target, 7))
+    expect(resolve).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy()
+    expect(target.interruptedHandled).toBeUndefined()
+  } finally {
+    cleanup()
+    vi.unstubAllGlobals()
+    useThreadStore.setState(previous)
+  }
 })

@@ -1,5 +1,5 @@
 import { recordRuntime } from './runtime-diagnostics'
-import { spawn } from 'node-pty'
+import { createRequire } from 'node:module'
 import { resolveExecutable as resolveWithProbe } from './terminal/executable'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -164,7 +164,8 @@ export class TerminalManager {
     this.levers = terminalLevers((options.env ?? process.env)[TERMINAL_LEVERS_ENV])
     this.starter = new SessionStarter({
       db,
-      pty: options.pty ?? { spawn },
+      // The Rust daemon and utility host supply a PTY. Only the explicit main host needs this addon.
+      pty: options.pty ?? (createRequire(import.meta.url)('node-pty') as typeof import('node-pty')),
       env: options.env ?? process.env,
       platform: this.platform,
       exists: path => existsSync(path),
@@ -460,7 +461,7 @@ export class TerminalManager {
   }
 
   status(paneId: string): TerminalStatusResult {
-    if (this.branches.isTracked(paneId)) void this.refreshBranch(paneId)
+    // Status polling (including shutdown verification) must not start Git processes.
     const session = this.sessions.get(paneId)
     const resumed = this.agentResumes.get(paneId)
     const agentResume = resumed ? { agentResume: resumed } : {}
@@ -719,7 +720,7 @@ export class TerminalManager {
     }
     this.sessions.clear()
     if (this.daemon) {
-      await raceWithTimeout(this.daemon.detachClient(), timeoutMs, () => this.daemon?.dispose())
+      await raceWithTimeout(this.daemon.detachClient('quit'), timeoutMs, () => this.daemon?.dispose())
     }
   }
 

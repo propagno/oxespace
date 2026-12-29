@@ -4,6 +4,8 @@ import { parseThreadMarkdown } from '../../src/components/Threads/threadRenderCo
 import { sanitizeThreadHast } from '../../src/components/Threads/threadMarkdownParse'
 import {
   getCachedThreadTree,
+  markdownCacheMetrics,
+  warmThreadRenderWorker,
   requestThreadTree,
   resetThreadRenderClientForTest
 } from '../../src/components/Threads/threadRenderClient'
@@ -89,6 +91,35 @@ describe('OXE-125 · threadRenderCore & sanitizeThreadHast', () => {
 })
 
 describe('OXE-125 · threadRenderClient worker singleton, deduplication and LRU', () => {
+  it('drops obsolete revisions before warm-up and bounds queued IDs behind a stalled worker', () => {
+    installStubWorker()
+    warmThreadRenderWorker()
+    const ignored = vi.fn()
+    const first = requestThreadTree('boot', ignored)
+    const second = requestThreadTree('boot', vi.fn())
+    first()
+    expect(markdownCacheMetrics().pending).toBe(1)
+    second()
+    expect(markdownCacheMetrics().pending).toBe(0)
+    resetThreadRenderClientForTest()
+    requestThreadTree('first', vi.fn())
+    requestThreadTree('second', vi.fn())
+    requestThreadTree('keep', vi.fn())
+    let cancel = requestThreadTree('previous', ignored)
+    for (let i = 0; i < 10_000; i++) {
+      const next = requestThreadTree('version ' + i, ignored)
+      cancel()
+      cancel = next
+    }
+    expect(markdownCacheMetrics().pending).toBe(4)
+    expect(markdownCacheMetrics().queueSlots).toBeLessThanOrEqual(40)
+    const worker = renderWorker()!
+    for (const { id } of worker.posted.slice()) worker.reply({ id, tree: parseThreadMarkdown('ok') })
+    expect(worker.posted.map(post => post.text)).toEqual(['first', 'second', 'version 9999', 'keep'])
+    expect(ignored).not.toHaveBeenCalled()
+    expect(markdownCacheMetrics().queueSlots).toBe(0)
+  })
+
   it('reuses one worker, deduplicates in-flight requests and caches up to 300 entries in LRU order', () => {
     installStubWorker()
     const first = vi.fn()

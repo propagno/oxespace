@@ -13,6 +13,21 @@ function fixture(): ThreadSnapshot {
 }
 
 describe('live Thread activity', () => {
+  it.each(['codex', 'claude', 'antigravity'] as const)('uses current turn receipts even without connecting events for %s', provider => {
+    const snapshot = fixture()
+    snapshot.thread.provider = provider
+    const turn = snapshot.turns![0]
+    turn.dispatchedAt = 900
+    expect(deriveThreadLiveActivity(snapshot, 1100)?.label).not.toBe('Request sent')
+    turn.dispatchedAt = 1100
+    expect(deriveThreadLiveActivity(snapshot, 1150)?.label).toBe('Request sent')
+    snapshot.events.pop()
+    turn.acceptedAt = 1200
+    expect(deriveThreadLiveActivity(snapshot, 1300)?.label).toBe('Provider received request')
+    snapshot.events.push({ type: 'activity', id: 'retry', phase: 'connecting', at: 1400, summary: 'Retrying' })
+    expect(deriveThreadLiveActivity(snapshot, 1500)?.label).toBe('Retrying')
+  })
+
   it('uses localised compaction, separates clocks and requires history for a slow warning', () => {
     const snapshot = fixture()
     snapshot.events.push({ type: 'activity', id: 'connection', phase: 'connecting', at: 1100 })

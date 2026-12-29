@@ -273,6 +273,13 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
  * the workspace is opened, then `openThreadWithState` once the workspace exists.
  */
 export async function installThreadFixtures(app: ElectronApplication, root: string): Promise<void> {
+  // A packaged firstWindow can precede service registration. Never replace
+  // thread:list while main is still about to install its real handler.
+  if (process.env.OXESPACE_PACKAGED_EXECUTABLE) {
+    const page = await app.firstWindow()
+    await page.waitForFunction(() => typeof window.oxe?.app?.startupFailure === 'function')
+    expect(await page.evaluate(() => window.oxe.app.startupFailure!())).toBeNull()
+  }
   await app.evaluate(({ ipcMain, BrowserWindow }, { fixtureRoot, now }) => {
     const g = globalThis as Record<string, unknown>
     let snapshot: Record<string, unknown> | null = null
@@ -282,11 +289,14 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
         w.webContents.send('thread:tool-tabs-changed', { threadId: 'e2e-thread' })
       }
     }
-    g.applyThreadState = (state: { status: string; title: string; provider?: string; extra?: Record<string, unknown>; events: unknown[]; turns?: unknown[]; turnFiles?: Record<string, unknown[]> }) => {
+    g.applyThreadState = (state: { status: string; title: string; provider?: string; extra?: Record<string, unknown>; events: unknown[]; turns?: unknown[]; deliveries?: Record<string, unknown>; turnFiles?: Record<string, unknown[]> }) => {
       const thread = snapshot!.thread as Record<string, unknown>
-      Object.assign(thread, { status: state.status, title: state.title, ...(state.provider ? { provider: state.provider } : {}), ...(state.extra ?? {}) })
+      // This update is newer than the parallel chat created at now + 1. A cold open
+      // must select the conversation whose events the fixture serves on thread:read.
+      Object.assign(thread, { updatedAt: now + 2, status: state.status, title: state.title, ...(state.provider ? { provider: state.provider } : {}), ...(state.extra ?? {}) })
       snapshot!.events = state.events
       ;(snapshot as Record<string, unknown>).turns = state.turns
+      ;(snapshot as Record<string, unknown>).deliveries = state.deliveries
       g.e2eTurnFiles = state.turnFiles ?? {}
       changed()
     }
@@ -426,3 +436,16 @@ export async function setThreadState(app: ElectronApplication, root: string, sta
   // what the brand scene chat-new-session measures (BRD-05), so this returns once it is on screen and fails if it never is.
   if (state === 'empty') for (const window of app.windows()) await window.getByTestId('thread-empty').waitFor({ timeout: 5_000 })
 }
+
+export const publishBuildFailure = (app: ElectronApplication, done: boolean) => app.evaluate((_context, payload) => {
+  ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
+}, {
+  status: done ? 'idle' : 'running', title: 'Timeline', provider: 'codex',
+  events: [
+    { type: 'message', id: 'ask-build', role: 'user', text: 'Check the build' },
+    { type: 'tool', id: 'build-error', name: 'commandExecution', state: 'failed', exitCode: 1,
+      detail: 'npm run build', output: 'Fixture build failed', startedAt: NOW - 2000, completedAt: NOW - 1000 },
+    ...(done ? [{ type: 'message', role: 'assistant', id: 'report', text: 'Build needs a correction.' },
+      { type: 'completed', status: 'completed' }] : [])
+  ]
+})

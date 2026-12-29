@@ -35,9 +35,19 @@ export function describeStartupFailure(error: unknown, databasePath: string): St
  * was fine), so the window can always ask; the others exist only after a failure and take no input: the folder
  * opened is main's own, never one the window names.
  */
-export function registerStartupFailureIpc(failure: StartupFailure | null): void {
-  ipcMain.handle(IPC_CHANNELS.app.startupFailure, () => failure)
-  if (!failure) return
+export function registerStartupFailureIpc(ready: Promise<void>): (failure: StartupFailure) => void {
+  let failure: StartupFailure | null = null
+  ipcMain.handle(IPC_CHANNELS.app.startupFailure, async () => {
+    await ready
+    return failure
+  })
+  return reason => {
+    failure = reason
+    registerRecoveryActions(reason)
+  }
+}
+
+function registerRecoveryActions(failure: StartupFailure): void {
   ipcMain.handle(IPC_CHANNELS.app.openBackupsFolder, async () => {
     // The folder exists once a backup was taken; otherwise open the data folder that holds the database.
     const opened = await shell.openPath(failure.backupsPath)

@@ -192,7 +192,7 @@ fun SettingsRow(
 fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
     val colors = Oxe.colors
     val shape = RoundedCornerShape(OxeRadius.xl)
-    Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.borderDefault, shape)) {
+    Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised)) {
         if (title != null) {
             Row(
                 Modifier.fillMaxWidth().padding(start = OxeSpace.space4, end = OxeSpace.space4, top = OxeSpace.space2, bottom = OxeSpace.space1),
@@ -201,7 +201,7 @@ fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: Ima
             ) {
                 icon?.let {
                     Box(
-                        Modifier.size(26.dp).background(colors.fillSelected, RoundedCornerShape(OxeRadius.md)),
+                        Modifier.size(26.dp).background(colors.accentSoft, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(it, contentDescription = null, tint = colors.textAccent, modifier = Modifier.size(18.dp))

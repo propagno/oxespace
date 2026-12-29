@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import type { ExecutionOwner } from '../execution-registry'
-import type { ExtendedAction } from './preview-contract'
+import type { PreviewAction } from './preview-contract'
 import type { PreviewRequest } from './preview-automation'
 
 interface Binding {
@@ -15,7 +15,7 @@ interface Binding {
   expires: number
 }
 interface Timing {
-  action: ExtendedAction
+  action: PreviewAction
   state: string
   consoleErrors?: number
   networkFailures?: number
@@ -49,9 +49,8 @@ export class PreviewOperations {
   private targets = new WeakMap<WebContents, Binding>()
   private history = new WeakMap<ExecutionOwner, Map<string, Receipt>>()
   private generations = new WeakMap<WebContents, AbortController>()
-  private running = new WeakSet<WebContents>()
+  private running = new WeakMap<WebContents, symbol>()
   private principals = new WeakMap<ExecutionOwner, string>()
-  private quarantined = new WeakSet<WebContents>()
 
   principal(owner: ExecutionOwner): string {
     let key = this.principals.get(owner)
@@ -66,7 +65,7 @@ export class PreviewOperations {
     this.targets.delete(guest)
     this.generations.get(guest)?.abort()
     this.generations.delete(guest)
-    if (documentChanged) this.quarantined.delete(guest)
+    if (documentChanged) this.running.delete(guest)
   }
 
   signal(guest: WebContents): AbortSignal {
@@ -121,7 +120,10 @@ export class PreviewOperations {
     }
     if (map.size >= 128) throw Error('Preview busy. Operation budget reached.')
     const result = Promise.resolve()
-      .then(run)
+      .then(() => {
+        this.check(scope, input.targetToken)
+        return run()
+      })
       .finally(() => {
         row.pending = false
       })
@@ -142,27 +144,37 @@ export class PreviewOperations {
   }
 
   busy(guest: WebContents): boolean {
-    return this.running.has(guest) || this.quarantined.has(guest)
+    return this.running.has(guest)
   }
 
-  async dispatch<T>(guest: WebContents, work: () => Promise<T>, timeout: number): Promise<T> {
+  async dispatch<T>(guest: WebContents, work: () => Promise<T>, timeout: number, execution?: AbortSignal): Promise<T> {
+    if (execution?.aborted) throw Error('Preview cancelled')
     if (this.busy(guest)) throw Error('Preview busy. Inspect before retrying.')
-    this.running.add(guest)
+    const generation = this.signal(guest)
+    const reservation = Symbol()
+    this.running.set(guest, reservation)
+    // A cancelled caller stops waiting immediately. The page stays busy until
+    // the actual operation settles or the document is replaced.
+    const release = (): void => {
+      if (this.running.get(guest) === reservation) this.running.delete(guest)
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
+    let cancel!: () => void
+    const interrupted = new Promise<never>((_, reject) => {
+      cancel = () => reject(Error('Preview cancelled'))
+      timer = setTimeout(() => reject(Error('Preview unknown_outcome. Inspect before retrying.')), timeout)
+    })
+    generation.addEventListener('abort', cancel, { once: true })
+    execution?.addEventListener('abort', cancel, { once: true })
     try {
-      const task = work().finally(() => this.quarantined.delete(guest))
-      return await Promise.race([
-        task,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            this.quarantined.add(guest)
-            reject(Error('Preview unknown_outcome. Inspect before retrying.'))
-          }, timeout)
-        })
-      ])
+      const task = (async () => {
+        try { return await work() } finally { release() }
+      })()
+      return await Promise.race([task, interrupted])
     } finally {
       clearTimeout(timer)
-      this.running.delete(guest)
+      generation.removeEventListener('abort', cancel)
+      execution?.removeEventListener('abort', cancel)
     }
   }
 }

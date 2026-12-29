@@ -1,5 +1,5 @@
-// @xterm/headless is CommonJS: the main bundle is ESM, so only its default export can be imported.
-import xtermHeadless from '@xterm/headless'
+import { createRequire } from 'node:module'
+import type { Terminal } from '@xterm/headless'
 import { trimStringToSafeVtTail } from '../../../../shared/vt-trim'
 import type { ScreenInput } from './manifest'
 
@@ -41,7 +41,7 @@ function compactMirrorPayload(data: string, maxBytes: number): string {
  * Scrollback is small: detection only reads the live bottom of the screen.
  */
 export class PaneScreen {
-  private readonly terminal: InstanceType<typeof xtermHeadless.Terminal>
+  private readonly terminal: Terminal
   private oscTitle = ''
   private oscProgress = ''
   private writing = false
@@ -50,7 +50,9 @@ export class PaneScreen {
   private queuedResolvers: Array<() => void> = []
 
   constructor(cols: number, rows: number) {
-    this.terminal = new xtermHeadless.Terminal({ cols: Math.max(cols, 20), rows: Math.max(rows, 5), scrollback: 200, allowProposedApi: true })
+    // DaemonPaneScreen uses native VT snapshots. Load the JS emulator only for a local mirror.
+    const { Terminal } = createRequire(import.meta.url)('@xterm/headless') as typeof import('@xterm/headless')
+    this.terminal = new Terminal({ cols: Math.max(cols, 20), rows: Math.max(rows, 5), scrollback: 200, allowProposedApi: true })
     this.terminal.onTitleChange(title => { this.oscTitle = title.slice(0, 500) })
     // OSC 9;4;<state>;<progress> is the progress report some agents send; herdr matches its payload.
     this.terminal.parser.registerOscHandler(9, data => {

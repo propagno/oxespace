@@ -1,4 +1,5 @@
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
+import { promptPreview } from './promptPreview'
 import { memo, useLayoutEffect, useState } from 'react'
 import { liveTurnKey } from '../../../shared/threadStreaming'
 import { threadTiming } from '../../lib/threadTiming'
@@ -14,6 +15,7 @@ import { parsePastedTextBlocks, stripPastedTextWrappers, type ParsedPastedTextBl
 import { formatNativeUserText, taskNoticeState, taskNotification, taskNotificationId } from '../../../shared/native-session-text'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadMarkdown } from './ThreadMarkdown'
+import { PathLink } from './PathLink'
 import { ThreadDeliveryNote } from './ThreadDeliveryNote'
 import { ThreadHistoricalQuestions } from './ThreadHistoricalQuestions'
 import { threadTurnPresentation } from './threadTurnPresentation'
@@ -65,8 +67,6 @@ export function answerStreaming(event: Extract<ThreadEvent, { type: 'message' }>
 function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
-  const preview = block.content.replace(/\s+/g, ' ').trim()
-  const truncated = preview.length > 240
   return <div className="thread-long-prompt" data-testid="thread-pasted-block">
     <div className="thread-pasted-block-meta" title={t('composer.pastedMeta', { lines: formatNumber(block.lineCount), chars: formatNumber(block.charCount) })}>
       <FileText size={12} aria-hidden="true" />
@@ -74,30 +74,37 @@ function PastedTextBlock({ block }: { block: ParsedPastedTextBlock }) {
     </div>
     {expanded
       ? <ThreadMarkdown text={block.content} streaming={false} />
-      : <p className="thread-long-prompt-preview">{truncated ? `${preview.slice(0, 240).trimEnd()}…` : preview}</p>}
+      : <p className="thread-long-prompt-preview">{promptPreview(block.content, 'paste')}</p>}
     <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
   </div>
 }
 
-export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, streaming = false }: { text: string; role: 'user' | 'assistant'; streaming?: boolean }) {
+export const ThreadMessageBody = memo(function ThreadMessageBody({ text, role, threadId, turnId, streaming = false }: {
+  text: string
+  role: 'user' | 'assistant'
+  threadId?: string
+  turnId?: string
+  streaming?: boolean
+}) {
   const { t } = useTranslation('thread')
   const [expanded, setExpanded] = useState(false)
-  const parsed = role === 'user' ? parsePastedTextBlocks(text) : null
+  if (role === 'assistant') return <ThreadMarkdown text={text} streaming={streaming} threadId={threadId} turnId={turnId} />
+  const parsed = parsePastedTextBlocks(text)
   if (parsed && parsed.pastedBlocks.length > 0) {
     const bodyText = parsed.text
     const longBody = bodyText.length > 800 || bodyText.split('\n').length > 12
     return <div className="thread-pasted-message">
       {bodyText ? (longBody ? <div className="thread-long-prompt">
-        {expanded ? <ThreadMarkdown text={bodyText} streaming={streaming} /> : <p className="thread-long-prompt-preview">{bodyText.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
+        {expanded ? <ThreadMarkdown text={bodyText} streaming={streaming} /> : <p className="thread-long-prompt-preview">{promptPreview(bodyText, 'prompt')}</p>}
         <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
       </div> : <ThreadMarkdown text={bodyText} streaming={streaming} />) : null}
       {parsed.pastedBlocks.map((block, index) => <PastedTextBlock key={index} block={block} />)}
     </div>
   }
-  const longPrompt = role === 'user' && (text.length > 800 || text.split('\n').length > 12)
+  const longPrompt = text.length > 800 || text.split('\n').length > 12
   if (!longPrompt) return <ThreadMarkdown text={text} streaming={streaming} />
   return <div className="thread-long-prompt">
-    {expanded ? <ThreadMarkdown text={text} streaming={streaming} /> : <p className="thread-long-prompt-preview">{text.replace(/\s+/g, ' ').slice(0, 240).trimEnd()}…</p>}
+    {expanded ? <ThreadMarkdown text={text} streaming={streaming} /> : <p className="thread-long-prompt-preview">{promptPreview(text, 'prompt')}</p>}
     <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t('message.showLess') : t('message.showFull')}</Button>
   </div>
 })
@@ -181,6 +188,7 @@ interface MessageProps {
   event: Extract<ThreadEvent, { type: 'message' }>
   /** The turn this message belongs to (the prompt's turn shares its id). */
   turnId?: string
+  preview?: boolean
   turnEvents: ThreadEvent[]
   snapshot: ThreadSnapshot | null
   running: boolean
@@ -198,7 +206,7 @@ interface MessageProps {
 }
 
 /** One user or assistant message of the timeline, with its attachments, delivery state and actions. */
-export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: MessageProps) {
+export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview, turnId, turnEvents, snapshot, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork }: MessageProps) {
   const { t } = useTranslation('thread')
   const hidden = event.role === 'assistant' && authText(event.text)
   useLayoutEffect(() => {
@@ -232,7 +240,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
   const record = turnOf(snapshot?.turns, turnId ?? event.id)
   const delivery = event.role === 'user' ? snapshot?.deliveries?.[event.id] : undefined
   const messageTimeMs = showFooter ? (turnId ? record?.completedAt ?? record?.startedAt : undefined) ?? snapshot?.thread.updatedAt : undefined
-  return <MessageCard event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider}
+  return <MessageCard preview={preview} event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider}
     messageTimeMs={messageTimeMs} showAvatar={showAvatar} isStreaming={isStreaming} final={final} showFooter={showFooter}
     editable={event.role === 'user' && !running && editablePrompt(snapshot)?.messageId === event.id} edited={Boolean(record?.editedInto)}
     changedFiles={event.role === 'user' && turnEvents.some(value => value.type === 'tool' && Boolean(value.files?.length))}
@@ -244,7 +252,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, turnId, 
 /** Only row-local data crosses the memo boundary. A subsequent answer can
  * replace the snapshot without rebuilding this card or retaining the old snapshot. */
 const MessageCard = memo(function MessageCard({ event, turnId, threadId, provider, messageTimeMs, showAvatar, isStreaming, final, showFooter,
-  editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
+  preview, editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
 }: Omit<MessageProps, 'turnEvents' | 'snapshot' | 'onQuote'> & {
   threadId?: string
   provider: ThreadSnapshot['thread']['provider']
@@ -262,7 +270,10 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
   const { t } = useTranslation('thread')
   const gallery = useThreadMediaGallery()
   const api = window.oxe?.thread
-  useLayoutEffect(() => { threadTiming?.rowCommitted(event.role) })
+  useLayoutEffect(() => {
+    threadTiming?.rowCommitted(event.role)
+    if (threadId) threadTiming?.mounted(threadId)
+  })
   const answer = event.role === 'assistant' && event.phase !== 'intermediate'
   const displayText = event.role === 'user' && event.id.startsWith('native:') ? formatNativeUserText(event.text) : event.text
   if (!displayText && !event.historicalQuestions?.length && !event.attachments?.length) return null
@@ -274,7 +285,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
   const exactDateTime = messageTimeMs
     ? formatDateTime(messageTimeMs, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : ''
-  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} data-streaming={isStreaming ? 'true' : undefined} aria-label={author}>
+  return <article className={`thread-message thread-message-${event.role}${final ? ' is-final-response' : ''}`} data-ui={event.role === 'user' ? 'prompt-card' : undefined} data-streaming={isStreaming ? 'true' : undefined} aria-label={preview ? t('view.sendingMessage') : author}>
     {showAvatar && (
       <div className="thread-agent-label">
         <span className="thread-agent-avatar" aria-hidden="true">
@@ -343,19 +354,25 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
     ) : null}
     {event.phase === 'steer' && <small>{t('presentation.steer')}</small>}
     {event.textTruncated && <p role="status">{t('presentation.clipped', { count: event.originalLength ?? event.text.length })}</p>}
-    <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} />
+    <ThreadMessageBody text={displayText} role={event.role} streaming={isStreaming} threadId={threadId} turnId={turnId} />
     {event.role === 'user' && event.origin === 'execute-plan' && <p className="thread-prompt-origin">{t('plan.run')}</p>}
     {event.role === 'user' && event.author && <p className="thread-prompt-origin" data-author={event.author.kind}>{event.author.kind === 'agent' ? t('message.fromAgent', { name: event.author.label }) : t('message.fromDelegation')}</p>}
     {event.role === 'user' && event.context?.length ? <ul className="thread-sent-context" aria-label={t('message.context')}>{event.context.map(file => {
       const ContextIcon = file.path === '@changes' ? GitCompareArrows : file.path.startsWith('@terminal') ? TerminalSquare : file.path.startsWith('@folder:') ? Folder : file.path.startsWith('@thread:') ? MessageSquareText : FileText
-      return <li key={file.path} title={t(file.truncated ? 'message.bytesTruncated' : 'message.bytes', { bytes: formatNumber(file.bytes) })}><ContextIcon size={12} aria-hidden="true" /><span>{file.path}</span>{file.truncated && <small>{t('message.truncated')}</small>}</li>
+      return <li key={file.path} title={t(file.truncated ? 'message.bytesTruncated' : 'message.bytes', { bytes: formatNumber(file.bytes) })}>
+        <ContextIcon size={12} aria-hidden="true" />
+        {threadId && file.path && !file.path.startsWith('@')
+          ? <PathLink raw={file.path} threadId={threadId} turnId={turnId} />
+          : <span>{file.path}</span>}
+        {file.truncated && <small>{t('message.truncated')}</small>}
+      </li>
     })}</ul> : null}
     {event.role === 'user' && event.brief ? <details className="thread-sent-brief"><summary>{t('message.brief')}</summary><pre>{event.brief}</pre></details> : null}
     {threadId && delivery ? <ThreadDeliveryNote delivery={delivery} disabled={pending} onResend={() => void action(() => api!.send(threadId, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
     {answer && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
-    {event.role === 'user' && <PromptCardTools event={event} turnId={turnId ?? event.id} threadId={threadId} changedFiles={changedFiles} editable={editable} edited={edited} undoIncomplete={undoIncomplete} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
+    {event.role === 'user' && !preview && <PromptCardTools event={event} turnId={turnId ?? event.id} threadId={threadId} changedFiles={changedFiles} editable={editable} edited={edited} undoIncomplete={undoIncomplete} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
     {showFooter && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
       <IconButton data-action="copy" size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} strokeWidth={1.65} aria-hidden="true" />} />
       {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<Split size={14} strokeWidth={1.65} className="thread-message-fork-icon" aria-hidden="true" />} />}

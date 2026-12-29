@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { FIXED_NOW, freezeClock, launchApp, openDemoWorkspace, resizeWindow } from './helpers/launch'
-import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
+import { installThreadFixtures, openThreadWithState, publishBuildFailure, registerThreadProject } from './helpers/thread-fixtures'
 
 for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark'] as const) {
   test(`timeline decisions and background work · ${appearance} · ${locale}`, async () => {
@@ -74,10 +74,34 @@ for (const locale of ['en', 'pt-BR']) for (const appearance of ['light', 'dark']
       await expect(group).toContainText(pt ? /buscando/i : /searching/i)
       await expect(group).not.toContainText(/0 (achado|hit)|Fez 1 busca|Ran 1 search/i)
       await page.screenshot({ path: info.outputPath('search.png') })
+      // An automatic error preview must not cover the final reply.
+      await publishBuildFailure(app, false)
+      const failedStep = page.locator('[data-ui="step"][data-state="failed"] .thread-step-toggle')
+      const revealGroup = async () => {
+        const folded = page.locator('.thread-turn-fold[aria-expanded="false"]')
+        await expect(failedStep.or(folded).first()).toBeVisible()
+        if (await folded.isVisible()) await folded.click()
+      }
+      await revealGroup()
+      await expect(failedStep).toHaveAttribute('aria-expanded', 'true')
+      await page.screenshot({ path: info.outputPath('failure-active.png') })
+      await publishBuildFailure(app, true)
+      await expect(page.getByText('Build needs a correction.')).toBeVisible()
+      await revealGroup()
+      await page.screenshot({ path: info.outputPath('failure-finished.png') })
+      await expect(failedStep).toHaveAttribute('aria-expanded', 'false')
+      await failedStep.focus()
+      await page.keyboard.press('Enter')
+      await expect(failedStep).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByText('Fixture build failed', { exact: false }).first()).toBeVisible()
       await publishTool('Bash', 'unknown')
       const recovery = page.locator('.thread-tool-diagnostic-actions')
       await expect(recovery.getByRole('button', { name: pt ? 'Continuar' : 'Continue' })).toBeVisible()
       await expect(recovery.getByRole('button', { name: pt ? 'Dispensar' : 'Dismiss' })).toBeVisible()
+      await recovery.getByRole('button', { name: pt ? 'Verificar turno' : 'Check turn' }).focus()
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.thread-tool-diagnostic [role="status"]')).toContainText(pt ? 'não foi reenviada' : 'not resent')
+      await expect(recovery.getByRole('button', { name: pt ? 'Continuar' : 'Continue' })).toBeEnabled()
       await page.screenshot({ path: info.outputPath('recovery.png') })
       expect(consoleErrors).toEqual([])
     } finally {

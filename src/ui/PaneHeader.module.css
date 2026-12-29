@@ -10,6 +10,19 @@
 .meta { flex: none; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); font-variant-numeric: tabular-nums; }
 .actions { display: flex; align-items: center; flex: none; gap: var(--space-0-5); color: var(--tx-muted); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .header:hover .actions, .header:focus-within .actions, .focused .actions { opacity: 1; }
+.header:focus-within .actions { transition: none; }
+.actions button:focus-visible, .title button:focus-visible { outline-offset: -2px; }
+.title > button:global(.pane-intent-button) {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: var(--space-1);
+  justify-content: flex-start;
+  font-weight: inherit;
+  color: inherit;
+  cursor: text;
+}
+.actions button[aria-expanded='true'] { background: var(--fill-selected); color: var(--tx-primary); }
+@media (hover: none) { .actions { opacity: 1; } }
 @container (max-width: 340px) {
   .branch { display: none; }
 }

@@ -15,7 +15,7 @@ async function connect() {
   return pages[0]
 }
 
-type Query = { role: Parameters<Page['getByRole']>[0]; name: string; condition: 'visible' | 'hidden' | 'enabled' }
+type Query = { by?: 'role'|'label'|'text'; role: Parameters<Page['getByRole']>[0]; name: string; condition: 'visible' | 'hidden' | 'enabled' }
 async function probe(query: Query) {
   const page = await (pagePromise ??= connect())
   const until = performance.now() + 4000
@@ -28,7 +28,10 @@ async function probe(query: Query) {
     for (const frame of frames) {
       if (frame !== page.mainFrame() && (!frame.url().startsWith('http') || new URL(frame.url()).origin !== root))
         continue
-      const items = frame.getByRole(query.role, { name: query.name, exact: true }).filter({ visible: true })
+      const locator = query.by === 'label' ? frame.getByLabel(query.name, {exact:true})
+        : query.by === 'text' ? frame.getByText(query.name,{exact:true})
+        : frame.getByRole(query.role, { name: query.name, exact: true })
+      const items = locator.filter({ visible: true })
       const count = await items.count()
       if (!count) continue
       matches += count

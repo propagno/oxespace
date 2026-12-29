@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { listCodexModels } from './codex-model-list'
+import { OXESPACE_BRIDGE_KEY } from './read-only-mcp-tools'
 import { recordRuntime } from '../runtime-diagnostics'
-import { markChat, markProvider } from './chat-timing'
+import { markChat, markConnection, markProvider } from './chat-timing'
 import type { AgentConversationAdapter, ConversationProtocolEvidence, ThreadAgentInput, ThreadEvent, ThreadConfiguration, ThreadCommandResult, ThreadFailure, ThreadUsage, ThreadAttachment, ThreadQueuedInput, ThreadRequestResponse } from '../../../../shared/types/thread'
 import { AgentRpcPeer, type AgentRpcMessage } from './rpc-peer'
 import { parseThreadUsage, threadFailure, ThreadAgentError } from './thread-failure'
@@ -115,6 +116,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.reasoningSummaries.clear()
   }
   private readonly approvals = new Map<string, { rpcId: string | number; method: string; params: Record<string, unknown> }>()
+  private previewRecoveryTurn?: string
+  private recoveringPreview = false
   private readonly pendingOauth = new Set<string>()
   /** Set when an ephemeral side chat fell back to a non-ephemeral `thread/start` and must call `thread/delete` on dispose. */
   private ephemeralUnconfirmed = false
@@ -186,7 +189,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         else await this.startFork(rpc, context, emit, handshake)
         return
       }
-      const response = record(await rpc.request(context.nativeSessionId ? 'thread/resume' : 'thread/start', {
+      markConnection('sessionRequest')
+      const opening = rpc.request(context.nativeSessionId ? 'thread/resume' : 'thread/start', {
         ...(context.nativeSessionId ? { threadId: context.nativeSessionId } : {}),
         // Thread renders its bounded local history separately. Hydrating all
         // native turns here can produce a huge resume response for long sessions.
@@ -196,14 +200,23 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         approvalPolicy: this.approvalPolicy,
         sandbox: this.nativeSandbox,
         ...(context.model ? { model: context.model } : {}), ...(context.reasoningEffort ? { effort: context.reasoningEffort } : {})
-      }))
+      })
+      // This read is account-scoped on the already verified adapter. A configured
+      // model needs it regardless of the session reply. Only apply it after the
+      // session is valid. Never probe a default that the server hasn't named yet.
+      const catalogForTurn = () => {
+        markConnection('catalogRequest')
+        return readCodexCatalog(rpc).finally(() => markConnection('catalogReply'))
+      }
+      const pendingCatalog = context.model ? catalogForTurn() : undefined
+      const response = record(await opening)
       this.threadId = text(record(response.thread).id)
       markChat('session')
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
       // OXE-519: a model the account's catalog does not list is replaced before the first turn; the start does not wait.
-      if (this.model) this.modelCheck = readCodexCatalog(rpc).then(catalog => {
+      if (this.model) this.modelCheck = (pendingCatalog ?? catalogForTurn()).then(catalog => {
         const fallback = fallbackModel(this.model, catalog)
         if (!fallback || this.disposed) return
         this.useModel(fallback)
@@ -389,6 +402,34 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.stopping = { turnId, requested, ended: new Promise<void>(resolve => { end = resolve }), end: () => end() }
   }
   private endStop(): void { this.stopping?.end(); this.stopping = undefined }
+
+  /** Codex owns stdio. Reload only a dedicated bridge, once per active turn, never replay a tool. */
+  private async recoverPreview(item: Record<string, unknown>, turn: string): Promise<void> {
+    const rpc = this.rpc
+    if (!rpc || this.fork || !turn || this.previewRecoveryTurn === turn || this.recoveringPreview ||
+        item.server !== OXESPACE_BRIDGE_KEY || item.status !== 'failed' ||
+        !['oxespace_preview_interact', 'oxespace_open_web_preview', 'oxespace_capture_web_preview'].includes(text(item.tool))) return
+    const message = text(record(item.error).message).trim()
+    // Only the native transport error counts. Tool content and page text are untrusted.
+    if (message !== 'Transport closed' && message !== 'tool call failed for `' + OXESPACE_BRIDGE_KEY + '/' + item.tool + '`: Transport closed') return
+    const active = () => this.busy && this.turnId === turn && this.rpc === rpc && !this.stopping &&
+      !this.disposed && !this.approvals.size && !this.pendingOauth.size && this.isRuntimeCurrent()
+    if (!active()) return
+    this.previewRecoveryTurn = turn
+    this.recoveringPreview = true
+    const thread = this.threadId
+    const report = (state: string) => recordRuntime('browser-mcp-reload', { thread, turn, state })
+    try {
+      report('started')
+      // config/mcpServer/reload affects all servers in this app-server. Fail closed on partial discovery.
+      const list = record(await rpc.request('mcpServerStatus/list', { threadId: thread, limit: 2, detail: 'toolsAndAuthOnly' }, 2500))
+      if (!active() || list.nextCursor || !Array.isArray(list.data) || list.data.length !== 1 ||
+          record(list.data[0]).name !== OXESPACE_BRIDGE_KEY) return report('cancelled')
+      await rpc.request('config/mcpServer/reload', {}, 5000)
+      report('completed')
+    } catch { report('failed') }
+    finally { this.recoveringPreview = false }
+  }
 
   private settleTurn(status: 'completed' | 'failed' | 'interrupted'): void {
     if (this.stopping?.requested && status !== 'interrupted') {
@@ -636,7 +677,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       hooks: ['hooks/list', { cwd: this.rootPath }], experimental: ['experimentalFeature/list', {}],
       'debug-config': ['config/read', { cwd: this.rootPath, includeLayers: true }],
       ps: ['thread/backgroundTerminals/list', { threadId: this.threadId }], memories: ['config/read', { cwd: this.rootPath, includeLayers: false }],
-      fork: ['thread/fork', { threadId: this.threadId, cwd: this.rootPath, sandbox: this.nativeSandbox, approvalPolicy: this.approvalPolicy }]
+      fork: ['thread/fork', { threadId: this.threadId, excludeTurns: true, cwd: this.rootPath, sandbox: this.nativeSandbox, approvalPolicy: this.approvalPolicy }]
     }
     const operation = methods[name]
     if (!operation) throw Error(`/${name} is not supported by this adapter`)
@@ -855,6 +896,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
           clearTimeout(output.timer)
         }
         this.emit(parseCodexToolEvent(id, item, params, message.method === 'item/started', output?.text, output?.truncated))
+        if (item.type === 'mcpToolCall' && message.method === 'item/completed' && id)
+          void this.recoverPreview(item, text(params.turnId))
       }
     } else if (message.method === 'serverRequest/resolved') {
       const id = [...this.approvals].find(([, pending]) => String(pending.rpcId) === String(params.requestId))?.[0]

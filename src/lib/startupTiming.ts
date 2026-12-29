@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 
 let reported = false
 
@@ -10,6 +10,9 @@ let reported = false
  * animation frame lands after that commit has been painted.
  */
 export function StartupInteractiveMark(): null {
+  useLayoutEffect(() => {
+    try { performance.mark('oxe:first-commit') } catch { /* optional renderer timeline */ }
+  }, [])
   useEffect(() => {
     let second = 0
     const first = requestAnimationFrame(() => {

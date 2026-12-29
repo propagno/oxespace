@@ -189,9 +189,51 @@ describe('Internal MCP bridge', () => {
     expect(stub.receivedMethods).toEqual(['tools/call'])
   })
 
-  test('ends an unanswered preview call at the absolute deadline without retrying it', async () => {
+  test('allows approval time for an external page without replaying navigation', async () => {
     await stub.stop()
-    const waiting = http.createServer((_request, _response) => { /* Keep the connection open without responding. */ })
+    const windows: number[] = []
+    const server = http.createServer((req, res) => {
+      let data = ''
+      req.on('data', chunk => { data += chunk })
+      req.on('end', () => {
+        const msg = JSON.parse(data)
+        windows.push(msg.deadlineAt - Date.now())
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { content: [] } }))
+      })
+    })
+    const port = await new Promise<number>(done => server.listen(0, '127.0.0.1', () => done((server.address() as { port: number }).port)))
+    try {
+      bridge = startBridge({ OXESPACE_MCP_PORT: String(port), OXESPACE_MCP_TOKEN: TOKEN, OXESPACE_WORKSPACE_ID: WSID })
+      bridge.send(JSON.stringify({ jsonrpc:'2.0', id:7, method:'tools/call', params:{
+        name:'oxespace_open_web_preview', arguments:{url:'https://example.org/dashboard'} } }))
+      await bridge.waitFor(line => line.includes('"id":7'))
+      expect(windows).toHaveLength(1)
+      expect(windows[0]).toBeGreaterThan(53000)
+      expect(windows[0]).toBeLessThanOrEqual(60000)
+    } finally {
+      bridge?.stop()
+      await new Promise<void>(done => server.close(() => done()))
+    }
+  })
+
+  test.each(['timeout', 'disconnect'])('answers status after a preview %s without replaying navigation', async failure => {
+    await stub.stop()
+    const calls: string[] = []
+    const waiting = http.createServer((req, res) => {
+      let data = ''
+      req.on('data', chunk => { data += chunk })
+      req.on('end', () => {
+        const { id, params } = JSON.parse(data)
+        calls.push(params.name)
+        if (failure === 'disconnect' && params.name === 'oxespace_open_web_preview') {
+          res.destroy()
+          return
+        }
+        if (params.name === 'oxespace_preview_interact' && params.arguments?.action === 'status') {
+          res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'ready' }] } }))
+        }
+      })
+    })
     const port = await new Promise<number>(resolveListen => waiting.listen(0, '127.0.0.1', () => resolveListen((waiting.address() as { port: number }).port)))
     try {
       bridge = startBridge({ OXESPACE_MCP_PORT: String(port), OXESPACE_MCP_TOKEN: TOKEN, OXESPACE_WORKSPACE_ID: WSID })
@@ -199,6 +241,11 @@ describe('Internal MCP bridge', () => {
       const parsed = JSON.parse(await bridge.waitFor(line => line.includes('"id":6'), 13000)) as { error: { data: { delivery: string; retryable: boolean; requestId: string } } }
       expect(parsed.error.data).toMatchObject({ delivery: 'unknown', retryable: false })
       expect(parsed.error.data.requestId).toMatch(/^[\da-f-]{36}$/)
+      expect(parsed.error.data).toMatchObject({ next: expect.stringContaining('action=status'), attempts: 1 })
+      bridge.send(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'tools/call',
+        params: { name: 'oxespace_preview_interact', arguments: { action: 'status' } } }))
+      expect(await bridge.waitFor(line => line.includes('"id":8'))).toContain('ready')
+      expect(calls).toEqual(['oxespace_open_web_preview', 'oxespace_preview_interact'])
     } finally {
       bridge?.stop()
       await new Promise<void>(resolveClose => waiting.close(() => resolveClose()))

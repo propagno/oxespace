@@ -7,6 +7,7 @@ import { AgentIdleReaper } from '../../electron/main/services/diagnostics/agent-
 import { AgentProcessPolicyStore } from '../../electron/main/services/diagnostics/agent-process-policy'
 import { ManagedAgentProcessRegistry } from '../../electron/main/services/diagnostics/agent-process-registry'
 import { removeTempDir } from '../helpers/removeTempDir'
+import { DEFAULT_AGENT_PROCESS_POLICY } from '../../shared/types/diagnostics'
 
 const MIN = 60_000
 const tempDirs: string[] = []
@@ -17,6 +18,48 @@ afterEach(() => {
 })
 
 describe('AgentIdleReaper integration (OXE-450 CA-3)', () => {
+  it('leaves automatic suspension of a managed conversation to the thread sweep', async () => {
+    const registry = new ManagedAgentProcessRegistry()
+    const stop = vi.fn(async () => {})
+    const owned = registry.register({
+      rootPid: 10110, provider: 'claude', kind: 'chat', contextId: 'thread:pending', label: 'Pending',
+      state: 'idle', idleSinceMs: 0, stop, idleOwner: 'thread'
+    })
+    const reaper = new AgentIdleReaper({
+      registry, getPolicy: () => DEFAULT_AGENT_PROCESS_POLICY,
+      hibernateManaged: async entry => { await entry.stop?.(); return true }
+    })
+    const report = await reaper.sweep(60 * MIN)
+    expect(stop).not.toHaveBeenCalled()
+    expect(registry.get(owned.rootPid)).toBe(owned)
+    expect(report.skipped).toEqual([{ rootPid: owned.rootPid, reason: 'held' }])
+  })
+
+  it('does not forget a replacement or call a stale hook when PIDs change during a sweep', async () => {
+    const registry = new ManagedAgentProcessRegistry()
+    const base = {
+      provider: 'codex', kind: 'chat', contextId: 'thread:old', label: 'Old', startedAt: 1,
+      state: 'idle', idleSinceMs: 0
+    } as const
+    const stale = vi.fn(async () => true)
+    const replacement = vi.fn(async () => true)
+    let finish!: (ok: boolean) => void
+    const gate = new Promise<boolean>(resolve => { finish = resolve })
+    registry.register({ ...base, rootPid: 10111, hibernate: () => gate })
+    registry.register({ ...base, rootPid: 10112, hibernate: stale })
+    const reaper = new AgentIdleReaper({ registry, getPolicy: () => DEFAULT_AGENT_PROCESS_POLICY })
+    const sweep = reaper.sweep(60 * MIN)
+    const current = [10111, 10112].map(rootPid => registry.register({
+      ...base, rootPid, startedAt: 2, contextId: 'thread:new', state: 'active', hibernate: replacement
+    }))
+    finish(true)
+    const report = await sweep
+    expect(registry.listManaged()).toEqual(current)
+    expect(stale).not.toHaveBeenCalled()
+    expect(replacement).not.toHaveBeenCalled()
+    expect(report.reaped).toEqual([])
+  })
+
   it('reaps idle ACP/CLI sessions past TTL while keeping nativeSessionId intact for resume', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'oxe450-reaper-'))
     tempDirs.push(dir)

@@ -7,6 +7,8 @@ export interface BackgroundJob {
   command: string
   cwd: string
   status: BackgroundJobStatus
+  /** Transient scheduler state. Never restored after a restart. */
+  queueReason?: 'checking' | 'busy' | 'memory'
   exitCode: number | null
   startedAtMs: number
   finishedAtMs: number | null

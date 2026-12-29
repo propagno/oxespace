@@ -136,7 +136,9 @@ describe('OXE-280 · PE-09·C OxeChat sidebar says Conversas once', () => {
           await waitFor(() => expect(within(aside).getByText('Fix login flow')).toBeInTheDocument())
 
           const header = aside.querySelector<HTMLElement>('[data-ui="sidebar-header"]')!
-          expect(header).toHaveTextContent(heading)
+          expect(within(header).getByRole('button', { name: lang === 'en' ? 'New conversation' : 'Nova conversa' })).toBeVisible()
+          expect(within(aside).getByRole('radio', { name: heading })).toHaveAttribute('aria-checked', 'true')
+          expect(within(aside).getAllByText(heading)).toHaveLength(1)
 
           const filterBox = within(aside).getByRole('searchbox', { name: ariaLabel })
           expect(filterBox, `${lang}/${theme}/${density}: placeholder`).toHaveAttribute('placeholder', placeholder)

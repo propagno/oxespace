@@ -14,7 +14,7 @@ const budget = 256 * 1024
 let child, timer, key, cached, init, initialized, listing, hello
 let state = 'opening', stopping = false
 const stateless = ref?.startsWith('OXESPACE_LAZY_MCP_STATELESS_')
-const active = new Set()
+const active = new Map()
 const partial = new Set()
 let idleTimer
 const pending = new Map()
@@ -80,11 +80,15 @@ function endBackend() {
 function reply(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
 }
-function rejectPending() {
-  if (stopping) return
+function invalidateDiscovery() {
   if (cached) {
     try { fs.unlinkSync(file) } catch { /* cold next time */ }
+    cached = undefined
   }
+}
+function rejectPending() {
+  if (stopping) return
+  invalidateDiscovery()
   for (const id of pending.keys()) {
     if (typeof id === 'symbol') continue
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'MCP discovery changed or activation failed. Reconnect to refresh tools.' } }) + '\n')
@@ -100,11 +104,15 @@ function passthrough() {
   active.clear()
   state = 'live'
 }
-function armIdle() {
+function armIdle(delay = 300_000) {
   clearTimeout(idleTimer)
-  if (state !== 'observing' || active.size || stopping) return
+  if (state !== 'observing' || stopping) return
+  for (const method of active.values()) if (method !== 'tools/list') return
   idleTimer = setTimeout(() => {
-    if (state !== 'observing' || stopping || active.size || pending.size) return
+    if (state !== 'observing' || stopping || pending.size) return
+    // A discovery poll is not tool activity. Let its reply drain without
+    // resetting the inactivity period on every refresh.
+    if (active.size) return armIdle(1000)
     if (partial.size || child.stdin.writableLength || child.stdout.readableLength || process.stdin.readableLength ||
         process.stdout.writableLength || child.stdout.isPaused()) return armIdle()
     // Pause instead of admitting another request until the old process and
@@ -112,20 +120,23 @@ function armIdle() {
     process.stdin.pause()
     state = 'retiring'
     endBackend()
-  }, 300_000)
+  }, delay)
   idleTimer.unref()
 }
 function observeCall(msg) {
   if (state !== 'observing') return
-  clearTimeout(idleTimer)
-  if (msg?.method !== 'tools/call' || !['number', 'string'].includes(typeof msg.id) ||
+  const refresh = msg?.method === 'tools/list' && msg.jsonrpc === '2.0' &&
+    (msg.params === undefined || (msg.params !== null && typeof msg.params === 'object' &&
+      !Array.isArray(msg.params) && !Object.keys(msg.params).length))
+  if ((!refresh && msg?.method !== 'tools/call') || !['number', 'string'].includes(typeof msg.id) ||
       active.has(msg.id) || active.size >= 32 || msg.params?.task || msg.params?._meta) return passthrough()
-  active.add(msg.id)
+  if (!refresh) clearTimeout(idleTimer)
+  active.set(msg.id, msg.method)
 }
 function interrupted() {
   if (stopping) return
   if (state === 'checking') return rejectPending()
-  for (const id of active) {
+  for (const id of active.keys()) {
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000,
       message: 'MCP connection lost. Operation outcome unknown. Check before retrying.' } }) + '\n')
   }
@@ -150,9 +161,19 @@ function start() {
 }
 
 function fromServer(msg, raw) {
+  // Even a server that declared a static catalog can invalidate it. Never
+  // replay that snapshot to the next client after a list-change notification.
+  if (msg?.method === 'notifications/tools/list_changed') invalidateDiscovery()
   if (state === 'retiring') return close(1)
   if (state === 'observing') {
-    if (msg?.method || !active.delete(msg?.id) || msg.result?.task || msg.result?._meta) passthrough()
+    const method = active.get(msg?.id)
+    if (msg?.method || !active.delete(msg?.id)) passthrough()
+    else if (method === 'tools/list') {
+      if (msg.error || !isDeepStrictEqual(msg.result, cached.tools)) {
+        invalidateDiscovery()
+        passthrough()
+      }
+    } else if (msg.result?.task || msg.result?._meta) passthrough()
     else armIdle()
     return forward(raw)
   }
@@ -210,6 +231,10 @@ function fromClient(msg, raw) {
     return reply(msg.id, cached.hello)
   }
   if (state === 'observing') {
+    // Answer plain transport keepalives just as we do while waiting. They
+    // neither consume a tool nor turn a stateless session into a pinned one.
+    if (msg?.jsonrpc === '2.0' && msg.method === 'ping' && ['number', 'string'].includes(typeof msg.id) &&
+        !active.has(msg.id) && !Object.keys(msg.params || {}).length) return reply(msg.id, {})
     observeCall(msg)
     if (!child.stdin.write(raw)) {
       process.stdin.pause()

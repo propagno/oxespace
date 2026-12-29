@@ -311,9 +311,9 @@ export function SettingsCenter(props: SettingsModalProps & {
     })
   const caption = scope === 'workspace' && scopeWorkspace ? t('center.workspaceNamed', { name: scopeWorkspace.name }) : t('center.application')
   const renderNavButton = ({ key, entry: { icon: Icon, ...page }, current, onSelect, badge }: Entry): ReactElement => (
-    <button
+    <Button variant="ghost" size="sm"
       key={key}
-      title={page.hint}
+      title={[page.label, page.hint].filter(Boolean).join(' · ')}
       aria-label={`${page.label}${badge > 0 ? ` (${badge})` : ''} ${page.hint ?? ''}`}
       aria-current={current ? 'page' : undefined}
       onClick={onSelect}
@@ -322,7 +322,7 @@ export function SettingsCenter(props: SettingsModalProps & {
       {/* Drawn from the attribute, so the button's text is its name: as text, "MCP servers and skills3" was not in
           the accessible name and a voice user could not say what they read (label-content-name-mismatch). */}
       {badge > 0 ? <small className="settings-nav-badge" aria-hidden="true" data-count={badge} /> : null}
-    </button>
+    </Button>
   )
 
   const hasChildDialogOpen = (): boolean => {
@@ -375,7 +375,21 @@ export function SettingsCenter(props: SettingsModalProps & {
             {entries.map(({ key, entry, badge }) => <option key={key} value={key}>{entry.label}{badge > 0 ? ` (${badge})` : ''}</option>)}
           </Select>
         </div>
-        <nav aria-label={t('center.categories')}>
+        <nav aria-label={t('center.categories')} onKeyDown={event => {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+          const index = buttons.findIndex(button => button === event.target)
+          if (index < 0) return
+          const destinations: Partial<Record<string, number>> = {
+            Home: 0, End: buttons.length - 1,
+            ArrowDown: Math.min(buttons.length - 1, index + 1), ArrowUp: Math.max(0, index - 1)
+          }
+          const target = destinations[event.key]
+          if (target === undefined) return
+          event.preventDefault()
+          event.stopPropagation()
+          buttons[target].focus()
+        }}>
           {entries.length > 0 && <>
             <span className="settings-nav-caption">{caption}</span>
             {entries.map(renderNavButton)}

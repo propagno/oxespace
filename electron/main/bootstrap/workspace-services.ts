@@ -23,8 +23,31 @@ import { WorkspaceService } from '../services/workspace.service'
 import { IPC_CHANNELS } from '../../../shared/types/ipc'
 import type { CoreServicesContext } from './core-services'
 import { onceBeforeQuit } from '../before-quit'
+import { measureWorkspaceStartup, type BeginWorkspacePhase } from '../startup-timing'
 
-export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
+export function bootstrapWorkspaceServices(coreReady: Promise<CoreServicesContext>) {
+  return measureWorkspaceStartup(begin => registerWorkspaceServices(coreReady, begin))
+}
+
+async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>, begin: BeginWorkspacePhase) {
+  // Includes any remaining wait for core services. The two startup durations overlap.
+  begin('workspace-imports')
+  const [
+    core,
+    { registerGitIpc }, { registerSearchIpc }, { registerGitHubIpc }, { registerIntegrationIpc }, { registerRemoteIpc },
+    { GitHubService }, { GitService }, { registerPullRequestIpc }, { paneConversationsFor }, { registerPaneConversationIpc },
+    { createInternalMcpHandle }, { registerMcpInternalIpc }, { registerMcpToolsIpc }, { registerDataExportIpc }, { startSchedules },
+    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }, { ProviderAccountsService }, { registerOxeAgentsIpc }
+  ] = await Promise.all([
+    coreReady,
+    import('../ipc/git.ipc'), import('../ipc/search.ipc'), import('../ipc/github.ipc'), import('../ipc/integration.ipc'), import('../ipc/remote.ipc'),
+    import('../services/github.service'), import('../services/git.service'), import('../ipc/pull-request.ipc'), import('../services/remote/pane-conversation'), import('../ipc/pane-conversation.ipc'),
+    import('../mcp-internal/bootstrap'), import('../ipc/mcp-internal.ipc'), import('../ipc/mcp-tools.ipc'), import('../ipc/data-export.ipc'), import('../services/schedules'),
+    import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
+    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts'),
+    import('../services/conversation/provider-accounts.service'), import('../ipc/oxe-agents.ipc')
+  ])
+
   const {
     db,
     executions,
@@ -44,23 +67,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     terminalManager
   } = core
 
-  // Source-control/search/integration surfaces are not required to create the
-  // first window. Load them as one deferred group so their implementation does
-  // not inflate the main entry or block startup parsing.
-  const [
-    { registerGitIpc }, { registerSearchIpc }, { registerGitHubIpc }, { registerIntegrationIpc }, { registerRemoteIpc },
-    { GitHubService }, { GitService }, { registerPullRequestIpc }, { paneConversationsFor }, { registerPaneConversationIpc },
-    { createInternalMcpHandle }, { registerMcpInternalIpc }, { registerMcpToolsIpc }, { registerDataExportIpc }, { startSchedules },
-    { registerAgentCreditsIpc }, { registerContextUsageIpc }, { registerHttpAuditIpc }, { registerAgentActivityIpc }, { AgentActivity }, { HttpAuditHistory }, { productionHostsFor }, { ProviderAccountsService }, { registerOxeAgentsIpc }
-  ] = await Promise.all([
-    import('../ipc/git.ipc'), import('../ipc/search.ipc'), import('../ipc/github.ipc'), import('../ipc/integration.ipc'), import('../ipc/remote.ipc'),
-    import('../services/github.service'), import('../services/git.service'), import('../ipc/pull-request.ipc'), import('../services/remote/pane-conversation'), import('../ipc/pane-conversation.ipc'),
-    import('../mcp-internal/bootstrap'), import('../ipc/mcp-internal.ipc'), import('../ipc/mcp-tools.ipc'), import('../ipc/data-export.ipc'), import('../services/schedules'),
-    import('../ipc/agentCredits.ipc'), import('../ipc/contextUsage.ipc'), import('../ipc/http-audit.ipc'), import('../ipc/agent-activity.ipc'),
-    import('../services/agent-activity/read-model'), import('../services/http-audit/history'), import('../services/http-audit/production-hosts'),
-    import('../services/conversation/provider-accounts.service'), import('../ipc/oxe-agents.ipc')
-  ])
-
+  begin('workspace-source-control')
   const gitService = registerGitIpc()
   registerSearchIpc()
   // Agents search with their own instance: a new search cancels the previous one of the same service.
@@ -70,6 +77,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   gitHubService.configureWorktreeLifecycle({ stopTerminalsWithin: (dir) => terminalManager.stopWithin(dir) })
   registerIntegrationIpc(db)
 
+  begin('workspace-background')
   const backgroundListeners = new Set<() => void>()
   const broadcastJob = (channel: string, payload: unknown): void => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -86,11 +94,15 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   registerSessionIpc(db)
 
   // OxePod (containers) loads on its first request; OxeQuery (databases) reaches a database container through it, in process.
+  begin('workspace-pod')
   const oxePod = (await import('../services/oxepod/startup')).startOxePod(db)
   oxeQueryShells.shellFor = paneId => oxePod.peek()?.shellFor(paneId)
+  begin('workspace-query')
   const oxeQuery = await (await import('../services/oxequery/startup')).startOxeQuery(db, async () => (await oxePod.load()).containers)
 
+  begin('workspace-thread-import')
   const { registerThreadIpc } = await import('../ipc/thread.ipc')
+  begin('workspace-thread-register')
   const delegatedThreadObserver: { current?: (thread: import('../../../shared/types/thread').ConversationThread) => void } = {}
   // Conversations started in their own worktree use the same creation path as the Worktrees panel.
   const threadWorktrees = {
@@ -169,6 +181,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     })
   }).catch(error => log.warn('Thread panes unavailable', error))
 
+  begin('workspace-skills-mcp')
   const skillService = new SkillService({ onChange: broadcastSkillChange })
   registerSkillIpc(skillService, (input) => terminalManager.write(input))
   const mcpManager = new McpManager(db, {
@@ -179,6 +192,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   registerClipboardTextIpc()
   registerNotificationsIpc()
 
+  begin('workspace-panes')
   const paneConversations = paneConversationsFor(db, () => {
     const rows = db.prepare('SELECT root_path AS root FROM workspaces UNION SELECT root_path FROM thread_project_contexts').all() as Array<{ root: string | null }>
     return rows.map(row => row.root).filter((root): root is string => typeof root === 'string' && root.length > 0)
@@ -196,6 +210,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   onceBeforeQuit(disposePaneConversationIpc)
 
   // Schedules & Automations: cron/time + CI/PR/CLI events with mandatory isolated worktrees & unified Review Queue.
+  begin('workspace-schedules')
   const schedulesRuntime = startSchedules(db, {
     service: () => threadManager.manager,
     context: (projectId, rootPath) => threadManager.projects.context(projectId, rootPath),
@@ -217,6 +232,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   })
   onceBeforeQuit(() => schedulesRuntime.stop())
 
+  begin('workspace-remote')
   remotePairing.start = registerRemoteIpc(db, {
     threads: threadManager.manager,
     terminals: terminalManager,
@@ -240,6 +256,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   }).startPairing
   onceBeforeQuit(registerAppInfoIpc(db))
 
+  begin('workspace-tools')
   registerCopilotIpc()
   const creditsService = registerAgentCreditsIpc((provider, accountId) => providerAccounts.resolveConfigDir(provider, accountId))
   const contextUsageService = registerContextUsageIpc(undefined, (paneId, provider) => {
@@ -254,6 +271,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
   // global row in mcp_servers, syncs to every workspace's .mcp.json. The
   // bridge script lives under <userData>/bin/ and is spawned by each
   // agent CLI separately (Claude Code, Copilot, …). See plan section 3.
+  begin('workspace-delegation')
   const internalMcpWorkspaceServ = new WorkspaceService(db, { isPaneRunning: (paneId) => terminalManager.hasSession(paneId) || terminalManager.isStarting(paneId) })
   // OXE-447 · Remote SSH Hosts loads lazily on first IPC call so ssh2 never enters the main entry bundle.
   let remoteHostsLoader: Promise<import('../ipc/remote-hosts.ipc').RemoteHostsIpcController> | null = null
@@ -303,6 +321,7 @@ export async function bootstrapWorkspaceServices(core: CoreServicesContext) {
     async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
   )
   // Front C · Channels: members work in their own conversations through the same manager, inheriting personal OxeAgents when linked.
+  begin('workspace-channels')
   ;(await import('../ipc/channel.ipc')).registerChannelIpc(db, threadManager.manager, {
     resolveAgent: (slugOrId: string) => {
       const needle = slugOrId.trim().toLowerCase()

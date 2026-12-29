@@ -13,6 +13,18 @@ afterEach(() => { for (const root of roots.splice(0)) {
   removeTempDir(root)
 } })
 
+it('retains only valid admission counters scoped to the build event', () => {
+  const recorder = new RuntimeDiagnostics(fixture())
+  const counters = { queueMs: 10, peakBatchMiB: 151, privateFrames: 4, frames: 5, peakPrivateMiB: -1, minFreeMiB: NaN }
+  recorder.record('build-admission', { ...counters, task: 'private-command-id' })
+  recorder.record('process-start', counters)
+  const text = recorder.export()
+  expect(text).not.toMatch(/private-command-id|peakPrivateMiB|minFreeMiB/)
+  const lines = text.trim().split('\n').map(line => JSON.parse(line))
+  expect(lines[0]).toMatchObject({ queueMs: 10, peakBatchMiB: 151, privateFrames: 4, frames: 5 })
+  expect(lines[1]).not.toHaveProperty('peakBatchMiB')
+})
+
 it('does not retain arbitrary content, paths, arguments or credentials', () => {
   const recorder = new RuntimeDiagnostics(fixture())
   const unsafe = { thread: 'private-project', executable: '/home/person/claude', state: 'secret-state', kind: 'secret-kind', prompt: 'private prompt', token: 'secret-token', args: '--password=secret', output: 'private file' }
@@ -74,6 +86,20 @@ it('keeps startup phases with their duration and drops unknown phase names', () 
   const rows = recorder.export().trim().split('\n').map(line => JSON.parse(line))
   expect(rows).toContainEqual(expect.objectContaining({ event: 'startup-phase', phase: 'interactive', durationMs: 812 }))
   expect(JSON.stringify(rows)).not.toContain('secret')
+})
+
+it('persists bounded workspace loop idle time without retaining workspace identifiers', () => {
+  const recorder = new RuntimeDiagnostics(fixture())
+  recorder.record('startup-phase', { phase: 'workspace-thread-register', durationMs: 200.5, loopIdleMs: 71.8 })
+  recorder.record('startup-phase', { phase: 'workspace-C:/private/project', durationMs: 900, loopIdleMs: 140 })
+  for (const [index, idle] of [Infinity, NaN, -2, 999].entries()) {
+    recorder.record('startup-phase', { phase: 'workspace-panes', durationMs: index, loopIdleMs: idle })
+  }
+  const rows = recorder.export().trim().split('\n').map(line => JSON.parse(line))
+  expect(rows.filter(row => 'loopIdleMs' in row)).toEqual([
+    expect.objectContaining({ phase: 'workspace-thread-register', durationMs: 200, loopIdleMs: 71 })
+  ])
+  expect(JSON.stringify(rows)).not.toContain('private/project')
 })
 
 it('keeps only a bounded duration and the answer kind for the local time to first answer', () => {

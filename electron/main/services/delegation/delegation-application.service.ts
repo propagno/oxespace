@@ -24,7 +24,7 @@ import { DelegationGitPlanner } from './delegation-git-planner'
 import { DelegationGitProvisioner } from './delegation-git-provisioner'
 import { KnowledgeTransferService, type DelegationEnrichment } from './knowledge-transfer.service'
 import { captureDelegationSessions } from './delegation-session-context'
-import type { ThreadDelegationHost } from './thread-delegation-host'
+import type { DelegationHostResult, ThreadDelegationHost } from './thread-delegation-host'
 import {
   assertIdempotentMatch,
   assertPreviewMatchesCheckout,
@@ -136,10 +136,12 @@ export class DelegationApplicationService {
     if (!row) return
     const task = this.get(row.id)
     if (canonicalPath(task.path) !== canonicalPath(thread.rootPath) || task.workspaceId !== thread.workspaceId) return
+    if (task.nativeSession && (task.nativeSession.provider !== thread.provider ||
+      task.nativeSession.nativeSessionId !== thread.nativeSessionId)) return
     let changed = false
     // A delegation binds Claude, Codex, and Antigravity sessions (delegation_session_bindings).
     if (thread.nativeSessionId && !task.nativeSession) {
-      task.nativeSession = { provider: thread.provider, nativeSessionId: thread.nativeSessionId, canonicalRoot: task.path, generation: 1, observedAt: Date.now(), resumable: true }
+      task.nativeSession = { provider: thread.provider, nativeSessionId: thread.nativeSessionId, canonicalRoot: task.path, generation: this.repository.runningAttempt(task.id) ?? 1, observedAt: Date.now(), resumable: true }
       changed = true
     }
     if (isActiveDelegationState(task.state) && ['failed', 'interrupted'].includes(thread.status)) {
@@ -316,6 +318,29 @@ export class DelegationApplicationService {
     this.coordinator.checkTask(t)
     return t
   }
+  private confirmThread(task: DelegationTask, result: DelegationHostResult): AgentExecution {
+    const execution = this.deps.executions.forOwner({ kind: 'thread', id: result.threadId })
+    if (!execution || execution.id !== result.executionId || execution.generation !== result.generation ||
+      execution.workspaceId !== task.workspaceId || (task.destinationThreadId && task.destinationThreadId !== result.threadId) ||
+      (task.nativeSession && (task.nativeSession.provider !== result.provider || task.nativeSession.nativeSessionId !== result.nativeSessionId))) {
+      throw Error('Thread execution registration failed')
+    }
+    return execution
+  }
+  private ignoreLateResult(id: string, operation: 'provider-start' | 'provider-resume', generation: number,
+    result?: DelegationHostResult): boolean {
+    const task = this.get(id)
+    const current = this.repository.runningAttempt(id) === generation
+    if (current && !this.closing && !TERMINAL_DELEGATION_STATES.has(task.state)) return false
+    if (current) {
+      this.repository.journal(id, operation, generation, 'unknown', undefined, 'Operation ended before confirmation')
+      if (result && task.destinationThreadId === result.threadId && task.state === 'cancelled') {
+        this.stopOwned({ ...task, destinationExecutionId: result.executionId })
+      }
+    }
+    this.event(task, 'late-result', operation + ' #' + generation)
+    return true
+  }
   private stopOwned(task: DelegationTask): void {
     if (task.surface === 'thread' && this.deps.threadHost) {
       void this.deps.threadHost.stop(task).catch(() => {})
@@ -340,6 +365,7 @@ export class DelegationApplicationService {
     return (await execGit(cwd, args, { timeout: 15000, maxBuffer: 128 * 1024 })).stdout.trim()
   }
   private async provision(id: string): Promise<void> {
+    let launchGeneration: number | undefined
     try {
       let t = this.active(id)
       if (await projectIdentity(t.cwd) !== t.project) throw new Error('Origin checkout identity changed')
@@ -381,28 +407,33 @@ export class DelegationApplicationService {
         t.context = t.knowledgeBundle.context
         this.save(t)
       }
-      t = this.active(id); t.state = 'starting'; t.error = undefined; this.save(t)
+      t = this.active(id)
+      launchGeneration = this.repository.beginProviderAttempt(t, 'provider-start')
       this.coordinator.receipt(id, 'launch-requested')
-      const launchGeneration = (t.nativeSession?.generation ?? 0) + 1
-      this.repository.journal(id, 'provider-start', launchGeneration, 'running')
       if (t.surface === 'thread' && this.deps.threadHost) {
         if (t.destinationThreadId) this.deps.executions.budget?.bindDelegation(id, { kind: 'thread', id: t.destinationThreadId })
         const result = await this.deps.threadHost.start(t, threadId => {
+          const current = this.active(id)
+          if (this.repository.runningAttempt(id) !== launchGeneration) throw Error('Provider attempt changed')
           this.deps.executions.budget?.bindDelegation(id, { kind: 'thread', id: threadId })
-          t.destinationThreadId = threadId
-          this.save(t)
+          current.destinationThreadId = threadId
+          this.save(current)
           this.coordinator.receipt(id, 'thread-created')
         })
-        t = this.get(id)
+        if (this.ignoreLateResult(id, 'provider-start', launchGeneration, result)) return
+        t = this.active(id)
+        const execution = this.confirmThread(t, result)
         t.destinationThreadId = result.threadId
         t.destinationExecutionId = result.executionId
         t.nativeSession = { provider: result.provider, nativeSessionId: result.nativeSessionId,
           canonicalRoot: t.path, generation: launchGeneration, observedAt: Date.now(), resumable: true }
         this.save(t)
         t = this.active(id)
-        const execution = this.deps.executions.forOwner({ kind: 'thread', id: result.threadId })
-        if (!execution) throw new Error('Thread execution registration failed')
-        if (t.originWorkspaceId) await this.coordinator.bind(t, 'executor', execution)
+        if (t.originWorkspaceId) {
+          await this.coordinator.bind(t, 'executor', execution)
+          if (this.ignoreLateResult(id, 'provider-start', launchGeneration)) return
+          this.confirmThread(this.get(id), result)
+        }
         this.repository.journal(id, 'provider-start', launchGeneration, 'succeeded', { threadId: result.threadId,
           provider: result.provider, nativeSessionId: result.nativeSessionId, canonicalRoot: t.path })
         this.coordinator.receipt(id, 'execution-registered')
@@ -413,21 +444,30 @@ export class DelegationApplicationService {
       await this.deps.launch(t)
       // Capture the launched execution before checking cancellation so a
       // cancellation during start can stop that process, not an unrelated one.
+      if (this.repository.runningAttempt(id) !== launchGeneration) return
       t = this.get(id)
       t.destinationExecutionId = this.deps.executions.forPane(t.paneId!)?.id
       if (!t.destinationExecutionId) throw new Error('Agent execution registration failed')
       this.save(t)
       t = this.active(id)
-      if (t.originWorkspaceId) await this.coordinator.bind(t, 'executor', this.deps.executions.forPane(t.paneId!)!)
+      if (t.originWorkspaceId) {
+        await this.coordinator.bind(t, 'executor', this.deps.executions.forPane(t.paneId!)!)
+        if (this.ignoreLateResult(id, 'provider-start', launchGeneration)) return
+        t = this.active(id)
+        if (this.deps.executions.forPane(t.paneId!)?.id !== t.destinationExecutionId) throw Error('Terminal execution changed')
+      }
       this.repository.journal(id, 'provider-start', launchGeneration, 'succeeded', { paneId: t.paneId, executionId: t.destinationExecutionId })
       this.coordinator.receipt(id, 'execution-registered')
       this.save(t); this.event(t, 'starting', 'Terminal started. Awaiting agent acceptance; open it if login or trust is required.')
     } catch (error) {
       const t = this.get(id)
-      if (t.state === 'cancelled') { this.stopOwned(t); return }
-      const launchWasRequested = t.state === 'starting'
+      if (launchGeneration !== undefined && this.ignoreLateResult(id, 'provider-start', launchGeneration)) {
+        if (t.state === 'cancelled' && t.paneId) this.stopOwned(t)
+        return
+      }
+      if (t.state === 'cancelled') return
       t.state = this.closing ? 'interrupted' : 'failed'; t.error = error instanceof Error ? error.message : 'Provisioning failed'
-      if (launchWasRequested) this.repository.journal(id, 'provider-start', (t.nativeSession?.generation ?? 0) + 1, 'failed', undefined, t.error)
+      if (launchGeneration !== undefined) this.repository.journal(id, 'provider-start', launchGeneration, 'failed', undefined, t.error)
       this.save(t); this.event(t, 'failed', t.error)
     }
   }
@@ -566,7 +606,9 @@ export class DelegationApplicationService {
   private async controlTask(workspaceId: string, id: string, action: string): Promise<void> {
     let t = this.get(id)
     if (!(await this.isOriginWorkspace(workspaceId, t))) throw new Error('Only the origin workspace can control this task')
+    t = this.get(id)
     if (action === 'cancel') {
+      if (t.state === 'cancelled') return
       if (t.state === 'approved') throw new Error('Task already approved')
       t.state = 'cancelled'; this.save(t)
       this.stopOwned(t)
@@ -616,28 +658,33 @@ export class DelegationApplicationService {
         throw buildEnableSettingsError(ws?.name, 'Enable Agent delegation before resuming')
       }
       this.coordinator.checkTask(t)
-      const resumeGeneration = t.nativeSession.generation + 1
       if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT || this.repository.activeCount(t.project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('Delegation concurrency limit reached')
-      this.deps.executions.budget?.retryDelegation(id)
-      t.state = 'starting'; t.error = undefined; t.destinationExecutionId = undefined; this.save(t)
-      this.repository.journal(id, 'provider-resume', resumeGeneration, 'running')
+      const resumeGeneration = this.db.transaction(() => {
+        this.deps.executions.budget?.retryDelegation(id)
+        return this.repository.beginProviderAttempt(t, 'provider-resume')
+      })()
       try {
         await this.gitProvisioner.apply(t, () => { this.active(id) })
         t = this.active(id)
+        if (this.ignoreLateResult(id, 'provider-resume', resumeGeneration)) return
         const result = await this.deps.threadHost.resume(t)
-        t = this.get(id)
+        if (this.ignoreLateResult(id, 'provider-resume', resumeGeneration, result)) return
+        t = this.active(id)
+        const execution = this.confirmThread(t, result)
         t.destinationExecutionId = result.executionId
         t.nativeSession = { provider: result.provider, nativeSessionId: result.nativeSessionId, canonicalRoot: t.path, resumable: true, generation: resumeGeneration, observedAt: Date.now() }
         this.save(t)
         t = this.active(id)
-        const execution = this.deps.executions.forOwner({ kind: 'thread', id: result.threadId })
-        if (!execution) throw new Error('Thread execution registration failed')
-        if (t.originWorkspaceId) await this.coordinator.bind(t, 'executor', execution)
+        if (t.originWorkspaceId) {
+          await this.coordinator.bind(t, 'executor', execution)
+          if (this.ignoreLateResult(id, 'provider-resume', resumeGeneration)) return
+          this.confirmThread(this.get(id), result)
+        }
         this.repository.journal(id, 'provider-resume', resumeGeneration, 'succeeded', { threadId: result.threadId,
           nativeSessionId: result.nativeSessionId, canonicalRoot: t.path })
       } catch (error) {
+        if (this.ignoreLateResult(id, 'provider-resume', resumeGeneration)) return
         t = this.get(id)
-        if (t.state === 'cancelled' || this.closing) { this.stopOwned(t); return }
         t.state = 'failed'; t.error = error instanceof Error ? error.message : 'Resume failed'; this.save(t)
         this.repository.journal(id, 'provider-resume', resumeGeneration, 'failed', undefined, t.error); throw error
       } finally {
@@ -653,8 +700,11 @@ export class DelegationApplicationService {
   }
   async sendUserMessage(workspaceId: string, taskId: string, text: string): Promise<void> {
     const trimmed = normalizeBoundedUserMessage(text)
-    const t = this.get(taskId)
+    let t = this.get(taskId)
     if (!(await this.isOriginWorkspace(workspaceId, t))) throw new Error('Only the origin workspace can message this task')
+    const latest = this.get(taskId)
+    if (latest.destinationExecutionId !== t.destinationExecutionId || latest.destinationThreadId !== t.destinationThreadId) throw Error('Delegation destination changed')
+    t = latest
     t.lastMessage = trimmed
     this.save(t)
     this.event(t, 'origin-message', trimmed)

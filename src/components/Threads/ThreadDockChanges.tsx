@@ -125,6 +125,18 @@ interface LoadedTurnStates {
  * changed-files list above VS Code's chat input. Keep marks a file reviewed; Undo restores it from that
  * turn's checkpoint, which refuses when the file changed afterwards.
  */
+const summaries = new Map<string, Promise<LoadedTurnStates['gitSummaryFiles']>>()
+
+function summaryFor(workspaceId: string, rootPath: string) {
+  const key = JSON.stringify([workspaceId, rootPath])
+  const pending = summaries.get(key)
+  if (pending) return pending
+  const request = window.oxe.git.getDiffSummary({ workspaceId, rootPath, base: 'HEAD', includeUncommitted: true })
+    .then(summary => summary.files, () => []).finally(() => summaries.delete(key))
+  summaries.set(key, request)
+  return request
+}
+
 export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapshot: ThreadSnapshot; running: boolean; onViewChanges?(path?: string): void }) {
   const { t } = useTranslation('thread')
   const api = window.oxe?.thread
@@ -155,9 +167,6 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       setTurnStates({ key: stateKey, results: [], gitSummaryFiles: [] })
       return
     }
-    const gitSummaryPromise = workspaceId && workingRoot && typeof window.oxe?.git?.getDiffSummary === 'function'
-      ? window.oxe.git.getDiffSummary({ workspaceId, rootPath: workingRoot, base: 'HEAD', includeUncommitted: true }).catch(() => null)
-      : Promise.resolve(null)
     const loadSingleTurns = (): Promise<Array<{ turnId: string; files: ThreadTurnFileStatus[] }>> =>
       api.turnFiles
         ? Promise.all(turnIds.map(turnId => api.turnFiles!(threadId, turnId).then(files => ({ turnId, files: Array.isArray(files) ? files : [] }), () => ({ turnId, files: [] }))))
@@ -170,12 +179,9 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
         () => loadSingleTurns()
       )
       : loadSingleTurns()
-    const [results, gitSummary] = await Promise.all([
-      turnFilesPromise,
-      gitSummaryPromise
-    ])
+    const results = await turnFilesPromise
     if (seq !== loadSeqRef.current) return
-    setTurnStates({ key: stateKey, results, gitSummaryFiles: gitSummary?.files ?? [] })
+    setTurnStates({ key: stateKey, results, gitSummaryFiles: [] })
   }, [api, running, finishedKey, stateKey, threadId, workspaceId, workingRoot])
 
   useEffect(() => {
@@ -183,6 +189,18 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
     const timer = setTimeout(() => { void load() }, 150)
     return () => { clearTimeout(timer); loadSeqRef.current++ }
   }, [load, running])
+
+  const ready = turnStates?.key === stateKey ? turnStates.results : undefined
+  useEffect(() => {
+    if (!ready || running || !open || !workspaceId || !workingRoot || !window.oxe?.git?.getDiffSummary) return
+    let current = true
+    const timer = setTimeout(() => {
+      void summaryFor(workspaceId, workingRoot).then(gitSummaryFiles => {
+        if (current) setTurnStates(state => state?.results === ready ? { ...state, gitSummaryFiles } : state)
+      })
+    }, 100)
+    return () => { current = false; clearTimeout(timer) }
+  }, [ready, open, running, workspaceId, workingRoot])
 
   const changes = useMemo(() => {
     if (!eventDeltas || !turnStates || turnStates.key !== stateKey) return []
@@ -248,7 +266,7 @@ export function ThreadDockChanges({ snapshot, running, onViewChanges }: { snapsh
       </span>
     </div>
     {error && <ErrorState compact title={error} />}
-    <ul id={listId} hidden={!open}>{changes.map(change => <li key={changeKey(change)} data-ui="working-set-file">
+    <ul id={listId} hidden={!open}>{open && changes.map(change => <li key={changeKey(change)} data-ui="working-set-file">
       <Button type="button" variant="ghost" size="sm" className="thread-dock-changes-path" title={change.root ? `${change.root.replace(/[\\/]+$/, '')}/${change.path}` : change.path} onClick={() => viewChanges(change)}>
         {multipleCheckouts && change.root && <span className="thread-file-checkout">{change.root.split(/[\\/]/).filter(Boolean).at(-1)}</span>}
         {change.path}

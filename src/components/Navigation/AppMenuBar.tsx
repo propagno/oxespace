@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 
 import { Check, ChevronRight, Menu } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useTranslation } from 'react-i18next'
-import { Button } from '../../ui'
+import { Button, IconButton } from '../../ui'
 import { useSettingsStore } from '../../store/settings.store'
 import { buildAppMenus, type AppMenuContext, type AppMenuNode } from './appMenus'
 import { runPendingEdit, watchEditTarget } from './editTarget'
@@ -85,7 +85,9 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
   // Non-modal (CR-33, HML-F2-1): a modal menu sets aria-hidden on every sibling of its portal, <main> included, while <main> keeps focusable controls (axe aria-hidden-focus). Escape, a click outside and focus return still close it.
   return <div className="app-menubar-wrap">
     <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
-      <DropdownMenu.Trigger className="app-menu-button" aria-label={t('nav.applicationMenu')} title={t('nav.menu')}><Menu size={15} aria-hidden="true" /></DropdownMenu.Trigger>
+      <DropdownMenu.Trigger asChild>
+        <IconButton size="sm" className="app-menu-button" label={t('nav.applicationMenu')} title={t('nav.menu')} icon={<Menu size={15} aria-hidden="true" />} />
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="app-menu-content" align="start" sideOffset={6} collisionPadding={4} onCloseAutoFocus={onCloseAutoFocus}>
           {menus.map(menu => <Submenu key={menu.id} label={menu.label} nodes={menu.items} />)}

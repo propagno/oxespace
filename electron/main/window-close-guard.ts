@@ -17,6 +17,7 @@ import { app, ipcMain, powerMonitor, type BrowserWindow, type IpcMainInvokeEvent
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { CloseGuard, parseCloseAnswerInput } from './services/close-guard'
 import { recordIncident } from './services/diagnostics/incident-sink'
+import { quitMark } from './quit-marks'
 import { e2eMocksEnabled } from './e2e/e2e-mode'
 
 let guard: CloseGuard | null = null
@@ -35,6 +36,7 @@ export function installCloseGuard(window: BrowserWindow): void {
   window.webContents.on('render-process-gone', () => current.rendererGone())
   window.on('closed', () => {
     if (target !== window) return
+    quitMark('window-closed')
     target = null
     current.rendererGone()
   })
@@ -43,6 +45,7 @@ export function installCloseGuard(window: BrowserWindow): void {
 // Called only from the accepted before-quit path. Keep beforeunload and
 // close handlers intact. The regular app.quit() still runs after the drain.
 export function closeApprovedWindow(): void {
+  quitMark('window-close')
   try { if (target && !target.isDestroyed()) target.close() } catch { /* already closing */ }
 }
 
@@ -65,8 +68,10 @@ export function gateBeforeQuit(target: Emitting, shouldGate: () => boolean, onEr
   const gated = function (this: Emitting, name: string | symbol, ...args: unknown[]): boolean {
     if (name === 'before-quit') {
       try {
+        quitMark('request')
         if (shouldGate()) {
           (args[0] as { preventDefault?: () => void } | undefined)?.preventDefault?.()
+          quitMark('guard-wait')
           return true
         }
       } catch {
@@ -124,7 +129,9 @@ function createGuard(): CloseGuard {
   try { powerMonitor.on('shutdown', () => { created.bypass() }) } catch { /* not available before ready, or on this OS */ }
   ipcMain.handle(IPC_CHANNELS.app.closeAnswer, (event: IpcMainInvokeEvent, input: unknown) => {
     if (!target || target.isDestroyed() || event.sender !== target.webContents) throw new Error('Close answer requires the main window')
-    created.answer(parseCloseAnswerInput(input))
+    const answer = parseCloseAnswerInput(input)
+    quitMark(`guard-${answer.answer}`)
+    created.answer(answer)
   })
   return created
 }

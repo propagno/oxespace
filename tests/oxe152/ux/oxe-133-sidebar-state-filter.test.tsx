@@ -175,7 +175,12 @@ function mountChatSidebar(threads: ConversationThread[] = CHAT_THREADS) {
     snapshot: null, snapshotCache: {}, snapshotCacheOrder: [], errors: {}, hiddenProjects: [], expanded: { atlas: true, borealis: true, cygnus: true }, unreadIds: []
   } as never)
   useUIStore.setState({ collapsedSidebars: { ...useUIStore.getState().collapsedSidebars, thread: false } })
-  return render(<ThreadSidebar onCreate={vi.fn()} onAccounts={vi.fn()} onAddProject={vi.fn()} onOpenInCode={vi.fn(async () => undefined)} />)
+  const result = render(<ThreadSidebar onCreate={vi.fn()} onAccounts={vi.fn()} onAddProject={vi.fn()} onOpenInCode={vi.fn(async () => undefined)} />)
+  const toggle = screen.getByRole('button', { name: /^(Filter by state|Filtrar por estado)$/ })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  return result
 }
 
 describe('OXE-133 · OxeChat sidebar state filter', () => {

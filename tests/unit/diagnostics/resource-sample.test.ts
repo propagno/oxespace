@@ -1,3 +1,4 @@
+import { observedAt } from '../../../src/components/Background/commandObservations'
 import { expect, it } from 'vitest'
 import { validResourceSample } from '../../../src/components/Background/useResources'
 import type { ResourceSnapshot } from '../../../shared/types/resources'
@@ -19,4 +20,20 @@ it('rejects partial IPC payloads before formatting the status bar or expanding g
   expect(validResourceSample({} as ResourceSnapshot)).toBe(false)
   expect(validResourceSample({ ...sample, cpuPercent: NaN })).toBe(false)
   expect(validResourceSample({ ...sample, groups: [{}] } as ResourceSnapshot)).toBe(false)
+})
+
+it('corroborates a running report only for a fresh, unambiguous sample from that thread', () => {
+  const now = 100_000
+  const report = { pid: 87, start: 20, state: 'running' as const }
+  const totals = { processes: 1, cpuPercent: 0, memoryBytes: 50, readBps: 0, writeBps: 0 }
+  const group = { ...totals, kind: 'agent' as const, pids: [87], rootPid: 87, threadId: 'thread' }
+  const sample = { ...totals, at: now, systemMemory: 500, availableMemory: 400,
+    warming: false, partial: false, ioAvailable: false, groups: [group] }
+  expect(observedAt(report, 'thread', sample, now)).toBe(now)
+  for (const update of [{ at: now - 10001 }, { at: now + 1 }, { partial: true }, { warming: true },
+    { groups: [group, { ...group, threadId: 'other' }] }]) {
+    expect(observedAt(report, 'thread', { ...sample, ...update }, now)).toBeUndefined()
+  }
+  expect(observedAt(report, 'other', sample, now)).toBeUndefined()
+  expect(observedAt({ ...report, start: now + 1 }, 'thread', sample, now)).toBeUndefined()
 })

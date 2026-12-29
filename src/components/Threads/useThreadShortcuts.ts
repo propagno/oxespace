@@ -33,6 +33,8 @@ export function useThreadShortcuts({ active, togglePanel, openControl, onFind, o
     'thread.find': onFind,
     'thread.viewMode': () => useThreadViewModeStore.getState().cycle(),
     'thread.terminal': () => togglePanel('terminal'),
+    'thread.files': () => togglePanel('files'),
+    'thread.search': () => togglePanel('search'),
     'thread.changes': () => togglePanel('changes'),
     'thread.browser': () => togglePanel('preview'),
     'thread.permissions': () => openControl('permissions'),

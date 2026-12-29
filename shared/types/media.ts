@@ -69,7 +69,7 @@ export interface MediaApi {
   importTemporaryImage(input: { threadId: string; target: string }): Promise<MediaResolveResult | null>
   resolve(input: MediaResolveInput): Promise<MediaResolveResult>
   resolveBatch(input: MediaResolveBatchInput): Promise<Record<string, MediaResolveResult>>
-  threadGallery(threadId: string): Promise<ThreadMediaGalleryItem[]>
+  threadGallery(threadId: string, reader?: string, action?: 'refresh' | 'cancel'): Promise<ThreadMediaGalleryItem[]>
   revealInFolder(fullPath: string): Promise<boolean>
   openExternal(fullPath: string): Promise<boolean>
   copyImage(fullPath: string): Promise<boolean>

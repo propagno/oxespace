@@ -3,6 +3,7 @@ package com.oxespace.mobile.session
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.oxespace.mobile.pairing.AndroidKeystoreDeviceKeys
+import com.oxespace.mobile.pairing.forLoopbackGateway
 import com.oxespace.mobile.protocol.FrameRead
 import com.oxespace.mobile.protocol.FrameSource
 import com.oxespace.mobile.protocol.RemoteAckFrame
@@ -16,6 +17,7 @@ import com.oxespace.mobile.protocol.pairing.PinnedTls
 import com.oxespace.mobile.protocol.pairing.certificateFingerprint
 import com.oxespace.mobile.protocol.pairing.refreshSigningInput
 import com.oxespace.mobile.protocol.session.DesktopTarget
+import com.oxespace.mobile.protocol.session.RelaySocketFixture
 import com.oxespace.mobile.protocol.session.RemoteConnection
 import com.oxespace.mobile.protocol.session.SessionEnd
 import com.oxespace.mobile.protocol.session.SessionState
@@ -91,22 +93,36 @@ class SessionOnDeviceTest {
     }
 
     @Test
-    fun authenticatesWithTheKeystoreKeyAndEndsOnRevocation() {
+    fun authenticatesWithTheKeystoreKeyAndEndsOnRevocation() = exerciseSession(preconnected = false)
+
+    @Test
+    fun preconnectedStreamUsesTheKeystoreAndHonorsRevocation() = exerciseSession(preconnected = true)
+
+    private fun exerciseSession(preconnected: Boolean) {
         val gateway = Gateway()
         server.useHttps(HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory())
         server.enqueue(MockResponse.Builder().webSocketUpgrade(gateway).build())
         server.start(InetAddress.getByName("127.0.0.1"), 0)
+        val stream = if (preconnected) RelaySocketFixture(server.port) else null
+        stream.use { verifySession(gateway, it) }
+    }
+
+    private fun verifySession(gateway: Gateway, stream: RelaySocketFixture?) {
         val connection = RemoteConnection(
-            target = DesktopTarget("dev-1", fp, server.port, listOf("127.0.0.1")),
+            target = DesktopTarget("dev-1", fp, if (stream == null) server.port else RelaySocketFixture.PORT, listOf("127.0.0.1")),
             sign = keys::sign,
             tokens = TokenHolder(),
             scheduler = scheduler,
-            clientFor = { PinnedTls.client(it, 5_000) },
+            clientFor = { (stream?.client(it) ?: PinnedTls.client(it, 5_000)).forLoopbackGateway() },
             hostAllowed = { it == "127.0.0.1" },
         )
         connection.connect()
         val ready = runBlocking { withTimeout(10_000) { connection.state.first { it is SessionState.Ready || it is SessionState.Ended } } }
         assertEquals(SessionState.Ready("Studio"), ready)
+        if (stream != null) {
+            val samples = stream.captured()
+            assertEquals(listOf(true, true), samples.map { it.isNotEmpty() })
+        }
 
         gateway.socket!!.send(RemoteFrames.json.encodeToString(RemoteFrame.serializer(), RemoteErrorFrame(code = RemoteErrorCode.REVOKED)))
         gateway.socket!!.close(1000, null)

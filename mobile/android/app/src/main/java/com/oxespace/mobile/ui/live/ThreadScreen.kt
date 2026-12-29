@@ -17,6 +17,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,6 +134,7 @@ import com.oxespace.mobile.ui.components.OxeIconButton
 import com.oxespace.mobile.ui.components.OxeIconButtonVariant
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import java.util.UUID
@@ -209,10 +211,43 @@ fun ThreadScreen(
     // starts it again. Pinned until the person scrolls, so a late snapshot or a growing reply still lands at the end.
     var follow by rememberSaveable(threadId) { mutableStateOf(true) }
     LaunchedEffect(list) {
-        snapshotFlow { list.isScrollInProgress }.collect { scrolling -> if (!scrolling) follow = !list.canScrollForward }
+        // The first measurement can precede the bottom bar and system insets. Only
+        // a completed scroll changes the reader's intent to follow the tail.
+        var previousIndex = list.firstVisibleItemIndex
+        var previousOffset = list.firstVisibleItemScrollOffset
+        var previousHeight = list.layoutInfo.viewportEndOffset
+        var moving = false
+        snapshotFlow {
+            Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        }.collect { (scrolling, index, offset) ->
+            // Accessibility and direct scroll-to-index actions may complete within
+            // a frame. In that case there is no observable "scrolling" sample.
+            val height = list.layoutInfo.viewportEndOffset
+            val backward = index < previousIndex || (index == previousIndex && offset < previousOffset)
+            if (!scrolling && (moving || (previousHeight == height && backward) || !list.canScrollForward)) {
+                follow = !list.canScrollForward
+            }
+            moving = scrolling
+            previousIndex = index
+            previousOffset = offset
+            previousHeight = height
+        }
     }
-    LaunchedEffect(rows.size, rows.lastOrNull(), watched.loaded) {
-        if (follow && rows.isNotEmpty()) list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+    val tail = rows.lastOrNull()
+    LaunchedEffect(list, rows.size, tail) {
+        if (follow && tail != null && !list.isScrollInProgress) {
+            list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+        }
+        // Keep a message visible when the composer settles. Resizing alone must
+        // not scroll past a tool or a request just to expose a progress footer.
+        if (tail is TimelineRow.Answer || tail is TimelineRow.Prose || tail is TimelineRow.Prompt) {
+            snapshotFlow { list.layoutInfo.let { it.viewportEndOffset to it.totalItemsCount } }
+                .collect { (end, count) ->
+                    if (follow && end > 0 && count > 0 && list.canScrollForward && !list.isScrollInProgress) {
+                        list.scrollToItem(count - 1)
+                    }
+                }
+        }
     }
     if (stopping) {
         StopTurnDialog(
@@ -237,7 +272,15 @@ fun ThreadScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(OxeRadius.full))
-                                .clickable(role = Role.Button, onClick = { menu = true })
+                                .combinedClickable(
+                                        role = Role.Button,
+                                        onLongClickLabel = stringResource(R.string.live_session_details),
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            menu = true
+                                        },
+                                        onClick = { menu = true },
+                                    )
                                 .heightIn(min = 48.dp)
                                 .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space1),
                             verticalAlignment = Alignment.CenterVertically,
@@ -265,6 +308,10 @@ fun ThreadScreen(
                             containerColor = Oxe.colors.surfaceOverlay,
                             shape = RoundedCornerShape(OxeRadius.xl),
                         ) {
+                            title?.let { fullTitle ->
+                                Text(fullTitle, Modifier.padding(MobileLayout.gutter), style = MaterialTheme.typography.titleMedium)
+                                }
+
                             header?.let {
                                 Box(Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2)) {
                                     StateLine(it.status, it.updatedAt, it.provider, turnClockOf(it, receivedAt))
@@ -339,8 +386,8 @@ fun ThreadScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
-            contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            contentPadding = PaddingValues(horizontal = MobileLayout.gutter, vertical = OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(MobileLayout.block),
         ) {
             if (timeline.hasMore && entries.isNotEmpty()) {
                 item(key = "older") {
@@ -362,7 +409,7 @@ fun ThreadScreen(
             if (timeline.skipped > 0) {
                 item(key = "skipped") { Text(pluralStringResource(R.plurals.thread_unknown_items, timeline.skipped, timeline.skipped), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textMuted) }
             }
-            items(rows, key = { it.key }) { row ->
+            items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 when (row) {
                     is TimelineRow.Prompt -> PromptBlock(row.text, row.truncated)
                     // OXE-385: the agent's prose is selectable, as on the desktop.
@@ -517,11 +564,11 @@ private fun PromptBlock(text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
     val notice = if (truncated) stringResource(R.string.thread_truncated) else null
     val spoken = listOfNotNull(stringResource(R.string.thread_you_said, shown), notice).joinToString(". ")
-    val shape = RoundedCornerShape(OxeRadius.xl)
-    Box(Modifier.fillMaxWidth().padding(start = OxeSpace.space4), contentAlignment = Alignment.CenterEnd) {
+    val shape = MobileLayout.prompt
+    Box(Modifier.fillMaxWidth().padding(start = if (LocalDensity.current.fontScale > 1.3f) MobileLayout.inset else OxeSpace.space8), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.widthIn(max = 300.dp)
-                .background(Oxe.colors.fillSelected, shape)
+                .background(Oxe.colors.accentSoft, shape)
                 .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)
                 .clearAndSetSemantics { contentDescription = spoken },
         ) {
@@ -679,7 +726,7 @@ private fun RunningRows(row: TimelineRow.Running) {
             Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { Spinner() }
             Text(now, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(
+        if (row.steps > 0) Text(
             stringResource(R.string.thread_turn_working, pluralStringResource(R.plurals.thread_steps, row.steps, row.steps)),
             style = MaterialTheme.typography.bodySmall,
             color = Oxe.colors.textMuted,
@@ -801,7 +848,8 @@ private fun Composer(
         val stops = ComposerControl.STOP in mode.controls
         val enlarged = LocalDensity.current.fontScale > 1.3f
         val width = LocalWindowInfo.current.containerSize.width
-        val compact = stops && (enlarged || width < with(LocalDensity.current) { 356.dp.roundToPx() })
+        val landscape = width > LocalWindowInfo.current.containerSize.height
+        val compact = landscape || enlarged || width < with(LocalDensity.current) { 356.dp.roundToPx() }
         // CR-F10-10 (SPEC A47): while the agent works and can be steered, the field says how the message is read.
         val placeholder = stringResource(
             when {
@@ -814,15 +862,10 @@ private fun Composer(
             value = text,
             onValueChange = ::updateComposerText,
             enabled = enabled,
-            maxLines = if (compact) 2 else 6,
+            maxLines = if (landscape) 2 else if (enlarged) 3 else 5,
             label = placeholder,
             hint = if (compact && steer && !mode.queuedPlaceholder) stringResource(R.string.composer_steer_short) else placeholder,
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = OxeSpace.space1_5),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            leading = {
                 OxeIconButton(
                     icon = OxeIcons.Plus,
                     contentDescription = stringResource(R.string.composer_quick_actions),
@@ -832,33 +875,20 @@ private fun Composer(
                         showQuickActions = true
                     },
                 )
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (stops && typed) {
-                        val stopDescription = stringResource(R.string.thread_stop_turn)
-                        val stopLabel = if (compact) stringResource(R.string.thread_stop_short) else stopDescription
-                        OxeButton(
-                            text = stopLabel,
-                            kind = OxeButtonKind.DANGER,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onStop()
-                            },
-                            enabled = connected && enabled,
-                            modifier = Modifier.semantics { contentDescription = stopDescription },
-                        )
-                    } else if (running && !compact) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
-                        ) {
-                            StateDot(Oxe.colors.accent, pulsing = true)
-                            Text(
-                                stringResource(R.string.thread_state_working),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Oxe.colors.textMuted,
-                            )
-                        }
-                    }
+            },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (stops && typed) {
+                    OxeIconButton(
+                        icon = OxeIcons.Stop,
+                        contentDescription = stringResource(R.string.thread_stop_turn),
+                        variant = OxeIconButtonVariant.Danger,
+                        enabled = connected && enabled,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onStop()
+                        },
+                    )
                 }
                 val motionMs = Oxe.motion.durationFast
                 val trailingState = when {
@@ -867,7 +897,7 @@ private fun Composer(
                     typed -> ComposerTrailingState.SEND
                     else -> ComposerTrailingState.IDLE
                 }
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(MobileLayout.target), contentAlignment = Alignment.Center) {
                     AnimatedContent(
                         targetState = trailingState,
                         transitionSpec = {

@@ -45,6 +45,29 @@ async function measure() {
   })
 }
 
+test('multiple parked conversations share overlay observation and release it after unmount', async () => {
+  const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+  const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+  const ui = render(<>{Array.from({ length: 8 }, (_, i) =>
+    <div key={i} className={i ? 'thread-host-hidden' : ''}>
+      <NativePreviewHost active mount={{ ...tab, ownerKey: 'thread:' + i }} zoom={100} />
+    </div>)}</>)
+  await act(async () => { await Promise.resolve() })
+  const observers = observe.mock.calls.filter(([node]) => node === document.body).length
+  const scans = vi.spyOn(document, 'querySelectorAll')
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  document.body.append(dialog)
+  await Promise.resolve()
+  const count = scans.mock.calls.filter(([selector]) => selector.includes('alertdialog')).length
+  dialog.remove()
+  ui.unmount()
+  expect(observers).toBe(1)
+  expect(count).toBe(1)
+  expect(disconnect).toHaveBeenCalledTimes(1)
+  expect(bounds.mock.calls.filter(([payload]) => !payload.visible && !payload.backgroundActive)).toHaveLength(8)
+})
+
 test.each(['workspace-host-hidden', 'thread-host-hidden'])('%s hides the native view without closing or bypassing overlays', async className => {
   const view = (switched: boolean, overlay?: string) => <>
     <div className={switched ? className : ''}><NativePreviewHost mount={tab} active zoom={100} /></div>
@@ -67,6 +90,16 @@ test.each(['workspace-host-hidden', 'thread-host-hidden'])('%s hides the native 
     await measure()
     expect(last()).toMatchObject(background)
   }
+  // Returning to Code/Chat must not wait for a frame that may be suspended.
+  ui.rerender(view(false))
+  await Promise.resolve()
+  expect(last()).toMatchObject({ visible: true, width: 300 })
+  ui.rerender(view(true))
+  await Promise.resolve()
+  expect(last()).toMatchObject(background)
+  ui.rerender(view(false, 'dialog'))
+  await Promise.resolve()
+  expect(last()).toEqual({ ...hidden, ownerKey: 'ws', tabId: 'a' })
   ui.rerender(view(false))
   await measure()
   expect(last()).toMatchObject({ visible: true, width: 300 })

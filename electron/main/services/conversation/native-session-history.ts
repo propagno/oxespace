@@ -6,6 +6,7 @@ import type { ConversationThread, ThreadEvent } from '../../../../shared/types/t
 import { formatNativeUserText, taskNotification } from '../../../../shared/native-session-text'
 import type { ConversationTransport } from './codex-conversation'
 import { AgentProcessTransport } from './process-transport'
+import { ThreadAgentError } from './thread-failure'
 import { AgentRpcPeer } from './rpc-peer'
 import { encodeClaudeProjectPath } from '../usage/claude-project-path'
 import { readNativeHistoryPage, type NativeHistoryCursor } from './native-history-page'
@@ -19,6 +20,21 @@ function sameRoot(a: string, b: string): boolean {
   const normalized = (path: string) => resolve(path.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/, '')
   return process.platform === 'win32' ? normalized(a).toLowerCase() === normalized(b).toLowerCase() : normalized(a) === normalized(b)
 }
+function codexEvents(turns: unknown[]): ThreadEvent[] {
+  const events: ThreadEvent[] = []
+  for (const turn of turns) {
+    const { items, status } = record(turn)
+    for (const raw of Array.isArray(items) ? items : []) {
+      const item = record(raw)
+      if (typeof item.id !== 'string' || item.type !== 'userMessage' && item.type !== 'agentMessage') continue
+      const message = publicMessage('native:' + item.id, item.type === 'userMessage' ? 'user' : 'assistant', item.type === 'userMessage' ? item.content : item.text)
+      if (message) events.push(message)
+    }
+    events.push({ type: 'completed', status: status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'interrupted' })
+  }
+  return events
+}
+
 function publicMessage(id: string, role: 'user' | 'assistant', content: unknown): ThreadEvent | null {
   const rawText = typeof content === 'string' ? content : Array.isArray(content)
     ? content.filter(block => record(block).type === 'text').map(block => record(block).text).filter(text => typeof text === 'string').join('\n') : ''
@@ -82,21 +98,44 @@ export class NativeSessionReader {
     transport.onData(chunk => { try { rpc.push(chunk) } catch { rpc.close() } }); transport.onClose(() => rpc.close())
     try {
       await rpc.request('initialize', { clientInfo: { name: 'oxespace', version: '0.13.0' } }); rpc.notify('initialized')
-      const response = record(await rpc.request('thread/read', { threadId: id, includeTurns: true }))
-      const native = record(response.thread)
-      if (native.id !== id || typeof native.cwd !== 'string' || !sameRoot(native.cwd, thread.rootPath)) throw Error('Native session belongs to a different project')
-      const events: ThreadEvent[] = []
-      for (const turn of Array.isArray(native.turns) ? native.turns : []) {
-        const items = record(turn).items
-        for (const raw of Array.isArray(items) ? items : []) {
-          const item = record(raw)
-          if (typeof item.id !== 'string' || item.type !== 'userMessage' && item.type !== 'agentMessage') continue
-          const message = publicMessage(`native:${item.id}`, item.type === 'userMessage' ? 'user' : 'assistant', item.type === 'userMessage' ? item.content : item.text)
-          if (message) events.push(message)
-        }
-        events.push({ type: 'completed', status: record(turn).status === 'completed' ? 'completed' : record(turn).status === 'failed' ? 'failed' : 'interrupted' })
+      const metadata = async (includeTurns: boolean) => {
+        const response = record(await rpc.request('thread/read', { threadId: id, includeTurns }))
+        const native = record(response.thread)
+        if (native.id !== id || typeof native.cwd !== 'string' || !sameRoot(native.cwd, thread.rootPath)) throw Error('Native session belongs to a different project')
+        return native
       }
-      return this.bounded({ events, ...(typeof native.name === 'string' && native.name ? { title: native.name.slice(0, 80) } : {}) })
+      const native = await metadata(false)
+      const title = typeof native.name === 'string' && native.name ? native.name.slice(0, 80) : undefined
+      if (Array.isArray(native.turns) && native.turns.length) return this.bounded({ events: codexEvents(native.turns), title })
+      // The local rollout is preferred. On RPC only, cap elapsed time, bytes
+      // and round trips, and keep just the public projection of each turn.
+      const pages: ThreadEvent[][] = []
+      const seen = new Set<string>()
+      const deadline = Date.now() + 8000
+      let next: string | undefined, bytes = 0, count = 0
+      do {
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) break
+        let page: Record<string, unknown>
+        try {
+          page = record(await rpc.request('thread/turns/list', { threadId: id, limit: 1, sortDirection: 'desc', itemsView: 'full',
+            ...(next ? { cursor: next } : {}) }, remaining))
+        } catch (error) {
+          if (pages.length || !(error instanceof ThreadAgentError) || !/method not found|unknown method|unsupported method/i.test(error.failure.detail ?? '')) throw error
+          const legacy = await metadata(true)
+          if (!Array.isArray(legacy.turns)) throw Error('Native history is unavailable', { cause: error })
+          return this.bounded({ events: codexEvents(legacy.turns), title })
+        }
+        if (!Array.isArray(page.data) || page.data.length > 1) throw Error('Invalid native history page')
+        const events = codexEvents(page.data)
+        pages.push(events)
+        bytes += Buffer.byteLength(JSON.stringify(events))
+        count += events.length
+        if (page.nextCursor != null && (typeof page.nextCursor !== 'string' || !page.nextCursor || seen.has(page.nextCursor))) throw Error('Invalid native history cursor')
+        next = typeof page.nextCursor === 'string' ? page.nextCursor : undefined
+        if (next) seen.add(next)
+      } while (next && pages.length < 50 && bytes < MAX_TEXT_BYTES && count < MAX_EVENTS)
+      return this.bounded({ events: pages.reverse().flat(), title, ...(next ? { truncated: true } : {}) })
     } finally { rpc.close(); await transport.close() }
   }
 

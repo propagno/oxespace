@@ -3,22 +3,46 @@ import type { AppDatabase } from '../../db'
 import type { AgentConversationAdapter, ConversationThread, ThreadSnapshot } from '../../../../shared/types/thread'
 import { THREAD_IDLE_SUSPEND_CHOICES, THREAD_IDLE_SUSPEND_DEFAULT_MINUTES } from '../../../../shared/threadLimits'
 import type { ThreadHistoryWriteOptions } from './thread-history'
+import { lowHeadroom } from '../resource-pressure'
 import { recordRuntime } from '../runtime-diagnostics'
 import { threadCapabilityManifest } from './thread-capabilities'
 
 /** Minutes without activity before an idle conversation's agent process is closed; 0 keeps it open. */
 export function idleSuspendMinutes(db: AppDatabase): number {
+  return idlePolicy(db).minutes
+}
+
+function idlePolicy(db: AppDatabase) {
   try {
     const row = db.prepare("SELECT value FROM thread_settings WHERE key = 'idle_suspend_minutes'").get() as { value: string } | undefined
     const minutes = row ? Number(row.value) : THREAD_IDLE_SUSPEND_DEFAULT_MINUTES
-    return THREAD_IDLE_SUSPEND_CHOICES.includes(minutes) ? minutes : THREAD_IDLE_SUSPEND_DEFAULT_MINUTES
-  } catch { return 0 }
+    return { minutes: THREAD_IDLE_SUSPEND_CHOICES.includes(minutes) ? minutes : THREAD_IDLE_SUSPEND_DEFAULT_MINUTES, explicit: !!row }
+  } catch { return { minutes: 0, explicit: true } }
 }
 
 export function setIdleSuspendMinutes(db: AppDatabase, minutes: number): number {
   if (!THREAD_IDLE_SUSPEND_CHOICES.includes(minutes)) throw Error(`Choose one of ${THREAD_IDLE_SUSPEND_CHOICES.join(', ')} minutes`)
   db.prepare("INSERT INTO thread_settings (key, value, updated_at) VALUES ('idle_suspend_minutes', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(String(minutes), Date.now())
   return minutes
+}
+
+// The one-minute sweep owns this state. Manual reads and monitor polls never count.
+export function pressureSweep() {
+  let previous: number | undefined
+  return (now: number, low = lowHeadroom()): boolean => {
+    const elapsed = previous === undefined ? 0 : now - previous
+    previous = low ? now : undefined
+    return low && elapsed >= 45_000 && elapsed <= 90_000
+  }
+}
+
+export function startIdleSweep(getHost: () => IdleHost, interval: number) {
+  const underPressure = pressureSweep()
+  return setInterval(() => {
+    const now = Date.now()
+    const relief = process.env.OXESPACE_IDLE_PRESSURE === '1' && underPressure(now)
+    void suspendIdle(getHost(), now, relief).catch(() => {})
+  }, interval)
 }
 
 export interface IdleActivity {
@@ -99,25 +123,35 @@ function snapshotBlocker(host: IdleHost, id: string, snapshot: ThreadSnapshot): 
  * Nothing is lost: the next message resumes the provider session. A conversation with a running turn, a
  * pending question, queued input, a background task or session-only grants keeps its process.
  */
-export async function suspendIdle(host: IdleHost, now = Date.now()): Promise<string[]> {
+export async function suspendIdle(host: IdleHost, now = Date.now(), pressure = false): Promise<string[]> {
   if (!host.isStopping()) observeQuietTurns(host, now)
-  const minutes = idleSuspendMinutes(host.db)
+  const { minutes, explicit } = idlePolicy(host.db)
   if (!minutes || host.isStopping()) return []
   const suspended: string[] = []
-  for (const [id, adapter] of [...host.adapters]) {
+  // Preserve every explicit TTL, including a saved default and 'never'.
+  let relief = pressure && !explicit && !host.closing.size
+  const candidates = [...host.adapters]
+  if (relief) candidates.sort(([a], [b]) => (host.activity.get(a)?.at ?? now) - (host.activity.get(b)?.at ?? now))
+  for (const [id, adapter] of candidates) {
     // Earlier closes yield to other sweeps, shutdown and provider replacement.
     if (host.isStopping()) break
     if (host.adapters.get(id) !== adapter) continue
     const item = host.activity.get(id)
     if (!item) { host.activity.set(id, { at: now, source: 'observed' }); continue }
-    if (now - item.at < minutes * 60_000 || liveBlocker(host, id, adapter, now)) continue
+    const early = now - item.at < minutes * 60_000
+    if (early && (!relief || now - item.at < 5 * 60_000 || !adapter.capabilities.resume)) continue
+    if (liveBlocker(host, id, adapter, now)) continue
     let generation: number
     try {
       const snapshot = host.read(id)
+      if (early && (!snapshot.thread.nativeSessionId || snapshot.thread.status !== 'idle')) continue
       generation = snapshot.thread.generation ?? 1
       item.blocker = snapshotBlocker(host, id, snapshot)
     } catch { item.blocker = 'unavailable'; continue }
     if (item.blocker) continue
+    // One early release at most. After an ordinary close, wait for a fresh
+    // pressure sample instead of relying on the memory reading before the await.
+    relief = false
     host.adapters.delete(id)
     host.activity.delete(id)
     let failed = false
@@ -133,7 +167,7 @@ export async function suspendIdle(host: IdleHost, now = Date.now()): Promise<str
       snapshot.thread.capabilities = threadCapabilityManifest(snapshot.thread.provider, adapter.capabilities, false, adapter.evidence, snapshot.thread)
       host.save(snapshot, { eventsFrom: snapshot.events.length })
     } catch { continue } // Conversation removed while the old process was closing.
-    recordRuntime('thread-suspend', { thread: id })
+    recordRuntime('thread-suspend', { thread: id, ...(early ? { state: 'pressure' } : {}) })
     suspended.push(id)
   }
   return suspended

@@ -164,6 +164,40 @@ describe('Thread navigation store', () => {
     expect(useThreadStore.getState().selectedId).toBe('removed')
     expect(useThreadStore.getState().drafts).toEqual({ removed: 'draft' })
   })
+  it('negotiates compact reads and paginates by ID without replacing concurrent turn updates', async () => {
+    const current = snapshot('paged-turns')
+    const turn = { id: 'last', sequence: 900, status: 'running' as const, configuration: {} }
+    current.page = { before: 100, total: 101, live: 101, hasMore: true }
+    current.sync = { epoch: 'e', revision: 1 }
+    current.turnWindow = 1
+    current.turns = [turn]
+    const read = vi.fn(async () => current)
+    const history = vi.fn(async () => ({
+      events: [{ type: 'message' as const, id: 'old', role: 'user' as const, text: 'Old' }],
+      turns: [{ ...turn, id: 'old', sequence: 45 }, turn],
+      epoch: 'e', before: 99, hasMore: true, total: 101
+    }))
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { read, history, readSince: vi.fn() } } })
+    useThreadStore.setState({ threads: [current.thread] })
+    window.localStorage.setItem('oxe.thread.turnWindow', '1')
+    try {
+      await useThreadStore.getState().select(current.thread.id)
+      expect(read).toHaveBeenCalledWith(current.thread.id, 1)
+      const pending = useThreadStore.getState().loadEarlier(current.thread.id)
+      const completed = { ...turn, status: 'completed' as const }
+      useThreadStore.setState({ snapshot: { ...current, turns: [completed], sync: { epoch: 'e', revision: 2 } } })
+      expect(await pending).toBe(1)
+      expect(history).toHaveBeenCalledWith(current.thread.id, 100, 50, 1)
+      const updated = useThreadStore.getState().snapshot!
+      expect(updated.turns!.map(t => t.id)).toEqual(['old', 'last'])
+      expect(updated.turns!.at(-1)).toBe(completed)
+      useThreadStore.setState({ snapshot: { ...updated, sync: { epoch: 'reset', revision: 2 } } })
+      expect(await useThreadStore.getState().loadEarlier(current.thread.id)).toBe(0)
+    } finally {
+      window.localStorage.removeItem('oxe.thread.turnWindow')
+    }
+  })
+
   it('coalesces simultaneous history requests and preserves the live tail for subsequent deltas', async () => {
     const current = snapshot('chunks')
     const message = (id: string) => ({ type: 'message' as const, id, role: 'assistant' as const, text: id })
@@ -273,6 +307,22 @@ describe('Thread drafts across a restart', () => {
 })
 
 describe('warmThreadList prefetch race protection (OXE-166)', () => {
+  it('keeps a newer sidebar status received after prefetch but before the first load', async () => {
+    localStorage.removeItem('oxe.thread-navigation')
+    vi.resetModules()
+    const stale = { ...snapshot('background').thread, archived: true, status: 'running' as const }
+    const fresh = { ...stale, status: 'idle' as const }
+    const list = vi.fn(async () => [stale])
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { list } } })
+    const { useThreadStore: store, warmThreadList } = await import('../src/store/thread.store')
+    store.setState({ threads: [stale], listLoaded: false })
+    warmThreadList()
+    store.setState({ threads: [fresh] })
+    await store.getState().load()
+    expect(list).toHaveBeenCalledOnce()
+    expect(store.getState().threads).toEqual([fresh])
+  })
+
   it('does not arm a stale prefetch after load() has already run, preserving an adopted conversation on reload', async () => {
     localStorage.removeItem('oxe.thread-navigation')
     vi.resetModules()

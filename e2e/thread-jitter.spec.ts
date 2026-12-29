@@ -116,3 +116,127 @@ test('the conversation stays at the bottom while typing and when a turn finishes
     await app.close()
   }
 })
+
+
+for (const [locale, appearance, width] of [['en', 'dark', 1280], ['pt-BR', 'light', 1040]] as const) {
+  test(`a sent prompt stays mounted across a delayed snapshot and delivery acknowledgement (${locale}, ${appearance})`, async () => {
+    test.setTimeout(120_000)
+    const { app, page, workspaceRoot } = await launchApp({ appearance, locale })
+    try {
+      await resizeWindow(app, width, 800)
+      await installThreadFixtures(app, workspaceRoot)
+      await openDemoWorkspace(page, workspaceRoot)
+      await registerThreadProject(app, page, workspaceRoot)
+      await modeButton(page, 'thread').click()
+      await page.getByRole('button', { name: locale === 'pt-BR' ? 'Nova conversa em repo' : 'New conversation in repo' }).click()
+      await sendOpeningMessage(app, page)
+      const base = history(30)
+      await apply(app, { status: 'idle', events: base })
+      await expect(page.locator('.thread-view')).toContainText('Answer 29.')
+      const composer = page.locator('textarea[data-thread-composer="true"]')
+      const text = 'Check the final retry and report the outcome.'
+      await composer.click()
+      await page.evaluate((marker) => {
+        const state = { input: [] as number[], frames: [] as number[][], stop: false }
+        Object.assign(window, { sendFrames: state })
+        const box = document.querySelector('textarea[data-thread-composer]')!
+        box.addEventListener('input', () => {
+          const start = performance.now()
+          requestAnimationFrame(() => state.input.push(performance.now() - start))
+        })
+        box.addEventListener('keydown', event => {
+          if ((event as KeyboardEvent).key !== 'Enter') return
+          const start = performance.now()
+          let first: Element | undefined
+          const tick = () => {
+            if (state.stop || performance.now() - start > 12000) return
+            const matches = [...document.querySelectorAll('.thread-message-user')].filter(el => el.textContent?.includes(marker))
+            const el = matches[0]
+            first ??= el
+            const rect = el?.getBoundingClientRect()
+            const area = document.querySelector('.thread-timeline')!.getBoundingClientRect()
+            state.frames.push([performance.now() - start, matches.length, rect?.top ?? -1,
+              Number(el === first), Number(!!rect && rect.bottom > area.top && rect.top < area.bottom)])
+            requestAnimationFrame(tick)
+          }
+          requestAnimationFrame(tick)
+        }, { capture: true })
+      }, text)
+      await composer.pressSequentially(text, { delay: 20 })
+      await expect(composer).toHaveValue(text)
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('thread:send')
+        ipcMain.handle('thread:send', async (_e, _id, value) => {
+          ;(globalThis as unknown as { e2eThreadSends: string[] }).e2eThreadSends.push(value)
+          await new Promise(resolve => setTimeout(resolve, 350))
+        })
+      })
+      await composer.press('Enter')
+      await expect(page.locator('.thread-message-user').filter({ hasText: text })).toHaveCount(1)
+      // IPC success can precede the updated history. Hold the stale read for several frames.
+      await page.waitForTimeout(600)
+      const prompt = { type: 'message', role: 'user', id: 'u-test', text }
+      const startedAt = Date.now()
+      const send = async (state: string) => app.evaluate((_ctx, payload) => {
+        ;(globalThis as unknown as { applyThreadState: (value: unknown) => void }).applyThreadState(payload)
+      }, { status: 'running', title: 'Retries', provider: 'claude', events: [...base, prompt],
+        deliveries: { 'u-test': { state, updatedAt: Date.now() } },
+        turns: [{ id: 'u-test', sequence: 31, startedAt, status: 'running', configuration: {} }] })
+      await send('sending')
+      const delivery = page.locator('.thread-delivery-note.is-sending')
+      await expect(delivery).toBeVisible()
+      await page.waitForTimeout(320)
+      await send('delivered')
+      await expect(delivery).toHaveCount(0)
+      await page.waitForTimeout(400)
+      const { input, frames } = await page.evaluate(() => {
+        const state = (window as unknown as { sendFrames: { input: number[]; frames: number[][]; stop: boolean } }).sendFrames
+        state.stop = true
+        return state
+      })
+      const shown = frames.slice(frames.findIndex(f => f[4]))
+      const positions = shown.filter(f => f[4]).map(f => f[2])
+      const drift = Math.max(...positions) - Math.min(...positions)
+      console.log('send-frames', JSON.stringify({ locale, width, inputCount: input.length, inputFrameP95: input.sort((a,b) => a-b)[Math.ceil(input.length * .95)-1],
+        submitFrame: shown[0]?.[0], drift, missing: shown.filter(f => !f[4]).length, frames: shown.length,
+        positions: [...new Set(positions)].slice(0, 12) }))
+      expect(input.length).toBeGreaterThan(20)
+      expect(shown.length).toBeGreaterThan(5)
+      expect(shown.filter(f => f[1] !== 1 || !f[4])).toEqual([])
+      expect(shown.every(f => f[3])).toBe(true)
+      expect(drift).toBeLessThanOrEqual(2)
+      expect(await app.evaluate(() => (globalThis as unknown as { e2eThreadSends: string[] }).e2eThreadSends)).toEqual(['Start', text])
+
+      await page.screenshot({ path: test.info().outputPath('sent.png') })
+
+      // Sending while reading an older answer must not forcibly resume tail-follow.
+      await apply(app, { status: 'idle', events: [...base, prompt, { type: 'completed', status: 'completed' }] })
+      await expect(page.locator('.thread-live-activity')).toHaveCount(0)
+      const timeline = page.locator('.thread-timeline')
+      await timeline.hover()
+      await page.mouse.wheel(0, -720)
+      const distance = () => timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
+      await expect.poll(distance).toBeGreaterThan(400)
+      await composer.fill('Keep my reading position.')
+      const anchor = await timeline.evaluate(el => {
+        const top = el.getBoundingClientRect().top
+        const row = [...el.querySelectorAll<HTMLElement>('[data-thread-row]')].find(item => item.getBoundingClientRect().bottom > top + 50)!
+        return { key: row.dataset.threadRow, y: row.getBoundingClientRect().top }
+      })
+      await composer.press('Enter')
+      await expect(composer).toHaveValue('')
+      const second = { ...prompt, id: 'u-next', text: 'Keep my reading position.' }
+      await apply(app, { status: 'running', events: [...base, prompt, { type: 'completed', status: 'completed' }, second] })
+      await expect(page.locator('.thread-live-activity')).toBeVisible()
+      await page.waitForTimeout(600)
+      const y = await timeline.evaluate((el, key) => [...el.querySelectorAll<HTMLElement>('[data-thread-row]')]
+        .find(item => item.dataset.threadRow === key)?.getBoundingClientRect().top, anchor.key)
+      expect(y).toBeDefined()
+      console.log('reading-anchor', JSON.stringify({ locale, drift: Math.abs(y! - anchor.y) }))
+      expect(Math.abs(y! - anchor.y)).toBeLessThanOrEqual(2)
+      expect(await distance()).toBeGreaterThan(400)
+    } finally {
+      await app.close()
+    }
+  })
+}

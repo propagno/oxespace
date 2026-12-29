@@ -168,3 +168,6 @@
   .rule { grid-template-columns: minmax(0, 1fr); }
   .ruleSelect { min-width: 0; width: 100%; }
 }
+.breakdown > summary { cursor: pointer; color: var(--tx-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding-block: var(--space-1); }
+.breakdown > summary:hover { color: var(--tx-primary); }
+.breakdown > summary:focus-visible { outline: 2px solid var(--focus-ring); }

@@ -1,5 +1,6 @@
 //! Aggregated CPU & memory accounting across process trees (PTY sessions, agent CLIs, MCP servers).
 
+pub(crate) mod agent_roles;
 #[cfg(target_os = "linux")]
 mod linux_memory;
 #[cfg(windows)]
@@ -87,10 +88,20 @@ impl ResourceCollector {
         out
     }
 
+    #[cfg(all(test, any(windows, target_os = "linux")))]
     pub fn collect(
         &mut self,
         groups: &HashMap<String, TrackedGroup>,
         root_pids: Option<&[u32]>,
+    ) -> ResourceUsageResult {
+        self.collect_tracked(groups, root_pids, &mut Vec::new())
+    }
+
+    pub fn collect_tracked<'a>(
+        &mut self,
+        groups: &'a HashMap<String, TrackedGroup>,
+        root_pids: Option<&[u32]>,
+        retired: &mut Vec<&'a TrackedGroup>,
     ) -> ResourceUsageResult {
         self.sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
@@ -149,13 +160,15 @@ impl ResourceCollector {
             // independent membership list: re-scanning /proc for every group
             // would also mix identities from different moments in time.
             #[cfg(windows)]
-            let seeds = {
-                let mut members = group.guard.job_pids();
-                members.push(group.guard.root_pid());
-                members
-            };
+            let seeds = group.guard.job_pids();
             #[cfg(not(windows))]
             let seeds = vec![group.guard.root_pid()];
+            // An empty OS snapshot alone is never evidence of job exit.
+            // PTYs and MCPs have their own explicit lifecycle.
+            if seeds.is_empty() && group.kind == "agent" {
+                retired.push(group);
+                continue;
+            }
             let visited = tree.descendants(seeds);
 
             let mut live_pids = Vec::new();
@@ -199,12 +212,17 @@ impl ResourceCollector {
         // Keep aggregate counters independent of the caller's additional roots.
         // Preserve source order for ties, but materialize only requested samples.
         let owned = root_pids.map(|roots| tree.owned(daemon_pid, roots, &group_results));
+        let agents = agent_roles::members(root_pids, &group_results);
         let samples: Vec<ResourceSample> = processes
             .filter(|(pid, _)| owned.as_ref().is_none_or(|ids| ids.contains(&pid.as_u32())))
             .map(|(pid, p)| {
                 let io = p.disk_usage();
                 let name = p.name().to_string_lossy();
                 ResourceSample {
+                    agent_role: agents
+                        .as_ref()
+                        .filter(|ids| ids.contains(&pid.as_u32()))
+                        .map(|_| agent_roles::executable(&name)),
                     pid: pid.as_u32(),
                     ppid: p.parent().map(|id| id.as_u32()).unwrap_or(0),
                     started: p.start_time(),

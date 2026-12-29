@@ -45,6 +45,7 @@ mod idle;
 mod jobs;
 mod parallel;
 mod registry;
+mod shutdown;
 
 const AUTH_TIMEOUT_MS: u64 = 5_000;
 
@@ -61,6 +62,7 @@ struct DaemonState {
     sessions: Arc<Mutex<HashMap<String, Arc<ManagedPtySession>>>>,
     tracked_groups: Arc<Mutex<HashMap<String, TrackedGroup>>>,
     collector: Mutex<ResourceCollector>,
+    script_hints: Option<Mutex<crate::metrics::agent_roles::ScriptHints>>,
     diff_slot: Arc<Semaphore>,
     reads: jobs::Jobs,
     interactive: jobs::Jobs,
@@ -73,6 +75,12 @@ struct DaemonState {
 }
 
 impl DaemonState {
+    fn signal_shutdown(&self) {
+        // There is one accept loop. Keep the permit if an immediately ready
+        // connection won select! before the shutdown future was first polled.
+        self.shutdown_notify.notify_one();
+    }
+
     fn new(config: &ServerConfig) -> Self {
         let (reads, interactive) = jobs::Jobs::read_queues();
         Self {
@@ -81,6 +89,7 @@ impl DaemonState {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             tracked_groups: Arc::new(Mutex::new(HashMap::new())),
             collector: Mutex::new(ResourceCollector::new()),
+            script_hints: crate::metrics::agent_roles::enabled().then(Mutex::default),
             diff_slot: Arc::new(Semaphore::new(1)),
             reads,
             interactive,
@@ -94,16 +103,46 @@ impl DaemonState {
     }
 
     fn terminate_all(&self) -> usize {
-        *self.closing.write().unwrap_or_else(|e| e.into_inner()) = true;
-        let active: Vec<Arc<ManagedPtySession>> = {
-            let mut map = self.sessions.lock().unwrap();
-            map.drain().map(|(_, s)| s).collect()
+        self.stop_sessions(None)
+    }
+
+    fn stop_sessions(&self, trace: Option<&mut shutdown::Timing>) -> usize {
+        let active = self.take_sessions();
+        let count = active.len();
+        let before_release = |sessions: &[Arc<ManagedPtySession>]| {
+            self.stop_remaining_groups(sessions.iter());
+            if let Some(trace) = trace {
+                trace.before_release();
+            }
         };
-        // Keep the masters alive until every shell has received its stop.
-        // Dropping the last owner may synchronously wait for ConPTY to drain.
-        for session in &active {
-            session.kill();
+        #[cfg(windows)]
+        shutdown::stop_and_release(
+            shutdown::release_lanes(count),
+            active,
+            |session| session.kill(),
+            before_release,
+        );
+        #[cfg(not(windows))]
+        {
+            for session in &active {
+                session.kill();
+            }
+            before_release(&active);
         }
+        count
+    }
+
+    fn take_sessions(&self) -> Vec<Arc<ManagedPtySession>> {
+        *self.closing.write().unwrap_or_else(|e| e.into_inner()) = true;
+        self.sessions
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, s)| s)
+            .collect()
+    }
+
+    fn stop_remaining_groups<'a>(&self, active: impl Iterator<Item = &'a Arc<ManagedPtySession>>) {
         let groups: Vec<TrackedGroup> = {
             let mut map = self.tracked_groups.lock().unwrap();
             map.drain().map(|(_, g)| g).collect()
@@ -111,7 +150,6 @@ impl DaemonState {
         // A terminal and its tracked group share one guard. In particular,
         // never walk a PID tree twice after the original shell has exited.
         let stopped = active
-            .iter()
             .filter_map(|session| session.guard.as_ref().map(Arc::as_ptr))
             .collect::<std::collections::HashSet<_>>();
         for group in groups {
@@ -119,23 +157,6 @@ impl DaemonState {
                 group.guard.terminate();
             }
         }
-        let count = active.len();
-        // ClosePseudoConsole may block on each console host. Join all releases
-        // before acknowledging shutdown, with at most three helper threads.
-        #[cfg(windows)]
-        if count >= 4 {
-            std::thread::scope(|scope| {
-                let mut remaining = active;
-                let size = count.div_ceil(4);
-                while remaining.len() > size {
-                    let batch = remaining.split_off(remaining.len() - size);
-                    // On spawn failure the closure drops its batch locally.
-                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || drop(batch));
-                }
-                drop(remaining);
-            });
-        }
-        count
     }
 
     fn has_active_sessions(&self) -> bool {
@@ -410,10 +431,23 @@ where
 
         let should_shutdown = handle_authenticated_request(req, &tx, state, &mut attached_sessions);
         if should_shutdown {
-            // Allow response frame to flush before triggering global shutdown.
-            tokio::time::sleep(Duration::from_millis(25)).await;
-            state.shutdown_notify.notify_waiters();
-            break;
+            // The reply is queued only after the final local PTY release. A
+            // fixed sleep here could stop the runtime before the writer ran.
+            // Disconnect subscriptions, finish FIFO writes even on half-close,
+            // then give the normal client time to detach after reading the ACK.
+            // Bound both waits together for stalled peers or pending job senders.
+            attached_sessions.disconnect();
+            drop(tx);
+            let drained = tokio::time::timeout(Duration::from_millis(250), async {
+                let _ = (&mut writer_task).await;
+                let _ = tokio::io::AsyncBufReadExt::fill_buf(&mut reader).await;
+            })
+            .await;
+            if drained.is_err() {
+                writer_task.abort();
+            }
+            state.signal_shutdown();
+            return;
         }
     }
 
@@ -1126,14 +1160,35 @@ fn handle_authenticated_request(
         PtyDaemonRequest::GetResourceUsage { root_pids, .. } => state.samples.submit(id, tx, {
             let state = Arc::clone(state);
             move || {
+                let groups = state.tracked_groups.lock().unwrap().clone();
+                let mut retired = Vec::new();
                 let mut usage = {
-                    let groups = state.tracked_groups.lock().unwrap().clone();
                     let mut collector = state.collector.lock().unwrap();
                     let (available, total) = collector.available_ram();
                     state.reads.update_pressure(available, total);
-                    collector.collect(&groups, root_pids.as_deref())
+                    collector.collect_tracked(&groups, root_pids.as_deref(), &mut retired)
                 };
+                if !retired.is_empty() {
+                    let mut current = state.tracked_groups.lock().unwrap();
+                    for group in retired {
+                        // The same group ID (even the same PID) may have been
+                        // registered again while the OS inventory was collected.
+                        if current
+                            .get(&group.group_id)
+                            .is_some_and(|g| Arc::ptr_eq(&g.guard, &group.guard))
+                        {
+                            current.remove(&group.group_id);
+                        }
+                    }
+                }
+                drop(groups);
                 if root_pids.is_some() {
+                    if let Some(hints) = &state.script_hints {
+                        hints
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .identify(&mut usage.samples);
+                    }
                     #[cfg(windows)]
                     crate::metrics::private_memory::enrich(&mut usage.samples);
                     #[cfg(target_os = "linux")]
@@ -1147,11 +1202,10 @@ fn handle_authenticated_request(
             }
         }),
         PtyDaemonRequest::Shutdown { .. } => {
-            let terminated = state.terminate_all();
-            send_response(
-                tx,
-                PtyDaemonResponse::ok(id, serde_json::json!({ "terminated": terminated })),
-            );
+            let trace = std::env::var_os("OXESPACE_QUIT_TRACE").as_deref()
+                == Some(std::ffi::OsStr::new("1"));
+            let result = shutdown::response(trace, |timing| state.stop_sessions(timing));
+            send_response(tx, PtyDaemonResponse::ok(id, result));
             return true;
         }
     }

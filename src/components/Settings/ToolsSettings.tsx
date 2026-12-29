@@ -66,6 +66,12 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
   const groupRules = rules ? group.tools.map(tool => ruleFor(rules, OXESPACE_SERVER, tool)) : []
   const ruled = groupRules.filter(rule => rule.source !== 'default' && rule.source !== 'reads').length
   const off = group.mode === 'off'
+  const loaded = group.cost.claude.loaded
+  const codex = group.cost.codex.loaded
+  const short = (value: McpToolCost): string => t('tools.cost.short', { tokens: formatNumber(value.tokens) })
+  const summary = !fixed ? t('tools.cost.label', { group: name })
+    : fixed.tokens === loaded.tokens && loaded.tokens === codex.tokens ? short(fixed)
+      : 'Claude ' + short(fixed) + (fixed.tokens === loaded.tokens ? '' : ' → ' + short(loaded)) + ' · Codex ' + short(codex)
   const groupDesc = t(`tools.groups.${group.id}.description`, { defaultValue: '' })
   return <Panel className={styles.group} label={name} title={<span className="settings-title-row">{name}{groupDesc ? <InfoHint field={name} content={groupDesc} /> : null}</span>} actions={<>
     {unread && group.configurable ? <Badge intent="warning">{t('tools.invalidYaml.modeUnread')}</Badge> : <>
@@ -74,11 +80,14 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
     </>}
   </>}>
     <p className={styles.description}><span className={styles.toolCount}>{t('tools.toolCount', { count: group.tools.length })}</span></p>
-    <dl className={styles.costs} aria-label={t('tools.cost.label', { group: name })}>
-      <div><dt>{t('tools.cost.claudeFixed')}</dt><dd>{fixed ? costText(t, fixed) : t('tools.cost.notOffered')}</dd></div>
-      <div><dt>{t('tools.cost.claudeLoaded')}</dt><dd>{off ? t('tools.cost.notOffered') : costText(t, group.cost.claude.loaded)}</dd></div>
-      <div><dt>{t('tools.cost.codex')}</dt><dd>{off ? t('tools.cost.notOffered') : t('tools.cost.codexValue', { cost: costText(t, group.cost.codex.loaded) })}</dd></div>
-    </dl>
+    <details className={styles.breakdown}>
+      <summary>{summary}</summary>
+      <dl className={styles.costs} aria-label={t('tools.cost.label', { group: name })}>
+        <div><dt>{t('tools.cost.claudeFixed')}</dt><dd>{fixed ? costText(t, fixed) : t('tools.cost.notOffered')}</dd></div>
+        <div><dt>{t('tools.cost.claudeLoaded')}</dt><dd>{off ? t('tools.cost.notOffered') : costText(t, group.cost.claude.loaded)}</dd></div>
+        <div><dt>{t('tools.cost.codex')}</dt><dd>{off ? t('tools.cost.notOffered') : t('tools.cost.codexValue', { cost: costText(t, group.cost.codex.loaded) })}</dd></div>
+      </dl>
+    </details>
     {group.configurable && <div className={styles.mode}>
       <SegmentedControl label={t('tools.modeLabel', { group: name })} value={unread ? null : group.mode}
         options={MCP_TOOL_GROUP_MODES.map(mode => ({ value: mode, label: modeName(t, mode) }))}
@@ -213,8 +222,10 @@ export function ToolsSettings({ rootPath: propRootPath, workspaceId: propWorkspa
     </div>
     {tab === 'skills' ? <SkillsList /> : <>
       <div className={styles.compactBanner} role="note" aria-label={t('tools.providers.title')}>
-        <p className={styles.bannerLine} data-testid="tools-where-to-add">{t('tools.whereToAdd')}</p>
-        <p className={styles.bannerSub} data-testid="tools-codex-note">{t('tools.providers.codex')}</p>
+        <details className={styles.breakdown}><summary>{t('tools.providers.title')}</summary>
+          <p className={styles.bannerLine} data-testid="tools-where-to-add">{t('tools.whereToAdd')}</p>
+          <p className={styles.bannerSub} data-testid="tools-codex-note">{t('tools.providers.codex')}</p>
+        </details>
       </div>
       {(status || readAgain) && <p className={styles.status} role="status">{status || t('tools.invalidYaml.readAgain')}</p>}
       {actionError && <ErrorState compact title={actionError.title} message={actionError.message} />}

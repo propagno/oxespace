@@ -17,11 +17,13 @@ export function settleUnfinishedTools(snapshot: ThreadSnapshot, completedAt = Da
 }
 
 /** The queue can be committed before the provider turn starts. Preserve the last confirmed turn. */
-export function settleUnconfirmedSends(snapshot: ThreadSnapshot, cause: ThreadRecoveryCause): boolean {
+export function settleUnconfirmedSends(snapshot: ThreadSnapshot, cause: ThreadRecoveryCause, uncertain?: ReadonlySet<string>): boolean {
   const queue = snapshot.thread.queue
-  if (!queue?.some(item => item.state === 'sending')) return false
+  const unconfirmed = (item: { state: string; id: string }) =>
+    item.state === 'sending' || (item.state === 'queued' && uncertain?.has(item.id))
+  if (!queue?.some(unconfirmed)) return false
   const reason = cause === 'restart' ? 'OXESpace restarted' : 'OXESpace closed'
-  snapshot.thread.queue = queue.map(item => item.state === 'sending' ? { ...item, state: 'unknown', error: `Delivery could not be confirmed because ${reason}.`, messageCode: { code: 'thread.queue.deliveryUnconfirmed', params: {} } } : item)
+  snapshot.thread.queue = queue.map(item => unconfirmed(item) ? { ...item, state: 'unknown', error: `Delivery could not be confirmed because ${reason}.`, messageCode: { code: 'thread.queue.deliveryUnconfirmed', params: {} } } : item)
   return true
 }
 

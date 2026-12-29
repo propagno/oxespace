@@ -13,6 +13,7 @@ export { displayCell, toCsv, toJsonRows, sortedOrder } from './grid-format'
 const ROW_HEIGHT = 26
 const OVERSCAN = 8
 const MIN_WIDTH = 48
+const MAX_WIDTH = 4096
 const PAGE_ROWS = 12
 const INDEX_WIDTH = 56
 
@@ -143,6 +144,7 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
   }, [])
   // Too narrow for the actions and a readable name: no hover actions there (the header menu has them).
   const narrow = (index: number): boolean => room !== null && widthOf(index) < room.actions + room.name
+  const headerOwner = useRef<HTMLElement | null>(null)
   const [headerMenu, setHeaderMenu] = useState<number | null>(null)
   // Where a right click opened the header or cell menu; undefined when the keyboard opened it.
   const [headerPoint, setHeaderPoint] = useState<{ x: number; y: number } | undefined>(undefined)
@@ -220,7 +222,7 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (count === 0 || visible.length === 0) return
+    if (event.target !== event.currentTarget || count === 0 || visible.length === 0) return
     const current = focus ?? { row: 0, column: 0 }
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
       event.preventDefault()
@@ -272,7 +274,7 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
     event.stopPropagation(); event.preventDefault()
     const startX = event.clientX
     const startWidth = widthOf(index)
-    const onMove = (pointer: globalThis.MouseEvent): void => setOverrides(current => ({ ...current, [index]: Math.max(MIN_WIDTH, startWidth + pointer.clientX - startX) }))
+    const onMove = (pointer: globalThis.MouseEvent): void => setOverrides(current => ({ ...current, [index]: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + pointer.clientX - startX)) }))
     const onUp = (): void => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); endResize.current = null }
     endResize.current?.()
     endResize.current = onUp
@@ -318,17 +320,36 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
         {visible.map(index => <span key={`${columns[index]}:${index}`} role="columnheader" className={[pinned.has(index) ? 'is-pinned' : '', numeric[index] ? 'is-number' : ''].filter(Boolean).join(' ') || undefined} style={stickyStyle(index, widthOf(index))}
           title={t('grid.sortTitle', { column: types?.[index] ? `${columns[index]} · ${types[index]}` : columns[index] })}
           aria-sort={sort?.column === index ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'} onClick={() => toggleSort(index)}
-          data-narrow={narrow(index) || undefined} onContextMenu={event => { event.preventDefault(); setCellMenu(null); setHeaderPoint({ x: event.clientX, y: event.clientY }); setHeaderMenu(index) }}>
+          tabIndex={0} aria-haspopup="menu" aria-keyshortcuts="Shift+F10" aria-expanded={headerMenu === index}
+          onKeyDown={event => {
+            if (event.target !== event.currentTarget) return
+            if (event.key === 'Enter') { event.preventDefault(); toggleSort(index); return }
+            if (event.key !== ' ' && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+            event.preventDefault()
+            headerOwner.current = event.currentTarget
+            const { left, bottom } = event.currentTarget.getBoundingClientRect()
+            setCellMenu(null); setHeaderPoint({ x: left, y: bottom }); setHeaderMenu(index)
+          }}
+          data-narrow={narrow(index) || undefined} onContextMenu={event => { event.preventDefault(); headerOwner.current = event.currentTarget; setCellMenu(null); setHeaderPoint({ x: event.clientX, y: event.clientY }); setHeaderMenu(index) }}>
           <span className="oq-grid-name">{columns[index]}</span>{types?.[index] && <small>{types[index]}</small>}{sort?.column === index && <b aria-hidden="true">{sort.direction === 'asc' ? ' ▲' : ' ▼'}</b>}
           <button type="button" className={`oq-grid-pin${pinned.has(index) ? ' is-on' : ''}`} aria-pressed={pinned.has(index)} aria-label={t(pinned.has(index) ? 'grid.unpin' : 'grid.pin', { name: columns[index] })} title={t('grid.pinTitle')}
             onClick={event => { event.stopPropagation(); setPinned(current => { const next = new Set(current); if (!next.delete(index)) next.add(index); return next }) }}><Pin size={11} aria-hidden="true" /></button>
           {visible.length > 1 && <button type="button" className="oq-grid-hide" aria-label={t('grid.hideNamed', { name: columns[index] })} title={t('grid.hide')}
             onClick={event => { event.stopPropagation(); setHidden(current => new Set([...current, index])) }}>×</button>}
           <i className="oq-grid-resize" role="separator" aria-orientation="vertical" aria-label={t('grid.resize', { name: columns[index] })}
+            tabIndex={0} aria-valuenow={widthOf(index)} aria-valuemin={MIN_WIDTH} aria-valuemax={MAX_WIDTH}
+            onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'Enter'].includes(event.key)) return
+              event.preventDefault()
+              const next = { ...overrides }
+              if (event.key === 'Enter') delete next[index]
+              else next[index] = event.key === 'Home' ? MIN_WIDTH : Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, widthOf(index) + (event.key === 'ArrowRight' ? 16 : -16)))
+              setOverrides(next)
+            }}
             onMouseDown={event => beginResize(index, event)} onClick={event => event.stopPropagation()}
             onDoubleClick={event => { event.stopPropagation(); setOverrides(current => { const next = { ...current }; delete next[index]; return next }) }} />
         </span>)}
-        {headerMenu !== null && <AnchoredMenu open point={headerPoint} onOpenChange={open => { if (!open) setHeaderMenu(null) }} label={t('grid.columnMenu', { name: columns[headerMenu] })} items={headerItems(headerMenu)} />}
+        {headerMenu !== null && <AnchoredMenu open point={headerPoint} returnFocus={() => headerOwner.current?.isConnected ? headerOwner.current : scroller.current} onOpenChange={open => { if (!open) setHeaderMenu(null) }} label={t('grid.columnMenu', { name: columns[headerMenu] })} items={headerItems(headerMenu)} />}
       </div>
       {Array.from({ length: Math.max(0, end - start) }, (_, offset) => start + offset).map(position => {
         const index = order ? order[position] : position

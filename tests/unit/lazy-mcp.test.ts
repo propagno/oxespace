@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { PassThrough } from 'node:stream'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { projectMcpProfile } from '../../electron/main/services/conversation/claude-mcp-profile'
 import { LazyMcpCatalog } from '../../electron/main/services/conversation/lazy-mcp-catalog'
+import { AgentProcessTransport } from '../../electron/main/services/conversation/process-transport'
 import { antigravityMcpServers, threadMcpArguments } from '../../electron/main/services/conversation/thread-mcp'
 import type { ManagedMcp } from '../../electron/main/services/conversation/thread-managed-mcp'
 
@@ -31,6 +33,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   else if (id != null) {
     fs.appendFileSync(log, method + ':' + id + '\n')
     if (idleTest && params?.name === 'disconnect') process.exit(31)
+    if (idleTest && params?.name === 'change') write({ method: 'notifications/tools/list_changed' })
     const answer = () => write({ id, result: { content: [{ type: 'text', text: String(id) }] } })
     if (idleTest && params?.name === 'slow') setTimeout(answer, 800)
     else answer()
@@ -71,10 +74,10 @@ function project(stateless = false) {
   return { log: () => readFileSync(log, 'utf8'), schema, profile, managed, plan, launch }
 }
 
-async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dynamic: false }) {
+async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dynamic: false }, realIdle = false) {
   const server = launch.servers[0]
   let args = server.args
-  if (launch.statelessServers?.length) {
+  if (launch.statelessServers?.length && !realIdle) {
     // Accelerate only the relay's five-minute timer. The product exposes no timeout override.
     const hook = join(root, 'accelerate.cjs')
     writeFileSync(hook, 'const timer = setTimeout;global.setTimeout=(fn, ms, ...args)=>timer(fn,ms===300000?300:ms,...args)')
@@ -95,15 +98,61 @@ async function connect(launch: ManagedMcp, params = { protocolVersion: '1', dyna
     await exited
     children.delete(child)
   }
-  send({ id: 1, method: 'initialize', params })
-  expect((await read()).result.protocolVersion).toBe(params.protocolVersion)
-  send({ method: 'notifications/initialized' })
-  send({ id: 2, method: 'tools/list' })
-  const name = (await read()).result.tools[0].name
+  const name = await discover(send, read, params)
   return { send, read, end, name }
 }
 
+async function discover(send: (msg: object) => void, read: () => Promise<unknown>, params: { protocolVersion: string; dynamic: boolean }) {
+  send({ id: 1, method: 'initialize', params })
+  expect(await read()).toMatchObject({ result: { protocolVersion: params.protocolVersion } })
+  send({ method: 'notifications/initialized' })
+  send({ id: 2, method: 'tools/list' })
+  const reply = await read() as { result: { tools: { name: string }[] } }
+  return reply.result.tools[0].name
+}
+
+// Run a synthetic provider through the real transport. The provider spawns the relay
+// using only its own environment, without injecting the discovery key a second time.
+async function discoverViaTransport(launch: ManagedMcp) {
+  const client = `
+    const relay = require('node:child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', windowsHide: true })
+    relay.on('close', code => { process.exitCode = code ?? 1 })
+  `
+  const transport = new AgentProcessTransport('node', ['-e', client, ...launch.servers[0].args!], root, launch.env)
+  const stdout = new PassThrough()
+  const lines = createInterface({ input: stdout })[Symbol.asyncIterator]()
+  const closed = new Promise<void>(resolve => transport.onClose(() => { stdout.end(); resolve() }))
+  transport.onData(bytes => stdout.write(bytes))
+  try {
+    const send = (msg: object) => transport.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+    const read = async () => {
+      const next = await lines.next()
+      if (next.done) throw Error('Unexpected provider exit')
+      return JSON.parse(next.value)
+    }
+    expect(await discover(send, read, { protocolVersion: '1', dynamic: false })).toBe('privateFixtureTool')
+    transport.endInput()
+    await closed
+    expect(transport.exitCode).toBe(0)
+  } finally {
+    await transport.close()
+    stdout.destroy()
+  }
+}
+
 describe('opt-in lazy managed MCP discovery', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)('retains cold discovery across %s transport launches in both relay modes', async provider => {
+    const { managed, profile, log } = project()
+    for (const stateless of [false, true]) {
+      const raw = stateless ? JSON.stringify({ ...JSON.parse(profile), statelessServers: ['fixture'] }) : profile
+      const plan = projectMcpProfile(provider, root, managed, [], false, raw)
+      const launch = catalog.prepare(plan, [root, provider], relay)
+      await discoverViaTransport(launch)
+      await discoverViaTransport(launch)
+      expect(log()).toBe('boot\n'.repeat(stateless ? 2 : 1))
+    }
+  }, 20000)
+
   it('defer only exact writable static projects, keep CLI restrictions and segregate keys', () => {
     const { profile, managed, plan, launch } = project()
     const [ref, secret] = Object.entries(launch.env)[0]
@@ -156,6 +205,42 @@ describe('opt-in lazy managed MCP discovery', () => {
     }
   })
 
+  it.runIf(process.env.OXE_MCP_REAL_IDLE === '1')('releases a polled server after the real idle interval and resumes once', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch, undefined, true)
+    const start = performance.now()
+    for (let id = 3; id <= 12; id++) {
+      session.send({ id, method: 'tools/list' })
+      expect(await session.read()).toMatchObject({ id, result: { tools: [{ name: session.name }] } })
+      expect(log()).toBe('boot\n')
+      await new Promise(resolve => setTimeout(resolve, 28_000))
+    }
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 45_000, interval: 250 })
+    const retiredMs = performance.now() - start
+    expect(retiredMs).toBeGreaterThan(299_000)
+    const resume = performance.now()
+    session.send({ id: 13, method: 'tools/call', params: { name: 'quick' } })
+    expect((await session.read()).id).toBe(13)
+    const resumedMs = performance.now() - resume
+    await session.end()
+    expect(log()).toBe('boot\nend\nboot\ntools/call:13\nend\n')
+    console.log('[mcp-real-idle]', JSON.stringify({ retiredMs, resumedMs }))
+  }, 360_000)
+
+  it('resumes ten times without duplicating requests or leaving an extra backend', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    let expected = 'boot\nend\n'
+    for (let id = 3; id <= 12; id++) {
+      await vi.waitFor(() => expect(log()).toBe(expected), { timeout: 4000 })
+      session.send({ id, method: 'tools/call', params: { name: 'quick' } })
+      expect((await session.read()).id).toBe(id)
+      expected += `boot\ntools/call:${id}\nend\n`
+    }
+    await session.end()
+    expect(log()).toBe(expected)
+  }, 60_000)
+
   it('releases idle backends, wakes once per burst and never interrupts pending calls', async () => {
     const { launch, log } = project(true)
     const session = await connect(launch)
@@ -170,6 +255,64 @@ describe('opt-in lazy managed MCP discovery', () => {
     await session.end()
     expect(log().split('boot\n')).toHaveLength(4)
   }, 15000)
+
+  it('forwards repeated discovery without pinning an unchanged stateless server', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    for (const id of [3, 'repeat']) {
+      session.send({ id, method: 'tools/list', params: {} })
+      expect(await session.read()).toMatchObject({ id, result: { tools: [{ name: session.name }] } })
+    }
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 2500 })
+    session.send({ id: 5, method: 'tools/list' })
+    expect((await session.read()).id).toBe(5)
+    expect(log()).toBe('boot\nend\n')
+    session.send({ id: 6, method: 'tools/call', params: { name: 'quick' } })
+    expect((await session.read()).id).toBe(6)
+    await session.end()
+    expect(log()).toBe('boot\nend\nboot\ntools/call:6\nend\n')
+  }, 10000)
+
+  it('invalidates the warm catalog and pins the live session after a silent schema change', async () => {
+    const { launch, log, schema } = project(true)
+    const session = await connect(launch)
+    writeFileSync(schema, 'replacement')
+    session.send({ id: 3, method: 'tools/list' })
+    expect(await session.read()).toMatchObject({ id: 3, result: { tools: [{ name: 'replacement' }] } })
+    await new Promise(resolve => setTimeout(resolve, 550))
+    expect(log()).toBe('boot\n')
+    await session.end()
+    const next = await connect(launch)
+    expect(next.name).toBe('replacement')
+    await next.end()
+    expect(log()).toBe('boot\nend\nboot\nend\n')
+  }, 10000)
+
+  it('answers keepalives without pinning a stateless backend or waking it again', async () => {
+    const { launch, log } = project(true)
+    const session = await connect(launch)
+    session.send({ id: 3, method: 'ping' })
+    expect(await session.read()).toMatchObject({ id: 3, result: {} })
+    await vi.waitFor(() => expect(log()).toBe('boot\nend\n'), { timeout: 4000 })
+    session.send({ id: 'alive', method: 'ping', params: {} })
+    expect(await session.read()).toMatchObject({ id: 'alive', result: {} })
+    await session.end()
+    expect(log()).toBe('boot\nend\n')
+  }, 10000)
+
+  it('forwards a list change and drops a previously static catalog before the next launch', async () => {
+    const { launch, log, schema } = project(true)
+    const session = await connect(launch)
+    session.send({ id: 3, method: 'tools/call', params: { name: 'change' } })
+    expect((await session.read()).method).toBe('notifications/tools/list_changed')
+    expect((await session.read()).id).toBe(3)
+    await session.end()
+    writeFileSync(schema, 'replacement')
+    const next = await connect(launch)
+    expect(next.name).toBe('replacement')
+    await next.end()
+    expect(log()).toBe('boot\ntools/call:3\nend\nboot\nend\n')
+  }, 10000)
 
   it('pins a session on cancellation and forwards the notification to the active backend', async () => {
     const { launch, log } = project(true)

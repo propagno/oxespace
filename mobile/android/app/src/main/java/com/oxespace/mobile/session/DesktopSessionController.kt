@@ -65,6 +65,13 @@ class DesktopSessionController(
     private val tokens = TokenHolder()
     private val mutableStatus = MutableStateFlow(initial())
     val status: StateFlow<DesktopStatus> = mutableStatus.asStateFlow()
+    internal val continuity = SessionContinuity(scope)
+    private var currentStatus: DesktopStatus
+        get() = mutableStatus.value
+        set(value) {
+            continuity.record(value)
+            mutableStatus.value = value
+        }
 
     private var running = false
     private var link: SessionLink? = null
@@ -96,6 +103,7 @@ class DesktopSessionController(
     /** Ends the session and every retry; the token stays in memory for the next start. */
     fun stop() {
         running = false
+        continuity.stop()
         networkJob?.cancel()
         networkJob = null
         drop()
@@ -112,7 +120,7 @@ class DesktopSessionController(
         if (link != null && tokenRunningOut()) {
             attempt = 0
             drop()
-            store.load()?.let { mutableStatus.value = DesktopStatus.Reconnecting(it) }
+            store.load()?.let { currentStatus = DesktopStatus.Reconnecting(it) }
             connect()
             return
         }
@@ -148,7 +156,7 @@ class DesktopSessionController(
         desktop?.let { keysFor(it.keyAlias).delete() }
         store.clear()
         onForget()
-        mutableStatus.value = DesktopStatus.Unpaired()
+        currentStatus = DesktopStatus.Unpaired()
     }
 
     /** True when the session's token has run out, or is about to, on the clock that kept counting while asleep. */
@@ -165,7 +173,7 @@ class DesktopSessionController(
 
     private fun onLanLost() {
         drop()
-        store.load()?.let { mutableStatus.value = DesktopStatus.OffNetwork(it) }
+        store.load()?.let { currentStatus = DesktopStatus.OffNetwork(it) }
     }
 
     private fun drop() {
@@ -182,18 +190,18 @@ class DesktopSessionController(
         retryJob = null
         if (!running || link != null) return
         val desktop = store.load() ?: run {
-            if (mutableStatus.value !is DesktopStatus.Unpaired) mutableStatus.value = DesktopStatus.Unpaired()
+            if (currentStatus !is DesktopStatus.Unpaired) currentStatus = DesktopStatus.Unpaired()
             return
         }
         if (!onLan.value) {
-            mutableStatus.value = DesktopStatus.OffNetwork(desktop)
+            currentStatus = DesktopStatus.OffNetwork(desktop)
             return
         }
         val keys = keysFor(desktop.keyAlias)
         val hosts = listOfNotNull(desktop.host, desktop.manualHost).distinct()
         val session = linkFor(DesktopTarget(desktop.deviceId, desktop.fingerprint, desktop.port, hosts), keys, tokens)
         link = session
-        if (mutableStatus.value !is DesktopStatus.Reconnecting) mutableStatus.value = DesktopStatus.Connecting(desktop)
+        if (currentStatus !is DesktopStatus.Reconnecting) currentStatus = DesktopStatus.Connecting(desktop)
         watcher = scope.launch { session.state.collect { onState(desktop, keys, session, it) } }
         session.connect()
     }
@@ -209,10 +217,10 @@ class DesktopSessionController(
                 // Remember where it answered, so the next start goes there first.
                 val host = session.connectedHost
                 if (host != null && host != desktop.host) store.save((store.load() ?: desktop).copy(host = host))
-                mutableStatus.value = DesktopStatus.Connected(desktop, state.desktopName ?: desktop.desktopName, state.desktopOs, state.pairedAt)
+                currentStatus = DesktopStatus.Connected(desktop, state.desktopName ?: desktop.desktopName, state.desktopOs, state.pairedAt)
             }
             is SessionState.Ended -> {
-                val wasConnected = mutableStatus.value is DesktopStatus.Connected
+                val wasConnected = currentStatus is DesktopStatus.Connected
                 watcher?.cancel()
                 watcher = null
                 link = null
@@ -224,10 +232,10 @@ class DesktopSessionController(
                         store.clear()
                         onForget()
                         tokens.token = null
-                        mutableStatus.value = DesktopStatus.Unpaired(revokedFrom = desktop.desktopName, revoked = true, lapsed = state.reason == SessionEnd.PAIRING_LAPSED)
+                        currentStatus = DesktopStatus.Unpaired(revokedFrom = desktop.desktopName, revoked = true, lapsed = state.reason == SessionEnd.PAIRING_LAPSED)
                     }
-                    SessionEnd.UNSUPPORTED_VERSION, SessionEnd.PROTOCOL -> mutableStatus.value = DesktopStatus.Incompatible(desktop)
-                    SessionEnd.UNAUTHENTICATED -> mutableStatus.value = DesktopStatus.NotAccepted(desktop)
+                    SessionEnd.UNSUPPORTED_VERSION, SessionEnd.PROTOCOL -> currentStatus = DesktopStatus.Incompatible(desktop)
+                    SessionEnd.UNAUTHENTICATED -> currentStatus = DesktopStatus.NotAccepted(desktop)
                     SessionEnd.CLOSED -> {
                         val stable = wasConnected && readySince?.let { now() - it >= STABLE_MS } == true
                         if (stable) attempt = 0
@@ -245,17 +253,17 @@ class DesktopSessionController(
     private fun scheduleRetry(desktop: PairedDesktop, immediately: Boolean) {
         if (!running) return
         if (!onLan.value) {
-            mutableStatus.value = DesktopStatus.OffNetwork(desktop)
+            currentStatus = DesktopStatus.OffNetwork(desktop)
             return
         }
         if (immediately) {
-            mutableStatus.value = DesktopStatus.Reconnecting(desktop)
+            currentStatus = DesktopStatus.Reconnecting(desktop)
             connect()
             return
         }
         attempt++
         val wait = backoff.delayMs(attempt)
-        mutableStatus.value = DesktopStatus.Unreachable(desktop, wait)
+        currentStatus = DesktopStatus.Unreachable(desktop, wait)
         retryJob = scope.launch {
             delay(wait)
             connect()

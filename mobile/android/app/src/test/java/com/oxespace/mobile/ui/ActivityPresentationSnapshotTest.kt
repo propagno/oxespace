@@ -16,6 +16,7 @@ import com.oxespace.mobile.ui.live.LiveHome
 import com.oxespace.mobile.ui.live.LiveTab
 import com.oxespace.mobile.ui.live.LocalClock
 import com.oxespace.mobile.ui.theme.OxeTheme
+import java.util.Calendar
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -125,11 +126,17 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
             }
             LiveHome("Studio", null, live, {}, {}, {}, {}, {}, initialTab = LiveTab.TASKS)
         }
+        // ChannelScreen formats in the device zone. Build the sample times
+        // locally without changing the test JVM or the production clock.
+        fun localTime(hour: Int, minute: Int) = Calendar.getInstance().apply {
+            clear()
+            set(2024, Calendar.JANUARY, 15, hour, minute, 0)
+        }.timeInMillis
         shot("read-only") {
             val store = ChannelLinesStore().apply {
                 onSnapshot(listOf(json("""{"channel":{"id":"c-1","name":"release","purpose":"Ship 1.7"},"events":[
-                    {"seq":1,"kind":"message","from":"person","text":"Check the release build","createdAt":1},
-                    {"seq":2,"kind":"result","from":"member","label":"Ana","text":"All checks passed.","createdAt":2}],"hasMore":false}""")))
+                    {"seq":1,"kind":"message","from":"person","text":"Check the release build","createdAt":${localTime(0, 0)}},
+                    {"seq":2,"kind":"result","from":"member","label":"Ana","text":"All checks passed.","createdAt":${localTime(0, 0)}}],"hasMore":false}""")))
             }
             ChannelScreen(store, knownName = "release", desktopName = "Studio", onBack = {})
         }
@@ -144,8 +151,8 @@ class ActivityPresentationSnapshotTest(private val night: Boolean, private val l
         shot("long-title") { ChannelScreen(waiting, "android-release", "Studio") {} }
         val history = ChannelLinesStore().apply {
             onSnapshot(listOf(json("""{"channel":{"id":"c-1","name":"release","purpose":""},"events":[
-                {"seq":41,"kind":"failed","from":"member","label":"Ana","text":"Build stopped","createdAt":34680000,"truncated":true},
-                {"seq":42,"kind":"note","from":"system","text":"Retry scheduled","createdAt":34800000}],"hasMore":true}""")))
+                {"seq":41,"kind":"failed","from":"member","label":"Ana","text":"Build stopped","createdAt":${localTime(9, 38)},"truncated":true},
+                {"seq":42,"kind":"note","from":"system","text":"Retry scheduled","createdAt":${localTime(9, 40)}}],"hasMore":true}""")))
         }
         shot("history") { ChannelScreen(history, "release", "Studio") {} }
         val team = Samples.live(empty = true).apply {

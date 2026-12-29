@@ -52,6 +52,7 @@ class SessionCore(context: Context) {
     )
 
     val status: StateFlow<DesktopStatus> = controller.status
+    internal val continuity = controller.continuity
 
     /** True while one of the app's screens is visible. */
     @Volatile var inForeground = false

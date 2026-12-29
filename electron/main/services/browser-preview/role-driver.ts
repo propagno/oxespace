@@ -5,6 +5,15 @@ import { brokerForGuest } from './debugger-broker'
 import type { ExtensionInput } from './preview-contract'
 
 const workers = new Map<WebContents, Driver>()
+export function roleDriverStats(guest: WebContents) {
+  const driver = workers.get(guest)
+  const metrics = app.getAppMetrics()
+  const usage = (pid?: number) => {
+    const row = metrics.find(item=>item.pid===pid)
+    return row ? {pid, cpuPercent:row.cpu.percentCPUUsage, workingSetKiB:row.memory.workingSetSize} : null
+  }
+  return { guest: usage(guest.getOSProcessId()), worker:usage(driver?.pid), active: !!driver, busy: driver?.isBusy() ?? false, residents: workers.size, capacity: 4, idleTimeoutMs: 30000 }
+}
 let quitHookInstalled = false
 const permitted = new Set([
   'Inspector.enable',
@@ -34,6 +43,8 @@ interface Request {
   params?: Record<string, unknown>
 }
 interface Driver {
+  pid: number | undefined
+  isBusy(): boolean
   owner: string
   run(input: ExtensionInput, check: () => void): Promise<Outcome>
   close(): void
@@ -185,16 +196,18 @@ function start(guest: WebContents, signal: AbortSignal, owner: string, life?: Ab
   guest.once('destroyed', close)
   guest.once('devtools-opened', close)
   const driver: Driver = {
+    pid: child.pid,
+    isBusy: () => Boolean(pending),
     owner,
     close,
-    run({ role, name, condition }, check) {
+    run({ role, name, condition, by }, check) {
       check()
       if (closed || pending) throw Error('Preview busy')
       return new Promise((resolve) => {
         clearTimeout(timer)
         pending = { id: ++seq, check, resolve }
         timer = setTimeout(close, 11000)
-        child.postMessage({ id: seq, query: { role, name, condition } })
+        child.postMessage({ id: seq, query: { role, name, condition, by } })
       })
     }
   }

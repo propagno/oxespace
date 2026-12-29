@@ -3,11 +3,33 @@ import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { createOxeApi, type PreloadIpc } from '../../electron/preload/api'
 
 describe('preload api', () => {
+  test('passes review lookup intent without a typed command marker or attachments', async () => {
+    const ipc = createFakeIpc(), api = createOxeApi(ipc)
+    const request = { batchId: '2094d174-44b7-422c-880b-f9a03c6abd48', recipient: 'target', checkOnly: true }
+    await api.thread!.sendReview!('thread-A', 'review', request)
+    expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.send, 'thread-A', 'review', [], undefined, request)
+  })
+
+  test('only requests turn metadata windows when explicitly negotiated', async () => {
+    const ipc = createFakeIpc(), api = createOxeApi(ipc)
+    await api.thread!.read('thread-A')
+    await api.thread!.read('thread-A', 1)
+    await api.thread!.history!('thread-A', 123, 50)
+    await api.thread!.history!('thread-A', 123, 50, 1)
+    expect(vi.mocked(ipc.invoke).mock.calls).toEqual([
+      [IPC_CHANNELS.thread.read, 'thread-A'],
+      [IPC_CHANNELS.thread.read, 'thread-A', 1],
+      [IPC_CHANNELS.thread.history, 'thread-A', 123, 50],
+      [IPC_CHANNELS.thread.history, 'thread-A', 123, 50, 1]
+    ])
+  })
   test('checks provider state through a dedicated read-only IPC method', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
     await api.thread!.observe!('thread-A')
     expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.observe, 'thread-A')
-    expect(ipc.invoke).toHaveBeenCalledTimes(1)
+    await api.thread!.observe!('thread-A', 'occ:example')
+    expect(ipc.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.thread.observe, 'thread-A', 'occ:example')
+    expect(ipc.invoke).toHaveBeenCalledTimes(2)
   })
   test('F11: exposes featureUsage and hostsProxy APIs without raw ipc access', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
@@ -72,6 +94,8 @@ describe('preload api', () => {
   })
   test('exposes portable Thread import and export only through validated IPC methods', async () => {
     const ipc = createFakeIpc(), api = createOxeApi(ipc)
+    await api.thread!.exportDraft!('sample')
+    expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.exportDraft, 'sample')
     await api.thread!.exportPortable!('thread-A')
     await api.thread!.importPortable!('thread-A')
     expect(ipc.invoke).toHaveBeenCalledWith(IPC_CHANNELS.thread.exportPortable, 'thread-A')

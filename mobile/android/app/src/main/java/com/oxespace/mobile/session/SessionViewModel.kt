@@ -11,6 +11,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     private val core = (application as OxeApplication).core
     val live: LiveRepository = core.live
     val status: StateFlow<DesktopStatus> = core.status
+    internal val continuity = core.continuity
 
     /** The app is on screen: make sure the session and its service run (only possible from the foreground). */
     fun onVisible() {

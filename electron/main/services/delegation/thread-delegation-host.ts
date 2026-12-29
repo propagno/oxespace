@@ -76,6 +76,9 @@ export class ThreadDelegationHost {
       }, snapshot.thread.configurationRevision ?? 0)
     }
     const current = manager.read(threadId).thread
+    this.assertIdentity(task, current.rootPath, current.provider)
+    if (current.workspaceId !== undefined && current.workspaceId !== task.workspaceId) throw new Error('DELEGATION_WORKSPACE_MISMATCH')
+    if (task.nativeSession && current.nativeSessionId !== task.nativeSession.nativeSessionId) throw new Error('NATIVE_SESSION_MISMATCH')
     if (current.status === 'running' || current.status === 'approval' || current.cliActive) throw new Error('DELEGATION_SESSION_ALREADY_ACTIVE')
     if (!current.nativeSessionId && manager.read(threadId).events.some(event => event.type === 'message' && event.role === 'user')) {
       throw new Error('BOOTSTRAP_OUTCOME_UNKNOWN: inspect the preserved conversation before starting a new session')
@@ -106,6 +109,7 @@ export class ThreadDelegationHost {
     const manager = await this.manager
     const thread = manager.read(task.destinationThreadId).thread
     this.assertIdentity(task, thread.rootPath, thread.provider)
+    if (!this.ownsThread(task, thread)) throw new Error('DELEGATION_EXECUTION_MISMATCH')
     await manager.send(task.destinationThreadId, text)
   }
 
@@ -113,8 +117,21 @@ export class ThreadDelegationHost {
     if (!task.destinationThreadId) return
     const manager = await this.manager
     const thread = manager.read(task.destinationThreadId).thread
-    if (thread.status === 'running' || thread.status === 'approval') await manager.interrupt(task.destinationThreadId).catch(() => {})
+    this.assertIdentity(task, thread.rootPath, thread.provider)
+    if (!this.ownsThread(task, thread)) return
+    if (thread.status === 'running' || thread.status === 'approval') {
+      await manager.interrupt(task.destinationThreadId).catch(() => {})
+      if (!this.ownsThread(task, manager.read(task.destinationThreadId).thread)) return
+    }
     await manager.command(task.destinationThreadId, '/quit').catch(() => {})
+  }
+
+  private ownsThread(task: DelegationTask, thread: ReturnType<ThreadManager['read']>['thread']): boolean {
+    if (thread.id !== task.destinationThreadId || thread.workspaceId !== task.workspaceId) return false
+    if (task.nativeSession && (thread.nativeSessionId !== task.nativeSession.nativeSessionId ||
+      thread.provider !== task.nativeSession.provider)) return false
+    const execution = this.executions.forOwner({ kind: 'thread', id: thread.id })
+    return execution?.id === task.destinationExecutionId && (!execution || execution.workspaceId === task.workspaceId)
   }
 
   private assertIdentity(task: DelegationTask, rootPath: string, provider: string): void {

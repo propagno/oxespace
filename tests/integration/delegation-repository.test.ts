@@ -50,6 +50,16 @@ describe('DelegationRepository', () => {
       expect(repository.settleRunningUnknown('restart')).toBe(1)
       expect(db.prepare('SELECT state, error FROM delegation_operation_journal WHERE task_id = ? AND operation = ?').get('1004', 'provider-resume'))
         .toEqual({ state: 'unknown', error: 'restart' })
+      repository.journal('1004', 'provider-resume', 3, 'succeeded', { threadId: 'late' })
+      expect(repository.operationSucceeded('1004', 'provider-resume', 3)).toBe(false)
+      const next = repository.beginProviderAttempt(selected, 'provider-resume')
+      expect(next).toBe(4)
+      expect(() => repository.beginProviderAttempt(selected, 'provider-resume')).toThrow('in progress')
+      repository.journal('1004', 'provider-resume', next, 'failed')
+      expect(repository.beginProviderAttempt(selected, 'provider-resume')).toBe(5)
+      repository.journal('1004', 'provider-resume', next, 'succeeded')
+      expect(repository.operationSucceeded('1004', 'provider-resume', next)).toBe(false)
+      expect(repository.runningAttempt('1004')).toBe(5)
       const plan = db.prepare("EXPLAIN QUERY PLAN SELECT task_id FROM delegation_task_index WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 100").all('workspace') as Array<{ detail: string }>
       expect(plan.some(row => row.detail.includes('delegation_task_workspace_updated'))).toBe(true)
     } finally { db.close() }

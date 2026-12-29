@@ -31,7 +31,7 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await expect(page.getByRole('button', { name: 'Navegador', exact: true })).toBeVisible()
     await page.locator('[data-testid="btn-open-tools"]:visible').click()
     const menu = page.getByRole('menu')
-    for (const name of ['Git', 'Buscar nos arquivos', 'Worktrees', 'Tarefas em segundo plano']) {
+    for (const name of ['Git', 'Buscar nos arquivos', 'Worktrees', 'Atividade em segundo plano']) {
       await expect(menu.getByRole('menuitemcheckbox', { name, exact: true })).toBeVisible()
     }
     await page.keyboard.press('Escape')
@@ -60,7 +60,7 @@ test('Code speaks Brazilian Portuguese end to end', async () => {
     await mcp.getByRole('button', { name: 'Fechar', exact: true }).click()
 
     await page.locator('[data-testid="btn-open-tools"]:visible').click()
-    await page.getByRole('menuitemcheckbox', { name: 'Tarefas em segundo plano', exact: true }).click()
+    await page.getByRole('menuitemcheckbox', { name: 'Atividade em segundo plano', exact: true }).click()
     const background = page.getByTestId('workspace-background-panel')
     await expect(background.getByRole('button', { name: 'Tarefas locais' })).toBeVisible()
     await expect(background.getByText('Nenhuma tarefa', { exact: true })).toBeVisible()

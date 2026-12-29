@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ExecutionBindingStore } from '../../../electron/main/services/execution-binding-store'
-import { ExecutionRegistry, executionSignal } from '../../../electron/main/services/execution-registry'
+import { ExecutionRegistry, executionSignal, onExecutionEnded } from '../../../electron/main/services/execution-registry'
 import { createSecretCipher, type SafeStorageLike } from '../../../electron/main/services/oxequery/secret-cipher'
 
 function fakeSafeStorage(): SafeStorageLike {
@@ -23,6 +23,47 @@ describe('OXE-447 A3 — ExecutionRegistry persistence and daemon live-session r
 
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it.each([true, false])('protects a new execution while awaiting an older daemon snapshot (success=%s)', async success => {
+    const registry = new ExecutionRegistry()
+    const pane = { paneId: 'reopened', workspaceId: 'ws', cwd: tmpdir() }
+    const old = registry.register(pane)
+    const pending = registry.reconcileDaemonSessions(async () => {
+      if (!success) throw Error('Daemon unavailable')
+      return []
+    })
+    const current = registry.register(pane)
+    await pending
+    expect(registry.isLive(old.OXESPACE_EXECUTION_ID)).toBe(false)
+    expect(registry.forPane(pane.paneId)?.id).toBe(current.OXESPACE_EXECUTION_ID)
+  })
+
+  it('revokes a vanished pane exactly once and never revives stale disk credentials over a replacement', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oxe447-stale-'))
+    dirs.push(dir)
+    const store = new ExecutionBindingStore({ filePath: join(dir, 'bindings.json'), cipher: createSecretCipher(fakeSafeStorage(), 'win32', {}) })
+    const registry = new ExecutionRegistry({ store })
+    const pane = { paneId: 'same', workspaceId: 'ws', cwd: dir }
+    const old = registry.register(pane)
+    const stale = store.load()
+    const current = registry.register(pane)
+    const thread = registry.register({ owner: { kind: 'thread', id: 'same' }, workspaceId: 'ws', cwd: dir })
+    const ended: string[] = []
+    const off = onExecutionEnded(execution => ended.push(execution.id))
+    try {
+      store.save(stale)
+      await registry.reconcileWithLiveSessions(['same'])
+      expect(registry.isLive(old.OXESPACE_EXECUTION_ID)).toBe(false)
+      expect(registry.forPane('same')?.id).toBe(current.OXESPACE_EXECUTION_ID)
+      await registry.reconcileWithLiveSessions([])
+      await registry.reconcileWithLiveSessions([])
+      expect(ended).toEqual([current.OXESPACE_EXECUTION_ID])
+      expect(registry.isLive(thread.OXESPACE_EXECUTION_ID)).toBe(true)
+      store.save(stale)
+      await registry.reconcileWithLiveSessions(['same'])
+      expect(registry.forPane('same')).toBeUndefined()
+    } finally { off() }
   })
 
   it('re-hydrates ONLY bindings confirmed live in the daemon and purges dead sessions on restart', async () => {

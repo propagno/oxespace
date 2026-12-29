@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { approvalPacing } from '../shared/approval-rules'
+import { previewDraft } from '../electron/main/services/approvals/drafts'
 import { mainMessage } from '../shared/messages'
 import { changeLanguage, i18n } from '../src/i18n'
 import { resetApprovalsApi } from '../src/components/Approvals/approvalsApi'
@@ -38,6 +39,26 @@ async function mount(armMs = 0) {
 }
 
 describe('approval dialog', () => {
+  it('keeps the local Browser session choice distinct from Allow once in both locales and on the keyboard', async () => {
+    const user = userEvent.setup()
+    const origin = 'http://127.0.0.1:65518'
+    const draft = previewDraft({ requester: pane('Codex', 1), action: 'click', page: origin + '/', text: 'Details', allowOriginSession: origin })
+    request({ ...draft, agentText: draft.text })
+    await mount()
+    expect(within(dialog()).getByRole('button', { name: 'Allow once' })).toBeInTheDocument()
+    expect(within(dialog()).getByRole('button', { name: `Allow on ${origin} this session` })).toBeInTheDocument()
+    try {
+      await act(async () => { await changeLanguage('pt-BR') })
+      const session = within(dialog()).getByRole('button', { name: `Permitir em ${origin} nesta sessão` })
+      await waitFor(() => expect(session).toBeEnabled())
+      session.focus()
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(hook.responses.map(item => item.optionId)).toEqual(['allow-origin-session']))
+    } finally {
+      await act(async () => { await changeLanguage('en') })
+    }
+  })
+
   it('shows the queue oldest first and opens the next one after each decision; none are lost', async () => {
     const user = userEvent.setup()
     request({ id: 'b', createdAt: 2_000, requester: pane('Codex', 2) })

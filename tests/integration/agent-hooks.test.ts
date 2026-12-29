@@ -1,10 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { claudeEventPlan, mapHookEvent, versionReaches } from '../../electron/main/services/agent-hooks/events'
 import { AgentHookInstaller, STATUS_HOOK_FILE } from '../../electron/main/services/agent-hooks/installer'
+import { removeLegacyAgentHooks } from '../../electron/main/services/agent-hooks/legacy-cleanup'
 import { AgentHookServer } from '../../electron/main/services/agent-hooks/server'
 import { resolveSessionLocation } from '../../electron/main/services/git-common-dir'
 import type { AgentHookLocationEvent, AgentHookStatusEvent } from '../../shared/types/agent-hooks'
@@ -279,6 +280,91 @@ describe('AgentHookInstaller', () => {
     const status = await make().install('codex')
     expect(status).toMatchObject({ agent: 'codex', state: 'installed' })
     expect(Object.keys(read(codexPath).hooks)).toContain('PermissionRequest')
+  })
+
+  function windowsProfile(directory = join(home, 'Program Data')) {
+    mkdirSync(join(home, 'claude'))
+    mkdirSync(directory)
+    const installer = new AgentHookInstaller({
+      directory, scriptSource: '// hook', platform: 'win32', probeClaudeVersion: async () => '2.1.100',
+      targets: { 'claude-code': () => claudePath, codex: () => codexPath }
+    })
+    const script = installer.scriptPath
+    const split = { type: 'command', command: 'node', args: [script, 'claude-code'] }
+    const current = { type: 'command', command: `node "${script}" claude-code` }
+    const migrate = () => removeLegacyAgentHooks({
+      claudeSettings: claudePath, codexHooks: codexPath, windowsClaude: { home, directory }
+    })
+    return { installer, script, split, current, migrate }
+  }
+
+  test('upgrades existing Windows commands in place, backs up once and keeps user hooks and matchers', async () => {
+    const { installer, script, split, current, migrate } = windowsProfile()
+    writeFileSync(script, '// test')
+    const foreign = { ...split, args: [join(home, 'other', STATUS_HOOK_FILE), 'claude-code'] }
+    const custom = { ...split, args: [...split.args, '--custom'] }
+    const user = { type: 'command', command: 'echo user' }
+    const config = {
+      permissions: { allow: ['Bash(npm test)'] },
+      hooks: {
+        SessionStart: [{ hooks: [user, { ...split, timeout: 10 }, foreign, custom] }],
+        Stop: [{ hooks: [split] }, { hooks: [current, user] }],
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `"node" "${script}" claude-code` }] }],
+        Empty: []
+      }
+    }
+    const raw = JSON.stringify(config)
+    writeFileSync(claudePath, raw)
+    mkdirSync(join(home, 'codex'))
+    writeFileSync(codexPath, raw)
+    expect((await installer.status('claude-code')).missing).toContain('SessionStart')
+    expect((await migrate()).changed).toEqual([claudePath])
+    expect(read(claudePath)).toEqual({
+      permissions: config.permissions,
+      hooks: {
+        SessionStart: [{ hooks: [user, { ...current, timeout: 10 }, foreign, custom] }],
+        Stop: [{ hooks: [current, user] }],
+        PreToolUse: [{ matcher: 'Bash', hooks: [current] }],
+        Empty: []
+      }
+    })
+    expect((await installer.status('claude-code')).missing).not.toContain('SessionStart')
+    expect(readFileSync(codexPath, 'utf8')).toBe(raw)
+    expect((await migrate()).changed).toEqual([])
+    const backups = readdirSync(join(home, 'claude')).filter(name => name.endsWith('.bak'))
+    expect(backups).toHaveLength(1)
+    expect(readFileSync(join(home, 'claude', backups[0]), 'utf8')).toBe(raw)
+  })
+
+  test('reports missing external launchers once without rewriting third-party settings', async () => {
+    const { migrate } = windowsProfile()
+    const exe = join(home, '.vendor', 'agent-hooks', 'vendor-agent-hook.exe')
+    const handler = { type: 'command', command: exe.replaceAll('\\', '/') + ' claude' }
+    const raw = JSON.stringify({ hooks: { SessionStart: [{ hooks: [handler] }], Stop: [{ hooks: [handler] }] } })
+    writeFileSync(claudePath, raw)
+    expect(await migrate()).toMatchObject({ changed: [], missingLaunchers: 1 })
+    mkdirSync(join(home, '.vendor', 'agent-hooks'), { recursive: true })
+    writeFileSync(exe, '')
+    expect(await migrate()).toMatchObject({ changed: [], missingLaunchers: 0 })
+    expect(readFileSync(claudePath, 'utf8')).toBe(raw)
+  })
+
+  test('leaves settings alone when the managed script is missing and reports a partial install', async () => {
+    const { installer, split, migrate } = windowsProfile()
+    const raw = JSON.stringify({ hooks: { SessionStart: [{ hooks: [split] }] } })
+    writeFileSync(claudePath, raw)
+    expect(await migrate()).toMatchObject({ changed: [], skipped: [{ path: claudePath }] })
+    expect(readFileSync(claudePath, 'utf8')).toBe(raw)
+    expect((await installer.status('claude-code')).state).toBe('partial')
+  })
+
+  test('never converts shell expansions from the install path into a command', async () => {
+    const { script, split, migrate } = windowsProfile(join(home, 'data-$HOME'))
+    writeFileSync(script, '// test')
+    const raw = JSON.stringify({ hooks: { SessionStart: [{ hooks: [split] }] } })
+    writeFileSync(claudePath, raw)
+    expect(await migrate()).toMatchObject({ changed: [], skipped: [{ path: claudePath }] })
+    expect(readFileSync(claudePath, 'utf8')).toBe(raw)
   })
 
   test('writes Windows claude-code hooks as a single quoted command string without separate args', async () => {

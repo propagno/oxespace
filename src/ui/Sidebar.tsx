@@ -25,7 +25,7 @@ export function SidebarHeader({ title, actions, collapse, className }: { title: 
  * holding text shows a quiet clear IconButton where the hint was (MARCA 15/11); clearing by click, Enter on it or
  * Escape in the field puts focus back in the field.
  */
-export const SidebarFilter = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { icon?: ReactNode; hint?: ReactNode; onClear?: () => void; clearLabel?: string }>(function SidebarFilter({ icon, hint, onClear, clearLabel, className, onKeyDown, ...rest }, ref) {
+export const SidebarFilter = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { trailing?: ReactNode; icon?: ReactNode; hint?: ReactNode; onClear?: () => void; clearLabel?: string }>(function SidebarFilter({ trailing, icon, hint, onClear, clearLabel, className, onKeyDown, ...rest }, ref) {
   const input = useRef<HTMLInputElement | null>(null)
   const attach = (element: HTMLInputElement | null): void => {
     input.current = element
@@ -44,6 +44,7 @@ export const SidebarFilter = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
     {canClear
       ? <IconButton size="sm" variant="ghost" label={clearLabel || t('nav.clearSearch')} icon={<X size={12} aria-hidden="true" />} onClick={clear} />
       : hint ? <kbd className={styles.filterHint}>{hint}</kbd> : null}
+    {trailing}
   </div>
 })
 

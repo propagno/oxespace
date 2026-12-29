@@ -55,6 +55,45 @@ it('shares only an equivalent status from this checkout and turn', { timeout: 30
   expect(await projectBrief(nested, 'codex', next)).toEqual(await projectBrief(nested, 'codex'))
 })
 
+it('shares top-level untracked files but never collapses an untracked subtree', { timeout: 30_000 }, async () => {
+  const root = repo()
+  writeFileSync(join(root, ' ação com espaços.md'), 'a')
+  const shared = threadGitBaseline(root)
+  expect((await shared).summary).toEqual({ root, branch: 'main', changes: 2 })
+  for (const provider of ['claude', 'codex', 'antigravity'] as const) {
+    expect(await projectBrief(root, provider, shared)).toEqual(await projectBrief(root, provider))
+  }
+  const folder = join(root, 'pasta com espaços')
+  mkdirSync(folder)
+  for (const name of ['one', 'two']) writeFileSync(join(folder, name), name)
+  const fallback = threadGitBaseline(root)
+  expect((await fallback).summary).toBeUndefined()
+  expect(await projectBrief(root, 'claude', fallback)).toContain('3 uncommitted changes')
+})
+
+it.runIf(process.env.OXE_BENCH_BRIEF_ROOT === '1')('compares the first-turn baseline and brief with and without reuse', { timeout: 90_000 }, async () => {
+  const root = repo()
+  for (let i = 0; i < 300; i++) writeFileSync(join(root, 'file-' + i), 'probe')
+  const pairs = []
+  for (let i = 0; i <= 12; i++) {
+    const ms = [0, 0]
+    const outputs: string[] = []
+    for (const arm of i % 2 ? [0, 1] : [1, 0]) {
+      const start = performance.now()
+      const baseline = threadGitBaseline(root)
+      const brief = projectBrief(root, 'claude', arm ? baseline : baseline.then(b => ({ ...b, summary: undefined })))
+      const [result, text] = await Promise.all([baseline, brief])
+      ms[arm] = Math.round((performance.now() - start) * 10) / 10
+      expect(result.summary?.changes).toBe(301)
+      outputs[arm] = text
+    }
+    expect(outputs[0]).toContain('301 uncommitted changes')
+    expect(outputs[1]).toBe(outputs[0])
+    if (i) pairs.push(ms)
+  }
+  console.log('[brief-root]', JSON.stringify(pairs))
+})
+
 it('handles unborn branches, conflicts and truncated output', () => {
   const header = '# branch.oid (initial)\0# branch.head main\0'
   expect(parseBranchStatus(header)).toEqual({ baseCommit: '', branch: '', changes: 0, statusOutput: '' })

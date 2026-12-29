@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { ArrowLeftRight, CheckCircle2, Circle, ChevronDown, ChevronLeft, ChevronRight, FileMinus2, FilePlus2, FileDiff, FileSymlink, FolderGit2, Info, RefreshCw, Search, ShieldCheck, WrapText, X } from 'lucide-react'
+import { ArrowLeftRight, CheckCircle2, Circle, ChevronDown, ChevronLeft, ChevronRight, FileMinus2, FilePlus2, FileDiff, FileSymlink, FolderGit2, Info, PanelRight, RefreshCw, Search, ShieldCheck, WrapText, X } from 'lucide-react'
 import type { GitCompareMode, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal } from '../../../shared/types/git'
 import type { GitHubWorktree } from '../../../shared/types/github'
 import type { ThreadProvider } from '../../../shared/types/thread'
@@ -384,6 +384,8 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     onRemove: removeComment,
     onAdd: (side: 'old' | 'new', lineNo: number, lineContent: string, body: string) => addComment({ workspaceId, filePath: selectedPathForReview, side, lineNo, lineContent, body })
   } : undefined, [workspaceComments, selectedPathForReview, removeComment, addComment, workspaceId])
+  const [showFiles, setShowFiles] = useState(true)
+  const hasFiles = (summary?.files.length ?? 0) > 0 || query.trim().length > 0
   const viewedCount = (summary?.files ?? []).filter(file => viewed.has(signature(file))).length
   const scopeKey = scopeTranslationKey(scope)
 
@@ -401,14 +403,17 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
         { type: 'check', label: t('changes.scope.direct'), checked: mode === 'direct', disabled: scope !== 'branch', onSelect: () => choose({ mode: 'direct' }) }
       ]} />
       {summary && (summary.additions > 0 || summary.deletions > 0) && <span className="changes-totals" role="img" aria-label={t('changes.totals', { additions: formatCount(summary.additions), deletions: formatCount(summary.deletions) })}><span className="is-add" aria-hidden="true">+{formatCount(summary.additions)}</span><span className="is-del" aria-hidden="true">−{formatCount(summary.deletions)}</span></span>}
-      <span className="changes-sides" role="group" aria-label={t('changes.sides')}>
+      {scope === 'branch' && <span className="changes-sides" role="group" aria-label={t('changes.sides')}>
         <RefPicker label={t('changes.base')} value={effectiveBase ?? '…'} branches={branches} selected={`ref:${effectiveBase ?? ''}`} disabled={scope !== 'branch'} onPickRef={ref => choose({ base: ref })} />
         <button type="button" className="changes-icon" aria-label={t('changes.swap')} title={swapped ? t('changes.swap') : t('changes.swapDetached')} disabled={scope !== 'branch' || !swapped} onClick={() => { if (swapped) choose({ base: swapped.base, head: swapped.head }) }}><ArrowLeftRight size={14} aria-hidden="true" /></button>
         <RefPicker label={t('changes.head')} value={headText} icon={head.kind === 'worktree' ? <FolderGit2 size={14} aria-hidden="true" /> : undefined} branches={branches} worktrees={worktrees} selected={headSelected} disabled={scope !== 'branch'}
           onPickRef={ref => choose({ head: { kind: 'ref', ref } })}
           onPickWorktree={tree => choose({ head: samePath(tree.path, rootPath) ? null : { kind: 'worktree', path: tree.path, branch: tree.branch } })} />
-      </span>
+      </span>}
       <span className="changes-toolbar-spacer" />
+      {hasFiles && <button type="button" className="changes-icon" aria-label={t('changes.files')} title={t('changes.files')} aria-expanded={showFiles} onClick={() => setShowFiles(open => !open)}>
+        <PanelRight size={14} aria-hidden="true" />
+      </button>}
       <Button
         variant="secondary"
         size="sm"
@@ -479,7 +484,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
             </div>
           </>}
       </div>
-      {((summary?.files.length ?? 0) > 0 || query.trim().length > 0) && (
+      {hasFiles && showFiles && (
         <aside className="changes-files" aria-label={t('changes.files')}>
           <label className="changes-filter"><Search size={14} aria-hidden="true" /><TextField aria-label={t('changes.filter')} placeholder={t('changes.filterPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
           <ChangesTree tree={tree} collapsed={collapsed} label={t('changes.files')} selected={selected?.path ?? null}

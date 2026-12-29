@@ -97,6 +97,16 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
   let browserPreview: Promise<{ preview: import('../services/browser-preview/preview-automation').PreviewAutomation }> | undefined
   // Load state only, never page content. The preview service loads with the first page an agent opens, not at start.
   const webPreview = new WebPreviewBus((ownerKey, url) => import('../services/browser-preview.service').then(module => module.browserPreviewService.loadState(ownerKey, url)))
+  webPreview.projectTab = async (workspaceId, owner) => {
+    const { browserPreviewService: service } = await import('../services/browser-preview.service')
+    const availability = service.automationAvailability(workspaceId, owner)
+    if (availability === 'closed') return { state: 'closed' }
+    if (availability !== 'ready') return { state: 'blocked' }
+    const tab = service.activeFor(workspaceId, owner)
+    if (!tab?.visible || tab.guest.isLoading()) return { state: 'blocked' }
+    const href = tab.guest.getURL()
+    return { state: 'active', href, fromDevServer: service.isServerTab(tab.window, tab.ownerKey, tab.tabId, href) }
+  }
   const worktree = new WorktreeEventBus()
   const actionAudit = new ActionAudit(deps.db)
   actionAudit.prune()

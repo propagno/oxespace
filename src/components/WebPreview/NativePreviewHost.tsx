@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { BrowserPreviewBounds, BrowserPreviewMount, BrowserPreviewMountResult } from '../../../shared/types/browser-preview'
 import { useTranslation } from 'react-i18next'
+import { dialogSelector, observePreviewLayout, overlays, retryPreviewLayout, switchSelector } from './previewLayout'
 
-/** How long a re-measure waits for an animation frame before running anyway. */
-const REMEASURE_FALLBACK_MS = 120
 /** Minimum spacing between geometry-only bounds IPC reports during resize/scroll bursts. */
 const BOUNDS_COALESCE_MS = 48
 /** How many refused bounds reports in a row are retried before waiting for the next change. */
@@ -64,8 +63,6 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
     const api = window.oxe.browserPreview
     type BoundsPayload = BrowserPreviewBounds
     let disposed = false
-    let frame = 0
-    let timer: ReturnType<typeof setTimeout> | undefined
     let coalesceTimer: ReturnType<typeof setTimeout> | undefined
     let pendingBounds: BoundsPayload | null = null
     let lastBounds = ''
@@ -87,17 +84,15 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
       lastSentAt = Date.now()
       // A report main refused is not "sent": forget it, so the next measure tries again instead of being deduplicated
       // forever (the preview would stay covered and every agent action on it refused).
-      void api.bounds({...payload,sequence:++layoutSequence}).then(() => { refusals = 0 }, () => { if (lastBounds === signature && ++refusals <= MAX_REFUSED_RETRIES) { lastBounds = ''; schedule() } })
+      void api.bounds({...payload,sequence:++layoutSequence}).then(() => { refusals = 0 }, () => {
+        if (disposed || lastBounds !== signature || ++refusals > MAX_REFUSED_RETRIES) return
+        lastBounds = ''
+        if (active) retryPreviewLayout()
+        else coalesceTimer = setTimeout(() => flush(payload), BOUNDS_COALESCE_MS)
+      })
     }
-    const dialogSelector = '[role="dialog"], [role="alertdialog"], dialog[open]'
-    const overlaySelector = dialogSelector + ', [role="menu"], [role="listbox"], [role="tooltip"], [popover], [data-radix-popper-content-wrapper]'
-    const switchSelector = '.workspace-host-hidden, .thread-host-hidden, [hidden][data-preview-background]'
-    const measure = (): void => {
+    const measure = (layers: Element[]): void => {
       if (disposed) return
-      if (frame) cancelAnimationFrame(frame)
-      frame = 0
-      clearTimeout(timer)
-      timer = undefined
       const element = ref.current
       if (!element) return
       const rect = element.getBoundingClientRect()
@@ -107,7 +102,7 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
       const switched = Boolean(element.closest(switchSelector))
       const hiddenByAncestor = Boolean(element.closest('[hidden]:not([data-preview-background])'))
       const hasZeroRect = !Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0
-      const covered = [...document.querySelectorAll(overlaySelector)].some(overlay => {
+      const covered = layers.some(overlay => {
         if (overlay === panel || overlay.contains(element)) return false
         const box = overlay.getBoundingClientRect()
         if (!box.width || overlay.getAttribute('aria-hidden') === 'true') return false
@@ -154,50 +149,22 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
         }
       }
     }
-    // A frame, or a short timer when frames are paused (a window without the system's focus, right after a native
-    // dialog): a dialog that closed must report the preview visible again, or main keeps it covered (#243).
-    const schedule = (): void => { if (disposed || frame || timer) return; frame = requestAnimationFrame(measure); timer = setTimeout(measure, REMEASURE_FALLBACK_MS) }
-    // Inactive tabs have no geometry to track. Do not observe chat streaming for each tab.
-    if (!active) {
+    const element = ref.current
+    if (!active || !element) {
       flush({ ownerKey, tabId, x: 0, y: 0, width: 0, height: 0, visible: false })
-      return () => { disposed = true; clearTimeout(timer); if (frame) cancelAnimationFrame(frame) }
+      return () => { disposed = true; clearTimeout(coalesceTimer) }
     }
-    const resize = new ResizeObserver(schedule)
-    if (ref.current) resize.observe(ref.current)
-    // WebContentsView sits above the renderer. Send visibility loss in the mutation
-    // microtask, before the next paint, even if animation frames are suspended.
-    const mutation = new MutationObserver(records => {
-      const host = ref.current
-      if (!host || disposed) return
-      const urgent = (lastVisible || lastBackground) && records.some(record => {
-        if (record.type === 'attributes') {
-          const target = record.target as Element
-          return (target.contains(host) && target.matches(switchSelector + ', [hidden]')) ||
-            target.matches(overlaySelector)
-        }
-        return Array.from(record.addedNodes).some(node => node instanceof Element &&
-          (node.matches(overlaySelector) || node.querySelector(overlaySelector)))
-      })
-      if (urgent) measure()
-      else schedule()
+    const stop = observePreviewLayout({
+      element, measure,
+      immediate: () => lastBackground && !element.closest(switchSelector)
     })
-    mutation.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','aria-hidden','hidden','role','open','data-preview-background']})
-    window.addEventListener('resize',schedule)
-    window.addEventListener('scroll',schedule,true)
-    window.visualViewport?.addEventListener('resize',schedule)
-    measure()
+    measure(overlays())
     return () => {
       if (lastVisible || lastBackground) flush({ownerKey,tabId,x:0,y:0,width:0,height:0,visible:false})
       disposed = true
-      if (frame) cancelAnimationFrame(frame)
-      clearTimeout(timer)
       clearTimeout(coalesceTimer)
       pendingBounds = null
-      if (lastVisible !== false || lastBackground) void api.bounds({ownerKey,tabId,x:0,y:0,width:0,height:0,visible:false}).catch(() => {})
-      resize.disconnect(); mutation.disconnect()
-      window.removeEventListener('resize',schedule)
-      window.removeEventListener('scroll',schedule,true)
-      window.visualViewport?.removeEventListener('resize',schedule)
+      stop()
     }
   },[ownerKey,tabId,active,mounted])
   return <div ref={ref} className="web-preview-native-host" data-testid="browser-preview-native" data-browser-tab-id={tabId} data-workspace-id={workspaceId} data-thread-id={threadId} aria-label={t('preview.page')} />

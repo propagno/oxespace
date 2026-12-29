@@ -79,7 +79,7 @@ export function WorkbenchPanelToggle({ item, className, iconOnly = false, ui }: 
       icon={<><Icon size={14} aria-hidden="true" />{badge}</>} />
   }
   return <Button variant="ghost" size="md" className={className} aria-label={ariaLabel} title={title} aria-pressed={item.active} disabled={item.disabled} onClick={item.onToggle} {...own}
-    icon={<Icon size={14} aria-hidden="true" />}><span>{label}</span>{badge}</Button>
+    icon={<Icon size={14} aria-hidden="true" />}><span>{label}</span>{badge && ' '}{badge}</Button>
 }
 
 /** The compact Panels menu: the panels that do not have their own button in the bar. */

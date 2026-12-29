@@ -12,7 +12,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { launchApp, layoutAtWidth, openDemoWorkspace, pinWorkspaceColor, type Density } from '../helpers/launch'
 import { seedGitRepo } from '../helpers/seed'
-import { installThreadFixtures, openThreadWithState, registerThreadProject, setThreadState } from '../helpers/thread-fixtures'
+import { installThreadFixtures, openThreadWithState, publishBuildFailure, registerThreadProject, setThreadState } from '../helpers/thread-fixtures'
 import { openSettings } from '../helpers/settings'
 
 type Expect = { token?: string; oneOf?: string[]; px?: number; eq?: number | string; max?: number }
@@ -30,7 +30,7 @@ const tokenNames = [...new Set([...readFileSync(join(process.cwd(), 'src/styles/
 const results: Result[] = []
 
 /** Where each scene's selectors are evaluated. Settings is a dialog; the other scenes are the whole window. */
-/** OXE-552: lists (or drops) a work row and a signal row beside the fixture conversation and its parallel chat. */
+/** The worktree uses the one-line calm variant. The failed thread has a signal row. */
 async function seedRowVariants(app: ElectronApplication, page: Page, root: string, on: boolean): Promise<void> {
   try {
     await app.evaluate(({ BrowserWindow }, { fixtureRoot, show }) => {
@@ -42,9 +42,11 @@ async function seedRowVariants(app: ElectronApplication, page: Page, root: strin
       ] : []
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('thread:changed', { threadId: show ? 'brand-work' : 'brand-drop' })
     }, { fixtureRoot: root, show: on })
-    const variants = page.locator('[data-ui=sidebar-row][data-variant="work"], [data-ui=sidebar-row][data-variant="signal"]')
-    if (on) await variants.nth(1).waitFor({ timeout: 10_000 })
-    else await variants.first().waitFor({ state: 'detached', timeout: 10_000 })
+    for (const [id, variant] of [['brand-work', 'calm'], ['brand-signal', 'signal']] as const) {
+      const row = page.locator('[data-thread-row="' + id + '"]')
+      if (on) await row.locator('[data-ui=sidebar-row][data-variant="' + variant + '"]').waitFor({ timeout: 10_000 })
+      else await row.waitFor({ state: 'detached', timeout: 10_000 })
+    }
   } catch (error) {
     console.log(`[BRAND] could not ${on ? 'list' : 'drop'} the row variants: ${(error as Error).message.split('\n')[0]}`)
   }
@@ -342,7 +344,10 @@ test.describe.serial('brand conformance (OXE-149)', () => {
             await measureScene(page, scene, density, theme)
           }
           // BRD-25 (OXE-167, OXE-172): the same conversation seeded with the AG-11 situations, scene chat-anatomy.
-          // A failure reports its measures as "no element", like chat-approval.
+          // Automatic error previews are visible until the turn completes. Check the
+          // completed state and the live preview independently.
+          const liveError = (id: string) => id === 'BRD-25.run-failed.open' || id === 'BRD-25.stderr.bg'
+          const failed = page.locator('[data-ui=step][data-kind=run][data-state=failed] .thread-step-toggle')
           try {
             await setThreadState(app, workspaceRoot, 'anatomy')
             await page.waitForLoadState('domcontentloaded')
@@ -386,7 +391,21 @@ test.describe.serial('brand conformance (OXE-149)', () => {
           await measureScene(page, 'chat-anatomy', density, theme, atStart)
           await page.locator('.thread-timeline').press('End')
           await page.locator('[data-ui=alert]').nth(3).waitFor()
-          await measureScene(page, 'chat-anatomy', density, theme, id => !atStart(id))
+          await expect(failed).toHaveAttribute('aria-expanded', 'false')
+          await measureScene(page, 'chat-anatomy', density, theme, id => !atStart(id) && !liveError(id))
+          await failed.press('Enter')
+          await expect(failed).toHaveAttribute('aria-expanded', 'true')
+          await expect(page.locator('[data-state=failed] [data-ui=step-output]').first()).toBeVisible()
+          // Start a distinct command, so the previous manual toggle cannot satisfy the automatic preview check.
+          await publishBuildFailure(app, false)
+          await expect(page.getByText('Check the build', { exact: true }).first()).toBeVisible()
+          const failedGroup = page.locator('[data-testid=thread-turn-fold][data-has-failure=true]')
+          await expect(failed.or(failedGroup).first()).toBeVisible()
+          if (!await failed.isVisible()) await failedGroup.first().click()
+          await expect(failed).toHaveAttribute('aria-expanded', 'true')
+          await expect(page.locator('[data-state=failed] [data-ui=step-output]').first()).toBeVisible()
+          await expect(page.getByText('Fixture build failed', { exact: false }).first()).toBeVisible()
+          await measureScene(page, 'chat-anatomy', density, theme, liveError)
           await openSettings(page)
           await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor()
           // With a workspace open Settings can open in that workspace's scope: open the app's General page, which BRD-06 measures.

@@ -22,6 +22,9 @@ describe('palette bridge', () => {
       <div class="oq-panel"><button data-oq-action="runAll" id="disabled" disabled></button><button data-oq-action="runAll" id="shown"></button></div>`
     expect(findControl('runAll')?.id).toBe('shown')
     expect(findControl('newTable')).toBeNull()
+    const navigation = document.createElement('div')
+    navigation.innerHTML = '<div class="oq-panel" hidden><input data-oq-action="searchObjects"></div><aside class="oq-sidebar"><div class="oq-explorer-dock"><input id="schema" data-oq-action="searchObjects"></div></aside>'
+    expect(findControl('searchObjects', navigation)?.id).toBe('schema')
   })
 
   it('clicks the control, or says what is needed when the panel on screen has none', async () => {

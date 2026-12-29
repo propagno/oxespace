@@ -1,3 +1,6 @@
+import { submitReview } from '../services/conversation/thread-review'
+import { RECOVERY_PREFIX } from '../../../shared/threadRecoveryIdentity'
+import { ThreadCatalogObserver } from '../services/conversation/thread-catalog-shadow'
 import { ThreadStreamTargets } from './thread-stream-targets'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { setAccountPoolSource } from '../services/conversation/provider-account-pool'
@@ -35,6 +38,21 @@ import { threadToolTabs } from '../services/conversation/thread-tool-tabs'
 import { backgroundShells, watchBackground, type BackgroundJobEntry, type BackgroundShellsInput } from '../services/conversation/thread-background'
 import { classifyToolRowKind } from '../../../shared/thread-tool-rows'
 import type { ThreadToolTabEntry } from '../../../shared/types/ipc'
+
+/** The native dialog is the sole source of the path. Never replace a project file. */
+export async function exportDraft(text: unknown, pick: () => Promise<string | undefined>) {
+  if (typeof text !== 'string') throw Error('Invalid draft')
+  if (Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) return 'too-large'
+  const path = await pick()
+  if (!path) return 'cancelled'
+  try {
+    await writeFile(path, text, { flag: 'wx', encoding: 'utf8', mode: 0o600 })
+    return 'saved'
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return 'exists'
+    throw error
+  }
+}
 
 function string(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 65536 || value.includes('\0')) throw new MainRefusal('thread.invalidInput', {})
@@ -341,11 +359,15 @@ export function registerThreadIpc(
   ipcMain.handle(IPC_CHANNELS.thread.setProjectHidden, (event, projectId: unknown, hidden: unknown) => {
     if (typeof hidden !== 'boolean') throw Error('Invalid project visibility'); threadProjects.setHidden(string(projectId), hidden)
   })
-  ipcMain.handle(IPC_CHANNELS.thread.list, (_event, ids?: unknown) => {
-    if (ids === undefined) return manager.then(service => service.list())
-    const filter = stringList(ids, 64)
-    if (filter.some(id => id.length > 256)) throw Error('Invalid thread filter')
-    return manager.then(service => service.list(filter))
+  const catalog = process.env.OXESPACE_CATALOG_SHADOW === '1' ? new ThreadCatalogObserver() : undefined
+  ipcMain.handle(IPC_CHANNELS.thread.list, (event, ids?: unknown) => {
+    const filter = ids === undefined ? undefined : stringList(ids, 64)
+    if (filter?.some(id => id.length > 256)) throw Error('Invalid thread filter')
+    return manager.then(service => {
+      const threads = filter ? service.list(filter) : service.list()
+      catalog?.threads(event, threads, filter)
+      return threads
+    })
   })
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
@@ -369,7 +391,12 @@ export function registerThreadIpc(
     const validated = targets.map(target => ({ id: string(target?.id), workspaceId: string(target?.workspaceId) }))
     streamTargets.replace(sender, validated, id => service.streamWorkspace(id))
   })
-  ipcMain.handle(IPC_CHANNELS.thread.read, (event, id: unknown) => manager.then(service => service.readForRenderer(string(id))))
+  const turnWindow = (value: unknown): 1 | undefined => {
+    if (value !== undefined && value !== 1) throw Error('Invalid turn window version')
+    return value
+  }
+  ipcMain.handle(IPC_CHANNELS.thread.read, (event, id: unknown, version: unknown) =>
+    manager.then(service => service.readForRenderer(string(id), turnWindow(version))))
   ipcMain.handle(IPC_CHANNELS.thread.executePlan, (event, id: unknown, turnId: unknown) => manager.then(service => service.executePlan(string(id), string(turnId))))
   ipcMain.handle(IPC_CHANNELS.thread.retryTurn, (event, id: unknown, turnId: unknown, options: unknown) => {
     const restoreFiles = Boolean(options && typeof options === 'object' && (options as Record<string, unknown>).restoreFiles === true)
@@ -386,7 +413,8 @@ export function registerThreadIpc(
     if (input.turnPatches !== undefined && input.turnPatches !== true) throw Error('Invalid turn patch option')
     return manager.then(service => service.readSinceForRenderer(string(id), { epoch, revision, ...(input.turnPatches === true ? { turnPatches: true } : {}) }))
   })
-  ipcMain.handle(IPC_CHANNELS.thread.history, (event, id: unknown, before: unknown, limit: unknown) => manager.then(service => service.historyPage(string(id), optionalInteger(before, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), optionalInteger(limit, 1, 500))))
+  ipcMain.handle(IPC_CHANNELS.thread.history, (event, id: unknown, before: unknown, limit: unknown, version: unknown) => manager.then(service =>
+    service.historyPage(string(id), optionalInteger(before, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER), optionalInteger(limit, 1, 500), turnWindow(version))))
   ipcMain.handle(IPC_CHANNELS.thread.attach, (event, id: unknown, input: unknown) => {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid attachment')
     const value = input as Record<string, unknown>
@@ -396,6 +424,14 @@ export function registerThreadIpc(
   })
   ipcMain.handle(IPC_CHANNELS.thread.removeAttachment, (event, id: unknown, attachmentId: unknown) => manager.then(service => service.removeAttachment(string(id), string(attachmentId))))
   ipcMain.handle(IPC_CHANNELS.thread.artifact, (event, id: unknown, artifactId: unknown) => manager.then(service => service.artifact(string(id), string(artifactId))))
+  ipcMain.handle(IPC_CHANNELS.thread.exportDraft, async (event, text: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (!owner) throw Error('Invalid draft sender')
+    return exportDraft(text, async () => {
+      const result = await dialog.showSaveDialog(owner, { defaultPath: 'draft.txt' })
+      return result.canceled ? undefined : result.filePath
+    })
+  })
   ipcMain.handle(IPC_CHANNELS.thread.exportPortable, async (event, id: unknown) => {
     const service = await manager, threadId = string(id), { thread } = service.read(threadId)
     const owner = BrowserWindow.fromWebContents(event.sender)
@@ -429,7 +465,13 @@ export function registerThreadIpc(
     return (await sharedModels).list(synthetic, refresh === true)
   })
   ipcMain.handle(IPC_CHANNELS.thread.command, (event, id: unknown, text: unknown) => manager.then(service => service.command(string(id), string(text))))
-  ipcMain.handle(IPC_CHANNELS.thread.observe, (event, id) => manager.then(service => service.observe(string(id))))
+  ipcMain.handle(IPC_CHANNELS.thread.observe, (event, id, reference) => {
+    const threadId = string(id)
+    if (reference === undefined) return manager.then(service => service.observe(threadId))
+    const occurrence = string(reference)
+    if (!occurrence.startsWith(RECOVERY_PREFIX) || occurrence.length === RECOVERY_PREFIX.length) throw new MainRefusal('thread.invalidInput', {})
+    return manager.then(service => service.observe(threadId, occurrence))
+  })
   ipcMain.handle(IPC_CHANNELS.thread.recover, (event, id: unknown) => manager.then(service => service.recover(string(id))))
   // The list is validated in main (provider, bounded strings, at most 8, no duplicate, not the conversation's own model).
   ipcMain.handle(IPC_CHANNELS.thread.setBackupModels, async (_event, id: unknown, backups: unknown) => (await manager).setBackupModels(string(id), backups))
@@ -540,7 +582,16 @@ export function registerThreadIpc(
       throw error
     }
   })
-  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.thread.send, (event, id: unknown, text: unknown, attachmentIds: unknown, marker?: unknown, review?: unknown) => {
+    if (review !== undefined) {
+      const input = plainObject(review, ['batchId', 'recipient', 'checkOnly'])
+      const batchId = string(input.batchId), recipient = string(input.recipient), prompt = message(text), threadId = string(id)
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(batchId) ||
+        marker !== undefined || stringList(attachmentIds, 8).length || typeof input.checkOnly !== 'boolean' ||
+        !prompt.startsWith('Review comments on the current diff (')) throw new MainRefusal('thread.invalidInput', {})
+      const request = { batchId, recipient, checkOnly: input.checkOnly }
+      return manager.then(service => submitReview(db, service, threadId, prompt, request))
+    }
     markChat('received')
     // OXE-515: the window's send answers once its prompt is saved; the agent starts after the answer.
     return manager.then(service => service.send(string(id), message(text), stringList(attachmentIds, 8), windowOrigin(marker), true))
@@ -682,7 +733,7 @@ export function registerThreadIpc(
   registerThreadPlacesIpc({ manager })
   registerThreadSessionsIpc({ manager })
   forwardPlacesChanged({ manager })
-  const cockpit = registerThreadCockpitIpc(manager, background)
+  const cockpit = registerThreadCockpitIpc(manager, background, catalog)
   return { manager, projects: threadProjects, stop: async () => { streamTargets.stop(); cockpit.stop(); await sideChats?.then(chats => chats.stop()).catch(() => {}); await (await accounts).stop(); await (await manager).stop() } }
 }
 
@@ -697,7 +748,7 @@ export interface ThreadBackgroundHost {
  * F6 (ccr-f6-conversation.md §Contract): steer with a queued message, and the tool tabs and background shells as read
  * models. Each push carries only { threadId }, sent when what the window would read changed (coalesced per conversation).
  */
-function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: ThreadBackgroundHost): { stop(): void } {
+function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: ThreadBackgroundHost, catalog?: ThreadCatalogObserver): { stop(): void } {
   const toolTabs = async (service: ThreadManager, id: string): Promise<ThreadToolTabEntry[]> => {
     const { tools } = service.readToolSummary(id), seen = new Set<string>()
     const counts = { queries: 0, http: 0, containers: 0 }
@@ -812,10 +863,12 @@ function registerThreadCockpitIpc(manager: Promise<ThreadManager>, background?: 
     const threadId = string(id), service = await manager, shells = backgroundShells(source(service, threadId))
     lastShells.set(threadId, JSON.stringify(shells))
     watch(service, threadId)
+    catalog?.background(event, threadId, shells)
     return shells
   })
   return {
     stop: () => {
+      catalog?.stop()
       for (const stop of unsubscribe) stop()
       for (const timer of pending.values()) clearTimeout(timer)
       for (const stop of watchers.values()) stop()

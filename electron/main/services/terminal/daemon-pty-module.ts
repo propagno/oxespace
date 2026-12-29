@@ -18,7 +18,7 @@ export interface DaemonPtyModule extends PtyModule {
   trackProcess(input: { groupId: string; kind: 'terminal' | 'agent' | 'mcp' | string; label: string; pid: number }): Promise<{ groupId: string; pid: number }>
   killGroup(groupId: string): Promise<{ terminated: boolean }>
   getResourceUsage(): Promise<PtyDaemonResourceUsageResult>
-  detachClient(): Promise<void>
+  detachClient(reason?: 'quit'): Promise<void>
   shutdown(): Promise<{ terminated: number }>
   dispose(): void
 }
@@ -86,7 +86,7 @@ export function createDaemonPtyModule(client: DaemonPtyClient): DaemonPtyModule 
     trackProcess: input => client.trackProcess(input),
     killGroup: groupId => client.killGroup(groupId),
     getResourceUsage: () => client.getResourceUsage(),
-    detachClient: () => client.detachClient(),
+    detachClient: reason => client.detachClient(reason),
     shutdown: () => client.shutdown(),
     dispose: () => {
       if (getActivePtyDaemonClient() === client) setActivePtyDaemonClient(null)

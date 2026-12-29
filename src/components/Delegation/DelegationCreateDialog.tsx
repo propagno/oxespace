@@ -37,6 +37,8 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
   const threadProjectId = thread?.projectId
   const { t } = useTranslation('code')
   const origin = suppliedOrigin ?? initialDraft?.origin ?? { kind: 'thread' as const, id: thread?.id ?? '' }
+  const [profileState, setProfileState] = useState<'loading' | 'ready' | 'empty' | 'failed'>('loading')
+  const [profileRetry, setProfileRetry] = useState(0)
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [profileId, setProfileId] = useState(initialDraft?.agentProfileId ?? '')
   const [reuse, setReuse] = useState(Boolean(initialDraft?.branchIntent?.reuseExistingWorktree))
@@ -95,6 +97,7 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
       if (!active) return
       const supported = all.filter(profile => SUPPORTED_PROVIDERS.includes(profile.parentProvider ?? profile.provider))
       setProfiles(supported)
+      setProfileState(supported.length ? 'ready' : 'empty')
       const explicitProfile = initialDraft?.agentProfileId
         ? supported.find(profile => profile.agentProfileId === initialDraft.agentProfileId)?.agentProfileId
         : undefined
@@ -108,14 +111,15 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
           ?? supported[0]?.agentProfileId
           ?? ''
       )
-    }).catch(cause => {
+    }).catch(() => {
       if (active) {
-        setRawError(errorText(cause))
-        setError(humanizeError(cause))
+        setProfiles([])
+        setProfileId('')
+        setProfileState('failed')
       }
     })
     return () => { active = false; revision.current++ }
-  }, [thread?.provider, initialDraft?.agentProfileId, initialDraft?.provider])
+  }, [profileRetry, thread?.provider, initialDraft?.agentProfileId, initialDraft?.provider])
 
   useEffect(() => {
     let active = true
@@ -259,7 +263,7 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
   const canQuickFixCreateFromBase = Boolean(isPrimaryCheckoutError && branch.trim())
 
   const canPreview = !creating && !previewing && !enabling && hasObjective && hasBranch
-  const canCreate = !creating && !previewing && !enabling && Boolean(profileId) && Boolean(preview?.ready) && !originNeedsOptIn && hasHandoff && hasAcceptance
+  const canCreate = profileState === 'ready' && !creating && !previewing && !enabling && Boolean(profileId) && Boolean(preview?.ready) && !originNeedsOptIn && hasHandoff && hasAcceptance
 
   const previewCue = !hasObjective && !hasBranch
     ? t('delegate.previewRequiresBoth')
@@ -378,8 +382,13 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
       <Button variant="primary" loading={creating} disabled={!canCreate} onClick={() => void create()}>{t('delegate.create')}</Button>
     </>}>
     <div className="delegation-form-body">
+      {profileState !== 'ready' && <div className="delegation-profile-status" role="status">
+        <span>{t(`delegate.profiles.${profileState}`)}</span>
+        {profileState !== 'loading' && <Button variant="secondary" size="sm" icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => { setProfileState('loading'); setProfileRetry(value => value + 1) }}>{t('delegate.profiles.retry')}</Button>}
+      </div>}
       <div className="delegation-context-row">
-        <Select className="delegation-control" label={t('delegate.agent')} value={profileId} disabled={creating} onChange={event => setProfileId(event.target.value)}>
+        <Select className="delegation-control" label={t('delegate.agent')} value={profileId} disabled={creating || profileState !== 'ready'} onChange={event => setProfileId(event.target.value)}>
+          {profileState !== 'ready' && <option value="">{t('delegate.profiles.placeholder')}</option>}
           {profiles.map(profile => <option key={profile.agentProfileId} value={profile.agentProfileId}>{profile.name}</option>)}
         </Select>
         <Select className="delegation-control" label={t('delegate.destination')} value={targetId} disabled={creating} onChange={event => { setTargetId(event.target.value); if (event.target.value.startsWith('thread:')) setSurface('thread') }}>
@@ -396,8 +405,13 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
         </Select>
       </div>
 
+      <nav className="delegation-jumps" aria-label={t('delegate.title')}>
+        {(['brief', 'checkout', 'previewTitle'] as const).map((step, index) => <Button key={step} size="sm" variant="ghost" onClick={() => document.getElementById('delegation-step-' + index)?.focus()}>
+          {index + 1} · {t(`delegate.${step}`)}
+        </Button>)}
+      </nav>
       <div className="delegation-columns">
-        <section className="delegation-panel" aria-labelledby="delegation-task-heading">
+        <section id="delegation-step-0" tabIndex={-1} className="delegation-panel" aria-labelledby="delegation-task-heading">
           <div className="delegation-section-heading">
             <span className="delegation-step-badge" aria-hidden="true">01</span>
             <div>
@@ -495,7 +509,7 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
           </details>
         </section>
 
-        <section className="delegation-panel" aria-labelledby="delegation-checkout-heading">
+        <section id="delegation-step-1" tabIndex={-1} className="delegation-panel" aria-labelledby="delegation-checkout-heading">
           <div className="delegation-section-heading">
             <span className="delegation-step-badge" aria-hidden="true">02</span>
             <div>
@@ -546,7 +560,7 @@ export function DelegationCreateDialog({ thread, workspaceId: suppliedWorkspaceI
           </div>
 
           <section
-            className="delegation-preview-card"
+            id="delegation-step-2" tabIndex={-1} className="delegation-preview-card"
             data-ready={preview ? String(preview.ready && !originNeedsOptIn) : 'pending'}
             data-state={previewCardState}
             aria-label={t('delegate.previewLabel')}

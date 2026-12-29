@@ -54,18 +54,25 @@ export class LaunchStops {
   }
 }
 
+// UUID spelling is case-insensitive. Other provider identifiers remain opaque.
+function nativeKey(id: string): string {
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : id
+}
+
 /** A native session is driven by one conversation at a time; another live adapter on it refuses the launch. */
-export function assertNativeSessionFree(liveIds: Iterable<string>, readThread: (id: string) => Pick<ConversationThread, 'provider' | 'nativeSessionId'>,
-  id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void {
-  if (!nativeSessionId) return
-  for (const otherId of liveIds) {
-    if (otherId === id) continue
-    try {
-      const other = readThread(otherId)
-      if (other.provider === provider && other.nativeSessionId === nativeSessionId) throw Error('This native session is already open in another Chat conversation')
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('already open')) throw error
-      // Deleted local owners are ignored and cleaned up by their lifecycle.
+export function nativeSessionGuard(busy: ReadonlySet<string>, connecting: ReadonlyMap<string, unknown>,
+  adapters: ReadonlyMap<string, unknown>, readThread: (id: string) => Pick<ConversationThread, 'provider' | 'nativeSessionId'>) {
+  return (id: string, provider: ConversationThread['provider'], nativeSessionId: string | null): void => {
+    if (!nativeSessionId) return
+    const key = nativeKey(nativeSessionId)
+    // Preparation and factory startup also reserve a writer before an adapter exists.
+    for (const otherId of new Set([...busy, ...connecting.keys(), ...adapters.keys()])) {
+      if (otherId === id) continue
+      let other: ReturnType<typeof readThread>
+      try { other = readThread(otherId) } catch { continue } // Deleted local owner.
+      if (other.provider === provider && other.nativeSessionId && nativeKey(other.nativeSessionId) === key) {
+        throw Error('This native session is already open in another Chat conversation')
+      }
     }
   }
 }

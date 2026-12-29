@@ -1,5 +1,6 @@
-import { AlertTriangle, AlertCircle, Info, MessageSquare, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
+import { browserRecipe, type RecordedAction } from './browserRecipe'
+import { Copy, AlertTriangle, AlertCircle, Info, MessageSquare, Trash2 } from 'lucide-react'
+import { useEffect, useEffectEvent, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   BrowserPreviewAgentAction,
@@ -10,7 +11,7 @@ import type {
 } from '../../../shared/types/browser-preview'
 import { useThreadStore } from '../../store/thread.store'
 import { sendTerminalSelectionToChat } from '../Terminal/terminalToChat'
-import { Avatar, Badge, Button, SearchInput, toast } from '../../ui'
+import { IconButton, copyText, Avatar, Badge, Button, SearchInput, toast } from '../../ui'
 import './AgentBrowserChrome.css'
 
 export interface AgentBrowserChromeProps {
@@ -102,7 +103,8 @@ function isNetworkRow(row: unknown): row is BrowserPreviewNetworkRow {
 export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = null, footerLeft = null, children }: AgentBrowserChromeProps): ReactElement {
   const { t } = useTranslation('code')
   const [grant, setGrant] = useState<BrowserPreviewGrant | null>(null)
-  const [steps, setSteps] = useState<BrowserPreviewAgentAction[]>([])
+  const [steps, setSteps] = useState<RecordedAction[]>([])
+  const recipe = useMemo(() => browserRecipe(steps), [steps])
   const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>([])
   const [consoleLevel, setConsoleLevel] = useState<ConsoleLevelFilter>('all')
   const [consoleQuery, setConsoleQuery] = useState('')
@@ -124,10 +126,7 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
     setTrackedUrl(null)
   }
 
-  useEffect(() => {
-    const subscribe = window.oxe?.browserPreview?.onEvent
-    if (!subscribe) return undefined
-    return subscribe((event: BrowserPreviewEvent) => {
+  const receiveEvent = useEffectEvent((event: BrowserPreviewEvent) => {
       if (event.ownerKey !== ownerKey) return
       if (event.type === 'session' && event.session) {
         const active = event.session.tabs.find(item => item.id === tabId)
@@ -148,7 +147,7 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
         return
       }
       if (event.type === 'agent-action' && event.action) {
-        const incoming = event.action
+        const incoming = { ...event.action, succeeded: event.phase === 'after' && event.result === 'ok' }
         if (event.result === 'denied') return
         setSteps(current => {
           const existingIndex = current.findIndex(item => item.id === incoming.id)
@@ -185,8 +184,8 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
         }
         setNetworkRows(current => [...current, clean].slice(-MAX_NETWORK_ROWS))
       }
-    })
-  }, [ownerKey, tabId])
+  })
+  useEffect(() => window.oxe?.browserPreview?.onEvent?.(event => receiveEvent(event)), [])
 
   const effectiveUrl = previewUrl ?? trackedUrl
   const consoleRows = useMemo(() => consoleEntries.map(entry => entry.row), [consoleEntries])
@@ -415,6 +414,16 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
           footerLeft
         )}
         <div className="agent-browser-chips">
+          {recipe && (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              icon={<Copy size={13} aria-hidden="true" />}
+              label={t('agentBrowser.copyRecipe')}
+              title={t('agentBrowser.copyRecipe')}
+              onClick={() => void copyText(recipe, 'Playwright', t('agentBrowser.copiedRecipe'))}
+            />
+          )}
           <Button
             variant="ghost"
             size="sm"

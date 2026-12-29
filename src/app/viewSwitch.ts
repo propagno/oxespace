@@ -152,6 +152,9 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     clearTimeout(timer.current)
     if (view === current) { target.current = null; setPendingView(null); return }
     target.current = view
+    // A loaded destination needs no interim busy frame. Commit in the click
+    // task, also invalidating any slower switch still awaiting its import.
+    if (readyNow(view)) { finish(view); return }
     // 1. The button is selected and busy, and that frame paints before any of the view's work (#363 CI).
     setPendingView(view)
     timer.current = setTimeout(() => finish(view), SKELETON_AFTER_MS)

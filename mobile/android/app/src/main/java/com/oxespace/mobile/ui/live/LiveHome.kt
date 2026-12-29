@@ -2,7 +2,10 @@ package com.oxespace.mobile.ui.live
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -44,6 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,11 +119,24 @@ import kotlinx.coroutines.launch
 private val HeaderTarget = 48.dp
 
 private val DrawerWidth = 300.dp
-private val DrawerItemHeight = 44.dp
+private val DrawerItemHeight = OxeSpace.space12
 private const val DrawerRecentLimit = 10
 
 /** 1.5.2 A8 (OXE-102 CA-3): the queue is the first tab of the bottom bar and the one the home opens on. */
 enum class LiveTab { REQUESTS, THREADS, TERMINALS, TASKS, AGENTS }
+
+/** Retain only navigation while details replace the home. Menus and confirmations stay local. */
+class LiveHomeState internal constructor(
+    internal val selected: MutableState<LiveTab>,
+    internal val conversations: LazyListState,
+)
+
+@Composable
+fun rememberLiveHomeState(initialTab: LiveTab = LiveTab.REQUESTS): LiveHomeState {
+    val selected = rememberSaveable { mutableStateOf(initialTab) }
+    val conversations = rememberLazyListState()
+    return remember(selected, conversations) { LiveHomeState(selected, conversations) }
+}
 
 /** The connected home: conversations, requests waiting, terminals and background work on the paired desktop. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,10 +154,14 @@ fun LiveHome(
     initialTab: LiveTab = LiveTab.REQUESTS,
     /** The phone's own Settings (T-P1.7), one tap on the header's gear (OXE-102 CA-1). */
     onSettings: () -> Unit = {},
+    /** Only the notice can wait. An offline banner still disables the queue immediately. */
+    showWarning: Boolean = true,
     /** Front C/D2: a channel from the Tasks tab, read-only. */
     onOpenChannel: (RemoteChannel) -> Unit = {},
+    conversationFirst: Boolean = false,
+    homeState: LiveHomeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else initialTab),
 ) {
-    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var tab by homeState.selected
     val threads by live.threads.threads.collectAsStateWithLifecycle()
     val requests by live.pendingRequests.items.collectAsStateWithLifecycle()
     val workspaces by live.workspaces.items.collectAsStateWithLifecycle()
@@ -157,6 +180,10 @@ fun LiveHome(
         drawerState.targetValue != DrawerValue.Closed ||
         drawerState.isAnimationRunning
 
+    BackHandler(enabled = conversationFirst && tab != LiveTab.THREADS && !drawerVisible) {
+        tab = LiveTab.THREADS
+    }
+    BackHandler(enabled = drawerVisible) { scope.launch { drawerState.close() } }
     ModalNavigationDrawer(
         drawerState = drawerState,
         scrimColor = Oxe.colors.scrim,
@@ -219,7 +246,7 @@ fun LiveHome(
                         navigationIcon = {
                             OxeIconButton(
                                 icon = OxeIcons.Menu,
-                                contentDescription = "Menu",
+                                contentDescription = stringResource(R.string.live_navigation),
                                 onClick = { scope.launch { drawerState.open() } },
                                 modifier = Modifier.size(HeaderTarget),
                             )
@@ -259,7 +286,24 @@ fun LiveHome(
                                 onClick = onSettings,
                                 modifier = Modifier.size(HeaderTarget),
                             )
-                            Box {
+                            if (conversationFirst) {
+                                val count = requests.size
+                                val hint = if (count > 0) pluralStringResource(R.plurals.live_requests_badge, count, count) else null
+                                BadgedBox(badge = {
+                                    if (count > 0) Badge(
+                                        containerColor = Oxe.colors.attnBg,
+                                        contentColor = Oxe.colors.attnFg,
+                                        modifier = Modifier.clearAndSetSemantics { },
+                                    ) { Text(count.toString()) }
+                                }) {
+                                    OxeIconButton(
+                                        icon = OxeIcons.Bell,
+                                        contentDescription = stringResource(R.string.live_tabs_requests),
+                                        modifier = Modifier.semantics { if (hint != null) stateDescription = hint },
+                                        onClick = { tab = LiveTab.REQUESTS },
+                                    )
+                                }
+                            } else Box {
                                 OxeIconButton(
                                     icon = ImageVector.vectorResource(R.drawable.ic_more),
                                     contentDescription = stringResource(R.string.live_menu),
@@ -282,7 +326,7 @@ fun LiveHome(
                             modifier = Modifier.padding(horizontal = OxeSpace.space4),
                         )
                     }
-                    if (banner != null) {
+                    if (banner != null && showWarning) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -306,7 +350,7 @@ fun LiveHome(
                 }
             },
             bottomBar = {
-                Column(Modifier.background(Oxe.colors.surfaceCanvas)) {
+                if (!conversationFirst) Column(Modifier.background(Oxe.colors.surfaceCanvas)) {
                     HorizontalDivider(color = Oxe.colors.borderSubtle)
                     BoxWithConstraints {
                         val labels = LiveTab.entries.map { stringResource(it.label) }
@@ -375,56 +419,67 @@ fun LiveHome(
                 }
             },
         ) { padding ->
-            val content = Modifier.fillMaxSize().padding(padding)
-            when (tab) {
-                LiveTab.THREADS -> ListOrEmpty(threads, stringResource(R.string.live_empty_threads, desktopName), content) { ThreadRow(it, workspaces, requests, onOpenThread) }
-                LiveTab.REQUESTS -> {
-                    // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
-                    SecureScreen()
-                    // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
-                    if (requests.isEmpty()) {
-                        EmptyState(title = stringResource(R.string.live_caught_up), text = stringResource(R.string.live_empty_requests), modifier = content)
-                    } else {
-                        NeedsYouQueue(
-                            requests = requests,
-                            threads = threads,
-                            online = banner == null,
-                            commands = live.streams.commands,
-                            onOpenThread = onOpenThread,
-                            onOpenRequest = onOpenRequest,
-                            modifier = content,
-                        )
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                if (conversationFirst) Text(
+                    stringResource(tab.label),
+                    modifier = Modifier.padding(horizontal = OxeSpace.space5, vertical = OxeSpace.space1).semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Oxe.colors.textPrimary,
+                )
+                val content = Modifier.fillMaxSize()
+                when (tab) {
+                    LiveTab.THREADS -> ListOrEmpty(
+                        threads, stringResource(R.string.live_empty_threads, desktopName), content,
+                        listState = homeState.conversations, itemKey = { it.id },
+                    ) { ThreadRow(it, workspaces, requests, conversationFirst, onOpenThread) }
+                    LiveTab.REQUESTS -> {
+                        // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
+                        SecureScreen()
+                        // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
+                        if (requests.isEmpty()) {
+                            EmptyState(title = stringResource(R.string.live_caught_up), text = stringResource(R.string.live_empty_requests), modifier = content)
+                        } else {
+                            NeedsYouQueue(
+                                requests = requests,
+                                threads = threads,
+                                online = banner == null,
+                                commands = live.streams.commands,
+                                onOpenThread = onOpenThread,
+                                onOpenRequest = onOpenRequest,
+                                modifier = content,
+                            )
+                        }
                     }
-                }
-                LiveTab.TERMINALS -> ListOrEmpty(
-                    workspaces.filter { it.panes.isNotEmpty() },
-                    stringResource(R.string.live_empty_terminals),
-                    content,
-                    footer = {
-                        Notice(
-                            NoticeIntent.INFO,
-                            title = stringResource(R.string.terminal_control_title),
-                            text = stringResource(R.string.terminal_control_hint),
-                            icon = OxeIcons.Monitor,
-                            modifier = Modifier.padding(vertical = OxeSpace.space3),
-                        )
-                    },
-                ) { WorkspacePanes(it, onOpenTerminal) }
-                LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
-                LiveTab.AGENTS -> {
-                    val agents = remember(live) { AgentsViewModel(live) }
-                    AgentsScreen(
-                        agents, desktopName, content,
-                        hasRequest = { id -> requests.any { it.requestId == id } },
-                        hasPane = { id -> workspaces.any { workspace -> workspace.panes.any { it.id == id } } },
-                    ) { target ->
-                        when (target) {
-                            // A request still pending opens on its own screen; one already gone opens its conversation.
-                            is AgentTapTarget.Request -> requests.firstOrNull { it.requestId == target.requestId }?.let(onOpenRequest) ?: onOpenThread(target.threadId)
-                            is AgentTapTarget.Row -> when (target.key.kind) {
-                                "thread" -> onOpenThread(target.key.id)
-                                "pane" -> workspaces.flatMap { it.panes }.firstOrNull { it.id == target.key.id }?.let(onOpenTerminal)
-                                else -> Unit
+                    LiveTab.TERMINALS -> ListOrEmpty(
+                        workspaces.filter { it.panes.isNotEmpty() },
+                        stringResource(R.string.live_empty_terminals),
+                        content,
+                        footer = {
+                            Notice(
+                                NoticeIntent.INFO,
+                                title = stringResource(R.string.terminal_control_title),
+                                text = stringResource(R.string.terminal_control_hint),
+                                icon = OxeIcons.Monitor,
+                                modifier = Modifier.padding(vertical = OxeSpace.space3),
+                            )
+                        },
+                    ) { WorkspacePanes(it, onOpenTerminal) }
+                    LiveTab.TASKS -> Tasks(jobs, delegations, content, channels, onOpenChannel)
+                    LiveTab.AGENTS -> {
+                        val agents = remember(live) { AgentsViewModel(live) }
+                        AgentsScreen(
+                            agents, desktopName, content,
+                            hasRequest = { id -> requests.any { it.requestId == id } },
+                            hasPane = { id -> workspaces.any { workspace -> workspace.panes.any { it.id == id } } },
+                        ) { target ->
+                            when (target) {
+                                // A request still pending opens on its own screen; one already gone opens its conversation.
+                                is AgentTapTarget.Request -> requests.firstOrNull { it.requestId == target.requestId }?.let(onOpenRequest) ?: onOpenThread(target.threadId)
+                                is AgentTapTarget.Row -> when (target.key.kind) {
+                                    "thread" -> onOpenThread(target.key.id)
+                                    "pane" -> workspaces.flatMap { it.panes }.firstOrNull { it.id == target.key.id }?.let(onOpenTerminal)
+                                    else -> Unit
+                                }
                             }
                         }
                     }
@@ -453,6 +508,7 @@ private fun LiveDrawerContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space3),
     ) {
         // Header: OxeMark + OXESpace + close icon button.
@@ -529,24 +585,23 @@ private fun LiveDrawerContent(
             }
         }
 
-        // Recentes section: borderless 1-line conversation rows without horizontal dividers.
-        LazyColumn(
+        // One scrolling surface keeps every drawer action reachable in landscape.
+        Column(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
                 .padding(top = OxeSpace.space4),
             verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
         ) {
             if (recentThreads.isNotEmpty()) {
-                item(key = "recent-header") {
+                androidx.compose.runtime.key("recent-header") {
                     Text(
-                        "Recentes",
+                        stringResource(R.string.live_recent),
                         style = MaterialTheme.typography.labelMedium,
                         color = Oxe.colors.textMuted,
                         modifier = Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space1),
                     )
                 }
-                items(recentThreads, key = { it.id }) { thread ->
+                recentThreads.forEach { thread ->
                     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
                     val dotColor = when (state) {
                         AgentState.NEEDS_YOU -> Oxe.colors.attn
@@ -565,7 +620,7 @@ private fun LiveDrawerContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            thread.title,
+                            displaySafe(thread.title, 200),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Oxe.colors.textPrimary,
                             maxLines = 1,
@@ -580,7 +635,7 @@ private fun LiveDrawerContent(
             }
         }
 
-        // Footer pinned at bottom: subtle hairline + paired desktop status + Settings + overflow menu.
+        // Desktop actions stay reachable after the recent conversations.
         HorizontalDivider(color = Oxe.colors.borderSubtle)
         Row(
             modifier = Modifier
@@ -649,6 +704,8 @@ private fun <T> ListOrEmpty(
     items: List<T>,
     empty: String,
     modifier: Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    itemKey: ((T) -> Any)? = null,
     footer: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
@@ -659,9 +716,10 @@ private fun <T> ListOrEmpty(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5),
     ) {
-        items(items) { item ->
+        items(items, key = itemKey) { item ->
             row(item)
         }
         if (footer != null) item { footer() }
@@ -670,7 +728,7 @@ private fun <T> ListOrEmpty(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, onOpen: (String) -> Unit) {
+private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, conversationFirst: Boolean, onOpen: (String) -> Unit) {
     val workspace = workspaces.firstOrNull { it.id == thread.workspaceId }
     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
     // 1.5.2 A8 (OXE-102 CA-2): floor 3 says what the conversation asks, only when it needs you.
@@ -680,18 +738,18 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
         onClick = { onOpen(thread.id) },
         modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
-        StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
+        if (!conversationFirst || !enlarged) StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
             Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
                 // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
                 Text(
                     displaySafe(thread.title, 200),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = (if (conversationFirst) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(fontWeight = FontWeight.SemiBold),
                     maxLines = if (enlarged) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
+                if (!conversationFirst && !enlarged) Text(
                     shortAgeLabel(thread.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
                     color = Oxe.colors.textMuted,
@@ -708,6 +766,11 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                     Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
                 Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
+                if (conversationFirst || enlarged) Text(
+                    shortAgeLabel(thread.updatedAt),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
+                    color = Oxe.colors.textSecondary,
+                )
             }
             if (asking != null) {
                 Text(requestTitle(asking), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.attnFg)

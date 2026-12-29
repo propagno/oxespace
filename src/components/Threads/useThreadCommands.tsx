@@ -8,6 +8,12 @@ import { Button, EmptyState, ErrorState, IconButton, LoadingState, Spinner } fro
 import { useTranslation } from 'react-i18next'
 import { useThreadStore } from '../../store/thread.store'
 import { i18n } from '../../i18n'
+import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
+
+// Commands participate in routing typed /commands even with the menu closed.
+// Keep the first read eager, then reuse a small result only on rapid revisits.
+const recent = new Map<string, { at: number; catalog: ThreadCommandCatalog; source: unknown }>()
+onMemoryPressure(() => recent.clear())
 
 const LOCAL_NAMES = ['new', 'stop', 'accounts', 'help', 'btw'] as const
 const localNames = new Set<string>(LOCAL_NAMES)
@@ -81,7 +87,11 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     window.addEventListener('resize', measure)
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [open, textarea])
-  useEffect(() => { setCatalog({ commands: [] }); setDismissed(null); setManual(false); setSelected(0) }, [threadId, provider, rootPath])
+  const thread = snapshot?.thread
+  const catalogKey = useMemo(() => JSON.stringify([threadId, provider, rootPath, thread?.accountId,
+    thread?.agentProfileId, thread?.configurationRevision]), [threadId, provider, rootPath, thread?.accountId,
+    thread?.agentProfileId, thread?.configurationRevision])
+  useEffect(() => { setCatalog({ commands: [] }); setDismissed(null); setManual(false); setSelected(0) }, [catalogKey])
   useEffect(() => {
     if (!threadId) return
     let active = true
@@ -90,12 +100,26 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     setLoading(true)
     const api = window.oxe?.thread
     if (!api?.commands) { setLoading(false); setCatalog({ commands: [], warning: i18n.t('thread:commands.restartToLoad') }); return }
+    const hit = recent.get(catalogKey)
+    if (!forceRefresh && hit && hit.source === api.commands && performance.now() - hit.at < 10_000) {
+      setCatalog(hit.catalog)
+      setLoading(false)
+      return
+    }
+    recent.delete(catalogKey)
     // Typing, cursor movement and popup focus only filter the catalog already loaded for this thread.
-    void (forceRefresh ? api.commands(threadId, true) : api.commands(threadId)).then(value => { if (active) setCatalog(value) }).catch(() => {
+    void (forceRefresh ? api.commands(threadId, true) : api.commands(threadId)).then(value => {
+      if (!active) return
+      setCatalog(value)
+      if (value.warning || !value.commands.length || value.commands.length > 128) return
+      recent.set(catalogKey, { at: performance.now(), catalog: value, source: api.commands })
+      const limit = cacheBudget(24)
+      while (recent.size > limit) recent.delete(recent.keys().next().value!)
+    }).catch(() => {
       if (active) setCatalog({ commands: [], warning: i18n.t('thread:commands.loadFailed') })
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [threadId, provider, rootPath, catalogRevision])
+  }, [threadId, catalogKey, catalogRevision])
   const canCreate = Boolean(onNewThread), canManageAccounts = Boolean(onAccounts), canSideChat = Boolean(onSideChat)
   // A streamed reply replaces the snapshot, but the command catalog is unchanged.
   const all = useMemo(() => {

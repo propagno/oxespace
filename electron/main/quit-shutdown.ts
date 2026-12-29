@@ -9,6 +9,8 @@
  * fake timers (tests/unit/quit-shutdown.test.ts).
  */
 
+import { quitMark } from './quit-marks'
+
 /** Everything before app.quit(): the terminals, the storage flush, the services. */
 export const QUIT_BUDGET_MS = 1_200
 /** app.quit() closes the window and runs will-quit; past this the process is ended with app.exit(0). */
@@ -116,6 +118,7 @@ export interface QuitSequence {
 export function runQuitSequence(sequence: QuitSequence, clock: Clock = {}): void {
   const setTimer = clock.setTimer ?? ((fn: () => void, ms: number) => { const id = setTimeout(fn, ms); (id as { unref?: () => void }).unref?.(); return id })
   const clearTimer = clock.clearTimer ?? ((id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>))
+  quitMark('sequence-start')
   const shutdown = new QuitShutdown(QUIT_BUDGET_MS, clock)
   let terminalsSettled = false
   void sequence.terminalsDrained.then(() => { terminalsSettled = true }, () => { terminalsSettled = true })
@@ -129,8 +132,12 @@ export function runQuitSequence(sequence: QuitSequence, clock: Clock = {}): void
     sequence.log(line)
     if (slowQuit(trace)) sequence.warn(line)
     if (!terminalsSettled) sequence.disposePtyHost?.()
+    quitMark('sequence-end')
     sequence.quitApp()
-    setTimer(() => sequence.exitApp(0), QUIT_EXIT_FALLBACK_MS)
+    setTimer(() => {
+      quitMark('exit-fallback')
+      sequence.exitApp(0)
+    }, QUIT_EXIT_FALLBACK_MS)
   }
   const backstop = setTimer(quit, QUIT_BUDGET_MS + 300)
   const parallel = [shutdown.step('terminals', sequence.terminalsDrained, quitStepDetail), ...sequence.steps.map(([name, work]) => shutdown.step(name, work, quitStepDetail))]
@@ -142,7 +149,7 @@ export function runQuitSequence(sequence: QuitSequence, clock: Clock = {}): void
 
 /** A step's detail for the trace: the terminal drain's counts (quit-drain.ts); nothing for the other steps. */
 export function quitStepDetail(value: unknown): string | undefined {
-  const drained = value as { exited?: unknown; pending?: unknown; daemonTimeout?: boolean } | null | undefined
+  const drained = value as { exited?: unknown; pending?: unknown; daemonTimeout?: boolean; daemonError?: boolean } | null | undefined
   if (!drained || typeof drained.exited !== 'number' || typeof drained.pending !== 'number') return undefined
-  return `${drained.exited} exited, ${drained.pending} pending${drained.daemonTimeout ? ', daemon timeout' : ''}`
+  return `${drained.exited} exited, ${drained.pending} pending${drained.daemonTimeout ? ', daemon timeout' : drained.daemonError ? ', daemon error' : ''}`
 }

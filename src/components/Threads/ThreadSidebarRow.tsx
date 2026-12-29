@@ -1,3 +1,4 @@
+import { threadTiming } from '../../lib/threadTiming'
 import { useLiveNow } from './liveClock'
 import { useBackgroundExpiry } from './useBackgroundExpiry'
 import { liveBackgroundCount } from '../../../shared/threadBackground'
@@ -80,7 +81,9 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   // Every variant says the whole state in its tooltip and accessible description: stopped, unconfirmed and read-only
   // are never lost, only kept off the calm row's face (CR-S1).
   const changesText = changed ? `+${changes!.additions} −${changes!.deletions}` : ''
-  const description = [threadActivityDescription(thread, stateWord), failure, unconfirmed, readOnly, branch ?? '', changesText, time].filter(Boolean).join(' · ')
+  const facts = [threadActivityDescription(thread, stateWord), failure, unconfirmed, readOnly, branch]
+  const tooltip = [...facts, time].filter(Boolean).join(' · ')
+  const description = changesText ? [...facts, changesText, time].filter(Boolean).join(' · ') : tooltip
   const parts: ReactNode[] = []
   if (variant === 'resume') {
     if (branch) parts.push(<span key="branch" className={styles.branchName}>{branch}</span>)
@@ -116,8 +119,8 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   }
   // OXE-533: the hover actions' width (icon buttons and their gaps), the room the row keeps free for them.
   const room = actionCount > 0 ? { '--row-actions-w': `calc(${actionCount} * var(--control-sm) + ${actionCount - 1} * var(--space-0-5))` } as CSSProperties : undefined
-  return <div className={cx('thread-navigation-row', styles.row, child && styles.child, unread && cx('is-unread', styles.unread))} style={room} title={description} data-variant={variant} data-thread-row={listed ? thread.id : undefined} data-resume-row={listed ? undefined : thread.id} data-parent-thread={child ? thread.parentThreadId : undefined} {...dragProps} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
-    <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={onSelect}
+  return <div className={cx('thread-navigation-row', styles.row, child && styles.child, unread && cx('is-unread', styles.unread))} style={room} title={tooltip} data-variant={variant} data-thread-row={listed ? thread.id : undefined} data-resume-row={listed ? undefined : thread.id} data-parent-thread={child ? thread.parentThreadId : undefined} {...dragProps} onContextMenu={onContextMenu} onKeyDown={onKeyDown}>
+    <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={() => { if (!selected) threadTiming?.beginOpen(thread.id); onSelect() }}
       aria-keyshortcuts={onShift ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined}
       lead={agentGrouped ? <span className={styles.agentThreadBullet} aria-hidden="true" /> : thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />}
       title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={branch && listed ? [title, branch].join(' · ') : title} className={cx('thread-session-title', styles.title)}>{title}</span></span></>}

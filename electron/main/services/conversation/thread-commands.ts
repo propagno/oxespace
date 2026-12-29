@@ -4,9 +4,8 @@ import { join } from 'node:path'
 import type { ConversationThread, ThreadAgentInput, ThreadCommand, ThreadCommandCatalog } from '../../../../shared/types/thread'
 import { parseSkillMarkdown } from '../skill.service'
 import type { ConversationTransport } from './codex-conversation'
-import { AgentProcessTransport } from './process-transport'
-import { AgentRpcPeer } from './rpc-peer'
-import { CLAUDE_THREAD_ARGS, claudeCommandCatalog } from './claude-command-catalog'
+import { AgentProcessTransport, type AccountConfigEnv } from './process-transport'
+import { CatalogProbes, probeScope } from './catalog-probes'
 import { CODEX_THREAD_COMMANDS, NATIVE_CLI_COMMANDS } from '../../../../shared/threadCommands'
 import { hasDesktopCommand } from '../../../../shared/threadDesktopCommands'
 import { integrationBlocked } from '../policy'
@@ -24,28 +23,34 @@ async function children(path: string): Promise<string[]> { try { return (await r
 
 /** Catalog discovery does not create conversations, call a model, or require login. */
 export class ThreadCommandService {
-  private readonly transports = new Set<ConversationTransport>()
+  private readonly probes: CatalogProbes
   private readonly catalogs = new Map<string, { promise: Promise<NativeCatalog>; expiresAt: number; read: boolean }>()
   private stopping = false
   constructor(private readonly command: (thread: ConversationThread) => string, private readonly options: {
     home?: string
+    probes?: CatalogProbes
+    accountEnvironment?: (thread: ConversationThread) => AccountConfigEnv
     transport?: (command: string, cwd: string) => ConversationTransport
     claudeTransport?: (command: string, cwd: string) => ConversationTransport
-  } = {}) {}
+  } = {}) {
+    this.probes = options.probes ?? new CatalogProbes((command, args, cwd, env) => {
+      const spawn = args[0] === 'app-server' ? options.transport : options.claudeTransport
+      return spawn ? spawn(command, cwd) : new AgentProcessTransport(command, args, cwd, {}, {}, env)
+    })
+  }
 
   private nativeCatalog(thread: ConversationThread, forceRefresh: boolean): Promise<NativeCatalog> {
     if (this.stopping) return Promise.reject(Error('Application is shutting down'))
-    let command: string
-    try { command = this.command(thread) } catch { return Promise.resolve({ commands: [], warning: 'Configure the provider in Agent Settings and use Refresh commands to retry.', messageCode: { code: 'thread.commands.configure', params: {} } }) }
+    let scope: ReturnType<typeof probeScope>
+    try { scope = probeScope(thread, this.command(thread), this.options.accountEnvironment?.(thread)) } catch { return Promise.resolve({ commands: [], warning: 'Configure the provider in Agent Settings and use Refresh commands to retry.', messageCode: { code: 'thread.commands.configure', params: {} } }) }
     // Account homes, provider executables and exact working directories have distinct catalogs.
-    const key = JSON.stringify([thread.provider, command, thread.rootPath, this.options.home ?? homedir(),
-      process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.PATH ?? process.env.Path])
+    const key = JSON.stringify([scope.key, this.options.home ?? homedir()])
     const cached = this.catalogs.get(key)
     if (cached && (cached.expiresAt === Infinity || !forceRefresh && cached.expiresAt > Date.now())) return cached.promise
     // OXE-517: an expired catalog that was read answers at once; one new read runs in the background and replaces it.
     if (cached?.read && !forceRefresh) {
       cached.expiresAt = Infinity
-      const next = this.discover(thread, command)
+      const next = this.discover(thread, scope)
       void next.promise.then(result => {
         if (this.catalogs.get(key) !== cached) return
         if (result.warning) cached.expiresAt = Date.now() + 5000
@@ -60,18 +65,18 @@ export class ThreadCommandService {
       if (settled) this.catalogs.delete(settled[0])
       else return Promise.resolve({ commands: [], warning: 'Command discovery is busy. Use Refresh commands to retry.', messageCode: { code: 'thread.commands.busy', params: {} } })
     }
-    const entry = this.discover(thread, command)
+    const entry = this.discover(thread, scope)
     this.catalogs.set(key, entry)
     return entry.promise
   }
 
   /** One discovery; `read` is set once it answered without a warning, which lets an expired copy answer while the next one runs. */
-  private discover(thread: ConversationThread, command: string): { promise: Promise<NativeCatalog>; expiresAt: number; read: boolean } {
+  private discover(thread: ConversationThread, scope: ReturnType<typeof probeScope>): { promise: Promise<NativeCatalog>; expiresAt: number; read: boolean } {
     const entry = { promise: Promise.resolve<NativeCatalog>({ commands: [] }), expiresAt: Infinity, read: false }
     // Schedule after registering the promise so concurrent list/prepare/refresh calls share one process.
     // Antigravity lists its commands inside a session (ACP), and discovery never opens one: only the known names are shown.
     entry.promise = Promise.resolve().then((): Promise<Entry[]> | Entry[] => thread.provider === 'claude'
-      ? this.claudeCommands(thread, command) : thread.provider === 'antigravity' ? [] : this.codexSkills(thread, command)).then<NativeCatalog, NativeCatalog>(commands => ({ commands }), () => ({
+      ? this.probes.claude(scope).then(catalog => catalog.commands) : thread.provider === 'antigravity' ? [] : this.codexSkills(scope)).then<NativeCatalog, NativeCatalog>(commands => ({ commands }), () => ({
       commands: [], warning: `Could not load ${thread.provider === 'claude' ? 'Claude commands' : thread.provider === 'antigravity' ? 'Antigravity commands' : 'Codex skills'}. Check the CLI in Agent Settings and use Refresh commands to retry.`,
       messageCode: { code: thread.provider === 'claude' ? 'thread.commands.claudeFailed' : thread.provider === 'antigravity' ? 'thread.commands.antigravityFailed' : 'thread.commands.codexFailed', params: {} }
     })).then(result => { entry.expiresAt = Date.now() + (result.warning ? 5000 : 60000); entry.read = !result.warning; return result })
@@ -145,25 +150,9 @@ export class ThreadCommandService {
     return { entries, warning }
   }
 
-  private async claudeCommands(thread: ConversationThread, command: string): Promise<ThreadCommand[]> {
-    if (this.stopping) throw Error('Application is shutting down')
-    const transport = (this.options.claudeTransport ?? ((command, cwd) => new AgentProcessTransport(command, [...CLAUDE_THREAD_ARGS, '--no-session-persistence'], cwd)))(command, thread.rootPath)
-    this.transports.add(transport)
-    try { return await claudeCommandCatalog(transport) }
-    finally { this.transports.delete(transport); await transport.close() }
-  }
-
-  private async codexSkills(thread: ConversationThread, command: string): Promise<Entry[]> {
-    if (this.stopping) throw Error('Application is shutting down')
-    const transport = (this.options.transport ?? ((command, cwd) => new AgentProcessTransport(command, ['app-server', '--listen', 'stdio://'], cwd)))(command, thread.rootPath)
-    this.transports.add(transport)
-    const peer = new AgentRpcPeer(line => transport.write(line), () => {}, message => { if (message.id !== undefined) peer.rejectRequest(message.id) }, 8000)
-    transport.onData(chunk => { try { peer.push(chunk) } catch { peer.close() } })
-    transport.onClose(() => peer.close())
-    try {
-      await peer.request('initialize', { clientInfo: { name: 'oxespace', title: 'OXESpace', version: '0.13.0' } })
-      peer.notify('initialized')
-      const result = record(await peer.request('skills/list', { cwds: [thread.rootPath], forceReload: true }))
+  private async codexSkills(scope: ReturnType<typeof probeScope>): Promise<Entry[]> {
+    return this.probes.codex(scope, async peer => {
+      const result = record(await peer.request('skills/list', { cwds: [scope.cwd], forceReload: true }))
       return (Array.isArray(result.data) ? result.data : []).flatMap(value => {
         const skills = record(value).skills
         return (Array.isArray(skills) ? skills : []).flatMap(value => {
@@ -172,7 +161,7 @@ export class ThreadCommandService {
             ? [{ name: skill.name, description: typeof skill.description === 'string' ? skill.description : 'Skill', source: 'codex' as const, path: skill.path }] : []
         })
       }).slice(0, 512)
-    } finally { peer.close(); this.transports.delete(transport); await transport.close() }
+    })
   }
 
   async list(thread: ConversationThread, forceRefresh = false): Promise<ThreadCommandCatalog> {
@@ -209,5 +198,5 @@ export class ThreadCommandService {
     throw Error(`Unknown command: /${match[1]}. Open /help to see available commands.`)
   }
 
-  async stop(): Promise<void> { this.stopping = true; this.catalogs.clear(); await Promise.allSettled([...this.transports].map(transport => transport.close())); this.transports.clear() }
+  async stop(): Promise<void> { this.stopping = true; this.catalogs.clear(); await this.probes.stop() }
 }

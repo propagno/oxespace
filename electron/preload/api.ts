@@ -74,6 +74,8 @@ export function createOxeApi(
     thread: bind(C.thread, {
       sideOpen: (id: string, options?: unknown) =>
         options !== undefined ? ipc.invoke(C.thread.sideOpen, id, options) : ipc.invoke(C.thread.sideOpen, id),
+      sendReview: (id: string, text: string, request: import('../../shared/threadReview').ThreadReviewRequest) =>
+        ipc.invoke(C.thread.send, id, text, [], undefined, request),
       sendTyped: (id: string, text: string, attachmentIds?: string[]) =>
         ipc.invoke(C.thread.send, id, text, attachmentIds, THREAD_TEXT_TYPED),
       steerTyped: (id: string, text: string, attachmentIds?: string[]) =>
@@ -84,6 +86,7 @@ export function createOxeApi(
     }, ['placesChanged', 'toolTabsChanged', 'backgroundChanged']),
     delegation: bind(C.delegation),
     app: bind(C.app, {
+      waitForStartup: process.argv.includes('--oxe-wait-for-services'),
       version: packageJson.version,
       // Sandboxed preloads still get Electron's polyfilled `process`, so the
       // renderer can branch on the host OS (script commands, path separators)

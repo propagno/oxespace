@@ -63,7 +63,8 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
       })
       await page.evaluate(threadId => {
         const metric = { start: 0, user: 0, ipc: 0, first: 0, last: 0, chunks: 0, frames: 0, chars: 0, maxGap: 0,
-          dom: 0, firstChunk: 0, beforeFrame: 0, blockingMs: 0, maxRaf: 0, fenceOnly: 0, afterFence: 0 }
+          dom: 0, firstChunk: 0, beforeFrame: 0, blockingMs: 0, maxRaf: 0, fenceOnly: 0, afterFence: 0,
+          lastBeforeFrame: 0, batchesBeforeFrame: 0, firstNonblank: 0 }
         let lastTick = 0
         const observer = PerformanceObserver.supportedEntryTypes.includes('longtask')
           ? new PerformanceObserver(list => {
@@ -97,7 +98,14 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
           if (metric.fenceOnly && !metric.afterFence && event.chunks.slice(metric.chunks ? 0 : 1).some(chunk => chunk.text.trim())) {
             metric.afterFence = performance.now()
           }
-          if (!metric.first) metric.beforeFrame += event.chunks.length
+          if (!metric.first && event.chunks.length) {
+            metric.beforeFrame += event.chunks.length
+            metric.batchesBeforeFrame++
+            metric.lastBeforeFrame = performance.now()
+            if (!metric.firstNonblank && event.chunks.some(chunk => /\S/.test(chunk.text))) {
+              metric.firstNonblank = metric.lastBeforeFrame
+            }
+          }
           metric.chunks += event.chunks.length
           for (const chunk of event.chunks) metric.chars += chunk.text.length
         })
@@ -162,6 +170,9 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
           ipcMs: metric.ipc ? Math.round(metric.ipc - metric.start) : null,
           frameMs: metric.first ? Math.round(metric.first - metric.start) : null,
           firstChunkChars: metric.firstChunk, chunksBeforeFrame: metric.beforeFrame,
+          batchesBeforeFrame: metric.batchesBeforeFrame,
+          firstNonblankWaitMs: metric.firstNonblank ? Math.round(metric.firstNonblank - metric.ipc) : null,
+          lastBatchToFrameMs: metric.lastBeforeFrame && metric.first ? Math.round(metric.first - metric.lastBeforeFrame) : null,
           openingFenceOnly: Boolean(metric.fenceOnly),
           nextChunkWaitMs: metric.afterFence ? Math.round(metric.afterFence - metric.ipc) : null,
           nextChunkToFrameMs: metric.afterFence && metric.first >= metric.afterFence ? Math.round(metric.first - metric.afterFence) : null,
@@ -218,6 +229,38 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
   } finally {
     await app.close()
   }
+})
+
+test('OxeChat live Browser status on a fresh conversation', async () => {
+  test.skip(process.env.OXE_CHAT_LIVE !== 'codex' || process.env.OXE_BROWSER_PROBE !== '1', 'Opt in to one Codex Browser call')
+  test.setTimeout(150_000)
+  const { app, page, root, workspaceRoot } = await launchApp({
+    liveAccount: true, realClock: true, env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+  })
+  try {
+    expect(await app.evaluate(({ app }) => [app.getPath('userData'), process.env.OXESPACE_DB_PATH]))
+      .toEqual([join(root, 'user-data'), join(root, 'oxespace.sqlite3')])
+    execFileSync('git', ['init', '--quiet'], { cwd: workspaceRoot })
+    const id = await page.evaluate(async dir => {
+      const api = window.oxe.thread!
+      const project = await api.addProject(dir)
+      const result = await api.create({ projectId: project.projectId, rootPath: dir, provider: 'codex' })
+      if (result.thread.rootPath !== dir || result.thread.provider !== 'codex') throw Error('Unexpected test scope')
+      return result.thread.id
+    }, workspaceRoot)
+    await page.evaluate(id => window.oxe.thread!.send(id,
+      'Synthetic OXESpace Browser test. Call oxespace_preview_interact exactly once with action=status. ' +
+      'Do not open pages, use files, commands or any other tools. Reply with only the returned availability or UNAVAILABLE.'), id)
+    const state = () => page.evaluate(async id => {
+      const snapshot = await window.oxe.thread!.read(id)
+      const tools = snapshot.events.flatMap(event => event.type === 'tool' && event.detail?.includes('oxespace_preview_interact')
+        ? [{ state: event.state, closed: event.output?.includes('"availability":"closed"') }] : [])
+      return { turn: snapshot.turns?.at(-1)?.status, tools, pending: snapshot.pendingRequests?.length ?? 0 }
+    }, id)
+    await expect.poll(async () => ['completed', 'failed', 'interrupted'].includes((await state()).turn ?? ''),
+      { timeout: 100_000 }).toBe(true)
+    expect(await state()).toEqual({ turn: 'completed', tools: [{ state: 'completed', closed: true }], pending: 0 })
+  } finally { await app.close() }
 })
 
 test('OxeChat account readiness without inference', async () => {

@@ -76,19 +76,23 @@ mod imp {
             self.root_pid
         }
 
-        /// Lists every live PID currently inside this Job Object (root + all children/grandchildren).
+        /// Only a successful query proving zero assigned processes returns empty.
+        /// On unavailable membership, keep the root as a conservative fallback.
         pub fn job_pids(&self) -> Vec<u32> {
             if self.job.is_null() {
                 return vec![self.root_pid];
             }
+            // SAFETY: the owned job remains open for this borrow. The buffer is
+            // pointer-aligned and holds two DWORD counts followed by ULONG_PTRs.
+            // Reject incomplete lists before reading any variable-length entries.
             unsafe {
-                let mut buf = vec![0u8; 4096];
+                let mut buf = [0usize; 512];
                 let mut ret_len: u32 = 0;
                 let ok = QueryInformationJobObject(
                     self.job,
                     JobObjectBasicProcessIdList,
                     buf.as_mut_ptr() as *mut c_void,
-                    buf.len() as u32,
+                    size_of::<[usize; 512]>() as u32,
                     &mut ret_len,
                 );
                 if ok == 0 {
@@ -96,16 +100,20 @@ mod imp {
                 }
                 let list = &*(buf.as_ptr() as *const JOBOBJECT_BASIC_PROCESS_ID_LIST);
                 let count = list.NumberOfProcessIdsInList as usize;
-                let mut pids = Vec::with_capacity(count);
-                let base_ptr = &list.ProcessIdList[0] as *const usize;
-                for idx in 0..count {
-                    let pid = *base_ptr.add(idx) as u32;
-                    if pid > 0 {
-                        pids.push(pid);
-                    }
+                let header = 8 / size_of::<usize>();
+                if ret_len < 8
+                    || count != list.NumberOfAssignedProcesses as usize
+                    || count > buf.len() - header
+                    || (ret_len as usize) < (header + count) * size_of::<usize>()
+                {
+                    return vec![self.root_pid];
                 }
-                if pids.is_empty() {
-                    pids.push(self.root_pid);
+                let mut pids = Vec::with_capacity(count);
+                for &pid in &buf[header..header + count] {
+                    if pid == 0 || pid > u32::MAX as usize {
+                        return vec![self.root_pid];
+                    }
+                    pids.push(pid as u32);
                 }
                 pids
             }
