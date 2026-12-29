@@ -24,8 +24,9 @@ export class McpHttpError extends Error {}
  * its replies arrive on that stream and a reachability check is what the panel
  * needs. Header values are sent as stored and never logged.
  */
-export async function probeHttpServer(config: McpHttpConfig, fetchImpl: Fetch = fetch, timeoutMs = PROBE_TIMEOUT_MS): Promise<McpHttpProbeResult> {
-  const signal = AbortSignal.timeout(timeoutMs)
+export async function probeHttpServer(config: McpHttpConfig, fetchImpl: Fetch = fetch, timeoutMs = PROBE_TIMEOUT_MS, owner?: AbortSignal): Promise<McpHttpProbeResult> {
+  const deadline = AbortSignal.timeout(timeoutMs)
+  const signal = owner ? AbortSignal.any([owner, deadline]) : deadline
   const signedIn = Object.keys(config.headers ?? {}).some(name => name.toLowerCase() === 'authorization')
   const refused = (response: Response): McpHttpProbeResult => {
     if (signedIn) throw new McpHttpError(`The server refused the token (HTTP ${response.status}). Check the token and its scopes.`)
@@ -34,9 +35,9 @@ export async function probeHttpServer(config: McpHttpConfig, fetchImpl: Fetch = 
   try {
     if (config.transport === 'sse') {
       const response = await fetchImpl(config.url, { method: 'GET', headers: { ...config.headers, Accept: 'text/event-stream' }, signal })
+      void response.body?.cancel().catch(() => undefined)
       if (response.status === 401 || response.status === 403) return refused(response)
       if (!response.ok) throw new McpHttpError(`The server answered HTTP ${response.status}.`)
-      void response.body?.cancel().catch(() => undefined)
       return { status: 'reachable' }
     }
     let session: string | null = null

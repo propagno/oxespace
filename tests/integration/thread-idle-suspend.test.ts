@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { pressureSweep, suspendIdle, type IdleHost } from '../../electron/main/services/conversation/thread-idle'
 import { ThreadManager } from '../../electron/main/services/conversation/thread-manager'
-import type { AgentConversationAdapter, ThreadEvent } from '../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadEvent, ThreadProvider } from '../../shared/types/thread'
 
 const databases: AppDatabase[] = []
 afterEach(() => { for (const db of databases.splice(0)) db.close() })
@@ -25,7 +25,7 @@ function fixture(db = openInMemoryDatabase()) {
   })
   const manager = new ThreadManager(db, factory, vi.fn())
   vi.spyOn((manager as unknown as { turns: { workingState: () => Promise<undefined> } }).turns, 'workingState').mockResolvedValue(undefined)
-  const create = () => manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider: 'claude' }).thread.id
+  const create = (provider: ThreadProvider = 'claude') => manager.create({ workspaceId: 'A', projectId: 'project-A', rootPath: '/project-A', provider }).thread.id
   /** Sends one message and lets the provider finish the turn. */
   const turn = async (id: string, text = 'Hello') => {
     await manager.send(id, text)
@@ -37,6 +37,24 @@ function fixture(db = openInMemoryDatabase()) {
 }
 
 describe('idle conversation suspension', () => {
+  it('isolates idle sessions, pending work and resume IDs across simultaneous providers', async () => {
+    const f = fixture()
+    try {
+      const claude = f.create(), codex = f.create('codex'), other = f.create('antigravity')
+      for (const id of [claude, codex, other]) await f.turn(id)
+      f.adapters[1].hasPendingBackground = () => true
+      const later = Date.now() + LATER
+      expect(await f.manager.suspendIdle(later)).toEqual([claude, other])
+      expect(f.adapters[1].dispose).not.toHaveBeenCalled()
+      f.adapters[1].hasPendingBackground = () => false
+      expect(await f.manager.suspendIdle(later)).toEqual([codex])
+      expect(await f.manager.suspendIdle(later)).toEqual([])
+      for (const adapter of f.adapters) expect(adapter.dispose).toHaveBeenCalledOnce()
+      for (const id of [other, claude, codex]) await f.turn(id)
+      expect(f.starts).toEqual([null, null, null, 'native-3', 'native-1', 'native-2'])
+    } finally { await f.manager.stop() }
+  })
+
   it('requires two consecutive low samples and forgets a recovery or a long pause', () => {
     const sweep = pressureSweep()
     expect(sweep(0, true)).toBe(false)

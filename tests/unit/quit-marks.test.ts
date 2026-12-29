@@ -205,10 +205,29 @@ describe('bounded quit diagnostics', () => {
     const observation = parseWindowExit(JSON.stringify(result))
     expect(observation).toMatchObject({ elapsedMs: 2600, lastShellMs: null, ownerToBrowserMs: 1800, gpuToBrowserMs: null })
     expect(JSON.stringify(observation)).not.toContain('private')
+    const withGap = (clockGapMs: number) => parseWindowExit(JSON.stringify({ ...result, clockGapMs }))
+    expect(withGap(24).ownerToBrowserMs).toBe(1800)
+    expect(withGap(25)).toMatchObject({ clockGapMs: 25, ownerToBrowserMs: null, elapsedMs: 2600 })
+    expect(() => withGap(-1)).toThrow()
     for (const invalid of [{ elapsedMs: -1 }, { left: '0' }, { times: [{ role: 'unknown', ms: 1 }] },
       { times: [{ role: 'Browser', ms: -1 }] }]) {
       expect(() => parseWindowExit(JSON.stringify({ ...result, ...invalid }))).toThrow()
     }
+  })
+
+  it('distinguishes renderer exit and observer wakeup without discounting the deadline', () => {
+    const times = [{ role: 'Renderer', ms: 1100 }, { role: 'Renderer', ms: 1430 }, { role: 'Browser', ms: 1950 }]
+    const os = { epochMs: 1000, elapsedMs: 2101, wallMs: 2105, clockGapMs: 4, alive: 17, left: 0, times }
+    const report = (patch: Partial<typeof os>) => parseWindowExit(JSON.stringify({ ...os, ...patch }), 1900)
+    expect(report({})).toMatchObject({
+      elapsedMs: 2101, browserToObservationMs: 155, jsToRendererMs: 530, rendererToBrowserMs: 520
+    })
+    for (const patch of [{ wallMs: 2106 }, { wallMs: 2126, clockGapMs: 25 }, { times: times.slice(0, 2) },
+      { times: [...times, times[2]] }, { times: [{ role: 'Browser', ms: 2110 }] }]) {
+      expect(report(patch).browserToObservationMs).toBeNull()
+    }
+    expect(exitSpans([...times, { role: 'Renderer', ms: null }], 900))
+      .toMatchObject({ jsToRendererMs: null, rendererToBrowserMs: null })
   })
 
   it('uses epoch timestamps to isolate the native tail after JavaScript exits', () => {
@@ -252,5 +271,34 @@ it('only includes complete native timing pairs from an observed daemon reply', (
     if (releaseMs === 0) expect(timing.windowSpans()).toMatchObject({ stopMs: 7, releaseMs: 0 })
     else expect(timing.windowSpans()).not.toHaveProperty('stopMs')
     expect(timing.result().ackMs).toBe(10)
+  }
+})
+
+it('correlates native exits with the JS exit hook only when both clocks agree', () => {
+  const os = { epochMs: 1000, elapsedMs: 900, alive: 17, left: 0, clockGapMs: 0,
+    times: [{ role: 'Browser', ms: 870 }, { role: 'GPU', ms: 800 }] }
+  const timing = daemonTiming()
+  for (const [phase, atMs, epochMs] of [['accepted', 110, 1010], ['sequence-end', 500],
+    ['will-quit', 510], ['app-quit', 520], ['process-exit', 600, 1500]]) {
+    timing.observe('[quit] ' + JSON.stringify({ phase, atMs, epochMs }))
+  }
+  expect(timing.windowSpans()).toMatchObject({ endToWillQuitMs: 10, willQuitToAppQuitMs: 10, appQuitToExitMs: 80 })
+  const report = parseWindowExit(JSON.stringify(os), timing.exitEpoch())
+  expect(report).toMatchObject({ jsExitMs: 500, jsToGpuMs: 300, jsToBrowserMs: 370 })
+  expect(report).not.toHaveProperty('epochMs')
+  for (const clockGapMs of [undefined, 25]) {
+    expect(parseWindowExit(JSON.stringify({ ...os, clockGapMs }), 1500).jsExitMs).toBeNull()
+  }
+  for (const stamp of [undefined, NaN, 999, 1950]) {
+    expect(parseWindowExit(JSON.stringify(os), stamp).jsExitMs).toBeNull()
+  }
+})
+
+it('rejects an exit stamp without consent or after clock drift', () => {
+  for (const epochMs of [undefined, 500, 700, 925, 975]) {
+    const timing = daemonTiming()
+    timing.observe('[quit] ' + JSON.stringify({ phase: 'accepted', atMs: 100, epochMs }))
+    timing.observe('[quit] {"phase":"process-exit","atMs":150,"epochMs":1000}')
+    expect(timing.exitEpoch()).toBeUndefined()
   }
 })

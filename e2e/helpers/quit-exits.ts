@@ -23,6 +23,8 @@ export function exitSpans(times: Array<{ role: string; ms: number | null }>, jsE
       jsExitMs,
       jsToBrowserMs: delta(jsExitMs, browser),
       jsToUtilityMs: delta(jsExitMs, last('Utility')),
+      jsToRendererMs: delta(jsExitMs, last('Renderer')),
+      rendererToBrowserMs: delta(last('Renderer'), browser),
       jsToGpuMs: delta(jsExitMs, last('GPU')),
       gpuToBrowserMs: delta(last('GPU'), browser)
     }),

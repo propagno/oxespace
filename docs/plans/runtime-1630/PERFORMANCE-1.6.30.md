@@ -516,3 +516,201 @@ Não houve teste pareado das duas compilações sob a mesma carga. App-ready pas
 4. No renderer, usar a identidade de dados inalterados para evitar notificações redundantes. Verificar renderizações, tempo de layout e p95 até texto visível sem coalescer os eventos persistidos de aprovações, falhas ou conclusão.
 
 Os dados filtrados estão em `dist/results-1630-AG.json` nesta worktree. Scripts locais de reprodução em `dist/validateAJ.ps1`, `dist/retryAJ.ps1` e `dist/renderer-AJ.cjs`. O pacote válido fica em `dist/qaAJ-package/win-unpacked`. Os comandos dos cenários usam Playwright com `playwright.tools.config.ts`, um worker, zero retentativas e os executáveis verificados pelo teste de fuses. Os testes correspondem a `e2e/packaged-recovery.spec.ts`, `e2e/perf-benchmark.spec.ts` e `e2e/quit-many-shells.spec.ts`. Os dados e perfis são de laboratório e os artefatos de build não fazem parte do Git.
+
+## AK — Inicialização, OxeChat, MCP e qualificação de encerramento
+
+Candidata local `625131c9c`, base `7048c8238`, versão de pacote 1.6.30. Escopo de laboratório em Windows x64. Os resultados de AJ são referências históricas na mesma máquina, sem controle da carga dos demais aplicativos. Em particular, uma diferença entre as rodadas não estabelece causalidade.
+
+| Onda | Mudança ou decisão | Evidência e restrição |
+| --- | --- | --- |
+| A | Varredura das skills no primeiro uso ou após a primeira tela interativa. Exportação, migração de hooks e atualização começam em turnos distintos do event loop. | A fila usa um prazo alternativo de 3 s após o agendamento e interrompe novos passos no encerramento. MCP local e RPC continuam na abertura. A duração de `deferred-init` passou a excluir as etapas agendadas. |
+| B | Separação dos tempos nativos de parada e liberação no observador do fechamento. Teste de uma leitura Git aceita antes do encerramento. | A resposta da leitura pode chegar depois do ACK. Encerrar o canal no ACK perderia esse retorno. A sonda em memória com leitura artificialmente bloqueada mediu mediana de 264 ms até o sinal interno em cinco amostras. Não mede ConPTY ou a saída do processo. |
+| C | Reaplicar limites de snapshots ao liberar um painel ou trocar de conversa. | Preservar painéis ativos. O limite de cache não estabelece um teto para a memória privada de Chromium ou dos providers. |
+| D | Ordenar as partidas MCP concorrentes pelo destino HTTP/SSE, com fila limitada e cancelamento. | A chave usa origem e caminho. Credenciais, clientes e autorização permanecem separados. Destinos distintos conservam paralelismo. A fila pode aumentar a espera no mesmo destino. |
+| E | Evitar consultas ao catálogo quando nenhuma entrada é utilizável e consultar artefatos Claude apenas para Claude. Medir preparação do MCP, configuração e início do adapter. | Marcas opcionais, correlacionadas por turno, sem payload. Não somar intervalos sobrepostos. |
+| F | Compartilhar índice de prompts entre navegador e minimapa, com reaproveitamento durante deltas que preservam os prompts. | Em 1.001 turnos, 5 aquecimentos e 50 amostras, p95 de reconstrução de 0,259 a 0,437 ms em duas rodadas e consulta de 0,0007 ms. A consulta isolada exclui o custo de validar a reutilização e não mede frames. |
+| G | Suspender a montagem da faixa do minimapa quando o contêiner tem até 960 px. | Teste de redimensionamento para 961 px e navegação, mantendo a regra de CSS e o navegador de prompts. |
+| H | Preservar a busca padrão em TypeScript e o pré-filtro opcional do daemon. | Comparação integrada abaixo. Não há justificativa para criar outro índice persistente ou ampliar a ativação neste momento. |
+
+### Busca do inspetor com SQLite e daemon
+
+Rodar com `OXE_BENCH_CHAT=1` e `OXESPACE_RUST_PTY_DAEMON` apontando para o executável compilado, usando `node scripts/test-electron.mjs tests/integration/history-prefilter-bench.test.ts --maxWorkers=1 --reporter=verbose`. A fixture usa SQLite em memória, 5.000 eventos sintéticos, incluindo acentos e emoji, leitura de envelopes, serialização, RPC local e refinamento em TypeScript. Dois aquecimentos e 20 pares por filtro com ordem alternada, p95 pelo 19º valor ordenado. As 132 leituras foram comparadas à página de referência e as 66 nativas exigiram retorno do daemon. Medida de serviço com daemon aquecido, exclui disco, renderer e início do processo.
+
+| Correspondências | TS p50 / p95 (ms) | Rust via RPC p50 / p95 (ms) | Variação p50 |
+| --- | --- | --- | --- |
+| 0 | 52,45 / 63,11 | 30,43 / 37,43 | −42,0% |
+| 10 | 53,67 / 57,91 | 29,31 / 34,41 | −45,4% |
+| 4.990 | 55,43 / 59,84 | 67,68 / 74,06 | +22,1% |
+
+Essa medição se aplica à pesquisa de eventos do inspetor. Para testar a rota opcional preservando o inventário padrão, definir `OXE_RUST_CHAT=resources,history`. Para voltar ao padrão, remover a variável. Antes de ampliar a ativação, avaliar filtros frequentes, páginas próximas do limite e o custo da revalidação em dados representativos.
+
+### I — Qualificação parcial e decisão de release
+
+**Não promover.** Rodada de 29/12/2026 em Windows x64 com Core i7-11370H, cerca de 16 GiB de RAM, Electron 44.12.2 e outras aplicações, compilações e testes concorrentes. A CPU do sistema chegou a 100% e houve leituras abaixo de 1 GiB de RAM disponível. O impacto dessa concorrência não foi isolado. Os números a seguir descrevem o ambiente observado e não provam regressão sobre AJ.
+
+Pacote de produção local sem assinatura, gerado em diretório com o lockfile, 353 pastas de produção conferidas e módulos nativos disponíveis na worktree. A compilação do renderer foi feita com o Node embutido no Electron, heap limitado a 3.080 MiB e limite de residência do compilador de 1.360 MiB. O pacote gerado não carrega esses limites. `verify:bundle` passou com 1.131 kB de 1.600 kB para o boot. Integridade e fuses conferidos. O executável de teste difere por um byte para o inspetor. Ambos os arquivos `app.asar` têm o mesmo SHA-256, `5166bdd01f2dc09a08090031bc2e42c81ebad58457f2e357e5d3af4ee1260d78`. O programa instalado não foi substituído.
+
+| Verificação | Resultado |
+| --- | --- |
+| Recuperação forçada em perfil descartável | 3/3 passaram, inclusive envio e ferramenta interrompidos. Seis esperas de fechamento do Playwright de 3,05 a 13,26 s. Não atesta retomada de um provider real. |
+| Abertura | 2 séries reprovadas. Em 8 aberturas, mediana até app-ready de 1.818 ms e até interação de 3.174 ms. Todas acima de 1.500 ms. Valores do gate de interação de 4.314 e 2.387 ms. |
+| Fechamento com 16 shells, executável sem inspetor | 4 tentativas reprovadas, 2 com medidas de 14.098 e 2.601 ms acima de 2.000 ms. Nessas duas, ACK em 750 e 427 ms e zero sobreviventes entre os 17 processos monitorados. As outras duas falharam durante o encerramento de preparação e no observador. Não há tempos de saída válidos para elas. |
+| Memória do renderer | 61 seleções de 10 conversas sintéticas. Da seleção 11 ao repouso de 15 s, memória privada de 81,43 para 86,97 MiB, heap pós-GC de 16,21 para 17,29 MiB, 951 para 960 nós, 380 para 386 ouvintes. O cenário é diagnóstico. Não estabelece vazamento nem estabilidade prolongada. |
+| Streaming de código | 150 envios espaçados em 36 ms. Uma execução concluída em 7.365 ms, com CPU acumulada de 9.180 ms no renderer, 2.960 ms no processo gráfico e 601 ms no principal. CPU de processo pode exceder tempo de parede. Sem conclusão de ganho relativo. |
+| Timeline com 5.000 eventos | Nas duas execuções, 10 linhas montadas, nenhum frame acima de 50 ms em 150 frames por execução. p95 de tecla até pintura durante streaming de 43,5 e 48,0 ms. p95 bruto de append de 172,5 e 140,0 ms. As duas falharam no encerramento. A primeira não registrou um código de saída confirmado e a segunda excedeu o prazo original. |
+| Alternância sustentada | Tentativa de 5 minutos interrompida por menos de 1 GiB disponível. Última amostra com 190 visitas, RSS de 163,31 MiB e heap de 21,84 MiB no principal. Segunda tentativa sem margem para iniciar. Nenhuma qualificação de 8 h. |
+
+A partir de `131144644`, o teste acompanha o evento de saída do processo original, mantém os prazos e reprova fechamento que necessite intervenção. O observador de janela registra a diferença entre relógios e continua descartando offsets quando a diferença alcança 25 ms. Na tentativa de 2.601 ms, diferença de 12 ms, último shell em 347 ms, processo dono dos PTYs em 599 ms, Utility em 2.128 ms, GPU em 2.436 ms e Browser em 2.558 ms. O intervalo de 1.959 ms entre dono dos PTYs e Browser justifica perfilar o encerramento do Chromium. Não identifica o componente causal nem justifica matar processos antecipadamente.
+
+### Verificações e retomada
+
+- Electron com um worker, 70 testes de inicialização e encerramento, 52 de estado e apresentação e 232 de providers e MCP. O teste integrado de histórico passou separadamente. Após a revisão do observador, 34 passaram em duas suítes, incluindo a reexecução da suíte de quit. Não somar as repetições como cobertura adicional.
+- Rust em modo de teste com rustc 1.88 e dependências em cache, 19 testes e 2 sondagens manuais. Rustfmt, lint direcionado, limites de arquivo e verificação de diff passaram, com avisos de lint preexistentes. Build via Cargo em ambiente limpo, Clippy completo e suíte integral permanecem pendentes. A checagem TypeScript de `tsconfig.e2e.json` passou. A de `tsconfig.json` foi interrompida pela proteção de memória com 1.013 MiB livres e não foi confirmada. Não houve benchmark com provider real nesta rodada.
+- Os logs de laboratório estão em `dist` nesta worktree, incluindo `results-1630-AK.json`, `run.log`, `guards.log`, `histAK.log`, `provDE.log`, `renderer-wave-final.log`, `lifeB-probe.log`, `observedAK.log`, `cleanCloseAK.log` e `cleanTimelineAK.log`. Não publicar perfis nem logs privados.
+- Em Windows dedicado, executar em processo próprio o comando abaixo. O executor verifica fuses e igualdade dos arquivos da aplicação, bloqueia duas execuções simultâneas na mesma worktree, usa perfis isolados e registra cada cenário em `dist/qual/chat-*/status.json`. O modo `-VerifyOnly` foi exercitado. Os cenários desta rodada foram executados com Playwright diretamente, um worker e zero retentativas. Retirar `-VerifyOnly` para executar toda a sequência. Usar `-Minutes 480` só após aprovação dos testes curtos e em máquina dedicada.
+
+```powershell
+pwsh -NoProfile -File scripts/qualify-chat-packaged.ps1 -Executable dist/qaAK-package/win-unpacked/OXESpace.exe -InspectorCopy dist/qaAK-inspect/OXESpace.exe -Minutes 5 -VerifyOnly
+```
+
+- A tentativa de comparação pareada não encontrou dois intervalos seguidos com CPU abaixo de 60% e mais de 3.200 MiB disponíveis em quatro minutos. Repetir a abertura em pares AJ, AK, AK, AJ em condições equivalentes. Registrar carga e memória, separar fase do Chromium e importações do workspace. Medir primeiro turno real com perfis isolados e autorização de cada provider, sem compartilhar credenciais. Repetir com múltiplos MCPs ativos e com suspensão. Revalidar teclado e ambas as aparências e línguas em aplicativo real.
+- A matriz Rust do workflow `nightly.yml` verifica o SHA da main ou o de `integration/stable-1619` em modo full ou stress. Na inspeção, as referências remotas estavam em `a40bc0c91` e `6912faa6d`, respectivamente. Nenhuma era esta candidata. A segunda tem histórico divergente. Necessária integração autorizada para qualificar o SHA correto em Linux e macOS x64/ARM64 e Windows x64. A matriz nativa não substitui o teste de instalador, upgrade ou carga prolongada.
+- Rollback do produto por reversão seletiva de `584c65cfc` (inicialização), `f2d09ede1` (coordenação MCP), `d45427790` (preparação dos providers) e `4d4b4ff87` (renderer). Nenhuma migração de dados. Manter o diagnóstico e os testes de regressão.
+
+## AL — Navegação durante streaming e diagnóstico de abertura e saída
+
+Windows x64, 29/12/2026, mesma máquina de AK, base `93528bca4`. Mudanças locais, sem alteração de esquema, políticas de encerramento ou ativação de novos caminhos Rust.
+
+- `1a8c719b7` divide o intervalo até `app-ready` em entrada no main, preparação, lock, preparação dos diagnósticos e espera do Electron. A primeira parcela inclui Chromium e importações estáticas. Não somá-la novamente ao total. Com `OXESPACE_QUIT_TRACE=1`, o teste de fechamento nativo distingue fim da sequência, eventos do Electron, saída JS e término observado no Windows. Uma marca ausente ou diferença de 25 ms ou mais entre os relógios durante o trecho medido invalida a correlação. O limite de 2 s segue vigente.
+- `a4628c42d` encerra a leitura do resumo ao encontrar a primeira linha útil. O minimapa reutiliza os botões cujos dados permanecem iguais. Os atalhos usam a navegação da última renderização confirmada. Em `tests/ui/thread-minimap-stream.test.tsx`, 3.000 prompts, 23 botões e 32 atualizações de resposta produziram zero novas formatações no minimapa. A edição de um prompt visível produziu uma. O teste cobre teclado e clique.
+- Decisão de arquitetura para o resumo do OxeChat (P1). A leitura desnecessária ocorria no renderer a cada mudança de linhas. Interromper a varredura e reutilizar o resultado evita atravessar IPC, worker ou FFI. Rever se perfis do aplicativo ainda apontarem o resumo como custo dominante. Reversão independente de cada commit, sem migração de dados.
+
+### Medições locais do formatador
+
+Duas rodadas com Node 22.22.2, comparando a função da base com a de AL. Entrada com título Markdown útil na primeira linha, seguida de 0, 1.000 ou 20.000 linhas de código sintético com CRLF. Cinco pares de aquecimento e 60 pares alternando a ordem, respectivamente 1.000, 10 e 1 execuções por amostra. Mediana e p95 em **microssegundos por chamada**. Logs locais `dist/labelAL.log` e `dist/labelAL-2.log`. Saída idêntica nas mesmas 5.488 combinações de três linhas, inclusive cercas Markdown, acentos, emoji, LF e CRLF.
+
+| Linhas adicionais | Base p50 / p95 | AL p50 / p95 | Base p50 / p95, repetição | AL p50 / p95, repetição |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 9,65 / 15,04 | 8,28 / 20,58 | 7,32 / 15,23 | 5,90 / 15,61 |
+| 1.000 | 269 / 981,94 | 3,92 / 9,37 | 196,91 / 513,26 | 4,39 / 17,90 |
+| 20.000 | 7.806,8 / 33.772 | 6,25 / 14,70 | 9.324,5 / 29.762,2 | 6,35 / 17,20 |
+
+Ganho consistente com conteúdo longo após o título. O p95 de entradas curtas piorou nas duas séries, em ambiente compartilhado. O custo pode continuar linear se o texto só tiver separadores ou a primeira linha for muito longa. Não extrapolar para latência de um turno inteiro.
+
+### Validação
+
+- 108 testes de abertura e encerramento e 31 testes do renderer passaram em 14 suítes, incluindo as medições de projeção. Passaram ABI nativa, lint dos 12 arquivos da alteração, tamanho de arquivos, diff, TypeScript de E2E e TypeScript direcionado às mudanças e dependências. A configuração local direcionada precisou incluir os tipos de `@testing-library/jest-dom/vitest`.
+- Comparação do componente isolado no Electron com Playwright, JavaScript de produção via esbuild, a mesma massa de 3.000 prompts, temas claro e escuro, en e pt-BR. As quatro capturas do minimapa foram idênticas às da base. Rótulo acessível, Enter no turno 78, ocultação em 960 px e retorno em 1.030 px passaram. O primeiro ensaio expirou sem navegação inicial no aplicativo de teste. A repetição carregou a página explicitamente. Evidências locais em `dist/visualAL2.log` e `dist/AL-visual-u6p08p`.
+- **Qualificação parcial.** O build do main e preload passou. A checagem integral de tipos do aplicativo passou na base, mas foi interrompida em AL com 1.011 e 998 MiB livres. A proteção também parou o build do renderer de produção com 906 MiB livres. Não considerar a verificação prévia do bundle com o renderer de AK como validação de AL. Logs locais em `dist/rendererAL.log`, `dist/focusedAL.log`, `dist/finalUiAL.log`, `dist/testAL.log` e `dist/guards.log`.
+- **Não promover.** Em ambiente com memória disponível, repetir checagem integral, build, verificações completas, empacotamento e o roteiro de AK com os dois executáveis de AL. Priorizar as quatro aberturas, fechamento com 16 shells e timeline de 5.000 eventos. Continuam sem resultado desta candidata os testes prolongados, providers reais e matriz de sistemas. Não há evidência de que AL atenda aos limites de abertura e fechamento.
+
+## AM — Cinco frentes após AL
+
+Windows x64, 29/12/2026. Base `6839bd2a6`, código da candidata `ce2d3adc0`, mesma máquina de AK. A compilação e os testes compartilhavam a máquina com outros trabalhos. Só usar resultados do mesmo cenário para comparações.
+
+| Frente | Alteração e critério | Situação |
+| --- | --- | --- |
+| Abertura | `ce2d3adc0` valida que os cinco intervalos iniciais cobrem exatamente o tempo até app-ready. Novo perfil, reabertura, 30 projetos e uma raiz indisponível. O modo de comparação admite pacote antigo sem nenhuma parcela, nunca um conjunto parcial. | Diagnóstico. A meta continua em 1.500 ms. |
+| Encerramento | `55f75b314` preserva a observação do Windows mesmo se o canal de saída ficar aberto. Separa saída JS, renderer, processo principal e retomada do observador. | Diagnóstico. Timeout de canal reprova. Exigir resposta do daemon, 16 shells, nenhum sobrevivente e até 2 s. |
+| Memória | `0894f423f` congela os identificadores da lista antes de cada rodada, exige dez itens distintos e verifica a seleção do item clicado. Acrescenta capacidade V8 livre, heap do embedder e memória de apoio de buffers e strings. | Não somar os contadores à memória privada. São medições com escopos diferentes. |
+| Streaming | `88ce3d79c` reaproveita o índice de prompts também em novas linhas de resposta no último turno. A projeção verifica o prefixo por identidade, colisões, limites de turno e mensagens do usuário. | Caminho padrão do renderer, sem cache forte de histórico. |
+| MCP | `7a70a50e7` leva a tentativa alternativa SSE para a fila existente com limite global, controle por destino, cancelamento ao revogar e descarte do corpo da resposta. | Serviço compartilhado, sem mudança de permissões. Testes simulados com três servidores, duas solicitações simultâneas para o mesmo servidor, dois destinos, recusa e revogação. Não comprova economia de memória em providers reais. |
+
+### Comparação de projeção e navegação
+
+Node 22.22.2, módulos TypeScript compilados pelo esbuild em modo minificado. Fixture de 1.250 turnos com uma pergunta, ferramenta, resposta e conclusão por turno. Cinco séries de 25 novas respostas no fim do histórico. Os primeiros cinco exemplos de cada série aqueceram as duas versões. Ordem alternada a cada par, 100 pares medidos. Índices iguais nos 125 pares, contando aquecimento. Tempos em ms por atualização.
+
+| Operação | Base p50 / p95 | AM p50 / p95 |
+| --- | ---: | ---: |
+| Projeção | 0,147 / 0,447 | 0,162 / 0,363 |
+| Obtenção do índice | 0,404 / 1,289 | 0,003 / 0,013 |
+| Intervalo completo | 0,559 / 1,783 | 0,166 / 0,378 |
+
+Houve aumento de 0,015 ms na mediana da projeção isolada. Em conjunto, a mediana caiu cerca de 70% e o p95 caiu 79%. O índice foi reaproveitado em 100 de 100 atualizações medidas, ante 0 na base. O teste local em Vitest da candidata registrou 0,111 / 0,305 ms no mesmo intervalo. Não inclui transporte, React, layout nem pintura. A correção evita refazer trabalho no renderer e dispensa uma nova travessia para Rust.
+
+Para repetir o cenário da candidata, definir `OXE_STREAM_PROJECTION_BENCH=1` e executar `node scripts/test-electron.mjs tests/unit/thread-stream-projection.test.ts --maxWorkers=1 --reporter=verbose`. Comparação local em `dist/AM-pairs.cjs` e `dist/AM-pairs.json`.
+
+### Retenção na projeção
+
+Sonda com referências fracas e GC explícito, 60 seleções sintéticas em dez conversas de 5.000 eventos, uma resposta adicional em cada seleção. A hipótese de uma única lista viva em toda coleta falhou na seleção 50. A repetição com rastreamento mostrou as listas imediatamente anterior e posterior ao acréscimo da mesma conversa e apenas um índice. Na seleção 60 restaram a última lista e seu índice em quatro verificações em repouso. Evidências locais em `dist/AM-gc.log` e `dist/AM-gc2.log`. Coleta explícita interfere no comportamento. O resultado não descarta retenção no Chromium, em outros componentes ou em sessões prolongadas.
+
+### Qualificação Windows
+
+O main e preload foram recompilados. A primeira compilação do renderer parou com 995 MiB livres. A segunda, iniciada com 4.143 MiB livres, terminou em 92 s. Node do Electron, limite de heap do compilador de 3.080 MiB, conjunto residente limitado a 1.360 MiB e piso observado de 1.743 MiB livres. `verify:bundle` passou. O boot do renderer continua em 1.131 kB de 1.600 kB.
+
+Pacote local x64 de diretório, Electron 44.12.2, 353 pastas de produção verificadas, sem assinatura ou instalação. Verificação de fuses aprovada, um byte divergente no executável de inspeção. Os dois arquivos da aplicação têm SHA-256 `4D71D86136BF9C20B22F821494434FF7B5FA9FB94C0DC47304C8AE9C4704B4C2`. Usar a cópia para inspeção e o original para encerramento real.
+
+**Abertura reprovada.** Quatro aberturas, todos os tempos em ms. Mediana até interação de 2.388 ms, p95 bruto de 2.994 ms e valor do gate de 2.309 ms para limite de 1.500 ms. As fases paralelas do workspace e PTY não podem ser somadas. O tempo de espera inicial varia mesmo com leituras rápidas do banco.
+
+| Medida | 1 | 2 | 3 | 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Entrada no main | 756 | 308 | 286 | 329 |
+| Preparação do main | 179 | 195 | 152 | 160 |
+| Espera por ready | 248 | 655 | 849 | 129 |
+| Até app-ready | 1.189 | 1.163 | 1.291 | 623 |
+| SQLite | 109 | 40 | 40 | 39 |
+| Importações do workspace | 914 | 412 | 403 | 401 |
+| PTY | 712 | 231 | 228 | 239 |
+| Até interação | 2.994 | 2.309 | 2.467 | 1.750 |
+
+A verificação da partição temporal passou nos cenários com perfil novo e reaproveitado (interação de 2.102 e 1.642 ms), assim como no workspace vazio, com 30 projetos e depois com uma raiz indisponível (2.192, 2.261 e 1.716 ms). Esses testes verificam consistência das medições. Todos os tempos de interação observados ficaram acima do objetivo.
+
+| Fechamento real | Observado | ACK do daemon | Saída JS até saída do processo principal | Saída até observador | Sobreviventes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 16 shells, primeira | 2.038 ms | 907 ms | 999 ms | 28 ms | 0/17 |
+| 16 shells, repetição | 1.687 ms | 978 ms | 573 ms | 48 ms | 0/17 |
+
+Código zero e confirmação nas duas. O primeiro resultado reprova e o segundo passa. No primeiro, o último shell saiu em 498 ms e a GPU terminou 133 ms antes do processo principal. O trecho final variou mais do que a espera de confirmação. Não há evidência suficiente para atribuir a causa ao daemon ou à GPU. As colunas usam referências de tempo distintas e não são aditivas. Não reduzir o orçamento por subtração do custo do observador.
+
+**Memória.** O teste de 61 seleções concluiu com dez conversas distintas por passagem. Entre a 11ª seleção e o repouso de 15 segundos, heap V8 retido de 16,77 para 17,87 MiB, capacidade de 18 para 18,75 MiB e memória privada do renderer de 83,7 para 85,6 MiB. Memória de apoio estável em 2,98 MiB. Heap do embedder de 5,14 para 4,91 MiB. Nós DOM de 952 para 969 e ouvintes de 393 para 400. Sem redução do heap retido no repouso. Esta janela curta não exclui retenção prolongada.
+
+**Timeline integrada.** Foram montadas 10 linhas entre 5.000. Primeira execução com p95 bruto de 22 ms de tecla a pintura, 61,9 ms durante streaming e 174,2 ms de acréscimo visível em seis amostras. Um de 150 frames acima de 50 ms. Reprovou no prazo de saída do Electron. Na repetição, 4 de 150 frames acima de 50 ms, máximo de 78 ms. A asserção de rolagem interrompeu o teste antes da etapa de streaming. A saída desse cenário ocorreu em 1.191 ms com código zero. As duas execuções de timeline começaram com CPU do sistema em 100%. Não inferir regressão de produto sem comparação controlada.
+
+Logs locais em `dist/bootAM.log`, `dist/reopenAM.log`, `dist/workspaceAM.log`, `dist/closeAM.log`, `dist/closeAM2.log`, `dist/timelineAM.log`, `dist/timelineAM2.log`, `dist/memoryAM.log` e `dist/guards.log`. Playwright com configuração de ferramentas, um worker, sem retentativas automáticas e com os limites ativos. Para repetir a qualificação ampliada em máquina dedicada com recuperação, CPU e cinco minutos de alternância, executar o comando abaixo.
+
+```powershell
+pwsh -NoProfile -File scripts/qualify-chat-packaged.ps1 -Executable dist/qaAM-package/win-unpacked/OXESpace.exe -InspectorCopy dist/qaAM-inspect/OXESpace.exe -RequireStartupPhases -Minutes 5
+```
+
+### Decisão
+
+**Não promover.** O pacote é uma candidata local de laboratório. O complemento de testes `9870cfb36` captura falhas de confirmação e encerramento em conjunto sem alterar os prazos. Inclui o ensaio com Claude, Codex e Antigravity simulados. Três sessões coexistem, duas suspendem enquanto uma mantém trabalho pendente. Após liberação, as três retomam com seus identificadores originais em outra ordem.
+
+- 143 testes em 15 suítes e repetição dos 13 testes de suspensão com mais um caso, todos aprovados. Total de 144 casos distintos. TypeScript do aplicativo, de E2E e direcionado aos testes aprovado. Verificação nativa ABI 149, limite de arquivos e diff passaram. Lint direcionado com oito avisos de diretivas antigas não utilizadas em `mcp.service.ts`. Sem execução integral de lint, suíte de testes ou E2E. Evidências em `dist/AM2-final-tests.log`, `dist/AM-providers.log`, `dist/AM-main.log`, `dist/AM2-e2e.log`, `dist/AM-scoped3.log` e `dist/AM2-lint.log`.
+- Medir em ambiente dedicado, repetir a saída com foco no trecho entre o último evento JS e o término nativo e correlacionar atividade gráfica, repetições de frames e preparação da janela. Conferir estabilidade antes de ampliar para oito horas. Permanecem sem qualificação desta candidata a carga com contas reais simultâneas, recuperação forçada, suíte completa de distribuição, instalação, atualização, Linux e macOS.
+- Reversão por domínio. Reverter `88ce3d79c` para descartar a reutilização em novas linhas ou `7a70a50e7` para retornar ao tratamento anterior das tentativas SSE, considerando que isso reintroduz a falta de controle de fila e de cancelamento da tentativa alternativa. Sem alteração de banco, protocolo ou configuração dos providers.
+
+## AN — Medições da timeline e dependências de inicialização
+
+Windows x64, 29/12/2026. Base `3d2363e8f` na worktree de qualificação. O pacote anterior de AM não contém as mudanças desta seção.
+
+- **Streaming.** Ao receber uma nova linha, o estimador de alturas mudava de identidade. Isso reinstalava os observadores das linhas já montadas e do contêiner e media novamente suas alturas. Os efeitos agora mantêm a assinatura durante a vida da linha com a mesma chave e índice e usam o último callback confirmado pelo React. Uma mudança real de altura continua sendo entregue por ResizeObserver. A mudança de chave, índice ou desmontagem ainda limpa a assinatura. A geometria atualiza o viewport no efeito de commit que já existia. Esta otimização local dispensa transporte nativo.
+- **Abertura.** O intervalo histórico `workspace-imports` inclui a espera por `coreReady`. A nova medição `service-imports` cobre o grupo de módulos sem incluir essa espera. Os cenários de reabertura e workspace reportam o intervalo exclusivo de cada dependência e a sobreposição. Preservada a barreira de registro dos serviços. Nenhum ganho de abertura atribuído somente à instrumentação.
+- **Encerramento.** O teste de streaming usa o pedido de saída da aplicação. O caminho da janela usa outra marca. A coleta da saída sintética agora preserva o primeiro pedido e separa espera pela confirmação, resposta e aceite no relógio do main, inclusive quando a saída resulta em novo pedido. Prazos e reprovações preservados.
+- **Memória.** O cenário de alternância identifica as dez conversas pela linha da barra lateral. A timeline também emite `data-thread-row` em mensagens renderizadas e essas linhas não devem entrar na amostra de conversas.
+
+### Evidência do componente
+
+No mesmo ambiente Node 22 e jsdom, React em modo de produção via esbuild, abertura com 5.000 linhas, viewport sintético de 720 px e alturas de 132 px. Fixada a janela inicial sem avançar requestAnimationFrame, sem seguir o fim da conversa. Em 32 acréscimos, as seis linhas visíveis permaneceram montadas nas duas versões. Contagens após a abertura em `dist/probeAN.log`.
+
+| Operação | AM | AN |
+| --- | ---: | ---: |
+| Leitura de altura nas linhas existentes | 192 | 0 |
+| Registro de observador, incluindo o contêiner | 224 | 0 |
+| Remoção de observador, incluindo o contêiner | 224 | 0 |
+
+O primeiro teste unitário usou a geometria padrão do jsdom, que atribui altura zero a todos os elementos. A janela mudou para ocupar o espaço e o teste falhou. A fixture corrigida dá altura realista às linhas e verifica que cada elemento inicial continua montado, que houve medição inicial e que a troca de chave e a desmontagem liberam os observadores. Cenário reproduzível em `tests/unit/thread-timeline-append-observer.test.tsx`. A comparação não mede composição, rolagem real nem a latência do provider.
+
+### Validação
+
+Mudanças em `3bcae5e79` (timeline), `38c323942` (startup) e `50f39893b` (observação de encerramento e memória). Reversão independente por commit. Sem alterações de esquema, processo nativo, autorização, política de saída ou atualização da instalação em uso.
+
+- A segunda rodada encontrou uma regressão de montagem em viewport alto. A separação dos observadores havia removido a sincronização inicial. O teste existente para 30 linhas em 5.000 px encontrou 6. A sincronização voltou em efeito independente, mantendo a expectativa original de 30.
+- Última rodada com 96 testes aprovados em 11 suítes e um worker no Electron. Inclui a fixture nova e a regressão de viewport alto. A comparação direta em jsdom foi repetida após a correção e manteve as contagens. Evidências em `dist/AN3-final-tests.log`, `dist/probeAN3.log` e `dist/probeAN.cjs`.
+- TypeScript de E2E, checagem direcionada do aplicativo e testes, limite de arquivos e verificação de diff passaram. O lint direcionado terminou sem erros e com 59 avisos envolvendo referências do React durante renderização. Não houve checagem integral de tipos do aplicativo nem suítes completas nesta rodada. Logs em `dist/AN2-e2e.log`, `dist/AN3-scoped.log`, `dist/AN2-lint.log` e `dist/AN2-size.log`.
+
+### Verificação no Chromium e limites
+
+No Electron 44.12.2 em janela isolada, mesmo componente com React em modo de produção compilado por esbuild, viewport de 640 × 720 px e o mesmo histórico. Após a abertura e inclusão das linhas fora da área visível, permaneceram 12 linhas montadas nos dois casos. Durante 32 acréscimos houve 384 leituras de altura, 416 registros e 416 remoções na base. Em AN os três contadores permaneceram zerados. Após as inserções, a primeira mensagem passou de 132 para 200 px. Nas duas versões a altura total cresceu mais 68 px, o histórico chegou a 5.032 linhas e o salto até a primeira resposta nova funcionou. Evidências em `dist/visualAN.cjs` e `dist/visualANagain.log`. A primeira tentativa gerou os arquivos e parou por pressão de memória antes de abrir o Electron. A segunda reutilizou esses arquivos em perfil isolado.
+
+**Não promover.** Main e preload compilados. A compilação do renderer de produção começou com 4.265 MiB livres e nenhum outro build detectado. A proteção interrompeu o compilador após 69 s com apenas 1.016 MiB livres. Evidências em `dist/guards.log` e `dist/rendererAN.log`. O pacote AM foi preservado. Não há pacote AN validado. Repetir em máquina dedicada a compilação, verificação do bundle, empacotamento, abertura e reabertura com `-RequireStartupPhases`, encerramento com 16 shells e timeline de 5 mil eventos. Medir a distribuição de atraso com CPU livre antes de concluir sobre os ganhos de latência. Continuam abertas as qualificações de carga prolongada, providers reais e demais plataformas.

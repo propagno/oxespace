@@ -22,7 +22,8 @@ export function daemonTiming() {
   // All spans use the main process clock. Its exit callback is not the OS exit time.
   const phases = new Map<string, number>()
   const allowed = new Set(['window-request', 'guard-proceed', 'probe', 'accepted', 'window-closed', 'daemon-request', 'shell-drain',
-    'daemon-timeout', 'daemon-tail', 'daemon-reply', 'sequence-end'])
+    'daemon-timeout', 'daemon-tail', 'daemon-reply', 'sequence-end', 'will-quit', 'app-quit', 'process-exit'])
+  let acceptedEpoch: number | undefined, exitEpoch: number | undefined
   let native: { stopMs: number; releaseMs: number } | undefined
   const elapsed = (from: string, to: string) => {
     const a = phases.get(from), b = phases.get(to)
@@ -31,11 +32,21 @@ export function daemonTiming() {
   return {
     observe(line: string) {
       if (!line.startsWith('[quit] {')) return
-      let mark: { phase?: string; atMs?: number; stopMs?: number; releaseMs?: number }
+      let mark: { phase?: string; atMs?: number; epochMs?: number; stopMs?: number; releaseMs?: number }
       try { mark = JSON.parse(line.slice(7)) } catch { return }
       const at = mark.atMs
       if (at === undefined || !Number.isSafeInteger(at) || at < 0) return
-      if (mark.phase && allowed.has(mark.phase) && !phases.has(mark.phase)) phases.set(mark.phase, at)
+      if (mark.phase && allowed.has(mark.phase) && !phases.has(mark.phase)) {
+        phases.set(mark.phase, at)
+        if (mark.epochMs !== undefined && Number.isSafeInteger(mark.epochMs) && mark.epochMs > 0) {
+          if (mark.phase === 'accepted') acceptedEpoch = mark.epochMs
+          if (mark.phase === 'process-exit' && acceptedEpoch !== undefined) {
+            const span = elapsed('accepted', 'process-exit')
+            const wall = mark.epochMs - acceptedEpoch
+            if (span !== null && wall >= 0 && Math.abs(wall - span) < 25) exitEpoch = mark.epochMs
+          }
+        }
+      }
       if (mark.phase === 'daemon-request') start = at
       if (start === undefined || at < start) return
       if (mark.phase === 'daemon-reply') {
@@ -55,7 +66,13 @@ export function daemonTiming() {
     }),
     // The OS close path can close the window before Electron emits before-quit.
     // Keep it separate from the injected probe and the OS process clock.
+    exitEpoch: () => exitEpoch,
     windowSpans: () => ({
+      ...(phases.has('will-quit') || phases.has('process-exit') ? {
+        endToWillQuitMs: elapsed('sequence-end', 'will-quit'),
+        willQuitToAppQuitMs: elapsed('will-quit', 'app-quit'),
+        appQuitToExitMs: elapsed('app-quit', 'process-exit')
+      } : {}),
       ...native,
       guardMs: elapsed('window-request', 'guard-proceed'),
       windowMs: elapsed('guard-proceed', 'window-closed'),

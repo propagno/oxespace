@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
+import { startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { observeElementResize } from './sharedResizeObserver'
 
 export interface ThreadVirtualItem {
@@ -208,17 +208,21 @@ export function useThreadVirtualizer(
       updateViewport()
     })
   }, [updateViewport])
+  // Synchronize the viewport on mount and estimator changes independently
+  // from the lifetime of the scroll and resize subscriptions.
+  useLayoutEffect(() => { updateViewport() }, [updateViewport, scrollRef, listenToScroll])
+  const onViewportChange = useEffectEvent(scheduleViewportUpdate)
   useLayoutEffect(() => {
     const scroll = scrollRef.current
     if (!scroll) return
-    updateViewport()
-    if (listenToScroll) scroll.addEventListener('scroll', scheduleViewportUpdate, { passive: true })
-    const unobserve = observeElementResize(scroll, scheduleViewportUpdate)
+    const notify = () => onViewportChange()
+    if (listenToScroll) scroll.addEventListener('scroll', notify, { passive: true })
+    const unobserve = observeElementResize(scroll, notify)
     return () => {
-      if (listenToScroll) scroll.removeEventListener('scroll', scheduleViewportUpdate)
+      if (listenToScroll) scroll.removeEventListener('scroll', notify)
       unobserve()
     }
-  }, [scrollRef, scheduleViewportUpdate, updateViewport, listenToScroll])
+  }, [scrollRef, listenToScroll])
   useLayoutEffect(() => {
     for (const index of dirty.current) {
       if (index >= keys.length || !sizesRef.current.has(keys[index]) || geometry.sizes[index] === sizesRef.current.get(keys[index])) dirty.current.delete(index)

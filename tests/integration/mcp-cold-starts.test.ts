@@ -107,3 +107,48 @@ it('serializes remote handshakes by endpoint without sharing credentials, tools 
     db.close()
   }
 })
+
+it('keeps legacy SSE retries inside the destination queue and aborts them on revocation', async () => {
+  const db = openInMemoryDatabase()
+  const starts: string[] = []
+  const aborted = vi.fn()
+  const cancelled = vi.fn()
+  const manager = new McpManager(db, {
+    fetchImpl: async (url, init) => {
+      const owner = new URL(url).searchParams.get('owner')!
+      starts.push(owner)
+      if (starts.filter(item => item === owner).length === 1) return new Response(null, { status: 503 })
+      if (owner === 'a') {
+        return new Promise<Response>((_, reject) => {
+          init.signal!.addEventListener('abort', () => {
+            aborted()
+            reject(new Error('stopped'))
+          }, { once: true })
+        })
+      }
+      return new Response(new ReadableStream({ cancel: cancelled }), { status: 403 })
+    }
+  })
+  const create = (name: string, path = 'same') => manager.create({
+    workspaceId: null, name, transport: 'sse', trusted: true, enabled: true,
+    config: { transport: 'sse', url: 'https://fixture.example/' + path + '?owner=' + name, headers: {} }
+  }).id
+  try {
+    const a = create('a'), b = create('b'), c = create('c', 'other')
+    const first = manager.test(a)
+    const duplicate = manager.test(a)
+    await vi.waitFor(() => expect(starts).toEqual(['a', 'a']))
+    const waiting = manager.test(b)
+    expect((await manager.test(c)).health).toBe('needs-auth')
+    expect(starts).toEqual(['a', 'a', 'c', 'c'])
+    manager.update({ id: a, trusted: false })
+    expect(aborted).toHaveBeenCalledOnce()
+    expect((await Promise.all([first, duplicate])).map(s => s.health)).toEqual(['unhealthy', 'unhealthy'])
+    expect((await waiting).health).toBe('needs-auth')
+    expect(starts).toEqual(['a', 'a', 'c', 'c', 'b', 'b'])
+    expect(cancelled).toHaveBeenCalledTimes(2)
+  } finally {
+    manager.stopAll()
+    db.close()
+  }
+})

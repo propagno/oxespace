@@ -95,8 +95,20 @@ let windowTracked = false
  * the renderer reports its first painted screen on. Call it before any other IPC registration: the E2E mock
  * claims every remaining channel with a catch-all handler.
  */
-export function markAppReady(): void {
-  publish('app-ready', 0)
+export function markAppReady(early?: {
+  mainEntry: number; beforeLock: number; lockAcquired: number; waitingForReady: number
+}): void {
+  const now = performance.now()
+  publish('app-ready', 0, now)
+  // Disjoint spans. The first includes Chromium startup as well as static
+  // imports. Capture all timestamps before publishing any diagnostic events.
+  if (early) {
+    publish('main-entry', 0, early.mainEntry)
+    publish('main-setup', early.mainEntry, early.beforeLock)
+    publish('instance-lock', early.beforeLock, early.lockAcquired)
+    publish('diagnostics-setup', early.lockAcquired, early.waitingForReady)
+    publish('ready-wait', early.waitingForReady, now)
+  }
   ipcMain.handle(IPC_CHANNELS.diagnostics.reportInteractive, (event) => {
     // A renderer reload (recovery, dev refresh) would report again; only the cold start counts.
     if (interactiveReported) return

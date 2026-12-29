@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { observeElementResize } from './sharedResizeObserver'
 import { memo, useEffect, useMemo, useState, type ReactElement, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -44,6 +45,7 @@ function MinimapRail({ rows, activeTurnId, scrollTo }: MinimapProps): ReactEleme
   // Pick the ticks before parsing Markdown. A streamed update may replace rows
   // many times per second, even when thousands of earlier prompts are unchanged.
   const visibleItems = useMemo(() => {
+    if (indexes.length < 3) return []
     const last = indexes.length - 1
     const picked = new Set<number>()
     if (last >= MAX_MINIMAP_TICKS) {
@@ -57,8 +59,8 @@ function MinimapRail({ rows, activeTurnId, scrollTo }: MinimapProps): ReactEleme
     return [...picked].sort((a, b) => a - b).map(turnIndex => {
       const rowIndex = indexes[turnIndex]
       const { event, turnId } = rows[rowIndex]
-      const text = event.type === 'message' ? formatStickyPrompt(event.text) : ''
-      return { rowIndex, turnId, turnIndex, label: text || String(turnIndex + 1) }
+      const text = event.type === 'message' ? event.text : ''
+      return { rowIndex, turnId, turnIndex, text }
     })
   }, [indexes, position, rows, resolvedActive])
 
@@ -70,24 +72,46 @@ function MinimapRail({ rows, activeTurnId, scrollTo }: MinimapProps): ReactEleme
       aria-label={t('minimap.navLabel')}
       data-ui="turn-minimap"
     >
-      {visibleItems.map(item => {
-        const isActive = item.turnId === resolvedActive
-        return (
-          <Button
-            key={item.rowIndex}
-            size="sm"
-            variant="ghost"
-            className={styles.tickBtn}
-            data-active={isActive ? 'true' : undefined}
-            aria-current={isActive ? 'step' : undefined}
-            onClick={() => scrollTo(item.rowIndex)}
-            title={`${item.turnIndex + 1} / ${indexes.length} · ${item.label}`}
-            aria-label={t('minimap.jumpTo', { turn: item.turnIndex + 1, label: item.label })}
-          >
-            <span className={styles.tick} aria-hidden="true" />
-          </Button>
-        )
-      })}
+      {visibleItems.map(item => (
+        <MinimapTick
+          key={item.rowIndex}
+          rowIndex={item.rowIndex}
+          turn={item.turnIndex + 1}
+          total={indexes.length}
+          text={item.text}
+          active={item.turnId === resolvedActive}
+          scrollTo={scrollTo}
+          t={t}
+        />
+      ))}
     </nav>
   )
 }
+
+// Pass only the selected prompt and scalar presentation state. Memoizing the
+// entire rail against an index would pin an obsolete array of timeline rows.
+const MinimapTick = memo(function MinimapTick({ rowIndex, turn, total, text, active, scrollTo, t }: {
+  rowIndex: number
+  turn: number
+  total: number
+  text: string
+  active: boolean
+  scrollTo: MinimapProps['scrollTo']
+  t: TFunction<'thread'>
+}) {
+  const label = formatStickyPrompt(text) || String(turn)
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className={styles.tickBtn}
+      data-active={active ? 'true' : undefined}
+      aria-current={active ? 'step' : undefined}
+      onClick={() => scrollTo(rowIndex)}
+      title={`${turn} / ${total} · ${label}`}
+      aria-label={t('minimap.jumpTo', { turn, label })}
+    >
+      <span className={styles.tick} aria-hidden="true" />
+    </Button>
+  )
+})

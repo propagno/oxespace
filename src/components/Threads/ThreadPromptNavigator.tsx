@@ -1,6 +1,6 @@
 import { CornerUpLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ThreadTimelineItem } from './threadTimelineModel'
 import { isPrompt, threadPromptIndex } from './threadPromptIndex'
 import { Button } from '../../ui'
@@ -33,9 +33,20 @@ export function adjacentPrompt(prompts: number[], current: number | undefined, d
 
 /** Strips common Markdown markers from the prompt summary shown in the sticky bar. */
 export function formatStickyPrompt(text: string): string {
-  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  if (!lines.length) return ''
-  const first = lines.find(line => !/^(`{3,}|~{3,})/.test(line)) ?? lines[0]
+  // A pasted file can contain thousands of lines. Stop at the first
+  // nonempty line outside the fence markers, keeping a fence-only fallback.
+  let first = ''
+  for (let start = 0; start < text.length;) {
+    const end = text.indexOf('\n', start)
+    const line = text.slice(start, end < 0 ? text.length : end).trim()
+    if (line) {
+      if (!/^(`{3,}|~{3,})/.test(line)) { first = line; break }
+      first ||= line
+    }
+    if (end < 0) break
+    start = end + 1
+  }
+  if (!first) return ''
   const cleaned = first
     .replace(/^#{1,6}\s+/, '')
     .replace(/^(?:>\s*)+/, '')
@@ -72,7 +83,8 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
   // window is replaced by a measurement between pointerdown and pointerup.
   const [pressed, setPressed] = useState<string | null>(null)
   const onActiveTurnChangeRef = useRef(onActiveTurnChange)
-  onActiveTurnChangeRef.current = onActiveTurnChange
+  // Keep handlers on the committed view, even if React abandons a streamed render.
+  useLayoutEffect(() => { onActiveTurnChangeRef.current = onActiveTurnChange }, [onActiveTurnChange])
   const { turnsKey, indexes: prompts, position } = useMemo(() => threadPromptIndex(rows), [rows])
 
   useEffect(() => {
@@ -135,7 +147,7 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
   const turnPos = target ? position.get(target) ?? -1 : -1
   const current = prompts[turnPos] ?? -1
   const keyNavRef = useRef({ prompts, current, scrollTo })
-  keyNavRef.current = { prompts, current, scrollTo }
+  useLayoutEffect(() => { keyNavRef.current = { prompts, current, scrollTo } }, [prompts, current, scrollTo])
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
