@@ -164,7 +164,7 @@ it('matches a fresh projection across assistant appends, collisions and changed 
     const project = createThreadTimelineProjection()
     let history: ThreadEvent[] = [message('a', 'user', 'one'), message('dup', 'assistant', 'first'),
       { type: 'completed', status: 'completed' }, message('b', 'user', 'two'),
-      { type: 'tool', id: 'cmd', name: 'Bash', state: 'completed' },
+      { type: 'tool', id: 'cmd', name: 'Bash', state: 'completed', detail: 'npm test' },
       message('answer', 'assistant', 'text'), { type: 'completed', status: 'completed' }]
     const original = project(history, mode, expanded, '')
     for (const id of ['append', 'dup', 'dup', 'dup#2']) {

@@ -10,6 +10,7 @@
  * Build first: npm run build   ·   Run: npx playwright test e2e/perf-benchmark.spec.ts
  * Budgets: 1 frame @60fps = 16.7ms · 100ms = perceptible.
  */
+import { daemonTiming, quitLines } from './helpers/quit-lines'
 import { installStreamProbe, traceStream } from './helpers/stream-profile'
 import { modeButton } from './helpers/modes'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -660,11 +661,27 @@ async function closeSyntheticStream(
     expect.soft(child.exitCode ?? child.signalCode, 'synthetic stream exited before teardown').toBeNull()
     return
   }
-  const closing = killApp(app, pid)
-  const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 }).catch(error => {
-    if (!page.isClosed()) throw error
-  })
-  try { await confirm } finally { await closing }
+  const timing = daemonTiming()
+  const observe = quitLines(line => timing.observe(line))
+  child.stdout?.on('data', observe)
+  const start = performance.now()
+  let clickedMs: number | null = null
+  try {
+    const closing = killApp(app, pid)
+    const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 })
+      .then(() => { clickedMs = Math.round(performance.now() - start) })
+      .catch(error => { if (!page.isClosed()) throw error })
+    // Observe both failures. A forced exit must not hide a missing confirmation.
+    const results = await Promise.allSettled([confirm, closing])
+    const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+    if (errors.length) throw new AggregateError(errors, 'Synthetic close failed: ' + errors.map(String).join(' / '))
+  } finally {
+    child.stdout?.off('data', observe)
+    console.log('[stream-close]', JSON.stringify({
+      clickedMs, elapsedMs: Math.round(performance.now() - start), code: child.exitCode,
+      ...timing.result(), internal: timing.windowSpans()
+    }))
+  }
   expect(child.exitCode, 'synthetic stream exited cleanly').toBe(0)
 }
 
