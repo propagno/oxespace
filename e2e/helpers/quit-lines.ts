@@ -23,6 +23,7 @@ export function daemonTiming() {
   const phases = new Map<string, number>()
   const allowed = new Set(['window-request', 'guard-proceed', 'probe', 'accepted', 'window-closed', 'daemon-request', 'shell-drain',
     'daemon-timeout', 'daemon-tail', 'daemon-reply', 'sequence-end'])
+  let native: { stopMs: number; releaseMs: number } | undefined
   const elapsed = (from: string, to: string) => {
     const a = phases.get(from), b = phases.get(to)
     return a === undefined || b === undefined || b < a ? null : b - a
@@ -30,14 +31,19 @@ export function daemonTiming() {
   return {
     observe(line: string) {
       if (!line.startsWith('[quit] {')) return
-      let mark: { phase?: string; atMs?: number }
+      let mark: { phase?: string; atMs?: number; stopMs?: number; releaseMs?: number }
       try { mark = JSON.parse(line.slice(7)) } catch { return }
       const at = mark.atMs
       if (at === undefined || !Number.isSafeInteger(at) || at < 0) return
       if (mark.phase && allowed.has(mark.phase) && !phases.has(mark.phase)) phases.set(mark.phase, at)
       if (mark.phase === 'daemon-request') start = at
       if (start === undefined || at < start) return
-      if (mark.phase === 'daemon-reply') ackMs = at - start
+      if (mark.phase === 'daemon-reply') {
+        ackMs = at - start
+        const { stopMs, releaseMs } = mark
+        native = stopMs !== undefined && releaseMs !== undefined && Number.isSafeInteger(stopMs) &&
+          Number.isSafeInteger(releaseMs) && stopMs >= 0 && releaseMs >= 0 ? { stopMs, releaseMs } : undefined
+      }
       if (mark.phase === 'daemon-detached' && ackMs !== null && at - start >= ackMs) detachedMs = at - start
     },
     result: () => ({
@@ -50,6 +56,7 @@ export function daemonTiming() {
     // The OS close path can close the window before Electron emits before-quit.
     // Keep it separate from the injected probe and the OS process clock.
     windowSpans: () => ({
+      ...native,
       guardMs: elapsed('window-request', 'guard-proceed'),
       windowMs: elapsed('guard-proceed', 'window-closed'),
       toAcceptedMs: elapsed('window-request', 'accepted'),

@@ -243,3 +243,14 @@ describe('bounded quit diagnostics', () => {
     expect(lines).toEqual(['[quit] a', '[quit] b', '[quit] c'])
   })
 })
+
+it('only includes complete native timing pairs from an observed daemon reply', () => {
+  for (const releaseMs of [0, -1, 1.2, undefined]) {
+    const timing = daemonTiming()
+    timing.observe('[quit] {"phase":"daemon-request","atMs":5}')
+    timing.observe('[quit] ' + JSON.stringify({ phase: 'daemon-reply', atMs: 15, stopMs: 7, releaseMs }))
+    if (releaseMs === 0) expect(timing.windowSpans()).toMatchObject({ stopMs: 7, releaseMs: 0 })
+    else expect(timing.windowSpans()).not.toHaveProperty('stopMs')
+    expect(timing.result().ackMs).toBe(10)
+  }
+})
