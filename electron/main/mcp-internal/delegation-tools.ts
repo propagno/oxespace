@@ -188,8 +188,8 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
   tool('oxespace_delegate_task','Delegate to an independent, persistent worktree. Choose an existing exact branch, create an exact branch, or use a local generated template. Pass agentProfileId or provider (claude, codex, antigravity). Optional targetWorkspaceId must be user-authorized. Reuse key for idempotency. No push or merge.',{ key: string, agentProfileId: string, provider:{type:'string',enum:[...PROVIDERS]}, objective: string, handoff: string, acceptance: string, targetWorkspaceId: string,
     schemaVersion:{type:'integer',enum:[2]}, surface:{type:'string',enum:['thread','terminal']}, mode:{type:'string',enum:['analysis','isolated-change']},
     branchIntent:BRANCH_INTENT_SCHEMA, evidenceFiles:{type:'array',maxItems:8,items:{type:'string',maxLength:512}},
-    sourceThreadIds:{type:'array',maxItems:5,uniqueItems:true,items:{type:'string',pattern:'^[a-fA-F0-9-]{36}$'},description:'Explicitly selected saved conversations from the origin project. Transfers a bounded public-message snapshot, not full history.'},
-    includeMemory:{type:'boolean',description:'Deprecated and ignored since 1.5.0; accepted so older callers do not fail. The handoff, evidence files and selected conversations are the context.'},
+    sourceThreadIds:{type:'array',maxItems:5,uniqueItems:true,items:{type:'string',pattern:'^[a-fA-F0-9-]{36}$'},description:'Explicit origin project chats. Only a bounded public-message snapshot is shared.'},
+    includeMemory:{type:'boolean',description:'Deprecated, ignored since 1.5.0. Context comes from handoff, evidence and selected chats.'},
     dependsOn:{type:'array',maxItems:12,uniqueItems:true,items:{type:'string',minLength:1,maxLength:128},description:'Wait for approval of these task IDs.'},
     codeDependencies:{type:'array',maxItems:12,uniqueItems:true,items:{type:'string',minLength:1,maxLength:128},description:'Subset of dependsOn whose clean approved commits must be in the base. Never merges.'}
   },['key','objective','handoff','acceptance']),
@@ -204,7 +204,7 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_work_plan',
-      description: 'Alias for Delegation (kept for 1.5.0; use oxespace_delegate_task): delegates each planned task through Delegation, resolving task dependencies to delegation task IDs.',
+      description: 'Legacy Delegation alias. Prefer oxespace_delegate_task. Maps planned dependencies to task IDs.',
       inputSchema: {
         type: 'object', required: ['key', 'title', 'tasks'], additionalProperties: false,
         properties: {

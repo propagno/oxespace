@@ -2686,7 +2686,7 @@
       "authorization": "Início suspenso · autorização necessária",
       "revision": "Início suspenso · revise as alterações",
       "unavailable": "Início suspenso · requisito indisponível",
-      "outcome_unknown": "Resultado incerto · verifique a sessão antes de tentar novamente"
+      "outcome_unknown": "Resultado incerto · verifique a sessão antes de tentar de novo"
     },
     "waitsForOne": "Aguarda: {{objective}}",
     "waitsForMany": "Aguarda: {{first}} e mais {{count}}",
@@ -3056,8 +3056,8 @@
     "hidePreview": "Ocultar prévia",
     "truncated": "Prévia abreviada. O texto será colado por inteiro.",
     "cancelled": "Colagem cancelada.",
-    "uncertain": "Colagem não confirmada. Confira o terminal antes de tentar novamente.",
-    "changed": "Destino indisponível ou alterado. Confira antes de tentar novamente.",
+    "uncertain": "Colagem não confirmada. Confira o terminal antes de tentar de novo.",
+    "changed": "Destino indisponível ou alterado. Confira antes de tentar de novo.",
     "noTerminal": "Nenhum painel de terminal disponível para receber o prompt.",
     "pasted": "Colado no agente — pressione Enter para enviar."
   },

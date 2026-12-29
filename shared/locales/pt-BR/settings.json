@@ -1,7 +1,7 @@
 {
   "capcenter": {
     "title": "Central de capacidades",
-    "provider": "Provedor do OxeChat",
+    "provider": "Provedor do Chat",
     "installed": "Versão instalada da CLI",
     "missing": "CLI não encontrada",
     "health": "Verificação da CLI",

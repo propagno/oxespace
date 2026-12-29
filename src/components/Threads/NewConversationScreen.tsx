@@ -57,9 +57,15 @@ function useNewConversationAccess() {
   const [access, setAccess] = useState<Access | 'unreadable' | null>(null)
   useEffect(() => {
     let live = true
-    void Promise.resolve().then(() => window.oxe?.thread?.newConversationAccess?.())
-      .then(value => { if (live) setAccess(value ?? 'unreadable') })
-      .catch(() => { if (live) setAccess('unreadable') })
+    async function readAccess() {
+      try {
+        const value = await window.oxe?.thread?.newConversationAccess?.()
+        if (live) setAccess(value ?? 'unreadable')
+      } catch {
+        if (live) setAccess('unreadable')
+      }
+    }
+    void readAccess()
     return () => { live = false }
   }, [attempt])
   return { access, retry: () => { setAccess(null); setAttempt(value => value + 1) } }
@@ -486,9 +492,9 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         const configured = await api.configure(threadId, configurePatch, revision)
         useThreadStore.getState().adopt(configured)
       }
+      const ids: string[] = []
       if (images.length) {
         if (!api.attach) throw Error(t('view.attachFailed'))
-        const ids: string[] = []
         for (const image of images) {
           const attachment = await api.attach(threadId, {
             name: image.name,
@@ -499,9 +505,10 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
           useThreadStore.getState().addAttachment(threadId, attachment)
           ids.push(attachment.id)
         }
-        await api.send(threadId, text, ids)
-        for (const id of ids) useThreadStore.getState().removeAttachment(threadId, id)
-      } else await api.send(threadId, text)
+      }
+      const attachments: [string[]] | [] = ids.length ? [ids] : []
+      await api.send(threadId, text, ...attachments)
+      for (const id of ids) useThreadStore.getState().removeAttachment(threadId, id)
     } catch (cause) {
       const waiting = useThreadStore.getState().drafts[threadId]
       useThreadStore.getState().setDraft(threadId, waiting ? `${text}\n\n${waiting}` : text)
@@ -563,6 +570,18 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         </h2>
       </div>
       <div className={styles.cockpit} data-ui="composer-cockpit">
+        {showFolderWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
+          <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+        </>}>
+          {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
+        </Notice></div>}
+        {showParallelWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
+          <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+        </>}>
+          {t('collision.parallelEditing')}
+        </Notice></div>}
         <form data-ui="composer" className={styles.composer} aria-busy={pending} onSubmit={event => { event.preventDefault(); void start(inWorktree) }}>
           {api?.attach && <input ref={imageInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif"
             onChange={event => { addImages(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = '' }} />}
@@ -759,18 +778,6 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             <Button size="sm" disabled={pending} onClick={() => void start(false)}>{t('dialogs.worktreeUseProject')}</Button>
           </>}>
           {t(`dialogs.worktreeAdvice.${failure.code}`)}
-        </Notice></div>}
-        {showFolderWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
-          <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
-          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
-        </>}>
-          {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
-        </Notice></div>}
-        {showParallelWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
-          <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
-          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
-        </>}>
-          {t('collision.parallelEditing')}
         </Notice></div>}
       </div>
       {resumePanel && <Suspense fallback={null}>

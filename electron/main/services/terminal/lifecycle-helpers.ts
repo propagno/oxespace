@@ -255,3 +255,14 @@ export async function drainTerminalProcesses(
   if (daemonTimeout) return { ...drained, daemonTimeout }
   return daemonError ? { ...drained, daemonError } : drained
 }
+
+/** Reclaim only silent, detached shells. A full set of active sessions is a soft limit. */
+export function reclaimIdleSession(
+  sessions: ReadonlyMap<string, { paneId: string; attached: boolean; parked?: boolean; lastActivityAt: number }>,
+  maxLive: number, idleMs: number, release: (paneId: string) => void
+): void {
+  if (sessions.size < maxLive) return
+  const oldest = findReclaimableIdleSession(sessions.values(), sessions.size, maxLive, idleMs)
+  if (oldest) release(oldest.paneId)
+  else console.warn(`[OXESpace] ${sessions.size} live terminals and none reclaimable; starting anyway`)
+}

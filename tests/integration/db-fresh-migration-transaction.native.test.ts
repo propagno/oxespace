@@ -14,7 +14,7 @@ import Database from 'better-sqlite3'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { LATEST_DB_VERSION, MIGRATIONS_OUTSIDE_FRESH_TRANSACTION, migrateFreshDatabase, openDatabase, openDatabaseWithMetadata, openInMemoryDatabase, runMigrations } from '../../electron/main/db'
 import { initialSchemaSql } from '../helpers/initial-schema'
 import { removeTempDir } from '../helpers/removeTempDir'
@@ -70,6 +70,9 @@ function errorOf(run: () => unknown): string {
 }
 
 describe('a brand-new database', () => {
+  // better-sqlite3 chooses its native binary on first open, before we simulate other OS defaults.
+  beforeAll(() => { new Database(':memory:').close() })
+
   function onHost<T>(platform: NodeJS.Platform, run: () => T): T {
     vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }))
     try { return run() } finally { vi.unstubAllGlobals() }

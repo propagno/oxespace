@@ -9,7 +9,8 @@
   gap: var(--space-0-5);
   padding: 0;
   border-radius: var(--radius-md);
-  background: transparent;
+  background: var(--surface-canvas);
+  box-shadow: 0 0 0 1px var(--bd-subtle);
   -webkit-app-region: no-drag;
 }
 

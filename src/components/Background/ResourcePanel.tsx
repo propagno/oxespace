@@ -16,7 +16,7 @@ export function ResourcePanel({ onClose }: { onClose?: () => void } = {}): React
   const [query, setQuery] = useState('')
   const content = <ResourceContent query={query} setQuery={setQuery} />
   if (!onClose) return content
-  return <Dialog title={t('resources.title')} size="xl" expandable className={styles.monitor} onClose={onClose} testId="resource-monitor"
+  return <Dialog title={t('resources.title')} size="xl" expandable onClose={onClose} testId="resource-monitor"
     onEscapeKeyDown={event => {
       // Radix handles Escape in capture, before the search input sees it.
       if (query && event.target instanceof HTMLInputElement && event.target.type === 'search') {
@@ -24,7 +24,7 @@ export function ResourcePanel({ onClose }: { onClose?: () => void } = {}): React
         setQuery('')
       }
     }}>
-    {content}
+    <div className={styles.monitor}>{content}</div>
   </Dialog>
 }
 
