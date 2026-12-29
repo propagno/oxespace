@@ -59,7 +59,10 @@ fun OxeComposerField(
             modifier = Modifier.weight(1f).padding(horizontal = OxeSpace.space1).heightIn(min = MobileLayout.target).semantics { contentDescription = label },
             decorationBox = { field ->
                 Box(Modifier.padding(vertical = MobileLayout.inset), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary, maxLines = maxLines)
+                    if (value.isEmpty()) Text(
+                        hint, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+                        maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
                     field()
                 }
             },

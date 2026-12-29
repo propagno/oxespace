@@ -738,7 +738,11 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
         onClick = { onOpen(thread.id) },
         modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
-        if (!conversationFirst || !enlarged) StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
+        if (conversationFirst) {
+            if (!enlarged) ProviderAvatar(thread.provider, Modifier.padding(top = OxeSpace.space0_5), size = OxeSpace.space5)
+        } else {
+            StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
             Row(horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2), verticalAlignment = Alignment.CenterVertically) {
                 // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
@@ -761,11 +765,16 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                ProviderAvatar(thread.provider, size = 14.dp)
+                if (!conversationFirst) ProviderAvatar(thread.provider, size = 14.dp)
+                if (conversationFirst && state != AgentState.IDLE) StatusGlyph(state)
                 if (workspace != null) {
                     Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
-                Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
+                if (conversationFirst && state == AgentState.IDLE) {
+                    Text(providerName(displaySafe(thread.provider, 40)), style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
+                } else {
+                    Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
+                }
                 if (conversationFirst || enlarged) Text(
                     shortAgeLabel(thread.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),

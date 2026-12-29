@@ -1,6 +1,7 @@
 package com.oxespace.mobile.ui.live
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -196,12 +197,13 @@ private fun NeedsYouCard(
             .padding(horizontal = OxeSpace.space4)
             .fillMaxWidth()
             .clip(shape)
-            .background(c.surfaceRaised),
+            .background(c.surfaceRaised)
+            .border(1.dp, c.borderDefault, shape),
     ) {
         NeedsYouHeader(request, critical, question)
         Column(
             Modifier.fillMaxWidth().padding(OxeSpace.space4),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
         ) {
             if (reviewFirst) ReviewButton(onReview)
             NeedsYouSummary(request, provider, question, onOpen = onReview, onCommandCut = { commandCut = true })

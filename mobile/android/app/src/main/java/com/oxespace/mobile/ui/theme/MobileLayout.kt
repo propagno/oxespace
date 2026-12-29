@@ -8,7 +8,7 @@ internal object MobileLayout {
     val gutter = OxeSpace.space4
     val inset = OxeSpace.space2
     val block = OxeSpace.space5
-    val prompt = RoundedCornerShape(block, block, OxeSpace.space1, block)
-    val composer = RoundedCornerShape(OxeSpace.space6)
+    val prompt = RoundedCornerShape(OxeRadius.xl, OxeRadius.xl, OxeRadius.sm, OxeRadius.xl)
+    val composer = RoundedCornerShape(OxeRadius.xl)
     val group = RoundedCornerShape(OxeRadius.xl)
 }

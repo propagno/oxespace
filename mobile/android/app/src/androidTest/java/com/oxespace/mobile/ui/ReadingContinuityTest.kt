@@ -54,8 +54,12 @@ class ReadingContinuityTest {
                 """{"items":[{"seq":3000,"item":{"type":"message","id":"m3000","role":"assistant","text":"Update $n"}}]}""",
             ))
         }
+        val positions = com.oxespace.mobile.ui.live.ReaderPositions()
+        val visible = mutableStateOf(true)
         compose.setContent {
-            OxeTheme { ThreadScreen("t", timeline, commands, gate, connected = connected.value) {} }
+            if (visible.value) OxeTheme {
+                ThreadScreen("t", timeline, commands, gate, connected = connected.value, positions = positions) {}
+            }
         }
         fun checkVisible(label: String) {
             compose.waitForIdle()
@@ -83,5 +87,14 @@ class ReadingContinuityTest {
         assertEquals(3000, timeline.store.items.size)
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.thread_latest)).assertIsDisplayed().performTouchInput { click() }
         checkVisible("Update 12")
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1000)
+        checkVisible("Entry 1002")
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        update(13)
+        compose.runOnIdle { visible.value = true }
+        checkVisible("Entry 1002")
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.thread_latest)).assertIsDisplayed().performTouchInput { click() }
+        checkVisible("Update 13")
     }
 }

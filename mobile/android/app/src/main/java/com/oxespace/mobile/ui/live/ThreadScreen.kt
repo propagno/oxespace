@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -161,6 +164,7 @@ fun ThreadScreen(
     onOpenRequest: (requestId: String) -> Unit = {},
     /** Before this the previous screen stays (motion.md); screenshots pass 0. */
     skeletonAfterMs: Long = SKELETON_DELAY_MS,
+    positions: ReaderPositions? = null,
     onBack: () -> Unit,
 ) {
     // SECURITY #236: the conversation shows each tool's command and output in full, so it keeps out of Recents too.
@@ -180,7 +184,17 @@ fun ThreadScreen(
     // Created already on the last item once the conversation is loaded, so even the first frame shows the end. A list
     // created at the top and scrolled afterwards flashed the oldest messages first.
     val itemCount = rows.size + (if (timeline.hasMore && entries.isNotEmpty()) 1 else 0) + (if (timeline.skipped > 0) 1 else 0)
-    val list = remember(threadId, watched.loaded) { LazyListState(firstVisibleItemIndex = (itemCount - 1).coerceAtLeast(0)) }
+    val anchor = remember(threadId, watched.loaded, positions) {
+        if (watched.loaded) positions?.get(threadId) else null
+    }
+    val restored = remember(threadId, watched.loaded, anchor) {
+        anchor?.let { saved ->
+            rows.indexOfFirst { it.key == saved.key }.takeIf { it >= 0 }?.let { it + itemCount - rows.size }
+        }
+    }
+    val list = remember(threadId, watched.loaded, restored) {
+        LazyListState(restored ?: (itemCount - 1).coerceAtLeast(0), if (restored != null) anchor?.offset ?: 0 else 0)
+    }
     val scope = rememberCoroutineScope()
     var loadingOlder by remember { mutableStateOf(false) }
     var stopping by rememberSaveable { mutableStateOf(false) }
@@ -209,7 +223,15 @@ fun ThreadScreen(
     // A conversation opens at its latest message and follows new ones (T100). In 1.4.2 it opened at the top and
     // followed only from near the bottom. Scrolling up to read stops following; "Latest" or scrolling back down
     // starts it again. Pinned until the person scrolls, so a late snapshot or a growing reply still lands at the end.
-    var follow by rememberSaveable(threadId) { mutableStateOf(true) }
+    var follow by remember(list) { mutableStateOf(restored == null) }
+    if (positions != null && watched.loaded) {
+        DisposableEffect(list, positions) {
+            onDispose {
+                val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+                positions.leave(threadId, if (follow) null else visible?.key as? String, list.firstVisibleItemScrollOffset)
+            }
+        }
+    }
     LaunchedEffect(list) {
         // The first measurement can precede the bottom bar and system insets. Only
         // a completed scroll changes the reader's intent to follow the tail.
@@ -224,7 +246,9 @@ fun ThreadScreen(
             // a frame. In that case there is no observable "scrolling" sample.
             val height = list.layoutInfo.viewportEndOffset
             val backward = index < previousIndex || (index == previousIndex && offset < previousOffset)
-            if (!scrolling && (moving || (previousHeight == height && backward) || !list.canScrollForward)) {
+            if (list.layoutInfo.totalItemsCount > 0 && !scrolling &&
+                (moving || (previousHeight == height && backward) || !list.canScrollForward)
+            ) {
                 follow = !list.canScrollForward
             }
             moving = scrolling
@@ -261,11 +285,13 @@ fun ThreadScreen(
         )
     }
     val title = (header?.title ?: knownTitle)?.let { displaySafe(it, TITLE_MAX) }
+    val window = LocalWindowInfo.current.containerSize
+    val landscapeEditor = window.width > window.height && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
         containerColor = Oxe.colors.surfaceCanvas,
         topBar = {
             Column {
-            TopAppBar(
+            if (!landscapeEditor) TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceCanvas),
                 title = {
                     Box {
@@ -286,7 +312,6 @@ fun ThreadScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
                         ) {
-                            header?.let { ProviderAvatar(it.provider, size = 20.dp) }
                             Text(
                                 title.orEmpty(),
                                 style = MaterialTheme.typography.titleMedium,
@@ -294,7 +319,6 @@ fun ThreadScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                             )
-                            if (running) StateDot(Oxe.colors.accent, pulsing = true)
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.ic_chevron),
                                 contentDescription = null,
@@ -879,15 +903,26 @@ private fun Composer(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (stops && typed) {
-                    OxeIconButton(
+                    val stopDescription = stringResource(R.string.thread_stop_turn)
+                    val stopAction = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStop()
+                    }
+                    if (!compact && width >= with(LocalDensity.current) { 412.dp.roundToPx() }) {
+                        val stopLabel = stringResource(R.string.thread_stop_short)
+                        OxeButton(
+                            text = stopLabel,
+                            kind = OxeButtonKind.DANGER,
+                            onClick = stopAction,
+                            enabled = connected && enabled,
+                            modifier = Modifier.semantics { contentDescription = stopDescription },
+                        )
+                    } else OxeIconButton(
                         icon = OxeIcons.Stop,
-                        contentDescription = stringResource(R.string.thread_stop_turn),
+                        contentDescription = stopDescription,
                         variant = OxeIconButtonVariant.Danger,
                         enabled = connected && enabled,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onStop()
-                        },
+                        onClick = stopAction,
                     )
                 }
                 val motionMs = Oxe.motion.durationFast
