@@ -17,10 +17,11 @@
     <string name="composer_placeholder">Mensagem para o agente</string>
     <string name="composer_plan">Planejar antes de editar</string>
     <string name="composer_queued_line">na fila</string>
-    <string name="composer_queued_placeholder">Na fila até o passo atual terminar</string>
+    <string name="composer_queued_placeholder">Na fila após este passo</string>
     <string name="composer_queue_short">Adicionar à fila</string>
     <string name="composer_quick_actions">Ações rápidas</string>
     <string name="composer_read_after_step">lida depois do passo atual</string>
+    <string name="composer_received">Recebida pelo computador. Aguardando atualização.</string>
     <string name="composer_replying">Respondendo…</string>
     <string name="composer_send">Enviar</string>
     <string name="composer_sending">Enviando…</string>

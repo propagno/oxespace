@@ -268,10 +268,11 @@ fun ThreadScreen(
     val feedback = delivery?.takeIf { connected && tail !is TimelineRow.Running && (!advanced || echoed) }
     LaunchedEffect(delivery, feedback != null) {
         if (feedback == null) delivery = null
-        else if (feedback.confirmed) {
-            // An ack is not a running turn. Never leave a synthetic spinner behind.
+        else if (feedback.confirmed && !feedback.delayed) {
+            // The desktop accepted the message. Stop animating without retracting
+            // it or implying that the agent has begun work.
             delay(12_000)
-            delivery = null
+            if (delivery === feedback) delivery = feedback.copy(delayed = true)
         }
     }
     LaunchedEffect(list, rows.size, tail, beforeTail, feedback) {
@@ -484,10 +485,11 @@ fun ThreadScreen(
                         if (!advanced) PromptBlock(feedback.text, truncated = false)
                         val status = when {
                             running -> R.string.thread_analyzing
+                            feedback.delayed -> R.string.composer_received
                             feedback.confirmed -> R.string.composer_waiting
                             else -> R.string.composer_sending
                         }
-                        DeliveryLine(stringResource(status))
+                        DeliveryLine(stringResource(status), receipt = feedback.delayed && !running)
                     }
                 }
             }
@@ -1017,6 +1019,7 @@ private fun Composer(
                                 icon = OxeIcons.Stop,
                                 contentDescription = stringResource(R.string.thread_stop_turn),
                                 variant = OxeIconButtonVariant.Inverse,
+                                insetFill = true,
                                 enabled = connected && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1029,6 +1032,7 @@ private fun Composer(
                                 icon = ImageVector.vectorResource(R.drawable.ic_send),
                                 contentDescription = stringResource(desc),
                                 variant = OxeIconButtonVariant.Primary,
+                                insetFill = true,
                                 enabled = !busy && typed && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
