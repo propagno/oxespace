@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -73,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -258,13 +258,29 @@ fun ThreadScreen(
         }
     }
     val tail = rows.lastOrNull()
-    LaunchedEffect(list, rows.size, tail) {
-        if (follow && tail != null && !list.isScrollInProgress) {
+    val beforeTail = rows.getOrNull(rows.lastIndex - 1)
+    var delivery by remember(threadId) { mutableStateOf<Delivery?>(null) }
+    val latest = entries.lastOrNull()
+    val advanced = latest?.seq != delivery?.after
+    val echoed = advanced && (latest?.item as? RemoteThreadItem.Message)?.role == "user"
+    val feedback = delivery?.takeIf { connected && !running && (!advanced || echoed) }
+    LaunchedEffect(delivery, feedback != null) {
+        if (feedback == null) delivery = null
+        else if (feedback.confirmed) {
+            // An ack is not a running turn. Never leave a synthetic spinner behind.
+            delay(12_000)
+            delivery = null
+        }
+    }
+    LaunchedEffect(list, rows.size, tail, beforeTail, feedback) {
+        if (follow && (tail != null || feedback != null) && !list.isScrollInProgress) {
             list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
         }
         // Keep a message visible when the composer settles. Resizing alone must
         // not scroll past a tool or a request just to expose a progress footer.
-        if (tail is TimelineRow.Answer || tail is TimelineRow.Prose || tail is TimelineRow.Prompt) {
+        if (tail is TimelineRow.Answer || tail is TimelineRow.Prose || tail is TimelineRow.Prompt ||
+            feedback != null || (tail is TimelineRow.Running && beforeTail is TimelineRow.Prose)
+        ) {
             snapshotFlow { list.layoutInfo.let { it.viewportEndOffset to it.totalItemsCount } }
                 .collect { (end, count) ->
                     if (follow && end > 0 && count > 0 && list.canScrollForward && !list.isScrollInProgress) {
@@ -319,12 +335,6 @@ fun ThreadScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                             )
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_chevron),
-                                contentDescription = null,
-                                tint = Oxe.colors.textMuted,
-                                modifier = Modifier.size(16.dp).rotate(90f),
-                            )
                         }
                         DropdownMenu(
                             expanded = menu,
@@ -359,13 +369,11 @@ fun ThreadScreen(
                     )
                 },
                 actions = {
-                    if (running) {
-                        OxeIconButton(
-                            icon = ImageVector.vectorResource(R.drawable.ic_more),
-                            contentDescription = stringResource(R.string.live_menu),
-                            onClick = { menu = true },
-                        )
-                    }
+                    OxeIconButton(
+                        icon = ImageVector.vectorResource(R.drawable.ic_more),
+                        contentDescription = stringResource(R.string.live_menu),
+                        onClick = { menu = true },
+                    )
                 },
             )
             // CR-A42b-2 (M4): the now line under the app bar while the conversation waits on the person.
@@ -396,7 +404,11 @@ fun ThreadScreen(
                     enabled = watched.loaded,
                     commands = commands,
                     presence = presence,
-                    latestItem = entries.lastOrNull()?.seq,
+                    latestItem = latest?.seq,
+                    onDelivery = { update, manual ->
+                        delivery = update
+                        if (manual && update != null && !update.confirmed) follow = true
+                    },
                     onStop = { stopping = true },
                 )
             }
@@ -460,8 +472,16 @@ fun ThreadScreen(
                         }
                     }
                     is TimelineRow.TurnBar -> TurnBar(row) { openTurns = if (row.open) openTurns - row.turnId else openTurns + row.turnId }
-                    is TimelineRow.Running -> RunningRows(row)
+                    is TimelineRow.Running -> RunningRows(row, beforeTail is TimelineRow.Prose)
                     is TimelineRow.Subagents -> Text("${toolStateLabel(row.item.state)} · ${row.item.agents}", style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
+                }
+            }
+            if (feedback != null) {
+                item(key = "local-delivery") {
+                    Column(verticalArrangement = Arrangement.spacedBy(MobileLayout.block)) {
+                        if (!advanced) PromptBlock(feedback.text, truncated = false)
+                        DeliveryLine(stringResource(if (feedback.confirmed) R.string.composer_waiting else R.string.composer_sending))
+                    }
                 }
             }
         }
@@ -736,20 +756,13 @@ private fun TurnBar(row: TimelineRow.TurnBar, onToggle: () -> Unit) {
 
 /** While the agent works: the live row (what is happening now), then the turn's bar with its step count. */
 @Composable
-private fun RunningRows(row: TimelineRow.Running) {
+private fun RunningRows(row: TimelineRow.Running, replying: Boolean) {
     val now = row.current?.let { tool ->
         val kind = stepKind(tool.name)
         stringResource(doingRes(kind), displaySafe(if (kind == StepKind.OTHER) tool.name else tool.detail, TARGET_MAX))
-    } ?: stringResource(R.string.thread_analyzing)
+    } ?: stringResource(if (replying) R.string.composer_replying else R.string.thread_analyzing)
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-        Row(
-            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { Spinner() }
-            Text(now, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+        DeliveryLine(now)
         if (row.steps > 0) Text(
             stringResource(R.string.thread_turn_working, pluralStringResource(R.plurals.thread_steps, row.steps, row.steps)),
             style = MaterialTheme.typography.bodySmall,
@@ -777,7 +790,8 @@ private fun Composer(
     commands: CommandApi,
     presence: PresenceGate,
     /** The newest timeline item; the line under a message sent while working stays until it changes. */
-    latestItem: Any?,
+    latestItem: Long?,
+    onDelivery: (Delivery?, Boolean) -> Unit,
     onStop: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -790,7 +804,11 @@ private fun Composer(
     var sentWhileWorking by remember(threadId) { mutableStateOf<SentWhileWorking?>(null) }
     LaunchedEffect(latestItem) { if (sentWhileWorking?.latestItem != latestItem) sentWhileWorking = null }
     var clientId by rememberSaveable(threadId) { mutableStateOf(UUID.randomUUID().toString()) }
-    var busy by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var busy by remember(threadId) { mutableStateOf(false) }
+    var staged by remember(threadId) { mutableStateOf(false) }
+    var revision by remember(threadId) { mutableStateOf(0L) }
+    var previous by remember(threadId) { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
     var unsentText by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     var unsentSteer by rememberSaveable(threadId) { mutableStateOf(false) }
@@ -799,37 +817,66 @@ private fun Composer(
 
     /** [ask] false for the resend after a reconnection: inside the window it goes, outside it waits for a tap on Send. */
     suspend fun send(outgoing: Outgoing, ask: Boolean = true) {
+        if (busy || text != outgoing.text || text.isBlank()) return
         busy = true
-        val gated = presence.run(PresenceReason.SEND, ask) {
-            if (outgoing.steer) commands.steer(RemoteThreadSteerArgs(threadId, outgoing.text, clientId))
-            else commands.send(RemoteThreadSendArgs(threadId, outgoing.text, clientId))
-        }
-        when (gated) {
-            is Gated.Blocked -> message = presenceMessage(gated.reason)
-            is Gated.Done -> {
-                val result = gated.value
-                message = if (outgoing.steer) steerMessage(result) else commandMessage(result)
-                // A refused steer (the turn ended) is never resent: it can't reach a later turn.
-                unsentText = unsentAfter(result, outgoing)?.text
-                unsentSteer = outgoing.steer
-                if (result is CommandResult.Done && running) {
-                    val line = if (outgoing.steer) R.string.composer_read_after_step else R.string.composer_queued_line
-                    sentWhileWorking = SentWhileWorking(outgoing.text, line, latestItem)
-                }
-                if (!keepsText(result)) text = ""
-                clientId = clientIdAfter(result, clientId) { UUID.randomUUID().toString() }
+        val originalRevision = revision
+        val id = clientId
+        val echo = if (running) null else Delivery(outgoing.text, latestItem)
+        try {
+            val gated = presence.run(PresenceReason.SEND, ask) {
+                if (ask && revision == originalRevision) keyboard?.hide()
+                staged = revision == originalRevision
+                message = null
+                previous = null
+                onDelivery(echo, ask)
+                if (outgoing.steer) commands.steer(RemoteThreadSteerArgs(threadId, outgoing.text, id))
+                else commands.send(RemoteThreadSendArgs(threadId, outgoing.text, id))
             }
+            when (gated) {
+                is Gated.Blocked -> message = presenceMessage(gated.reason)
+                is Gated.Done -> {
+                    val result = gated.value
+                    message = when {
+                        outgoing.steer -> steerMessage(result)
+                        result is CommandResult.Refused && commandMessage(result) == R.string.terminal_input_not_shared ->
+                            R.string.composer_declined
+                        else -> commandMessage(result)
+                    }
+                    onDelivery(if (result is CommandResult.Done) echo?.copy(confirmed = true) else null, ask)
+                    if (result is CommandResult.Done && running) {
+                        val line = if (outgoing.steer) R.string.composer_read_after_step else R.string.composer_queued_line
+                        sentWhileWorking = SentWhileWorking(outgoing.text, line, latestItem)
+                    }
+                    if (revision == originalRevision) {
+                        unsentText = unsentAfter(result, outgoing)?.text
+                        unsentSteer = outgoing.steer
+                        if (!keepsText(result)) text = ""
+                        clientId = clientIdAfter(result, id) { UUID.randomUUID().toString() }
+                    } else {
+                        // Neither a late ack nor a reconnect owns the next draft.
+                        if (keepsText(result)) previous = outgoing.text
+                        unsentText = null
+                        clientId = UUID.randomUUID().toString()
+                    }
+                }
+            }
+        } finally {
+            staged = false
+            busy = false
         }
-        busy = false
     }
 
     LaunchedEffect(connected) {
-        if (connected && !busy) resendOf(unsent, text)?.let { send(it, ask = false) }
+        if (connected && !busy) resendOf(unsent, text)?.let { scope.launch { send(it, ask = false) } }
     }
-    val typed = text.isNotBlank()
+    val draft = if (staged) "" else text
+    val typed = draft.isNotBlank()
     fun updateComposerText(next: String) {
+        if (next == draft) return
+        revision++
+        staged = false
         text = next.take(RemoteLimits.MAX_TEXT_LENGTH)
-        message = null
+        if (previous == null) message = null
         // An edit of an unsent message is a new message: it never goes by itself, and it gets its own clientId.
         if (unsentText != null && text != unsentText) {
             unsentText = null
@@ -863,6 +910,12 @@ private fun Composer(
     }
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        previous?.let {
+            SelectionContainer {
+                Text(displaySafeBlock(it, RemoteTextLimits.ITEM_TEXT), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (busy && running) DeliveryLine(stringResource(R.string.composer_sending))
         sentWhileWorking?.let { sent ->
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text(displaySafe(sent.text, TARGET_MAX), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -883,15 +936,21 @@ private fun Composer(
             },
         )
         OxeComposerField(
-            value = text,
+            value = draft,
             onValueChange = ::updateComposerText,
             enabled = enabled,
             maxLines = if (landscape) 2 else if (enlarged) 3 else 5,
             label = placeholder,
-            hint = if (compact && steer && !mode.queuedPlaceholder) stringResource(R.string.composer_steer_short) else placeholder,
+            hint = when {
+                compact && mode.queuedPlaceholder -> stringResource(R.string.composer_queue_short)
+                compact && steer -> stringResource(R.string.composer_steer_short)
+                compact -> stringResource(R.string.composer_short_hint)
+                else -> placeholder
+            },
             leading = {
                 OxeIconButton(
                     icon = OxeIcons.Plus,
+                    modifier = Modifier.background(Oxe.colors.surfaceSunken, CircleShape),
                     contentDescription = stringResource(R.string.composer_quick_actions),
                     enabled = enabled && !busy,
                     onClick = {

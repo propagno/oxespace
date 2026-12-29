@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -25,7 +28,7 @@ import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.OxeSpace
 
-/** A multiline editor with one focus border around its text and actions. */
+/** The shortcut stays under the thumb as the draft grows upward. */
 @Composable
 fun OxeComposerField(
     value: String,
@@ -38,35 +41,43 @@ fun OxeComposerField(
     actions: @Composable () -> Unit,
 ) {
     val c = Oxe.colors
-    val shape = MobileLayout.composer
+    var wrapped by remember { mutableStateOf(false) }
+    val shape = if (wrapped) MobileLayout.expandedComposer else MobileLayout.composer
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     Row(
-        Modifier.fillMaxWidth().background(c.surfaceSunken, shape)
-            .border(1.dp, if (focused) c.borderFocus else c.borderControl, shape)
-            .padding(OxeSpace.space1),
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(MobileLayout.inset),
         verticalAlignment = Alignment.Bottom,
     ) {
-        leading()
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            interactionSource = interactions,
-            enabled = enabled,
-            maxLines = maxLines,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),
-            cursorBrush = SolidColor(c.accent),
-            modifier = Modifier.weight(1f).padding(horizontal = OxeSpace.space1).heightIn(min = MobileLayout.target).semantics { contentDescription = label },
-            decorationBox = { field ->
-                Box(Modifier.padding(vertical = MobileLayout.inset), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(
-                        hint, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
-                        maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                    field()
-                }
-            },
-        )
-        actions()
+        Box(Modifier.padding(bottom = OxeSpace.space1)) { leading() }
+        Row(
+            Modifier.weight(1f).background(c.surfaceSunken, shape)
+                .then(if (focused) Modifier.border(1.dp, c.borderFocus, shape) else Modifier)
+                .padding(start = OxeSpace.space4, end = OxeSpace.space1, top = OxeSpace.space1, bottom = OxeSpace.space1),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                interactionSource = interactions,
+                onTextLayout = { wrapped = it.lineCount > 1 },
+                enabled = enabled,
+                maxLines = maxLines,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.textPrimary),
+                cursorBrush = SolidColor(c.accent),
+                modifier = Modifier.weight(1f).padding(end = OxeSpace.space1).heightIn(min = MobileLayout.target).semantics { contentDescription = label },
+                decorationBox = { field ->
+                    Box(Modifier.padding(vertical = MobileLayout.inset), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) Text(
+                            hint, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+                            maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        field()
+                    }
+                },
+            )
+            actions()
+        }
     }
 }
