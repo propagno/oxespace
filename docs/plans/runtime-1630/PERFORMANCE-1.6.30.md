@@ -317,3 +317,54 @@ npx playwright test @settings e2e/quit-many-shells.spec.ts -g 'Windows window cl
 ```
 
 Não houve execução da suíte completa, teste de oito horas, outros providers reais, qualificação nativa de Linux e macOS ou publicação. A abertura inicial ainda é um bloqueio de promoção.
+
+## AA · Preferências do renderer e conexão dos providers
+
+28/12/2026, Windows x64 nas condições do cabeçalho. Controle de código `d96cbb052`, candidata `1626a7e66`. Validação local em série, sem alterar a instalação. A candidata foi executada com o lançador de desenvolvimento, renderer de produção e perfis temporários. Esse caminho inicia a navegação depois do registro dos serviços. O pacote sobrepõe essas etapas. Os tempos abaixo não qualificam o pacote.
+
+### Decisão e escopo
+
+O renderer agora usa o estado que o Zustand já hidratou de forma síncrona. O merge valida aparência e movimento também na versão atual das preferências. O primeiro acesso à barra lateral registra `oxe:restore-sidebar` sem valores privados. Um perfil sem preferência ou histórico não grava três chaves de colapso até a primeira escolha. A migração dos perfis antigos continua disponível. Mudanças locais de apresentação e diagnóstico em TypeScript, sem novo IPC, processo, dependência ou migração de banco. O custo observado não justifica atravessar uma fronteira nativa.
+
+Na cópia de inspeção Y, três perfis de CPU atribuíram 154, 170 e 157 amostras à função que restaura a barra. São amostras durante a avaliação, não milissegundos de CPU exclusivos. Em seis pares exploratórios fora do pacote, a restauração levou de 1 a 4 ms. Antecipar o catálogo de inglês por modulepreload mudou a mediana de entrada até renderização de 51,5 para 65,5 ms. Experimento descartado.
+
+Quatro pares adicionais com ordem alternada, sem aquecimento dedicado, um perfil novo por abertura e uma recarga com preferências gravadas. Combinações de inglês e português, claro e escuro, superfície pura, Flexoki e movimento reduzido. Mesma base de processo principal. O renderer de controle recebeu uma marca de duração no mesmo ponto. Os contadores de leitura foram instrumentados só na recarga.
+
+| Métrica | Controle | AA |
+| --- | ---: | ---: |
+| Leituras de oxe-settings por recarga | 5 | 1 |
+| Chaves iniciais de colapso persistidas | 3 | 0 |
+| Mediana da restauração da barra | 1 ms | 1 ms |
+| Mediana da entrada até renderização | 39 ms | 37 ms |
+| Mediana até interação | 2.140 ms | 2.160 ms |
+
+Pares até interação em ms, controle → AA, 2.103 → 2.189, 2.138 → 2.131, 2.142 → 1.667 e 2.156 → 2.371. Sem benefício demonstrado no total. A meta de 1.500 ms continua pendente. No teste independente com serviços reais e sem provider, o perfil novo levou 2.312 ms, a reabertura com 30 projetos levou 1.417 ms e a abertura com uma raiz indisponível levou 2.092 ms. A barra ocupou respectivamente 4,4, 2,5 e 1,2 ms.
+
+### Primeiro turno
+
+O teste de providers agora atribui intervalos de criação de processo, verificação de conta, sessão e catálogo à mesma tentativa. Sequências incompletas ou misturadas são descartadas. Fases ausentes ficam nulas. O tempo após conexão pode se sobrepor ao envio. Políticas de conta, configuração e ordem de abertura permanecem iguais.
+
+Um teste Codex real, quatro mensagens sintéticas com o mesmo adaptador após a conexão inicial. Tempos em ms. O intervalo até o pedido inclui RPCs ao processo do provider e não representa CPU exclusiva do OXESpace.
+
+| Turno | Até pedido | Pedido até primeiro delta | IPC até texto visível |
+| --- | ---: | ---: | ---: |
+| Curto | 2.747,5 | 8.717 | 23 |
+| Tabela | 158,9 | 4.038,1 | 16 |
+| Código | 160 | 9.527,4 | 251 |
+| Retomada de contexto | 150,7 | 4.256,2 | 15 |
+
+No primeiro turno, Git (737,9 ms) e a validação compartilhada da conta (721,5 ms) se sobrepuseram. Restaram 1.973 ms de conexão após pré-requisitos. Handshake de 816,5 ms, sessão de 1.161,6 ms e catálogo de 9,9 ms, dos quais 4,9 ms após conexão. A variação frente a Z não estabelece causalidade. No turno com código, dois lotes precederam o primeiro texto, o primeiro fragmento tinha três caracteres e o último lote chegou 24 ms antes do texto visível. Nenhuma tarefa longa foi registrada nesse intervalo. Falta reproduzir a separação entre lotes em replay antes de atribuir a espera ao renderer ou ao provider.
+
+### Verificação e retomada
+
+158 testes dirigidos em 13 arquivos, E2E de preferências, E2E com 30 projetos e Codex real aprovados. ESLint e tipos no escopo alterado, verificação de tamanho, build do renderer e verify:bundle aprovados. O primeiro build esgotou o heap de 2.850 MiB. A repetição com 4.096 MiB passou. A checagem de tipos dirigida incluiu a declaração existente em approvalsMock.ts. Sem suíte integral, outros providers reais, teste prolongado, novo pacote, validação multiplataforma ou publicação. Para reverter, retirar a alteração do renderer e dos stores em `1626a7e66`. Não há conversão de dados a desfazer.
+
+Reprodução dos cenários permanentes após build, um worker por vez, com os mesmos perfis isolados. A comparação local usou `dist/qa/paired-aa.spec.ts` e os agregados estão em `dist/results-1630-AA.json`, ambos fora do Git. O cenário com conta requer autorização e ambiente de desenvolvimento.
+
+```powershell
+node scripts/test-electron.mjs tests/navigation-prefs.test.ts tests/unit/chat-launch-phases.test.ts tests/native-account.test.ts tests/unit/codex-model-fallback.test.ts tests/codex-conversation.test.ts --maxWorkers=1
+$env:OXE_BOOT_PAINT='1'
+npx playwright test --config playwright.tools.config.ts --workers=1 --retries=0 e2e/perf/startup-preferences.spec.ts e2e/perf/workspace-startup.spec.ts
+$env:OXE_CHAT_LIVE='codex'
+npx playwright test --config playwright.tools.config.ts --workers=1 --retries=0 e2e/oxechat-codex-live.spec.ts -g 'OxeChat live codex conversation'
+```
