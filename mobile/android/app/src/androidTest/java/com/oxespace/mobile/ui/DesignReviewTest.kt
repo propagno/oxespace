@@ -116,6 +116,8 @@ class DesignReviewTest {
             val clear = android.graphics.Color.TRANSPARENT
             val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
             context.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            // Insets are applied in Compose. Do not also pan the activity beneath the IME.
+            context.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
         compose.setContent {
             OxeTheme(darkTheme = dark, colorScheme = OxeColorSchemeId.MANDACARU) {
