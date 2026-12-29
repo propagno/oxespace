@@ -1,7 +1,5 @@
 package com.oxespace.mobile.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -15,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 
@@ -31,10 +29,8 @@ fun OxeListRow(
         modifier.fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(shape)
-            .background(Oxe.colors.surfaceRaised)
-            .border(1.dp, Oxe.colors.borderDefault, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
+            .padding(horizontal = MobileLayout.inset, vertical = OxeSpace.space3),
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         content = content,
     )

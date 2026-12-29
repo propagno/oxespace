@@ -88,6 +88,7 @@
     <string name="live_agent_state_working">Trabalhando</string>
     <string name="live_back">Voltar</string>
     <string name="live_caught_up">Tudo em dia</string>
+    <string name="live_changes">Revisar alterações</string>
     <string name="live_channel_busy">trabalhando</string>
     <string name="live_channel_empty">Nenhuma mensagem ainda.</string>
     <string name="live_channel_gone">Este canal não está mais disponível em %1$s.</string>
@@ -138,14 +139,18 @@
     <string name="live_loading">Carregando…</string>
     <string name="live_menu">Mais opções</string>
     <string name="live_menu_settings">Configurações</string>
+    <string name="live_navigation">Abrir navegação</string>
     <string name="live_pane_agent">%1$s · %2$s</string>
+    <string name="live_patch">Alterações desta etapa</string>
     <string name="live_phone_write">Escrita liberada</string>
     <string name="live_read_only">Só leitura</string>
+    <string name="live_recent">Conversas recentes</string>
     <plurals name="live_requests_badge">
         <item quantity="one">%1$d pedido esperando</item>
         <item quantity="other">%1$d pedidos esperando</item>
         <item quantity="many">%1$d pedidos esperando</item>
     </plurals>
+    <string name="live_session_details">Detalhes da conversa</string>
     <string name="live_status_approval">Precisa de você</string>
     <string name="live_status_failed">Falhou</string>
     <string name="live_status_idle">Ocioso</string>
