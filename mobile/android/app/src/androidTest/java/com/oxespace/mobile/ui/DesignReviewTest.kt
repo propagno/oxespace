@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.os.LocaleList
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -110,6 +112,11 @@ class DesignReviewTest {
     private fun review(mode: String, dark: Boolean = false) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("oxeReview") == "synthetic")
         val context = compose.activity
+        compose.runOnIdle {
+            val clear = android.graphics.Color.TRANSPARENT
+            val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+            context.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        }
         compose.setContent {
             OxeTheme(darkTheme = dark, colorScheme = OxeColorSchemeId.MANDACARU) {
                 ReadingProposal()
@@ -135,7 +142,13 @@ class DesignReviewTest {
         if (mode == "390" || mode == "landscape") {
             compose.onNode(hasSetTextAction()).performClick()
             compose.onNode(hasSetTextAction()).performTextInput("LiveHome.kt")
+            val ime = androidx.core.view.WindowCompat.getInsetsController(context.window, context.window.decorView)
+            compose.runOnIdle { ime.show(androidx.core.view.WindowInsetsCompat.Type.ime()) }
+            android.os.SystemClock.sleep(1300)
             shot("$mode-draft")
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+            compose.runOnIdle { ime.hide(androidx.core.view.WindowInsetsCompat.Type.ime()) }
+            android.os.SystemClock.sleep(550)
         }
         action(R.string.live_back).performClick()
         compose.onNodeWithText(Subject).assertIsDisplayed()

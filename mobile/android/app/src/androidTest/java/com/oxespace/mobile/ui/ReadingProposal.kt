@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -150,11 +151,12 @@ private fun ColumnScope.SessionPreview(index: Int, back: () -> Unit, details: ()
     val provider = providers[index % providers.size]
     val narrow = LocalDensity.current.fontScale > 1.3f
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val compactEditor = landscape && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var draft by rememberSaveable { mutableStateOf("") }
     var sheet by remember { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var stopping by remember { mutableStateOf(false) }
-    Row(
+    if (!compactEditor) Row(
         Modifier.fillMaxWidth().padding(horizontal = S.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -163,14 +165,17 @@ private fun ColumnScope.SessionPreview(index: Int, back: () -> Unit, details: ()
             Modifier.weight(1f).heightIn(min = S.space12).clickable(onClick = details),
             horizontalArrangement = Arrangement.spacedBy(S.space2), verticalAlignment = Alignment.CenterVertically,
         ) {
-            ProviderAvatar(provider.lowercase(), size = S.space5)
-            Text(provider, style = type.titleMedium, maxLines = 1)
+            Text(samples[index], style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
             Icon(OxeIcons.ChevronRight, null, Modifier.size(S.space4).rotate(90f), tint = c.textSecondary)
         }
-        OxeIconButton(OxeIcons.Menu, stringResource(R.string.live_menu), details)
+
+    }
+    val stream = rememberLazyListState()
+    LaunchedEffect(narrow, compactEditor) {
+        if (narrow || compactEditor) stream.scrollToItem(1)
     }
     LazyColumn(
-        Modifier.fillMaxWidth().weight(1f),
+        Modifier.fillMaxWidth().weight(1f), state = stream,
         contentPadding = PaddingValues(horizontal = S.space4, vertical = S.space3),
         verticalArrangement = Arrangement.spacedBy(S.space5),
     ) {
@@ -212,16 +217,22 @@ private fun ColumnScope.SessionPreview(index: Int, back: () -> Unit, details: ()
         OxeIconButton(OxeIcons.Plus, stringResource(R.string.composer_quick_actions), { sheet = true })
         BasicTextField(
             value = draft, onValueChange = { draft = it }, maxLines = if (landscape) 2 else 5,
-            modifier = Modifier.weight(1f).heightIn(min = S.space12).semantics { contentDescription = hint },
+            modifier = Modifier.weight(1f).padding(horizontal = S.space1).heightIn(min = S.space12).semantics { contentDescription = hint },
             textStyle = type.bodyLarge.copy(color = c.textPrimary), cursorBrush = SolidColor(c.accent),
             decorationBox = { editor ->
                 Box(Modifier.padding(vertical = S.space2), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) Text(hint, color = c.textSecondary, style = type.bodyLarge, maxLines = if (narrow) 3 else 2)
+                    if (draft.isEmpty()) Text(hint, color = c.textSecondary, style = if (narrow) type.bodyMedium else type.labelLarge, maxLines = 3)
                     editor()
                 }
             },
         )
-        OxeIconButton(OxeIcons.Stop, stringResource(R.string.thread_stop_turn), { stopping = true }, variant = OxeIconButtonVariant.Inverse)
+        OxeIconButton(OxeIcons.Stop, stringResource(R.string.thread_stop_turn), { stopping = true }, variant = if (draft.isEmpty()) OxeIconButtonVariant.Inverse else OxeIconButtonVariant.Danger)
+        if (draft.isNotEmpty()) {
+            OxeIconButton(
+                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_send),
+                stringResource(R.string.composer_send), { draft = "" }, variant = OxeIconButtonVariant.Primary,
+            )
+        }
     }
     if (stopping) OxeConfirmDialog(
         stringResource(R.string.thread_stop_title), stringResource(R.string.thread_stop_body, samples[index]),
@@ -238,4 +249,3 @@ private fun ColumnScope.SessionPreview(index: Int, back: () -> Unit, details: ()
         }
     }
 }
-
