@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parseWindowExit } from '../../e2e/helpers/quit-window'
 import { exitSpans } from '../../e2e/helpers/quit-exits'
 import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from '../../e2e/helpers/quit-lines'
 import { quitStepDetail } from '../../electron/main/quit-shutdown'
@@ -180,6 +181,34 @@ describe('bounded quit diagnostics', () => {
       afterDrainToReplyMs: null, afterDrainToTimeoutMs: 500, sequenceEndMs: 877
     })
     expect(times.result()).toEqual({ ackMs: null, detachedMs: null })
+  })
+
+  it('separates native window approval from the drain without counting a repeated close', () => {
+    const timing = daemonTiming()
+    for (const [phase, atMs] of [['window-request', 4], ['guard-proceed', 34], ['window-request', 35],
+      ['window-closed', 44], ['accepted', 45], ['daemon-request', 47], ['shell-drain', 400],
+      ['daemon-reply', 460], ['sequence-end', 490]]) {
+      timing.observe('[quit] ' + JSON.stringify({ phase, atMs }))
+    }
+    expect(timing.windowSpans()).toEqual({
+      guardMs: 30, windowMs: 10, toAcceptedMs: 41, toDaemonMs: 2,
+      drainMs: 353, afterReplyMs: 30, acceptedToEndMs: 445
+    })
+    expect(timing.spans().acceptMs).toBeNull()
+  })
+
+  it('keeps the OS deadline separate from missing or reversed process exit timestamps', () => {
+    const result = { elapsedMs: 2600, alive: 17, left: 0, times: [
+      { role: 'shell', ms: null }, { role: 'PTY owner', ms: 700 }, { role: 'Browser', ms: 2500 },
+      { role: 'GPU', ms: 2540, command: 'private' }
+    ] }
+    const observation = parseWindowExit(JSON.stringify(result))
+    expect(observation).toMatchObject({ elapsedMs: 2600, lastShellMs: null, ownerToBrowserMs: 1800, gpuToBrowserMs: null })
+    expect(JSON.stringify(observation)).not.toContain('private')
+    for (const invalid of [{ elapsedMs: -1 }, { left: '0' }, { times: [{ role: 'unknown', ms: 1 }] },
+      { times: [{ role: 'Browser', ms: -1 }] }]) {
+      expect(() => parseWindowExit(JSON.stringify({ ...result, ...invalid }))).toThrow()
+    }
   })
 
   it('uses epoch timestamps to isolate the native tail after JavaScript exits', () => {

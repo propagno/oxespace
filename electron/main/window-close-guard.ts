@@ -30,7 +30,10 @@ export function installCloseGuard(window: BrowserWindow): void {
   if (guard) guard.rearm()
   else guard = createGuard()
   const current = guard
-  window.on('close', event => { if (current.intercept('close')) event.preventDefault() })
+  window.on('close', event => {
+    quitMark('window-request')
+    if (current.intercept('close')) event.preventDefault()
+  })
   window.on('query-session-end', () => { current.bypass() })
   window.on('session-end', () => { current.bypass() })
   window.webContents.on('render-process-gone', () => current.rendererGone())

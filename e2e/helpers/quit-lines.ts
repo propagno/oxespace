@@ -21,7 +21,7 @@ export function daemonTiming() {
   let ackMs: number | null = null, detachedMs: number | null = null
   // All spans use the main process clock. Its exit callback is not the OS exit time.
   const phases = new Map<string, number>()
-  const allowed = new Set(['probe', 'accepted', 'window-closed', 'daemon-request', 'shell-drain',
+  const allowed = new Set(['window-request', 'guard-proceed', 'probe', 'accepted', 'window-closed', 'daemon-request', 'shell-drain',
     'daemon-timeout', 'daemon-tail', 'daemon-reply', 'sequence-end'])
   const elapsed = (from: string, to: string) => {
     const a = phases.get(from), b = phases.get(to)
@@ -46,6 +46,17 @@ export function daemonTiming() {
         drainMs: elapsed('daemon-request', 'shell-drain'),
         startMs: elapsed('daemon-request', 'daemon-tail')
       } } : {})
+    }),
+    // The OS close path can close the window before Electron emits before-quit.
+    // Keep it separate from the injected probe and the OS process clock.
+    windowSpans: () => ({
+      guardMs: elapsed('window-request', 'guard-proceed'),
+      windowMs: elapsed('guard-proceed', 'window-closed'),
+      toAcceptedMs: elapsed('window-request', 'accepted'),
+      toDaemonMs: elapsed('accepted', 'daemon-request'),
+      drainMs: elapsed('daemon-request', 'shell-drain'),
+      afterReplyMs: elapsed('daemon-reply', 'sequence-end'),
+      acceptedToEndMs: elapsed('accepted', 'sequence-end')
     }),
     spans: () => ({
       acceptMs: elapsed('probe', 'accepted'),

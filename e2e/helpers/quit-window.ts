@@ -3,9 +3,23 @@ import { once } from 'node:events'
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { exitSpans } from './quit-exits'
 import { processEnd } from './pty-host'
 import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from './quit-lines'
 import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
+
+// Only durations and fixed roles leave the observer. Never include raw process details.
+export function parseWindowExit(stdout: string) {
+  const { elapsedMs, alive, left, times } = JSON.parse(stdout)
+  const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
+  const roles = ['Browser', 'PTY owner', 'shell', 'GPU', 'Renderer', 'Utility']
+  if (![elapsedMs, alive, left].every(valid) || !Array.isArray(times) || times.length > 64 ||
+      !times.every(t => t && roles.includes(t.role) && (t.ms === null || valid(t.ms)))) {
+    throw Error('Invalid Windows exit observation')
+  }
+  const samples = times.map(({ role, ms }) => ({ role, ms }))
+  return { elapsedMs, alive, left, times: samples, ...exitSpans(samples, null) }
+}
 
 // A Playwright inspection copy prepares the fixture. The actual close uses
 // the unmodified package and Windows' normal close request, without a debugger.
@@ -42,9 +56,10 @@ export async function nativeWindowClose(executable: string, profile: string) {
     } finally {
       clearTimeout(timer)
     }
-    if (!/^\d+ \d+ \d+$/.test(stdout.trim())) throw Error('Invalid Windows exit observation')
-    const [elapsedMs, alive, left] = stdout.trim().split(' ').map(Number)
-    return { elapsedMs, alive, left, confirmed: trace.state === 'confirmed', daemon: trace.state, ...timing.result(), code: child.exitCode }
+    return {
+      ...parseWindowExit(stdout), confirmed: trace.state === 'confirmed', daemon: trace.state,
+      ...timing.result(), internal: timing.windowSpans(), code: child.exitCode
+    }
   } catch (error) {
     const running = child.pid !== undefined && child.exitCode === null && child.signalCode === null
     console.error('[native-close] observer failed', { running, daemon: trace.state, ...timing.result(), code: child.exitCode })
