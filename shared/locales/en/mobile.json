@@ -433,6 +433,12 @@
     "refused": "Your computer didn't accept it."
   },
   "composer": {
+    "sending": "Sending…",
+    "waiting": "Waiting for the agent…",
+    "replying": "Replying…",
+    "queueShort": "Add to queue",
+    "shortHint": "Message",
+    "declined": "The desktop declined this message.",
     "quickActions": "Quick actions",
     "paste": "Paste from clipboard",
     "plan": "Plan before editing",
