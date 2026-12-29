@@ -255,7 +255,7 @@ describe('Settings › Agents › Capability center', () => {
     const user = userEvent.setup()
     mount()
     await user.tab()
-    expect(screen.getByRole('combobox', { name: 'Provedor do OxeChat' })).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'Provedor do Chat' })).toHaveFocus()
     await user.tab()
     expect(screen.getByText(/Capacidades e evidências/)).toHaveFocus()
     await user.keyboard('{Enter}')

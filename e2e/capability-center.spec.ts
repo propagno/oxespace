@@ -128,7 +128,7 @@ test.describe('Settings › Agents · capability center', () => {
         const categories = settings.getByRole('navigation', { name: pt ? 'Categorias das configurações' : 'Settings categories' })
         await categories.getByRole('button', { name: pt ? /^Agentes/ : /^Agents/ }).first().press('Enter')
         const center = settings.getByRole('region', { name: pt ? 'Central de capacidades' : 'Capability center', exact: true })
-        const provider = center.getByRole('combobox', { name: pt ? 'Provedor do OxeChat' : 'OxeChat provider' })
+        const provider = center.getByRole('combobox', { name: pt ? 'Provedor do Chat' : 'Chat provider' })
         const refresh = center.getByRole('button', { name: pt ? 'Atualizar catálogos' : 'Refresh catalogs', exact: true })
         const evidence = center.getByRole('button', { name: pt ? /^Capacidades e evidências/ : /^Capabilities and evidence/ })
         const models = center.getByRole('button', { name: pt ? /^Modelos ·/ : /^Models ·/ })
