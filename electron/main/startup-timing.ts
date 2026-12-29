@@ -62,6 +62,32 @@ export function measureStartup<T>(phase: StartupPhase, run: () => T): T {
 }
 
 let interactiveReported = false
+let releaseMaintenance: (() => void) | undefined
+
+/** One queue for the first window. A hidden or crashed renderer must not
+ * prevent maintenance forever. A quit between steps cancels the rest. */
+export function afterFirstInteraction(steps: Array<() => void>, stopping: () => boolean, failed: () => void): void {
+  let index = 0
+  function run(): void {
+    if (stopping() || index >= steps.length) return
+    try { steps[index++]() } catch { failed() }
+    if (index < steps.length) setImmediate(run)
+  }
+  if (interactiveReported) {
+    setImmediate(run)
+    return
+  }
+  const release = () => {
+    if (releaseMaintenance !== release) return
+    releaseMaintenance = undefined
+    clearTimeout(deadline)
+    setImmediate(run)
+  }
+  const deadline = setTimeout(release, 3000)
+  deadline.unref()
+  releaseMaintenance = release
+}
+
 let windowTracked = false
 
 /**
@@ -76,6 +102,7 @@ export function markAppReady(): void {
     if (interactiveReported) return
     interactiveReported = true
     publish('interactive', 0)
+    releaseMaintenance?.()
   })
 }
 

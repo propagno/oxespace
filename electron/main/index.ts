@@ -28,7 +28,7 @@ import { configureExperimentalFeatures } from './services/experimental-features'
 import { redactLogMessage } from './services/log-redaction'
 import { recordRuntime, startRuntimeDiagnostics, stopRuntimeDiagnostics } from './services/runtime-diagnostics'
 import { describeStartupFailure, registerStartupFailureIpc } from './startup-failure'
-import { markAppReady, measureStartup, trackWindowStartup } from './startup-timing'
+import { afterFirstInteraction, markAppReady, measureStartup, trackWindowStartup } from './startup-timing'
 import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
@@ -420,21 +420,9 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
   // rewrites its own row with the live port last.
   return () => {
     if (memoryShutdownStarted) return
-    workspace.mcpManager.primeConfigs()
-    workspace.skillService.init()
+    measureStartup('mcp-prime', () => workspace.mcpManager.primeConfigs())
     workspace.backgroundManager.init()
-    void internalMcp.start()
-    // R0b: the one-time export of the removed features' data, after the window shows; it never throws.
-    void runDataExport()
-    void removeLegacyAgentHooks({
-      claudeSettings: join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'),
-      windowsClaude: process.platform === 'win32' ? { home: homedir(), directory: join(app.getPath('userData'), 'agent-hooks') } : undefined,
-      codexHooks: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json'),
-      memoryAdapters: join(app.getPath('userData'), 'memory', 'adapters')
-    }).then(({ skipped, missingLaunchers }) => {
-      if (skipped.length) log.warn('[agent-hooks] Skipped migration of %d configuration file(s).', skipped.length)
-      if (missingLaunchers) log.warn('[agent-hooks] Claude settings contain %d missing external hook executable(s). Check hooks in settings.json.', missingLaunchers)
-    }).catch(() => log.warn('[agent-hooks] Could not finish hook migration.'))
+    void measureStartup('mcp-start', () => internalMcp.start())
     // F3 · Local RPC bus (named pipe / unix socket). Out-of-process callers
     // (CLI now, orchestration coordinator later) reach the same services the
     // renderer reaches over IPC. Failure here must not affect the app.
@@ -453,7 +441,29 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
         log.info(`[rpc] listening on ${handle.endpoint}`)
       })
       .catch((error: unknown) => log.warn('[rpc] failed to start:', toMessage(error)))
-    void startAutoUpdater(undefined, (message) => log.warn('[updater] failed to load:', message))
+    // Keep RPC and the live MCP port at first show. Maintenance can wait
+    // for the first painted screen. Each step starts on its own event-loop turn.
+    afterFirstInteraction([
+      () => measureStartup('user-skills', () => workspace.skillService.init()),
+      () => {
+        // R0b: the one-time export of the removed features' data, after the window shows; it never throws.
+        void runDataExport()
+      },
+      () => {
+        void removeLegacyAgentHooks({
+          claudeSettings: join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'),
+          windowsClaude: process.platform === 'win32' ? { home: homedir(), directory: join(app.getPath('userData'), 'agent-hooks') } : undefined,
+          codexHooks: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json'),
+          memoryAdapters: join(app.getPath('userData'), 'memory', 'adapters')
+        }).then(({ skipped, missingLaunchers }) => {
+          if (skipped.length) log.warn('[agent-hooks] Skipped migration of %d configuration file(s).', skipped.length)
+          if (missingLaunchers) log.warn('[agent-hooks] Claude settings contain %d missing external hook executable(s). Check hooks in settings.json.', missingLaunchers)
+        }).catch(() => log.warn('[agent-hooks] Could not finish hook migration.'))
+      },
+      () => {
+        void startAutoUpdater(undefined, (message) => log.warn('[updater] failed to load:', message))
+      }
+    ], () => memoryShutdownStarted, () => log.warn('[startup] optional maintenance failed'))
   }
 }
 
