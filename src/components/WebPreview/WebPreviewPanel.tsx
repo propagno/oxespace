@@ -1,3 +1,4 @@
+import { PreviewAddress } from './PreviewAddress'
 import { RoutineSiteOptions } from './RoutineSiteOptions'
 import { SavedSites } from './SavedSites'
 import { useBrowserActivity } from '../../store/browser-activity.store'
@@ -270,7 +271,6 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     window.addEventListener('focus', onFocus)
     return () => { advanceSession(); window.removeEventListener('focus', onFocus) }
   },[previewKey, applySession, advanceSession])
-  const addressBeforeEdit = useRef({ tab: activeTabId, text: draftUrl })
   const setDraftUrl = (value: string): void => updateTab(activeTabId, tab => ({ ...tab, draftUrl: value }))
   const normalizedUrl = useMemo(() => normalizePreviewUrl(draftUrl, allowExternal), [draftUrl, allowExternal])
   const canOpen = normalizedUrl !== null
@@ -695,31 +695,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         <IconButton size="sm" label={t('preview.back')} title={t('preview.back')} icon={<ArrowLeft size={14} aria-hidden="true" />} disabled={!canGoBack} onClick={goBack} />
         <IconButton size="sm" label={t('preview.forward')} title={t('preview.forward')} icon={<ArrowRight size={14} aria-hidden="true" />} disabled={!canGoForward} onClick={goForward} />
         <IconButton size="sm" label={t('preview.reload')} title={t('preview.reload')} icon={<RotateCw size={14} aria-hidden="true" />} disabled={!url} onClick={reload} />
-        <input
-          className="web-preview-address-input"
-          aria-label={t('preview.address')}
-          disabled={!activeTabId || changingTab}
-          value={draftUrl}
-          onFocus={() => { addressBeforeEdit.current = { tab: activeTabId, text: draftUrl } }}
-          onChange={event => {
-            if (addressBeforeEdit.current.tab !== activeTabId) addressBeforeEdit.current = { tab: activeTabId, text: draftUrl }
-            setDraftUrl(event.currentTarget.value)
-          }}
-          autoComplete="off" autoCapitalize="off" autoCorrect="off"
-          dir="ltr" onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return
-            const previous = url || (addressBeforeEdit.current.tab === activeTabId ? addressBeforeEdit.current.text : draftUrl)
-            if (event.key === 'Escape' && draftUrl !== previous) {
-              event.preventDefault(); event.stopPropagation()
-              setDraftUrl(previous); return
-            }
-            if (event.key === 'Enter' && canOpen && !changingTab) { event.preventDefault(); open() }
-          }}
-          placeholder="http://localhost:3000" spellCheck={false}
-        />
-        <Button size="sm" variant="primary" className="web-preview-go-button" disabled={!canOpen || !activeTabId || changingTab} onClick={open}>
-          {t('preview.go')}
-        </Button>
+        <PreviewAddress tabId={activeTabId} url={url} draft={draftUrl} changingTab={changingTab}
+          canOpen={canOpen} onChange={setDraftUrl} onOpen={open} />
         <IconButton
           size="sm"
           className="web-preview-design-toggle"
