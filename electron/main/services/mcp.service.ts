@@ -50,7 +50,7 @@ import { probeHttpServer } from './mcp-http-probe'
 import { recordIncident } from './diagnostics/incident-sink'
 import { checkConfig, parseGuard, summarizeGuard, trustState, configHash, type GuardState, type GuardVerdict } from './mcp-pin'
 import { shellSafeInvocation } from '../utils/windows-command-line'
-import { McpStartBusy, McpStartQueue } from './mcp-start-queue'
+import { McpStartBusy, McpStartQueue, remoteStartKey } from './mcp-start-queue'
 
 interface McpServerRow {
   id: string
@@ -300,11 +300,12 @@ export class McpManager {
     if (existing) this.stopRuntime(id)
     const controller = new AbortController()
     const signal = controller.signal
+    const destination = server.transport === 'stdio' ? undefined : remoteStartKey((server.config as McpHttpConfig).url)
     const promise = this.starts.run(signal, probe, async () => {
       const tools = await (server.transport === 'stdio' ? this.startStdio(server, signal) : this.startHttp(server, signal))
       signal.throwIfAborted()
       return tools
-    }).finally(() => {
+    }, destination).finally(() => {
       const owner = this.starting.get(id)
       if (owner?.controller !== controller) return
       this.starting.delete(id)

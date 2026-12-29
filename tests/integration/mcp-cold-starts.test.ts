@@ -60,3 +60,50 @@ it('bounds cold probes, promotes a joined call and never starts a revoked or sto
     db.close()
   }
 })
+
+it('serializes remote handshakes by endpoint without sharing credentials, tools or cancellation', async () => {
+  const db = openInMemoryDatabase()
+  const starts: string[] = []
+  const calls: string[] = []
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const manager = new McpManager(db, {
+    fetchImpl: async (_url, init) => {
+      const owner = new Headers(init.headers).get('x-owner')!
+      if (init.method === 'DELETE') return new Response(null, { status: 204 })
+      const { method, id } = JSON.parse(String(init.body))
+      if (method === 'initialize') {
+        starts.push(owner)
+        if (owner === 'first') await held
+        return Response.json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18' } },
+          { headers: { 'Mcp-Session-Id': owner } })
+      }
+      if (method === 'notifications/initialized') return new Response(null, { status: 202 })
+      calls.push(owner)
+      return Response.json({ jsonrpc: '2.0', id, result: { tools: [{ name: owner, inputSchema: { type: 'object' } }] } })
+    }
+  })
+  const create = (name: string, path = 'shared') => manager.create({
+    workspaceId: null, name, transport: 'http', trusted: true, enabled: true,
+    config: { transport: 'http', url: 'https://fixture.example/' + path + '?id=' + name, headers: { 'x-owner': name } }
+  }).id
+  const first = create('first'), second = create('second'), revoked = create('revoked'), other = create('other', 'independent')
+  try {
+    const active = manager.start(first)
+    const queued = manager.start(second)
+    const stopped = manager.test(revoked)
+    const bypass = manager.start(other)
+    await bypass
+    expect(starts.sort()).toEqual(['first', 'other'])
+    manager.update({ id: revoked, trusted: false })
+    expect((await stopped).health).toBe('unhealthy')
+    release()
+    expect((await active).map(tool => tool.name)).toEqual(['first'])
+    expect((await queued).map(tool => tool.name)).toEqual(['second'])
+    expect(calls).toEqual(['other', 'first', 'second'])
+  } finally {
+    release()
+    manager.stopAll()
+    db.close()
+  }
+})
