@@ -368,3 +368,77 @@ npx playwright test --config playwright.tools.config.ts --workers=1 --retries=0 
 $env:OXE_CHAT_LIVE='codex'
 npx playwright test --config playwright.tools.config.ts --workers=1 --retries=0 e2e/oxechat-codex-live.spec.ts -g 'OxeChat live codex conversation'
 ```
+
+## AB–AE · Abertura local e consultas Git por turno
+
+29/12/2026 · Windows x64, base `330f1b61a`, mesmo equipamento do cabeçalho. Todas as rodadas usaram perfis descartáveis e um worker. A carga da máquina variou, inclusive com builds de outros projetos. Não interpretar as diferenças entre séries como efeito causal.
+
+### Abertura com serviços reais
+
+O executável instalado já antecipava a navegação. O lançador local com o renderer compilado e serviços reais só começava a navegar ao fim dos registros de IPC e no Windows dependia exclusivamente de ready-to-show. Agora segue o mesmo caminho do pacote. O preload aguarda o resultado de inicialização e a janela só aparece depois da prontidão. Servidor de desenvolvimento e mocks mantêm o comportamento anterior. Nenhum pressuposto de equivalência de desempenho entre ASAR e diretório local.
+
+Em AB, seis aberturas por variante, controle primeiro. Mediana de interação de 2.571 para 2.197,5 ms. A mudança corrige uma diferença do laboratório. Em AC, uma passagem pelo event loop depois da abertura do banco e antes da avaliação dos serviços, sem temporizador fixo, também aplicável ao pacote. Seis execuções, mediana de 1.722,5 ms. A amostra AC isolada não serve para escolher a variante.
+
+Em AD, seis pares alternados em perfis novos, sem aquecimento separado. Duas cópias de teste da mesma compilação local, com a expressão de setImmediate omitida apenas no controle. A primeira tentativa de montagem do controle encerrou antes da medição porque os chunks referenciavam a entrada original. A coleta válida preservou o nome index.js em diretórios distintos.
+
+| Intervalo em ms | Controle | Com setImmediate |
+| --- | ---: | ---: |
+| Mediana até a janela pronta | 1.757 | 1.677,5 |
+| Mediana até interação | 2.105 | 1.997 |
+| Mediana até o início da resposta do documento desde a navegação | 457,5 | 431,5 |
+
+Diferenças de interação por par em ms, candidata menos controle, −150, −235, −236, −170, −226 e +76. Mediana das diferenças de −198 ms. Resultado favorável em cinco de seis pares, insuficiente para aprovar a meta de 1.500 ms.
+
+### Consultas de branch
+
+As verificações automáticas de início e fim de turno resolviam HEAD e liam evidências mesmo quando a conversa não tinha uma base capturada. O observador ignorava o resultado. Em um repositório sem commits, a leitura direta de HEAD não resolve a referência e a consulta podia criar dois processos. A seleção agora descarta os lugares fora do repositório ou sem base apenas para essa verificação, depois das gravações pendentes. A leitura solicitada pela pessoa, o diff, os checkpoints e os controles de configuração Git permanecem completos. A mudança acontece antes da criação dos processos, no orquestrador TypeScript. Trocar o executor por Rust não eliminaria consultas desnecessárias.
+
+No teste optativo de provider, o lançador observa até 32 processos Git iniciados pelo processo principal entre persistência e prontidão. Apenas categorias fixas e durações são registradas. A janela pode incluir consultas concorrentes. Não somar esses tempos nem atribuir todo processo observado ao turno.
+
+Uma conversa sintética Codex por variante em modo leitura, cada uma com quatro mensagens e repositório novo sem commits, com 300 arquivos fora da pasta aberta. Foram usados o mesmo lançador e as mesmas verificações, sem esvaziar caches do sistema. Resultados em ms.
+
+| Turno | Processos Git antes → depois | Leitura Git antes → depois | Até pedido antes → depois | IPC até texto antes → depois |
+| --- | --- | --- | --- | --- |
+| Inicial | 5 → 3 | 1.850,7 → 974,0 | 3.761 → 3.375,2 | 54 → 40 |
+| Tabela | 3 → 1 | 612 → 330,3 | 624,4 → 345,6 | 36 → 26 |
+| Código | 3 → 1 | 929,2 → 243,9 | 949 → 253,7 | 231 → 23 |
+| Contexto | 3 → 1 | 314,7 → 268,3 | 321,8 → 282,8 | 37 → 22 |
+
+O total observado caiu de 14 para 6. O Git ainda busca a configuração e identifica o repositório na partida, e executa status em cada turno. A primeira conexão após pré-requisitos levou 1.819,6 ms no controle e 2.000,3 ms na candidata. A consulta do catálogo de modelos variou de 52,4 para 370,5 ms. Não há evidência de melhora da conexão nem do streaming. A preparação local inclui esperas de RPC. A redução da quantidade de processos só está demonstrada neste cenário. Um repositório com HEAD legível já tinha um caminho sem subprocessos na observação de branch.
+
+O teste com 30 projetos e o de banco incompatível passaram nas duas variantes. Na segunda execução, o encerramento do processo no caso do banco incompatível levou 2.711 ms. Na abertura com uma raiz indisponível, a navegação começou após 2.127 ms e a interação chegou em 3.777 ms. Foram observadas outras cargas e a execução seguinte esperou a memória se recuperar. A causa permanece em aberto.
+
+### Validação e reprodução
+
+A suíte dirigida no runtime Electron passou em 17 arquivos, com 118 testes aprovados e um benchmark opcional de resumo de projeto desativado. Inclui as verificações A14 e A15, a barreira IPC, aprovações dos handlers de origem, perfis isolados e consulta de conta. Os testes novos exercitam a leitura manual de uma branch sem commits e a fila de escrita que cria a base antes da observação automática. O build de main e preload reutilizou o renderer da rodada AA. A verificação de bundle, o lint dos arquivos TypeScript modificados, a sintaxe do lançador e os limites de tamanho passaram. Para repetir o núcleo dos testes na worktree após build, sem instância de uso diário como alvo, usar um worker. O teste de provider exige uma conta autorizada e perfil de laboratório.
+
+```powershell
+node scripts/test-electron.mjs tests/integration/thread-place-drift-scope.native.test.ts tests/acceptance/f4/a14-place-diff.native.test.ts tests/acceptance/f4/a15-branch-drift.native.test.ts tests/unit/preload-services-ready.test.ts tests/unit/e2e-mode.test.ts tests/unit/ipc-sender-guard.test.ts --maxWorkers=1
+$env:OXE_BOOT_PAINT='1'
+npx playwright test --config playwright.tools.config.ts --workers=1 --retries=0 e2e/perf/workspace-startup.spec.ts e2e/perf/startup-preferences.spec.ts e2e/acceptance/T87-startup-failure.spec.ts
+$env:OXE_CHAT_LIVE='codex'
+npx playwright test --config playwright.tools.config.ts --workers=1 --retries=0 e2e/oxechat-codex-live.spec.ts -g 'OxeChat live codex conversation'
+```
+
+Artefatos de laboratório locais fora do Git em `dist/results-1630-AB.json`, `dist/qa/paired-ad.spec.ts` e `dist/verify-AB.ps1`. Para rollback do agendamento, remover a espera de um ciclo antes do carregamento dos serviços. Para reverter a seleção de lugares, restaurar a leitura padrão de `queuePlaceRead`. Não há mudança de banco, formato persistido ou política de autorização.
+
+### AE · Qualificação do pacote Windows x64
+
+Candidata local com `17cc29bd3` e `fe4020646`, executável gerado por electron-builder em modo diretório, sem publicação. A cópia de inspeção habilitou o depurador para Playwright. O fechamento nativo usou o executável original sem depurador. O lançador de laboratório está em `dist/validateAF.ps1`. O verificador nativo passou com ABI 149.
+
+| Série de quatro aberturas | Janela pronta, p95 do critério | Interação, p95 do critério | Interação, máximo bruto | Resultado |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 1.265,8 ms | 1.477,2 ms | 3.505,7 ms | Passou |
+| 2 | 1.511,0 ms | 1.603,8 ms | 1.840,1 ms | Reprovada |
+
+O critério existente de 1.500 ms exclui a primeira amostra e a pior das três seguintes por métrica. Restam apenas dois valores por série. Com as oito aberturas incluídas, seis passaram de 1.500 ms até interação e a mediana foi de 1.554,2 ms. A maior demora ocorreu na primeira abertura, com 1.394,8 ms só até app-ready. O resultado ainda não é consistente.
+
+Três pares independentes de abertura e reabertura passaram nos testes funcionais, sem perfis temporários remanescentes. Medianas de interação de 1.670,5 e 1.607,8 ms respectivamente. Uma reabertura chegou a 2.194,6 ms. A recuperação após encerramento forçado passou com a mensagem interrompida e a ferramenta presentes uma única vez. A primeira operação de checkpoint com carregamento do módulo nativo levou 86,6 ms.
+
+No teste com 16 shells restaurados, a preparação por Playwright fechou em 1.212 ms. A medição obrigatória via CloseMainWindow até WaitForExit levou **6.786 ms** para um limite de 2.000 ms. Código de saída zero, 17 processos acompanhados, nenhum remanescente. O daemon confirmou em 744 ms e houve desvinculação em 754 ms, ambos desde o pedido interno ao daemon. O relógio externo inclui trabalho anterior e posterior a esse pedido. A evidência não permite atribuir o restante ao Chromium ou ao daemon. É preciso correlacionar os marcos de aceitação da janela, sequência interna e saída do processo na próxima coleta.
+
+A checagem de tipos dirigida do produto e E2E passou. A checagem estendida incluindo o teste de integração encontrou dois erros na fixture de aceitação existente, sem alteração em `tests/acceptance/f4/fixtures/thread-fixture.ts`. Na linha 51 o fechamento retorna Database e na 54 o adaptador simulado carece de evidence. A suíte completa, outros providers reais, Linux, macOS e a execução de oito horas ficaram fora desta rodada.
+
+O destino compartilhado de node_modules ficou incompleto durante a rodada. A primeira tentativa de empacotar parou antes dos testes. Apenas a junção desta worktree foi redirecionada para dependências de outra worktree com o mesmo lockfile, após preservar a anterior em `dist/prior-dependency-link-AB`. Foram verificadas 353 versões de produção, cinco ferramentas e a compatibilidade nativa. O pacote anterior de laboratório foi arquivado com compactação NTFS e hash conferido. A instalação em uso permaneceu intacta.
+
+**Decisão de qualificação** — manter a candidata fora de promoção até que abertura e encerramento atendam aos critérios. Os resultados de Git justificam revisar a alteração isoladamente, com nova verificação em repositórios com histórico. Não há ganho demonstrado de memória ou de latência do provider nesta rodada.
