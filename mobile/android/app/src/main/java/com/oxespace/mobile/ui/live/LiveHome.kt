@@ -159,6 +159,8 @@ fun LiveHome(
     /** Front C/D2: a channel from the Tasks tab, read-only. */
     onOpenChannel: (RemoteChannel) -> Unit = {},
     conversationFirst: Boolean = false,
+    connectionLabel: String? = null,
+    onConnectionHelp: (() -> Unit)? = null,
     homeState: LiveHomeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else initialTab),
 ) {
     var tab by homeState.selected
@@ -269,7 +271,7 @@ fun LiveHome(
                                     // Connected is said too, not only the problems: the header always tells how the phone reaches the computer.
                                     if (banner == null && !enlarged) {
                                         Text(
-                                            stringResource(R.string.live_connected_hint),
+                                            connectionLabel ?: stringResource(R.string.live_connected_hint),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Oxe.colors.textMuted,
                                             maxLines = 2,
@@ -319,7 +321,7 @@ fun LiveHome(
                     // At large text sizes the title and hint cannot share the fixed app bar height.
                     if (banner == null && enlarged) {
                         Text(
-                            stringResource(R.string.live_connected_hint),
+                            connectionLabel ?: stringResource(R.string.live_connected_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = Oxe.colors.textMuted,
                             maxLines = 2,
@@ -333,6 +335,12 @@ fun LiveHome(
                                 .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space1)
                                 .clip(RoundedCornerShape(OxeRadius.lg))
                                 .background(Oxe.colors.intentWarningBg)
+                                .then(
+                                    if (onConnectionHelp == null) Modifier else Modifier.clickable(
+                                        role = Role.Button, onClickLabel = stringResource(R.string.settings_cant_connect_title),
+                                        onClick = onConnectionHelp,
+                                    ).heightIn(min = OxeSpace.space12),
+                                )
                                 .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                             verticalAlignment = Alignment.CenterVertically,
@@ -342,8 +350,12 @@ fun LiveHome(
                                 banner,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Oxe.colors.intentWarningFg,
-                                maxLines = 2,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                            if (onConnectionHelp != null) Text(
+                                stringResource(R.string.live_setup),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Oxe.colors.intentWarningFg,
                             )
                         }
                     }
@@ -431,7 +443,7 @@ fun LiveHome(
                     LiveTab.THREADS -> ListOrEmpty(
                         threads, stringResource(R.string.live_empty_threads, desktopName), content,
                         listState = homeState.conversations, itemKey = { it.id },
-                    ) { ThreadRow(it, workspaces, requests, conversationFirst, onOpenThread) }
+                    ) { ThreadRow(it, workspaces, requests, conversationFirst, banner == null || !showWarning, onOpenThread) }
                     LiveTab.REQUESTS -> {
                         // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
                         SecureScreen()
@@ -469,6 +481,7 @@ fun LiveHome(
                         val agents = remember(live) { AgentsViewModel(live) }
                         AgentsScreen(
                             agents, desktopName, content,
+                            online = banner == null || !showWarning,
                             hasRequest = { id -> requests.any { it.requestId == id } },
                             hasPane = { id -> workspaces.any { workspace -> workspace.panes.any { it.id == id } } },
                         ) { target ->
@@ -627,7 +640,7 @@ private fun LiveDrawerContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (dotColor != null) {
+                        if (banner == null && dotColor != null) {
                             StatusDot(color = dotColor, size = 6.dp)
                         }
                     }
@@ -728,17 +741,17 @@ private fun <T> ListOrEmpty(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, conversationFirst: Boolean, onOpen: (String) -> Unit) {
+private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, conversationFirst: Boolean, online: Boolean, onOpen: (String) -> Unit) {
     val workspace = workspaces.firstOrNull { it.id == thread.workspaceId }
     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
     // 1.5.2 A8 (OXE-102 CA-2): floor 3 says what the conversation asks, only when it needs you.
-    val asking = if (state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
+    val asking = if (online && state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
     val enlarged = LocalDensity.current.fontScale > 1.3f
     OxeListRow(
         onClick = { onOpen(thread.id) },
         modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
-        if (conversationFirst) {
+        if (conversationFirst || !online) {
             if (!enlarged) ProviderAvatar(thread.provider, Modifier.padding(top = OxeSpace.space0_5), size = OxeSpace.space5)
         } else {
             StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
@@ -765,14 +778,15 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!conversationFirst) ProviderAvatar(thread.provider, size = 14.dp)
-                if (conversationFirst && state != AgentState.IDLE) StatusGlyph(state)
+                if (!conversationFirst && online) ProviderAvatar(thread.provider, size = 14.dp)
+                val showActivity = online && (!conversationFirst || (state != AgentState.IDLE && state != AgentState.FINISHED))
+                if (conversationFirst && showActivity) StatusGlyph(state)
                 if (workspace != null) {
                     Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
-                if (conversationFirst && state == AgentState.IDLE) {
+                if (!showActivity && workspace == null) {
                     Text(providerName(displaySafe(thread.provider, 40)), style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
-                } else {
+                } else if (showActivity) {
                     Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
                 }
                 if (conversationFirst || enlarged) Text(

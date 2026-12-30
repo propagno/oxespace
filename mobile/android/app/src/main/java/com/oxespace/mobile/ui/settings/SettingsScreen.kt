@@ -390,15 +390,6 @@ internal fun CantConnectSettings(
             leading = { RowIcon(OxeIcons.Wifi) },
         )
         SettingsDivider()
-        if (onEnterAddress != null) {
-            SettingsRow(
-                title = stringResource(R.string.home_enter_address),
-                modifier = Modifier.clickable(role = Role.Button, onClick = onEnterAddress),
-                leading = { RowIcon(OxeIcons.Monitor) },
-                trailing = { Chevron() },
-            )
-            SettingsDivider()
-        }
         SettingsRow(
             title = stringResource(R.string.settings_cant_connect_vpn_title),
             text = stringResource(R.string.settings_cant_connect_vpn_body),
@@ -406,6 +397,15 @@ internal fun CantConnectSettings(
             onCheckedChange = onVpnCheckedChange,
             trailing = { OxeSwitch(connectOverVpn) },
         )
+        if (onEnterAddress != null) {
+            SettingsDivider()
+            SettingsRow(
+                title = stringResource(R.string.home_enter_address),
+                modifier = Modifier.clickable(role = Role.Button, onClick = onEnterAddress),
+                leading = { RowIcon(OxeIcons.Monitor) },
+                trailing = { Chevron() },
+            )
+        }
     }
 }
 

@@ -73,6 +73,7 @@ fun AgentsScreen(
     modifier: Modifier = Modifier,
     hasRequest: (String) -> Boolean,
     hasPane: (String) -> Boolean,
+    online: Boolean = true,
     onOpen: (AgentTapTarget) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -124,7 +125,7 @@ fun AgentsScreen(
                 else -> items(shown, key = { "${it.kind}:${it.id}" }) { row ->
                     val target = tapTarget(row)
                     val label = agentAction(row, target, hasRequest, hasPane)
-                    AgentListRow(row, label) {
+                    AgentListRow(row, label, online) {
                         model.open(row)
                         onOpen(target)
                     }
@@ -163,16 +164,16 @@ internal fun agentAction(
 }
 
 @Composable
-private fun AgentListRow(row: AgentRow, label: Int?, onOpen: () -> Unit) {
+private fun AgentListRow(row: AgentRow, label: Int?, online: Boolean, onOpen: () -> Unit) {
     if (label == null) {
-        OxeCard { AgentDetails(row) }
+        OxeCard { AgentDetails(row, online) }
     } else {
         OxeListRow(onClick = onOpen) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                AgentDetails(row)
+                AgentDetails(row, online)
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -195,7 +196,7 @@ private fun AgentListRow(row: AgentRow, label: Int?, onOpen: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentDetails(row: AgentRow) {
+private fun AgentDetails(row: AgentRow, online: Boolean) {
     val c = Oxe.colors
     val provider = displaySafe(row.provider, 40)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
@@ -213,8 +214,9 @@ private fun AgentDetails(row: AgentRow) {
                 // The adjacent text already names the provider for TalkBack.
                 Box(Modifier.clearAndSetSemantics {}) { ProviderAvatar(provider) }
                 Text(providerName(provider), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                Text(ageLabel(row.since), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = c.textSecondary)
             }
-            AgentStatusPill(stateOf(row))
+            if (online) AgentStatusPill(stateOf(row))
         }
         Text(displaySafe(row.title, 240), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         row.request?.let { request ->
@@ -226,11 +228,7 @@ private fun AgentDetails(row: AgentRow) {
                 Text(stringResource(R.string.request_desktop_only_title), style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
             }
         }
-        Text(
-            ageLabel(row.since),
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = c.textSecondary,
-        )
+
     }
 }
 

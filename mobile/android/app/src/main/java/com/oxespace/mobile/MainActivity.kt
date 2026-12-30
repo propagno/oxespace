@@ -55,7 +55,9 @@ import com.oxespace.mobile.ui.theme.OxeTheme
 import com.oxespace.mobile.settings.PhonePreferences
 import com.oxespace.mobile.settings.ThemeChoice
 import com.oxespace.mobile.settings.darkThemeFor
+import com.oxespace.mobile.ui.settings.SettingsDestination
 import com.oxespace.mobile.ui.settings.SettingsScreen
+import com.oxespace.mobile.protocol.pairing.LanAddress
 import com.oxespace.mobile.ui.settings.SharedPreferenceStore
 import com.oxespace.mobile.ui.settings.computerSubtitle
 
@@ -218,9 +220,11 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
 
-        // Enable conversation-first navigation only in this isolated design review build.
-        val conversationFirst = BuildConfig.DEBUG
-        val homeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else LiveTab.REQUESTS)
+        // Navigation must be identical in the emulator and the installed app.
+        val homeState = rememberLiveHomeState(LiveTab.THREADS)
+        val vpnEndpoint = status is DesktopStatus.Connected && LanAddress.isCgnat(status.desktop.host)
+        val connectionLabel = stringResource(if (vpnEndpoint) R.string.live_connected_vpn else R.string.live_connected_hint)
+        var connectionHelp by rememberSaveable { mutableStateOf(false) }
         val positions = remember(desktop.fingerprint, desktop.deviceId) {
             com.oxespace.mobile.ui.live.ReaderPositions()
         }
@@ -233,8 +237,9 @@ class MainActivity : ComponentActivity() {
                 SettingsScreen(
                     preferences,
                     computer = name,
+                    initialDestination = if (connectionHelp) SettingsDestination.CANT_CONNECT else SettingsDestination.TOP,
                     // OXE-179: the OS and pairing date the desktop sent at sign-in; an older desktop sends neither.
-                    connection = computerSubtitle(this@MainActivity, (status as? DesktopStatus.Connected)?.desktopOs, (status as? DesktopStatus.Connected)?.pairedAt, banner ?: stringResource(R.string.live_connected_hint), System.currentTimeMillis()),
+                    connection = computerSubtitle(this@MainActivity, (status as? DesktopStatus.Connected)?.desktopOs, (status as? DesktopStatus.Connected)?.pairedAt, banner ?: connectionLabel, System.currentTimeMillis()),
                     version = BuildConfig.VERSION_NAME,
                     onEnterAddress = { settingsOpen = false; askingAddress = true },
                     onUnpair = { settingsOpen = false; session.unpair() },
@@ -294,7 +299,9 @@ class MainActivity : ComponentActivity() {
             }
             else -> LiveHome(
                 homeState = homeState,
-                conversationFirst = conversationFirst,
+                conversationFirst = true,
+                connectionLabel = connectionLabel,
+                onConnectionHelp = { connectionHelp = true; settingsOpen = true },
                 desktopName = name,
                 banner = banner,
                 showWarning = status.showConnectionWarning(retryVisible),
@@ -305,7 +312,7 @@ class MainActivity : ComponentActivity() {
                 onOpenChannel = { channelName = it.name; channelId = it.id },
                 onEnterAddress = { askingAddress = true },
                 onUnpair = session::unpair,
-                onSettings = { settingsOpen = true },
+                onSettings = { connectionHelp = false; settingsOpen = true },
             )
         }
         if (askingAddress) AddressDialog(initial = desktop.manualHost.orEmpty(), onSave = session::setManualHost, onDismiss = { askingAddress = false })
