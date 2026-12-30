@@ -322,6 +322,7 @@
     <string name="settings_answers_presence_body">Pedido a cada resposta. Uma regra de segurança.</string>
     <string name="settings_answers_title">Respostas</string>
     <string name="settings_back">Voltar</string>
+    <string name="settings_cant_connect_mobile">Dados móveis com VPN</string>
     <string name="settings_cant_connect_title">Não consegue conectar?</string>
     <string name="settings_cant_connect_vpn_body">Permitir endereços da VPN (100.64.0.0/10) só enquanto ela estiver ativa. Depois, informe o IP da VPN do computador. Não precisa desparear.</string>
     <string name="settings_cant_connect_vpn_off">Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.</string>

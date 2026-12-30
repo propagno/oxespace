@@ -131,6 +131,7 @@ private fun InboxRows(
     onOpen: (String) -> Unit,
 ) {
     val enlarged = LocalDensity.current.fontScale > 1.3f
+    val running = active.any { it.state == AgentState.WORKING }
     LazyColumn(
         state = state,
         contentPadding = PaddingValues(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
@@ -139,14 +140,14 @@ private fun InboxRows(
             if (entries.isEmpty()) continue
             if (active.isNotEmpty()) item(key = group, contentType = "group") {
                 Row(
-                    Modifier.padding(start = OxeSpace.space2, top = if (entries === active) OxeSpace.space1 else OxeSpace.space5, bottom = OxeSpace.space1)
+                    Modifier.padding(start = OxeSpace.space2, top = if (group == R.string.live_in_progress) OxeSpace.space1 else OxeSpace.space5, bottom = OxeSpace.space1)
                         .semantics(mergeDescendants = true) { heading() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                 ) {
-                    if (entries === active) StatusGlyph(AgentState.WORKING)
+                    if (group == R.string.live_in_progress) StatusGlyph(if (running) AgentState.WORKING else AgentState.NEEDS_YOU)
                     Text(stringResource(group), style = MaterialTheme.typography.labelLarge,
-                        color = if (entries === active) Oxe.colors.textAccent else Oxe.colors.textSecondary)
+                        color = if (group == R.string.live_in_progress) Oxe.colors.textAccent else Oxe.colors.textSecondary)
                 }
             }
             items(entries, key = { it.id }, contentType = { "chat" }) { entry ->

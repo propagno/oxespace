@@ -569,6 +569,7 @@
     },
     "cantConnect": {
       "title": "Não consegue conectar?",
+      "mobile": "Dados móveis com VPN",
       "vpnTitle": "Conectar por VPN",
       "vpnOn": "VPN detectada. Informe o IP da VPN do computador pareado para usar dados móveis.",
       "vpnOff": "Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.",

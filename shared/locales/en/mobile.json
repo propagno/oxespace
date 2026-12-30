@@ -555,6 +555,7 @@
     },
     "cantConnect": {
       "title": "Can't connect?",
+      "mobile": "Mobile data with a VPN",
       "vpnTitle": "Connect over a VPN",
       "vpnOn": "VPN detected. Enter the VPN IP of your paired computer to use mobile data.",
       "vpnOff": "No active VPN. Connect the phone to your computer’s VPN network first.",
