@@ -168,7 +168,7 @@ private fun AgentListRow(row: AgentRow, label: Int?, online: Boolean, onOpen: ()
     val explicit = label == R.string.live_agent_mark_seen || label == R.string.live_agent_review
     OxeListRow(onClick = onOpen, actionLabel = action) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-            AgentDetails(row, online)
+            AgentDetails(row, online, destination = if (explicit) null else action)
             if (explicit) Text(action, style = MaterialTheme.typography.labelLarge, color = Oxe.colors.textAccent)
         }
         Icon(
@@ -182,7 +182,7 @@ private fun AgentListRow(row: AgentRow, label: Int?, online: Boolean, onOpen: ()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentDetails(row: AgentRow, online: Boolean, modifier: Modifier = Modifier) {
+private fun AgentDetails(row: AgentRow, online: Boolean, modifier: Modifier = Modifier, destination: String? = null) {
     val c = Oxe.colors
     val provider = displaySafe(row.provider, 40)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
@@ -196,6 +196,9 @@ private fun AgentDetails(row: AgentRow, online: Boolean, modifier: Modifier = Mo
             if (online) AgentStatusPill(stateOf(row))
             Text(providerName(provider), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
             Text(ageLabel(row.since), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = c.textSecondary)
+            if (destination != null) {
+                Text(destination, style = MaterialTheme.typography.labelMedium, color = c.textAccent)
+            }
         }
         row.request?.let { request ->
             request.risk?.let { RiskChip(riskLevel(it)) }
