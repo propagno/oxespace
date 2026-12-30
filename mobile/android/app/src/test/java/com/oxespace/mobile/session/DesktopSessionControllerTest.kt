@@ -198,6 +198,8 @@ class DesktopSessionControllerTest {
         h.link.connectedHost = paired.host
         h.link.state.value = SessionState.Ready("Studio")
         assertEquals(paired.copy(manualHost = vpn), h.store.desktop)
+        assertTrue(h.controller.setManualHost("192.168.0.42"))
+        assertEquals(listOf("192.168.0.42", vpn), h.link.target.hosts)
     }
 
     @Test

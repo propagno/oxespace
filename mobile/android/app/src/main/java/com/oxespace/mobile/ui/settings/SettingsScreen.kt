@@ -142,6 +142,7 @@ internal fun SettingsScreen(
     // every resume. The default is the allowed state, which previews and snapshots draw.
     notificationsAllowed: () -> Boolean = { true },
     initialDestination: SettingsDestination = SettingsDestination.TOP,
+    vpnActive: Boolean? = null,
     onBack: () -> Unit,
 ) {
     var theme by remember { mutableStateOf(preferences.theme) }
@@ -365,6 +366,7 @@ internal fun SettingsScreen(
                 SettingsDestination.CANT_CONNECT -> {
                     CantConnectSettings(
                         connectOverVpn = connectOverVpn,
+                        vpnActive = vpnActive,
                         onEnterAddress = onEnterAddress,
                         onVpnCheckedChange = { value ->
                             connectOverVpn = value
@@ -383,6 +385,7 @@ internal fun CantConnectSettings(
     connectOverVpn: Boolean,
     onEnterAddress: (() -> Unit)?,
     onVpnCheckedChange: (Boolean) -> Unit,
+    vpnActive: Boolean? = null,
 ) {
     SettingsCard {
         SettingsRow(
@@ -392,7 +395,13 @@ internal fun CantConnectSettings(
         SettingsDivider()
         SettingsRow(
             title = stringResource(R.string.settings_cant_connect_vpn_title),
-            text = stringResource(R.string.settings_cant_connect_vpn_body),
+            text = stringResource(
+                when {
+                    !connectOverVpn || vpnActive == null -> R.string.settings_cant_connect_vpn_body
+                    vpnActive -> R.string.settings_cant_connect_vpn_on
+                    else -> R.string.settings_cant_connect_vpn_off
+                },
+            ),
             checked = connectOverVpn,
             onCheckedChange = onVpnCheckedChange,
             trailing = { OxeSwitch(connectOverVpn) },
