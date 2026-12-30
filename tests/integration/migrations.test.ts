@@ -5,7 +5,7 @@ import { LATEST_DB_VERSION, openInMemoryDatabase, runMigrations } from '../../el
 
 // Literal on purpose: it verifies the migration SQL itself sets this version,
 // independently of the runner's constant. Bump both when adding a migration.
-const EXPECTED_SCHEMA_VERSION = 123
+const EXPECTED_SCHEMA_VERSION = 125
 
 // Migration 046 is platform-split: Windows keeps PowerShell as the neutral
 // built-in shell, every other host is repointed to bash. The assertions below
@@ -256,6 +256,10 @@ describe('migrations', () => {
     const db = openInMemoryDatabase()
 
     expect(db.pragma('user_version', { simple: true })).toBe(EXPECTED_SCHEMA_VERSION)
+
+    for (const table of ['factory_runs', 'factory_plans', 'factory_events', 'factory_attempts', 'factory_evidence', 'factory_delivery', 'factory_templates']) {
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table)).toEqual({ name: table })
+    }
 
     // 045: encrypted third-party credentials (Linear).
     const credentialColumns = db.prepare("PRAGMA table_info('secure_credentials')").all() as Array<{ name: string }>

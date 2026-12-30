@@ -1140,6 +1140,10 @@
         "name": "Core tools",
         "description": "Source code, search and memory lookups, in every conversation."
       },
+      "factory": {
+        "name": "Factory",
+        "description": "Plan and monitor delegated work. You approve plans, test commands and publication separately."
+      },
       "orchestration": {
         "name": "Orchestration",
         "description": "Start other agents and conversations, delegate tasks and follow Agent Work."

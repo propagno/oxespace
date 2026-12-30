@@ -1,0 +1,365 @@
+{
+  "data": "2026-12-30T05:48:12.5000001-03:00",
+  "base": "5a8cd428bda0ccdbab4a80bdc02c35fcd924242a",
+  "branch": "feat/factory-frontend",
+  "alteracoesLocais": true,
+  "node": "v22.22.2",
+  "playwright": "1.64.1",
+  "resultadosW6": {
+    "notasPreenchidas": 0,
+    "notasPrevistas": 80,
+    "sessoesComRespostas": 0,
+    "sessoesPrevistas": 8
+  },
+  "repeticao": {
+    "tests": [
+      "> oxespace@1.6.31 test:electron",
+      "> node scripts/test-electron.mjs --maxWorkers=1 tests/unit/factory-service-ui.test.tsx tests/unit/factory-ui.test.tsx tests/unit/factory-levels.test.ts tests/unit/factory-lifecycle.test.tsx tests/acceptance/f8/u81-agora.test.tsx tests/unit/delegated-work-d4-ui.test.tsx tests/unit/oxe-agents-studio.test.tsx tests/design-lint.test.ts tests/design-tokens.test.ts",
+      " RUN  v5.0.5 .",
+      " Test Files  9 passed (9)",
+      "      Tests  600 passed (600)",
+      "   Start at  05:41:49",
+      "   Duration  124.86s (environment 31%, import 26%, tests 22%, transform 14%, setup 6%)"
+    ],
+    "bundle": [
+      "> oxespace@1.6.31 verify:bundle",
+      "> node scripts/verify-bundle-budgets.mjs && node scripts/verify-worker-bundle.mjs",
+      "[bundle] main process entry: 423 kB / 620 kB · 31.7% headroom",
+      "[bundle] preload entry: 27 kB / 42 kB · 35.7% headroom",
+      "[bundle] renderer entry: 283 kB / 299 kB · 5.5% headroom",
+      "[bundle] renderer base CSS: 462 kB / 500 kB · 7.6% headroom",
+      "[bundle] OxeQuery worker: 1057 kB / 1638 kB · 35.5% headroom",
+      "[bundle] OxeQuery view chunk: 191 kB / 320 kB · 40.2% headroom",
+      "[bundle] OxeQuery CSS: 54 kB / 64 kB · 15.5% headroom",
+      "[bundle] main source maps: 235 of 235 chunks, 0 referencing one",
+      "[bundle] renderer boot (index, vendor): 1139 kB / 1600 kB · 28.8% headroom",
+      "[worker] renderer threadRender worker boots and renders without document (threadRender.worker-Db__sAV-.js, 0 data:video/mp2t)",
+      "[worker] OxeQuery worker loads and has the postgres, mongodb and ssh drivers"
+    ],
+    "matrix": [
+      "proposed 12",
+      "failedGate 24",
+      "ciPending 36",
+      "merged 48",
+      "capacity 60",
+      "shaChanged 72",
+      "approvalPending 84",
+      "interrupted 96",
+      "unknown 108"
+    ],
+    "preview": [
+      "{",
+      "  width: 1440,",
+      "  lang: 'pt-BR',",
+      "  mode: 'light',",
+      "  baseline: 451,",
+      "  open: 695,",
+      "  single: 122,",
+      "  burst: 80,",
+      "  close: 55",
+      "}",
+      "Geometry 1",
+      "Geometry 4",
+      "Geometry 12",
+      "{",
+      "  width: 1280,",
+      "  lang: 'en',",
+      "  mode: 'dark',",
+      "  baseline: 363,",
+      "  open: 628,",
+      "  single: 107,",
+      "  burst: 79,",
+      "  close: 17",
+      "}",
+      "{",
+      "  width: 390,",
+      "  lang: 'pt-BR',",
+      "  mode: 'dark',",
+      "  baseline: 326,",
+      "  open: 599,",
+      "  single: 30,",
+      "  burst: 41,",
+      "  close: 13",
+      "}",
+      "{",
+      "  width: 1440,",
+      "  lang: 'en',",
+      "  mode: 'light',",
+      "  baseline: 257,",
+      "  open: 635,",
+      "  single: 99,",
+      "  burst: 80,",
+      "  close: 17",
+      "}"
+    ]
+  },
+  "testeElectronAnterior": [
+    "  ok 1 e2e\\factory-panel.spec.ts:6:1 › Factory opens the notified plan and restores the original Chat draft and timeline (12.7s)",
+    "  1 passed (16.7s)"
+  ],
+  "contratos": {
+    "electron/main/services/factory/identity.ts": "282A70228E10A64C2457BEDFA1A378297B6DC0972F990F57E2E62DAD9528AC74",
+    "electron/main/db/migrations/124_factory.sql": "990A0AEEF1E7D06EF8A41C54068ED085AF92885FB5F225E419329358146FC871",
+    "electron/main/services/factory/policy.ts": "BD1B74403B9D96238FDFA6CDAA93B9044EEF48B857CB937C58FE4C1176E82BEA",
+    "electron/main/services/factory/engine.ts": "DBBE19CFB075E63F71CD34794802E0E898F6B242EF6732E28B373B2EE3AE62E8",
+    "electron/main/services/factory/service.ts": "EAE40F853E5EA7EEE6138DB119F02366BBBD79E41C309CCA34C8604C2000648A",
+    "electron/main/db/migrations/125_factory_runtime.sql": "EF63810AE782B17C50E893D1F3307C83C139063299EA22727C946799D1C7A998",
+    "electron/main/services/factory/evidence.ts": "EE84B661D298514414E57E70650EABC65EE0E9C018343C4D37F4B4AEEE5F11A4",
+    "tests/fixtures/factory.ts": "A45BDEA1201055CDCB81E331629E9191CDD7E31F9585E56BF5B62F30D5F57FB0",
+    "electron/main/services/factory/runtime.ts": "641FFDB13F903D10DBBA201624EAB55312955B241905969AD5C77216400B3366",
+    "shared/types/factory.ts": "B7A6936BB18F9694A3BAB508BE65C773720CF3CCFA870AF7DBE69AD24BE3FECB",
+    "electron/main/services/factory/attempts.ts": "9CC4E6A17490AF62CD8C6CCA915F64BD5F5E93E541D31783084C8E998E878592"
+  },
+  "arquivos": [
+    {
+      "arquivo": ".\\docs\\factory-preview\\w6\\timings.json",
+      "sha256": "030452D4AB0FEF927A32111A1D106D085674E1066699369BB3DC88713487FD2A"
+    },
+    {
+      "arquivo": ".\\e2e\\factory-panel.spec.ts",
+      "sha256": "4D89723283BE2E2D7DBAF7511B5E04A73819C459D269DB40EF881AAA6C0BB000"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\client.ts",
+      "sha256": "02ECBCC58C6F178506F18676881B38C6B0FD9991A75121F3D856854533B89B98"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\Factory.module.css",
+      "sha256": "CC538D37358443F181298F7DAF37115B2FE9E8F6E43499D6294FB089F05666F4"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryActions.tsx",
+      "sha256": "B97B77F42966F908F0A67E5CC331CFC7C982CA65C48C3EF8119CBC867267FC7F"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryActivity.tsx",
+      "sha256": "9D85DA908251206473BEDAB37D97D9DD7366D82560D819F97867669C37840F90"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryDetails.tsx",
+      "sha256": "0B3426B4986DC9153AEB7DB0F9579FBDA45FFA57996A72C9DFE9AE678B27E331"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryEntry.module.css",
+      "sha256": "E5B5E51BDB2E74C3D7E94562C17147F4970BB867E505C5004A0AC399B11D7F90"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryEntry.tsx",
+      "sha256": "7A5E38F6E1449AA560E69713714FFD2088D92753D5BDFF08202D7DFA16D72D66"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryProof.tsx",
+      "sha256": "C4534BCD915421D545951E2FCFC87812E105B27F882579BDC0F711C326E3A111"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryRunGraph.tsx",
+      "sha256": "5014EBE36520A4AD4B6EBA73FD7D035FD0AA5F168E39F780F885363F3734C8DF"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactorySurface.tsx",
+      "sha256": "30EF6E2E4D7619141DD44132655B5B576415A136FFD4C1D8FAE37E506472FAFE"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryTask.tsx",
+      "sha256": "2DB67F02D61257B1AE1D1428F4EB8A72F53EF11C000BDEAF2ADB9E2123112E1F"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\FactoryTemplate.tsx",
+      "sha256": "0244B867F3BFBC19917C497DEFDD37AB9394F6DB08AD6AA156EE68FBAE8ED4F9"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\labels.ts",
+      "sha256": "1749D03F1385429CA22913BB60D7CE2FFFD2F5BEE41E405AD907AED96C7511F6"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\levels.ts",
+      "sha256": "AE45C33ABEFF24A0DD4B15F56F8AE457E849D17A427B47931E657DD40554B805"
+    },
+    {
+      "arquivo": ".\\src\\components\\Factory\\proposal.ts",
+      "sha256": "678C94FDAB08D908A075DF851DBBDB152232DBBA6850DAE8F23E8520DD485D04"
+    },
+    {
+      "arquivo": ".\\tests\\fixtures\\factory-matrix.mjs",
+      "sha256": "0B4A2C5DD8F6620E169C96502D9DB310FA7B0F63842B5F3F543C43F85829279C"
+    },
+    {
+      "arquivo": ".\\tests\\fixtures\\factory-preview.mjs",
+      "sha256": "092B975290996381BB82140B4076115862A6318191A5868B9B39AAAAF33EB994"
+    },
+    {
+      "arquivo": ".\\tests\\fixtures\\factory-preview.tsx",
+      "sha256": "7856B00685463673B238C3593738E62905A42BB41A476EAE2B1EFB8043149926"
+    },
+    {
+      "arquivo": ".\\tests\\unit\\factory-levels.test.ts",
+      "sha256": "37600B13EE6D34ED2C353135B8BB2F0A54AC46847DCA69A3B4918AC480B26829"
+    },
+    {
+      "arquivo": ".\\tests\\unit\\factory-lifecycle.test.tsx",
+      "sha256": "10813B8FA4795C4EA317E5D94707EF5B79EAD69458F130A6288EC7237FEB355B"
+    },
+    {
+      "arquivo": ".\\tests\\unit\\factory-service-ui.test.tsx",
+      "sha256": "ECD5A56E02626FEC556DE9E02E2F7F496BEA808D1F78B9437E5058B5197628D8"
+    },
+    {
+      "arquivo": ".\\tests\\unit\\factory-ui.test.tsx",
+      "sha256": "06DF73D96FD6B2079031BFECE75FFB2B5AE4123878C891FA317FEBAE9D507B2F"
+    }
+  ],
+  "capturas": [
+    {
+      "arquivo": "ciPending-1280-en-dark.png",
+      "sha256Repeticao": "F40A4230522C71E3A9BAA604759B008C50F28127754A1AC23698ADCE2E0BF9E5",
+      "sha256Original": "ADF8F9D9EBAA0D7C9452BBCB9B3378234B2FCDD83AD77427F1507B6262068F20",
+      "identica": false,
+      "pixelsDiferentes": 11,
+      "limites": [
+        904,
+        506,
+        905,
+        656
+      ]
+    },
+    {
+      "arquivo": "ciPending-1440-overview.png",
+      "sha256Repeticao": "29D418EF36D538F410A7A44FF55AC8DD8EB6421D163FC963A6053E99605D8A40",
+      "sha256Original": "29D418EF36D538F410A7A44FF55AC8DD8EB6421D163FC963A6053E99605D8A40",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "ciPending-390-overview.png",
+      "sha256Repeticao": "F0ED69A6B33C91BB45800B2EDD70CBC02C666200E2AD12032B62444138790EE5",
+      "sha256Original": "F0ED69A6B33C91BB45800B2EDD70CBC02C666200E2AD12032B62444138790EE5",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "ciPending-atalaia.png",
+      "sha256Repeticao": "66C4D955F078C714B69EE523A74238CE91323A893F52F697A5B77C06CA7589C2",
+      "sha256Original": "66C4D955F078C714B69EE523A74238CE91323A893F52F697A5B77C06CA7589C2",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "ciPending-terracota.png",
+      "sha256Repeticao": "E1119E21015AC37FC3AC9BDE2020C0DF8AC1F539C8B90BCCC6F14BBFB930A42A",
+      "sha256Original": "E1119E21015AC37FC3AC9BDE2020C0DF8AC1F539C8B90BCCC6F14BBFB930A42A",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "ciPending-xilogravura.png",
+      "sha256Repeticao": "AEEA3076C132E320A411F7EE40C7C7CA1762E9EDD783B91CC5D7AFD387F77749",
+      "sha256Original": "AEEA3076C132E320A411F7EE40C7C7CA1762E9EDD783B91CC5D7AFD387F77749",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "ciPending-xingo.png",
+      "sha256Repeticao": "7EA448E9EDF4E5D1BA631EACDE133B4B9E294BB2F7C7E0ECFFCA6C8FF878EDE0",
+      "sha256Original": "7EA448E9EDF4E5D1BA631EACDE133B4B9E294BB2F7C7E0ECFFCA6C8FF878EDE0",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-1440-overview.png",
+      "sha256Repeticao": "FA0EFC4FB24A694B0E73CFEA44C09E995D23AF21DF1D49FEC9367800E9BA295E",
+      "sha256Original": "FA0EFC4FB24A694B0E73CFEA44C09E995D23AF21DF1D49FEC9367800E9BA295E",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-1440-pt-BR-light.png",
+      "sha256Repeticao": "BF95A9E8C54DDB7499152B5A4240F6C9875D89D05B2E8687A6D48DDD85D98A26",
+      "sha256Original": "BF95A9E8C54DDB7499152B5A4240F6C9875D89D05B2E8687A6D48DDD85D98A26",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-390-overview.png",
+      "sha256Repeticao": "FEB655C6818FF2C478E2B09448946DA2023B2209D3F2FA84E510E25353CC99E1",
+      "sha256Original": "FEB655C6818FF2C478E2B09448946DA2023B2209D3F2FA84E510E25353CC99E1",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-390-pt-BR-dark.png",
+      "sha256Repeticao": "1673CC68BE4EB2FB72EFB3616AD8501B82DDE769D7CE106A2DB9491C3A09A2EA",
+      "sha256Original": "1673CC68BE4EB2FB72EFB3616AD8501B82DDE769D7CE106A2DB9491C3A09A2EA",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-atalaia.png",
+      "sha256Repeticao": "3D8735DEE61E6B2D0CD6297343F02A5DDC9A79250A05C6B6100F6EC6150D8B43",
+      "sha256Original": "3D8735DEE61E6B2D0CD6297343F02A5DDC9A79250A05C6B6100F6EC6150D8B43",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-terracota.png",
+      "sha256Repeticao": "27C88B0B16E071BC2410667AD64836CBC344DE8423CB36540005FE999F705615",
+      "sha256Original": "27C88B0B16E071BC2410667AD64836CBC344DE8423CB36540005FE999F705615",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-xilogravura.png",
+      "sha256Repeticao": "E1AFB4AB75189C850D7A2FE2F37DBF4BB7C68AA79B0A85EE211A134795B53FEA",
+      "sha256Original": "E1AFB4AB75189C850D7A2FE2F37DBF4BB7C68AA79B0A85EE211A134795B53FEA",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "failedGate-xingo.png",
+      "sha256Repeticao": "AD598E434F1B662E7D8DE2368C985994078DEBFE8AF3C13716834A0ACF2E2E9E",
+      "sha256Original": "AD598E434F1B662E7D8DE2368C985994078DEBFE8AF3C13716834A0ACF2E2E9E",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "merged-1440-en-light.png",
+      "sha256Repeticao": "E7A729B4A7559C78C69B938BE43C77697C31DAC7D7E019F6EC0211CAD60E335F",
+      "sha256Original": "E7A729B4A7559C78C69B938BE43C77697C31DAC7D7E019F6EC0211CAD60E335F",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "merged-1440-overview.png",
+      "sha256Repeticao": "B98DF6DB1F822C1F9466314786C016FF37E2EFF714EE397B0A2591224B8CF89D",
+      "sha256Original": "B98DF6DB1F822C1F9466314786C016FF37E2EFF714EE397B0A2591224B8CF89D",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "merged-390-overview.png",
+      "sha256Repeticao": "8E22E343E2EB2E4DBC380F4E887134CA1918CC87E6163B90DABE30D5003CEA2C",
+      "sha256Original": "8E22E343E2EB2E4DBC380F4E887134CA1918CC87E6163B90DABE30D5003CEA2C",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "proposed-1440-overview.png",
+      "sha256Repeticao": "ADF623AA993C2D9BF093B4D6C48F25E788CAAA6D5FFE0718B653294D143A8573",
+      "sha256Original": "ADF623AA993C2D9BF093B4D6C48F25E788CAAA6D5FFE0718B653294D143A8573",
+      "identica": true,
+      "pixelsDiferentes": 0
+    },
+    {
+      "arquivo": "proposed-390-overview.png",
+      "sha256Repeticao": "9AA56722B3822A3B209A1E64866D45D2EA6291F7732242180E5B7AD3B6DC15FE",
+      "sha256Original": "9AA56722B3822A3B209A1E64866D45D2EA6291F7732242180E5B7AD3B6DC15FE",
+      "identica": true,
+      "pixelsDiferentes": 0
+    }
+  ],
+  "saidaProcessos": {
+    "tests": 0,
+    "matrix": 0,
+    "preview": 0,
+    "bundle": 0
+  }
+}

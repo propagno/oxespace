@@ -1,3 +1,4 @@
+import { FactoryEntry } from '../Factory/FactoryEntry'
 import { resumeConversation } from '../../app/resumeConversation'
 import { useThreadFolds } from './useThreadFolds'
 import { RequestNavigation, focusRequest } from './ThreadRequestSlot'
@@ -876,6 +877,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
         <Button size="sm" variant="secondary" onClick={() => { setError(''); setErrorDetail('') }}>{t('view.dismissError')}</Button></>} /></div>}
       {snapshot && <ThreadDockPlan events={snapshot.events} />}
       {snapshot && <ThreadDockQueue snapshot={snapshot} pending={pending} textarea={textarea} action={action} />}
+      {snapshot && !isPersonalAgentThread && <FactoryEntry contextual workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} />}
       {snapshot && !isPersonalAgentThread && <PrStatusBar key={`pull-request:${snapshot.thread.id}`} workspaceId={snapshot.thread.workspaceId} rootPath={snapshot.thread.rootPath} onFix={appendToConversation} onStatus={handlePrStatus} />}
       <ThreadComposerForm snapshot={snapshot} pending={pending} running={running} active={active} composerState={composerState} textarea={textarea} fileInput={fileInput} commandsRef={commandsRef} customAgents={customAgents}
         workingSet={workingSetNode}

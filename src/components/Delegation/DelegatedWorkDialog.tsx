@@ -1,3 +1,4 @@
+import { FactoryEntry } from '../Factory/FactoryEntry'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, GitBranch, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -274,6 +275,7 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
 
   return <><Dialog size="lg" title={t('delegated.title')} description={t('delegated.description')} onClose={onClose}>
     <div className="delegated-work-toolbar">
+      <FactoryEntry workspaceId={effectiveWorkspace} rootPath={scopeOptions.find(option => option.id === effectiveWorkspace)?.rootPath} />
       <Select aria-label={t('delegated.project')} value={effectiveWorkspace} onChange={event => setSelectedWorkspace(event.target.value)}>
         {scopeOptions.map(option => <option value={option.id} key={option.id}>{option.name}</option>)}
       </Select>

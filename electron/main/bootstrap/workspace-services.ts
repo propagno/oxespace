@@ -320,7 +320,12 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
       return provider
     },
     agentProfileId => delegationAgents.list().find(profile => profile.agentProfileId === agentProfileId) ?? {},
-    async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
+    async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId,
+    async task => {
+      if (!/^factory-[a-f0-9]{40}$/.test(task.key)) return undefined
+      const { factoryBootstrap, identityResolver } = await import('../services/factory/identity')
+      return factoryBootstrap(db, identityResolver(delegationAgents, oxeAgentsService), task)
+    }
   )
   // Front C · Channels: members work in their own conversations through the same manager, inheriting personal OxeAgents when linked.
   begin('workspace-channels')

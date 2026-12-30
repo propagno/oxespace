@@ -109,7 +109,7 @@ describe('tool groups on demand: measured cost (T8)', () => {
   // OXE-108 moved the preview tools from docs to preview, with docs' line; docs holds nothing now.
   // Orchestration grew from 13,500 to 16,500 to add oxespace_delegation_open, oxespace_oxeagents, and oxespace_oxeagent_open,
   // and to 17,500 to add channel CRUD actions (create/update/delete/members/pause_chain) on oxespace_channels_change.
-  const CODEX_GROUP_BUDGET = { orchestration: 17_500, data: 6_700, preview: 4_400, app: 21_000, code: 11_500 } as const
+  const CODEX_GROUP_BUDGET = { factory: 6_500, orchestration: 17_500, data: 6_700, preview: 4_400, app: 21_000, code: 11_500 } as const
 
   it('measures what each group costs Codex once it is on, against its own budget', () => {
     for (const [group, budget] of Object.entries(CODEX_GROUP_BUDGET)) {
