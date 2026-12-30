@@ -128,9 +128,8 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
       await expect.poll(() => app.evaluate(({webContents}, baseUrl) =>
         webContents.getAllWebContents().find(c => c.getURL() === baseUrl)?.executeJavaScript("document.querySelector('h1').textContent"), url
       )).toBe('Details')
-      const save = drive({ action: 'click', selector: '#save', expectedUrl: url })
-      await approval.locator('[data-intent="allow"]').click()
-      expect(await save).toBe('ok')
+      // Full Access also covers submitting the form. The later unprivileged tab close still needs approval.
+      expect(await routine({ action: 'click', selector: '#save', expectedUrl: url })).toBe('ok')
       await expect(approval).toHaveCount(0)
     }
     await exerciseActions()
@@ -190,8 +189,10 @@ test('documentation uses the real guest, confirms actions and masks capture inpu
     const diagnostics = (await run({action:'console'})).result as {counts:{warning:number};note:string}
     expect(diagnostics.counts.warning).toBeGreaterThan(0)
     expect(JSON.stringify(diagnostics)).not.toContain('DO_NOT_EXPOSE')
-    await expect.poll(async()=>JSON.stringify((await run({action:'network'})).result)).toContain('/asset?route=')
-    expect(JSON.stringify((await run({action:'network'})).result)).not.toContain('DO_NOT_EXPOSE')
+    // The shared diagnostics contract exposes only the origin and a path fingerprint for /asset.
+    await expect.poll(async () => JSON.stringify((await run({ action: 'network' })).result))
+      .toContain(new URL('/#resource-5cb369656adf', url).href)
+    expect(JSON.stringify((await run({ action: 'network' })).result)).not.toMatch(/DO_NOT_EXPOSE|\/asset|secret=/)
     expect(await routine({action:'scroll',selector:'#panel',deltaY:450,expectedUrl:url})).toBe('ok')
     await expect.poll(async () => app.evaluate(({webContents},baseUrl) => webContents.getAllWebContents().find(c=>c.getURL().startsWith(baseUrl))!.executeJavaScript('document.scrollingElement.scrollTop'),url)).toBeGreaterThan(0)
     expect((await run({action:'newTab'})).error).toBeUndefined()
