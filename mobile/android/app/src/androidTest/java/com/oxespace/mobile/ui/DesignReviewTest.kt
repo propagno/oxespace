@@ -135,6 +135,7 @@ class DesignReviewTest {
         }
         val live = LiveRepository()
         val detail = mutableStateOf(false)
+        val active = mutableStateOf(false)
         val offline = mutableStateOf(false)
         val setup = mutableStateOf(false)
         val phone = com.oxespace.mobile.settings.PhonePreferences(
@@ -163,7 +164,7 @@ class DesignReviewTest {
                 val home = rememberLiveHomeState(LiveTab.THREADS)
                 if (setup.value) {
                     com.oxespace.mobile.ui.settings.SettingsScreen(
-                        phone, onEnterAddress = {},
+                        phone, onEnterAddress = {}, vpnActive = active.value,
                         initialDestination = com.oxespace.mobile.ui.settings.SettingsDestination.CANT_CONNECT,
                     ) { setup.value = false }
                 } else if (detail.value) {
@@ -186,6 +187,13 @@ class DesignReviewTest {
             shot("$mode-offline")
             compose.onNodeWithText(context.getString(R.string.live_setup)).performClick()
             shot("$mode-vpn")
+            if (mode == "en" || mode == "390") {
+                compose.onNodeWithText(context.getString(R.string.settings_cant_connect_vpn_title)).performClick()
+                shot("$mode-disabled")
+                compose.runOnIdle { active.value = true }
+                shot("$mode-detected")
+                compose.runOnIdle { phone.connectOverVpn = false }
+            }
             compose.runOnIdle { setup.value = false; offline.value = false }
             compose.waitForIdle()
         }
