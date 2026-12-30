@@ -97,7 +97,8 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
       // The turn being read is the one crossing the reading line, which sits where a jump places a prompt
       // (48 px below the edge, see useThreadVirtualizer.scrollToIndex); a sliver of the previous turn above it
       // does not count, or Alt+Down would land on the prompt already in view.
-      const line = top + READING_LINE_PX
+      // The scroller rounds to whole pixels while row measurements retain fractions.
+      const line = top + READING_LINE_PX + 1
       // SCROLL-PERF-FIX: iterate NodeList directly without allocating an array via [...querySelectorAll] on every scroll frame.
       const nodes = scroller.querySelectorAll<HTMLElement>('[data-turn-id]')
       let first: HTMLElement | undefined
@@ -146,17 +147,26 @@ export function ThreadPromptNavigator({ rows, scrollRef, scrollTo, onActiveTurnC
   const target = pressed ?? inView?.turnId
   const turnPos = target ? position.get(target) ?? -1 : -1
   const current = prompts[turnPos] ?? -1
-  const keyNavRef = useRef({ prompts, current, scrollTo })
-  useLayoutEffect(() => { keyNavRef.current = { prompts, current, scrollTo } }, [prompts, current, scrollTo])
+  // A second shortcut can arrive before the scroll observer publishes the first
+  // jump. Only reuse that target while the viewport and destination still match.
+  const lastJump = useRef<{ turnId: string; top: number; index: number } | null>(null)
+  const keyNavRef = useRef({ prompts, current, scrollTo, rows })
+  useLayoutEffect(() => { keyNavRef.current = { prompts, current, scrollTo, rows } }, [prompts, current, scrollTo, rows])
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
       if (!ownsPromptKeys(document.activeElement) || !scrollRef.current?.closest('.thread-workbench')?.contains(document.activeElement)) return
-      const { prompts: activePrompts, current: activeCurrent, scrollTo: jump } = keyNavRef.current
-      const target = adjacentPrompt(activePrompts, activeCurrent < 0 ? undefined : activeCurrent, event.key === 'ArrowUp' ? -1 : 1)
+      const { prompts: activePrompts, current: activeCurrent, scrollTo: jump, rows: activeRows } = keyNavRef.current
+      const previous = lastJump.current
+      const from = previous && previous.top === scrollRef.current.scrollTop &&
+        activeRows[previous.index]?.turnId === previous.turnId && activePrompts.includes(previous.index)
+        ? previous.index : activeCurrent
+      const target = adjacentPrompt(activePrompts, from < 0 ? undefined : from, event.key === 'ArrowUp' ? -1 : 1)
       if (target === undefined) return
       event.preventDefault()
+      const scroller = scrollRef.current
       jump(target)
+      lastJump.current = { turnId: activeRows[target].turnId, top: scroller.scrollTop, index: target }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

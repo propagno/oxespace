@@ -37,3 +37,30 @@ it('keeps the original prompt while pressed through virtualization and releases 
   expect(button.textContent).toContain('first')
   expect(jump).toHaveBeenCalledTimes(1)
 })
+
+it('navigates back and forth before the next scroll frame without ignoring a manual scroll', async () => {
+  if (!globalThis.CSS?.escape) vi.stubGlobal('CSS', { escape: (id: string) => id })
+  const rows = ['first', 'second', 'third'].map(turnId => ({
+    turnId, event: { type: 'message', role: 'user', text: turnId }
+  })) as ThreadTimelineItem[]
+  const scroller = document.createElement('div')
+  const row = document.createElement('div')
+  row.dataset.turnId = 'second'
+  row.getBoundingClientRect = () => new DOMRect(0, 0, 200, 300)
+  scroller.append(row)
+  const jump = vi.fn((index: number) => { scroller.scrollTop = index * 100 })
+  render(<div className="thread-workbench" ref={host => { host?.append(scroller) }}>
+    <textarea />
+    <ThreadPromptNavigator rows={rows} scrollRef={{ current: scroller }} scrollTo={jump} />
+  </div>)
+  await screen.findByTestId('thread-sticky-prompt')
+  const box = screen.getByRole('textbox')
+  box.focus()
+  const press = (key: string) => fireEvent.keyDown(box, { key, altKey: true })
+  press('ArrowUp')
+  press('ArrowDown')
+  press('ArrowDown')
+  scroller.scrollTop = 105
+  press('ArrowUp')
+  expect(jump.mock.calls).toEqual([[0], [1], [2], [0]])
+})

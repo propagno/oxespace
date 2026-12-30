@@ -42,7 +42,12 @@ export function CodexCommandDialog({ panel, section, error, pending, run, onClos
   const [question, confirm] = useState<Confirmation | null>(null)
   const controls = { pending, run, confirm }
   const { codex, codexGoal, codexPlugins, codexFast } = panel
-  return <Dialog title={t(`codexui.${section}`)} closeLabel={t('common.close')} size="md" onClose={onClose}>
+  return <Dialog title={t(`codexui.${section}`)} closeLabel={t('common.close')} size="md"
+    onClose={() => { if (question) confirm(null); else onClose() }}
+    onEscapeKeyDown={event => {
+      // Focus can reach Cancel before Radix registers the nested dismissal layer.
+      if (question) { event.preventDefault(); confirm(null) }
+    }}>
     <div className={styles.stack}>
       <div className={styles.between}>
         <CodexMenu current={section} pending={pending} run={run} />
