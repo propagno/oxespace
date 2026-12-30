@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import { factoryTestEnv } from './helpers/factory-test-env'
 import { launchApp } from './helpers/launch'
 import { modeButton } from './helpers/modes'
 import { removeTempDir } from '../tests/helpers/removeTempDir'
@@ -10,7 +11,7 @@ for (const locale of ['en', 'pt-BR']) test('Factory decisions through Chat and n
   const pt = locale === 'pt-BR'
   const { app, page, root, workspaceRoot } = await launchApp({
     locale, realClock: true, appearance: pt ? 'dark' : 'light',
-    env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+    env: factoryTestEnv
   })
   try {
     const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=NUL', ...args],
@@ -70,7 +71,6 @@ for (const locale of ['en', 'pt-BR']) test('Factory decisions through Chat and n
     expect(git('rev-parse', 'HEAD')).toBe(baseSha)
     expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1)
   } finally {
-    await app.close()
-    removeTempDir(root)
+    try { await app.close() } finally { removeTempDir(root) }
   }
 })

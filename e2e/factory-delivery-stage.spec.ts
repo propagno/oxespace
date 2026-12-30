@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { factoryTestEnv } from './helpers/factory-test-env'
 import { launchApp } from './helpers/launch'
 import { modeButton } from './helpers/modes'
 import { factoryFixtures } from '../tests/fixtures/factory'
@@ -9,7 +10,7 @@ for (const locale of ['en', 'pt-BR']) test('delivery progress in Chat ' + locale
   const pt = locale === 'pt-BR'
   const { app, page, root, workspaceRoot } = await launchApp({
     locale, appearance: pt ? 'dark' : 'light', realClock: true,
-    env: { OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1' }
+    env: factoryTestEnv
   })
   try {
     const { workspaceId, id } = await page.evaluate(async rootPath => {
@@ -73,7 +74,6 @@ for (const locale of ['en', 'pt-BR']) test('delivery progress in Chat ' + locale
     Object.assign(run, factoryFixtures.merged, { workspaceId, runId: run.runId, revision: run.revision })
     await stage('', 'Merged', 'Integrado')
   } finally {
-    await app.close()
-    removeTempDir(root)
+    try { await app.close() } finally { removeTempDir(root) }
   }
 })

@@ -19,6 +19,27 @@ O contrato v1 está em shared/types/factory.ts, blob c4217910. Os cenários
 compartilhados estão em tests/fixtures/factory.ts, blob 3b9ff4bf.
 Consulte [operação e recuperação](../FACTORY.md) para os exemplos de chamadas.
 
+### Verificação da branch consolidada em 30/12/2026
+
+Passaram verify:mcp, build com orçamento de bundle, typecheck e lint
+(323 avisos, nenhum erro). A primeira execução completa de test:electron
+teve 16 falhas em nove arquivos. Corrigimos a chave da fila, o texto de
+nova tentativa e a resolução do workspace no Chat quando faltam dados da
+plataforma. Na rodada com os nove arquivos e a Factory, 110 de 111 testes
+passaram. A varredura R13 excedeu 5 s e passou isolada (6/6 no arquivo).
+
+O E2E completo teve 321 aprovações, 15 falhas, 91 casos pulados e um
+sem execução. As falhas passaram em rodadas focadas, incluindo os testes
+de saída com 16 shells e a galeria. Os testes nativos sintéticos da Factory
+agora limitam o Git ao protocolo local e desativam prompts no processo de
+teste. O prazo de encerramento do Electron permanece em 15 s. A rodada
+final passou duas vezes nos sete casos (14/14) com o comando abaixo.
+As suítes completas não foram repetidas após as correções.
+
+~~~sh
+npm run test:e2e -- --repeat-each=2 e2e/factory-delivery-stage.spec.ts e2e/factory-integrated.spec.ts e2e/factory-panel.spec.ts e2e/factory.spec.ts e2e/ipc-sender-guard.spec.ts
+~~~
+
 ## Entrega privada, falhas e estados de publicação
 
 Em 30 de dezembro de 2026, o adaptador de GitHub de

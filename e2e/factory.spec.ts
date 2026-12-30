@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test'
+import { factoryTestEnv } from './helpers/factory-test-env'
 import { launchApp } from './helpers/launch'
 import { removeTempDir } from '../tests/helpers/removeTempDir'
 
 test('Factory preload requires explicit workspace and never accepts a renderer actor', async () => {
-  const { app, page, root: dir, workspaceRoot: root } = await launchApp({ realClock: true, env: {
-    OXESPACE_E2E_MOCK_NATIVE: '0', OXESPACE_DISABLE_AUTO_UPDATE: '1'
-  } })
+  const { app, page, root: dir, workspaceRoot: root } = await launchApp({ realClock: true, env: factoryTestEnv })
   try {
     await page.waitForFunction(() => !!window.oxe?.factory)
     const workspaceId = await page.evaluate(async rootPath => {
@@ -25,7 +24,6 @@ test('Factory preload requires explicit workspace and never accepts a renderer a
       return typeof unsubscribe
     })).toBe('function')
   } finally {
-    await app.close()
-    removeTempDir(dir)
+    try { await app.close() } finally { removeTempDir(dir) }
   }
 })
