@@ -139,7 +139,7 @@
       "CHECKS_OR_REVIEW_REQUIRED": "Confira o CI e as revisões na PR.",
       "MERGEABILITY_UNKNOWN": "O GitHub ainda não confirmou se a PR pode ser integrada.",
       "CLOSED_WITHOUT_MERGE": "PR fechada sem merge. Revise a entrega.",
-      "PUSH_UNKNOWN": "Confira a branch remota antes de tentar novamente.",
+      "PUSH_UNKNOWN": "Confira a branch remota antes de tentar de novo.",
       "QUEUED": "Acompanhe a PR na fila de merge.",
       "MISSING_MERGE_COMMIT": "Confira o commit de merge no GitHub.",
       "UNVERIFIED_TARGET": "Confira a PR e o commit.",

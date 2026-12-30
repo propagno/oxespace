@@ -20,8 +20,9 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
   const { t } = useCopy()
   const workspace = useWorkspaceStore(state => {
     if (!workspaceId?.startsWith('thread:')) return workspaceId
-    if (!rootPath) return
-    const matches = state.workspaces.filter(w => isSameRootPath(w.rootPath,rootPath,window.oxe.app.platform))
+    const platform = window.oxe.app?.platform
+    if (!api || !rootPath || !platform) return
+    const matches = state.workspaces.filter(w => isSameRootPath(w.rootPath, rootPath, platform))
     return matches.length === 1 ? matches[0].id : undefined
   })
   const project = useWorkspaceStore(state => state.workspaces.find(w=>w.id===workspace)?.name)
