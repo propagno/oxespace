@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ThreadSnapshot } from '../../shared/types/thread'
 import { OPEN_THREAD_EVENT } from './openThread'
@@ -68,7 +68,7 @@ export function useThreadDraft(selectMode: (view: 'thread') => void): ThreadDraf
   const [projectId, setProject] = useState<string | null | undefined>(undefined)
   const [rootPath, setRootPath] = useState<string | undefined>()
   const [parentId, setParentId] = useState<string | undefined>()
-  const setProjectId = (id: string | null | undefined): void => { setParentId(undefined); setProject(id) }
+  const setProjectId = useCallback((id: string | null | undefined): void => { setParentId(undefined); setProject(id) }, [])
   const open = (id: string | null | undefined, root?: string): void => { setParentId(undefined); setProject(id); setRootPath(root) }
   const leave = (): void => { setParentId(undefined); setProject(undefined); setRootPath(undefined) }
   const openParallel = (id: string): void => {
