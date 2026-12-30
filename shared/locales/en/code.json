@@ -8,6 +8,7 @@
     "changesCountTitle": "Counts the files git reports changed in {{folder}}",
     "browser": "Browser",
     "git": "Git",
+    "pr": "PR",
     "files": "Editor",
     "schedules": "Review Queue / Schedules",
     "search": "Find in files",

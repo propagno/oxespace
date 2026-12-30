@@ -1,4 +1,4 @@
-/* Match the title bar and let only the active mode carry a fill. */
+/* Keep the mode selector distinct from the surrounding title bar. */
 .switch {
   position: relative;
   isolation: isolate;
@@ -9,8 +9,8 @@
   gap: var(--space-0-5);
   padding: 0;
   border-radius: var(--radius-md);
-  background: transparent;
-  box-shadow: none;
+  background: var(--surface-canvas);
+  box-shadow: 0 0 0 1px var(--bd-subtle);
   -webkit-app-region: no-drag;
 }
 

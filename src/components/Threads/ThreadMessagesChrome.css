@@ -46,7 +46,6 @@
 @container (max-width: 32rem) {
   .thread-view .thread-message-user:not(:has(.thread-prompt-editor)) {
     max-width: calc(100% - var(--space-6));
-    padding: var(--space-2) var(--space-3);
   }
 }
 .thread-view .thread-prompt-actions::before {

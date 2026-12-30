@@ -9,6 +9,7 @@
     "changesCountTitle": "Conta os arquivos que o git aponta como alterados em {{folder}}",
     "browser": "Navegador",
     "git": "Git",
+    "pr": "PR",
     "files": "Editor",
     "schedules": "Review Queue / Rotinas",
     "search": "Buscar nos arquivos",

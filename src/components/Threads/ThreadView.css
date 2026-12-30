@@ -166,9 +166,6 @@
   color: var(--tx-secondary);
   font-weight: var(--weight-semibold);
 }
-@media (prefers-reduced-motion: reduce) {
-  .thread-step-chevron, .thread-explore-chevron, .thread-activity-chevron { transition: none; }
-}
 .thread-step-toggle > code { display: block; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .thread-step-label { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 [data-ui="step"] { min-width: 0; max-width: 100%; margin: var(--space-0-5) 0 var(--space-2); }

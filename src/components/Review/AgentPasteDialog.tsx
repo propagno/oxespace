@@ -54,7 +54,7 @@ export function AgentPasteDialog({ source = 'reviewSource', prompt, targets, onC
         <strong>{t(`agentPaste.${source}`)}</strong>
         <ArrowRight size={14} aria-hidden="true" />
         <Terminal size={15} aria-hidden="true" />
-        <strong>Terminal</strong>
+        <strong>{t('panels.terminal')}</strong>
       </div>
       <Select label={t('agentPaste.destination')} value={selected?.paneId ?? ''} disabled={!options.length}
         onChange={event => {

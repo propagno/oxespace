@@ -47,7 +47,7 @@
 .empty { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); text-align: center; color: var(--tx-muted); }
 .emptyCompact { padding: var(--space-3) var(--space-2); }
 .emptyCompact .emptyTitle { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--weight-regular); color: var(--tx-muted); }
-.emptyIcon { display: grid; place-items: center; box-sizing: border-box; width: 40px; height: 40px; border: 1px solid transparent; border-radius: var(--radius-xl); background: var(--fill-selected); color: var(--tx-accent); }
+.emptyIcon { display: grid; place-items: center; box-sizing: border-box; width: 40px; height: 40px; border: 1px solid var(--accent-border); border-radius: var(--radius-xl); background: var(--accent-soft); color: var(--tx-accent); }
 .emptyTitle { text-wrap: balance; margin: 0; font-family: var(--font-ui); font-size: var(--fs-lg); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 .emptyText { text-wrap: pretty; margin: 0; max-width: 46ch; font-size: var(--fs-sm); line-height: var(--leading-normal); color: var(--tx-muted); }
 .emptyActions { display: flex; gap: var(--space-2); margin-top: var(--space-2); flex-wrap: wrap; justify-content: center; }

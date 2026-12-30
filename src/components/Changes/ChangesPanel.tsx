@@ -486,8 +486,8 @@ function BranchChanges({ gitPanel, prDraft, onExpand, workspaceId, rootPath, thr
       <div className="changes-actions">
         {summary && (summary.additions > 0 || summary.deletions > 0) && <span className="changes-totals" role="img" aria-label={t('changes.totals', { additions: formatCount(summary.additions), deletions: formatCount(summary.deletions) })}><span className="is-add" aria-hidden="true">+{formatCount(summary.additions)}</span><span className="is-del" aria-hidden="true">−{formatCount(summary.deletions)}</span></span>}
         <span className="changes-toolbar-spacer" />
-        {checkout && gitPanel && <Button size="sm" variant="ghost" aria-pressed={activeTool === 'git'} onClick={() => chooseTool('git')}>Git</Button>}
-        {branch && window.oxe.pullRequest && <Button size="sm" variant="ghost" aria-pressed={activeTool === 'pr'} onClick={() => chooseTool('pr')}>PR</Button>}
+        {checkout && gitPanel && <Button size="sm" variant="ghost" aria-pressed={activeTool === 'git'} onClick={() => chooseTool('git')}>{t('panels.git')}</Button>}
+        {branch && window.oxe.pullRequest && <Button size="sm" variant="ghost" aria-pressed={activeTool === 'pr'} onClick={() => chooseTool('pr')}>{t('panels.pr')}</Button>}
         {hasFiles && activeTool !== 'git' && <button type="button" className="changes-icon" aria-label={t('changes.files')} title={t('changes.files')} aria-expanded={showFiles} onClick={() => setShowFiles(open => !open)}>
           <PanelRight size={14} aria-hidden="true" />
         </button>}
