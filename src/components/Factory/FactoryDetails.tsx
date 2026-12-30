@@ -78,7 +78,7 @@ export function FactoryInspector({ run, node, back, close, sheet, actions }: {
     run.state==='proposed' || run.state==='awaiting_approval' ? t('factory.checkTheTeamAndScope') :
     run.state==='awaiting_merge' && stage==='unknown' ? t('factory.confirmTheOutcomeBeforeRetrying') :
     stage==='CI_PENDING' ? t('factory.waitForRemoteChecks') :
-    run.state==='queued' ? t('factory.waitForCapacity') : label(stage)
+    run.state==='queued' ? t('factory.waitForSlot') : label(stage)
   if (!node) return <>
     <div className={s.eyebrow}><Icon size={16}/> {done ? t('factory.outcome') : t('factory.nextStep')}</div>
     <h3>{next}</h3>

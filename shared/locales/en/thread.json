@@ -36,7 +36,7 @@
     "checkTheTeamAndScope": "Check the team and scope",
     "confirmTheOutcomeBeforeRetrying": "Confirm the outcome before retrying",
     "waitForRemoteChecks": "Wait for remote checks",
-    "waitForCapacity": "Wait for capacity",
+    "waitForSlot": "Wait for capacity",
     "outcome": "Outcome",
     "nextStep": "Next step",
     "localGate": "Local gate",

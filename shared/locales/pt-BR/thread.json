@@ -36,7 +36,7 @@
     "checkTheTeamAndScope": "Confira a equipe e o escopo",
     "confirmTheOutcomeBeforeRetrying": "Confirme o resultado antes de repetir a operação",
     "waitForRemoteChecks": "Aguarde os checks remotos",
-    "waitForCapacity": "Aguarde uma vaga",
+    "waitForSlot": "Aguarde uma vaga",
     "outcome": "Resultado",
     "nextStep": "Próximo passo",
     "localGate": "Gate local",
