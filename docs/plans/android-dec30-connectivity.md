@@ -26,7 +26,7 @@ Keep one BasicTextField across draft changes to retain selection and IME state. 
 
 ## Decision 5 — Action hierarchy
 
-Give the agent title priority. Keep explicit review and mark-seen labels. Use a chevron and TalkBack click label for ordinary navigation. Present mobile data setup in reading order with a live region for VPN detection. Detection alone does not imply reachability or authentication.
+Give the agent title priority. Keep explicit review and mark-seen labels. Put the navigation destination beside the metadata and expose it as a TalkBack click label. Instrumented run 52761744177 caught the loss of a visible destination on a stale request. Present mobile data setup in reading order with a live region for VPN detection. Detection alone does not imply reachability or authentication.
 
 ## Design review plan
 
