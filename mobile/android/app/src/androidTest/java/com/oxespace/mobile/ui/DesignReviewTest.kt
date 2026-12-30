@@ -182,6 +182,13 @@ class DesignReviewTest {
         fun action(id: Int) = compose.onNode(hasContentDescription(context.getString(id)) and hasClickAction())
         compose.onNodeWithText(subject).assertIsDisplayed()
         shot("$mode-list")
+        if (mode == "390" || mode == "en" || mode == "320") {
+            action(R.string.live_find_chat).performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("Revisar")
+            shot("$mode-search")
+            action(R.string.live_end_search).performClick()
+            compose.waitForIdle()
+        }
         if (mode in setOf("320", "en", "large", "390", "dark")) {
             compose.runOnIdle { offline.value = true }
             shot("$mode-offline")
