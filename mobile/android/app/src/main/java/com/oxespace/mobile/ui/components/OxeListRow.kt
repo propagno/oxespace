@@ -22,6 +22,7 @@ import com.oxespace.mobile.ui.theme.OxeSpace
 fun OxeListRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(OxeRadius.lg)
@@ -29,7 +30,7 @@ fun OxeListRow(
         modifier.fillMaxWidth()
             .heightIn(min = 56.dp)
             .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
             .padding(horizontal = MobileLayout.inset, vertical = OxeSpace.space3),
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         content = content,

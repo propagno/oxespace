@@ -426,7 +426,7 @@ fun ThreadScreen(
             Modifier.fillMaxSize(),
             state = list,
             contentPadding = PaddingValues(horizontal = MobileLayout.gutter, vertical = OxeSpace.space3),
-            verticalArrangement = Arrangement.spacedBy(MobileLayout.block),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         ) {
             if (timeline.hasMore && entries.isNotEmpty()) {
                 item(key = "older") {
@@ -640,13 +640,14 @@ private fun PromptBlock(text: String, truncated: Boolean) {
 private fun AgentReply(provider: String?, action: @Composable (() -> Unit)? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         if (provider != null || action != null) {
+            // Keep the text on the same baseline when streaming ends and Copy becomes available.
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().heightIn(min = MobileLayout.target),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
             ) {
                 if (provider != null) {
-                    ProviderAvatar(provider)
+                    Box(Modifier.clearAndSetSemantics {}) { ProviderAvatar(provider) }
                     Text(
                         providerName(displaySafe(provider, PROVIDER_MAX)),
                         style = MaterialTheme.typography.labelMedium,
