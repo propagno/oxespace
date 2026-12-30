@@ -152,6 +152,13 @@ class DesignReviewTest {
             """{"id":"t-$i","workspaceId":"w","title":"$title","provider":"$provider","status":"$status","pendingRequests":0,"updatedAt":${System.currentTimeMillis() - 60000 * (i + 1)},"queued":0,"canSteer":false}"""
         }
         live.threads.onSnapshot(listOf(RemoteFrames.json.parseToJsonElement("""{"threads":[${summaries.joinToString(",")}]}""")))
+        live.agents.store.onSnapshot(titles.mapIndexed { index, title ->
+            val status = listOf("working", "finished", "failed", "idle")[index % 4]
+            com.oxespace.mobile.agents.AgentRow(
+                "thread", "t-$index", status, if (index % 2 == 0) "codex" else "claude",
+                title, System.currentTimeMillis() - (index + 1) * 60_000L, index.toLong() + 1,
+            )
+        }, emptyList())
         val timeline = Watched(ThreadTimeline())
         timeline.onSnapshot(listOf(RemoteFrames.json.parseToJsonElement(
             """{"thread":${summaries.first()},"hasMore":false,"items":[
@@ -204,9 +211,12 @@ class DesignReviewTest {
             compose.runOnIdle { setup.value = false; offline.value = false }
             compose.waitForIdle()
         }
-        if (mode == "390") {
+        if (mode == "390" || mode == "en" || mode == "320") {
             action(R.string.live_navigation).performClick()
             shot("$mode-drawer")
+            compose.onNodeWithText(context.getString(R.string.live_tabs_agents)).performClick()
+            compose.waitForIdle()
+            shot("$mode-agents")
             compose.runOnIdle { context.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
         }
