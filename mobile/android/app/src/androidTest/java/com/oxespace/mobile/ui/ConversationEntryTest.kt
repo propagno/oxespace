@@ -7,6 +7,9 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.oxespace.mobile.R
 import com.oxespace.mobile.protocol.RemoteFrames
@@ -77,6 +80,16 @@ class ConversationEntryTest {
         fun tap(id: Int) = compose.onNode(hasContentDescription(activity.getString(id)) and hasClickAction()).performClick()
         fun back() = compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Demo 42").assertIsDisplayed()
+        tap(R.string.live_find_chat)
+        compose.onNode(hasSetTextAction()).performTextInput("CoDeX")
+        compose.onNodeWithText("Demo 42").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextReplacement("abc")
+        compose.onNodeWithText(activity.getString(R.string.live_no_matches)).assertIsDisplayed()
+        compose.onNodeWithText("Demo 42").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextReplacement("demo")
+        compose.onNodeWithText("Demo 42").assertIsDisplayed()
+        back()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
         tap(R.string.live_tabs_requests)
         compose.onNodeWithText(activity.getString(R.string.live_caught_up)).assertIsDisplayed()
         back()
