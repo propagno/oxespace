@@ -1,11 +1,12 @@
+import { canOffer } from './composerCapabilities'
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
 import { promptPreview } from './promptPreview'
 import { memo, useLayoutEffect, useState } from 'react'
 import { liveTurnKey } from '../../../shared/threadStreaming'
 import { threadTiming } from '../../lib/threadTiming'
 import { threadAgentName } from '../../../shared/threadProviders'
-import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Split, TerminalSquare } from 'lucide-react'
-import { Button, Checkbox, IconButton, TextArea, Tooltip } from '../../ui'
+import { Check, Clock3, Copy, FileText, Folder, GitCompareArrows, Image as ImageIcon, MessageSquareText, Paperclip, Pencil, Share2, Split, TerminalSquare } from 'lucide-react'
+import { Button, Checkbox, Dialog, IconButton, TextArea, Tooltip } from '../../ui'
 import { editablePrompt } from '../../../shared/threadPromptEdit'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
@@ -241,7 +242,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview,
   const delivery = event.role === 'user' ? snapshot?.deliveries?.[event.id] : undefined
   const messageTimeMs = showFooter ? (turnId ? record?.completedAt ?? record?.startedAt : undefined) ?? snapshot?.thread.updatedAt : undefined
   return <MessageCard preview={preview} event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider}
-    messageTimeMs={messageTimeMs} showAvatar={showAvatar} isStreaming={isStreaming} final={final} showFooter={showFooter}
+    canShare={canOffer(snapshot?.thread.capabilities?.features?.exportEvidence)} messageTimeMs={messageTimeMs} showAvatar={showAvatar} isStreaming={isStreaming} final={final} showFooter={showFooter}
     editable={event.role === 'user' && !running && editablePrompt(snapshot)?.messageId === event.id} edited={Boolean(record?.editedInto)}
     changedFiles={event.role === 'user' && turnEvents.some(value => value.type === 'tool' && Boolean(value.files?.length))}
     undoIncomplete={Boolean(record?.undoIncomplete)} delivery={delivery?.state === 'delivered' ? undefined : delivery}
@@ -252,7 +253,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview,
 /** Only row-local data crosses the memo boundary. A subsequent answer can
  * replace the snapshot without rebuilding this card or retaining the old snapshot. */
 const MessageCard = memo(function MessageCard({ event, turnId, threadId, provider, messageTimeMs, showAvatar, isStreaming, final, showFooter,
-  preview, editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
+  preview, canShare, editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
 }: Omit<MessageProps, 'turnEvents' | 'snapshot' | 'onQuote'> & {
   threadId?: string
   provider: ThreadSnapshot['thread']['provider']
@@ -260,6 +261,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
   showAvatar: boolean
   isStreaming: boolean
   final: boolean
+  canShare: boolean
   showFooter: boolean
   editable: boolean
   edited: boolean
@@ -368,13 +370,14 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
       </li>
     })}</ul> : null}
     {event.role === 'user' && event.brief ? <details className="thread-sent-brief"><summary>{t('message.brief')}</summary><pre>{event.brief}</pre></details> : null}
-    {threadId && delivery ? <ThreadDeliveryNote delivery={delivery} disabled={pending} onResend={() => void action(() => api!.send(threadId, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
+    {threadId && (preview || delivery) ? <ThreadDeliveryNote delivery={delivery} disabled={pending} onResend={() => void action(() => api!.send(threadId, event.text, event.attachments?.map(attachment => attachment.id) ?? []))} /> : null}
     {event.historicalQuestions?.length ? <ThreadHistoricalQuestions questions={event.historicalQuestions} /> : null}
     {answer && quickReplies.length > 0 && <div className="thread-quick-replies" aria-label={t('message.suggested')}><small>{t('message.suggestedHint')}</small><div>{quickReplies.map(option => <Button variant="secondary" size="sm" key={option.value} onClick={() => onQuickReply(option.value)}>{option.label}</Button>)}</div></div>}
     {event.role !== 'user' && event.attachments?.length ? <div className="thread-message-attachments" aria-label={t('message.attachments')}>{event.attachments.map(attachment => <span key={attachment.id}><Paperclip size={12} />{attachment.name}<small>{kilobytes(attachment.bytes)}</small></span>)}</div> : null}
     {event.role === 'user' && !preview && <PromptCardTools event={event} turnId={turnId ?? event.id} threadId={threadId} changedFiles={changedFiles} editable={editable} edited={edited} undoIncomplete={undoIncomplete} copied={copied} text={cleanCopySource} action={action} onCopy={onCopy} />}
     {showFooter && <div className="thread-message-actions" data-copied={copied ? 'true' : undefined}>
       <IconButton data-action="copy" size="sm" label={copied ? t('message.copiedLabel') : final ? t('message.copyFinal') : t('message.copyResponse')} title={copied ? t('message.copied') : final ? t('message.copyFinal') : t('message.copyResponse')} onClick={() => onCopy(event.id, copyText)} icon={copied ? <Check size={14} strokeWidth={1.8} className="oxe-confirm" aria-hidden="true" /> : <Copy size={14} strokeWidth={1.65} aria-hidden="true" />} />
+      {canShare && copyText && <ShareAnswer key={event.id} text={copyText} onCopy={value => onCopy(event.id, value)} />}
       {onFork && <IconButton data-action="fork" size="sm" label={t('message.forkFromHere')} title={t('message.forkFromHere')} disabled={running || pending} onClick={onFork} icon={<Split size={14} strokeWidth={1.65} className="thread-message-fork-icon" aria-hidden="true" />} />}
       {relativeTime && messageTimeMs !== undefined && (
         <Tooltip content={exactDateTime} side="top">
@@ -384,3 +387,19 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
     </div>}
   </article>
 })
+
+
+/** A local draft lets the reader redact the response before copying it. */
+function ShareAnswer({ text, onCopy }: { text: string; onCopy: (value: string) => void }) {
+  const { t } = useTranslation('thread')
+  const [draft, setDraft] = useState<string | null>(null)
+  const close = () => setDraft(null)
+  return <>
+    <IconButton data-action="share" size="sm" label={t('message.shareResponse')} title={t('message.shareResponse')}
+      icon={<Share2 size={14} aria-hidden="true" />} onClick={() => setDraft(text)} />
+    {draft !== null && <Dialog title={t('message.shareResponse')} size="md" onClose={close}
+      actions={{ primary: { label: t('message.copy'), disabled: !draft.trim(), onClick: () => { onCopy(draft); close() } } }}>
+      <TextArea aria-label={t('message.sharePreview')} value={draft} rows={8} spellCheck={false} onChange={event => setDraft(event.target.value)} />
+    </Dialog>}
+  </>
+}

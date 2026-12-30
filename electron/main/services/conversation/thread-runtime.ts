@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { AppDatabase } from '../../db'
 import { IPC_CHANNELS } from '../../../../shared/types/ipc'
+import { markConnection } from './chat-timing'
 import { ThreadManager } from './thread-manager'
 import { AgentProcessTransport, conversationExecutableIdentity } from './process-transport'
 import { CodexConversationAdapter } from './codex-conversation'
@@ -93,19 +94,25 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     try {
       const config = effectiveAdapterConfiguration(thread, { access: thread.access, mode: thread.mode, approvalPolicy: thread.approvalPolicy })
       const access = threadMcpAccess(config)
+      markConnection('mcpPrepareStart')
       const prepared = await mcp.prepare({ ...thread, access })
       executionId = prepared.OXESPACE_EXECUTION_ID
+      markConnection('mcpPrepareEnd')
+      markConnection('managedStart')
       // Servers configured in OXESpace are attached explicitly; their secrets ride in the environment.
       // A Thread's own id is `thread:<project>`; servers scoped to the Code
       // workspaces opened on the same root belong to this project as well.
       const norm = (value: string): string => { const unified = value.replace(/\\/g, '/').replace(/\/+$/, ''); return process.platform === 'win32' ? unified.toLowerCase() : unified }
+      const projectRoot = norm(thread.rootPath)
       const projectWorkspaces = (db.prepare('SELECT id, root_path FROM workspaces').all() as { id: string; root_path: string }[])
-        .filter(row => norm(row.root_path) === norm(thread.rootPath)).map(row => row.id)
+        .filter(row => norm(row.root_path) === projectRoot).map(row => row.id)
       // An agent the policy blocks never starts; the conversation shows why.
       assertProviderAllowed(thread.provider, thread.rootPath)
       const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
-      // Claude's artifact tools (publish to claude.ai) when the person turned them on in Settings › Agents.
-      const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...claudeArtifactsEnvironment(thread.provider, readClaudeArtifacts(db)), ...extraEnv }
+      // Apply the default or saved preference only to the Claude session environment.
+      const artifacts = thread.provider === 'claude' && readClaudeArtifacts(db)
+      const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...extraEnv,
+        ...claudeArtifactsEnvironment(thread.provider, artifacts, { ...process.env, ...prepared, ...extraEnv }) }
       // Deny rules for MCP tools take effect when the session starts.
       // Policy denials by name too, so a server configured directly in the CLI is excluded as well.
       const permissionStore = new ThreadPermissionStore(db)
@@ -140,6 +147,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       acceptedConfig()?.reviewPoint([toolConfigSubject(thread.rootPath), ...(policyStore()?.subjects(thread.rootPath) ?? [])].filter(subject => subject !== null))
       const { tools, enableable } = sessionToolPlan(usesToolSearch(thread.provider, { ...process.env, ...env }), threadToolRoles(db, thread.id), modes, { provider: thread.provider })
       const deniedTools = policyDeniedToolNames(thread.rootPath)
+      markConnection('managedEnd')
       const transport = (args: string[], cwd: string) => {
         const launch = thread.provider === 'claude'
           ? defer(projectMcpProfile('claude', thread.rootPath, managed, denied, args.includes('--strict-mcp-config'), process.env.OXESPACE_CLAUDE_MCP_PROFILE))
@@ -151,7 +159,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       const claudeFork = thread.provider === 'claude' && !thread.nativeSessionId && thread.forkFromNativeSessionId
         ? { sessionId: randomUUID(), args: [] as const }
         : undefined
-      const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport, claudeFork)
+      const adapter = thread.provider === 'claude' ? new ClaudeConversationAdapter(transport, claudeFork, () => artifacts === readClaudeArtifacts(db))
         // Antigravity is started once per access level, and takes its MCP servers when the session opens.
         : thread.provider === 'antigravity' ? new AntigravityConversationAdapter(transport, { mcpServers: access => antigravityMcpServers(mcp.bridge, env, access, managed, denied, tools, deniedTools, enableable), permissions: permissionStore })
           : (() => {
@@ -179,6 +187,9 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
             }
             return codex
           })()
+      if (adapter instanceof ClaudeConversationAdapter || adapter instanceof AntigravityConversationAdapter) {
+        releaseCatalog = commands.bindSession(thread.id, () => adapter.capabilities.sessionCommands)
+      }
       return bindThreadMcp(adapter, () => { releaseCatalog?.(); mcp.end(thread.id, executionId) }, config)
     } catch (error) { releaseCatalog?.(); if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {

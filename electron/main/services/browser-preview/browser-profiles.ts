@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { app, type WebContents } from 'electron'
-import type { BrowserPreviewSessionState, SavedSiteInput } from '../../../../shared/types/browser-preview'
+import type { BrowserProfileSlot, BrowserPreviewSessionState, SavedSiteInput } from '../../../../shared/types/browser-preview'
 import { isSiteOrigin, siteOrigin } from '../../../../shared/browser-sites'
 import { previewSessionFor } from '../browser-preview-security'
 import { RoutineSites } from './routine-sites'
@@ -7,14 +8,18 @@ import { RoutineSites } from './routine-sites'
 type State = BrowserPreviewSessionState
 
 export class BrowserProfiles {
-  private readonly profiles = new WeakMap<State, {workspaceId: string; sites: RoutineSites}>()
+  private readonly profiles = new WeakMap<State, {workspaceId: string; partitionOwner: string; sites: RoutineSites}>()
   readonly busy = new Set<string>()
 
   get(state: State) {
     return this.profiles.get(state)
   }
 
-  async change(state: State, workspaceId: string, choice: 'saved' | 'temporary' | 'qa' | 'clear') {
+  async change(state: State, workspaceId: string, choice: 'saved' | 'temporary' | 'qa' | 'clear', slot?: BrowserProfileSlot) {
+    if (slot !== undefined && (choice !== 'saved' || !['default','admin','reseller','customer'].includes(slot)))
+      throw Error('Invalid Browser profile')
+    const selected = choice === 'clear' ? state.profileSlot ?? 'default' : slot ?? 'default'
+    delete state.profileSlot
     const { ownerKey } = state
     this.profiles.delete(state)
     delete state.qaProfile
@@ -25,14 +30,18 @@ export class BrowserProfiles {
     if (choice !== 'saved' && choice !== 'clear') return
     this.busy.add(ownerKey)
     try {
-      const sites = new RoutineSites(app.getPath('userData'), workspaceId, ownerKey)
+      // Retain existing logins and preferences for the original default profile.
+      const partitionOwner = selected === 'default' ? ownerKey :
+        'slot:' + createHash('sha256').update(JSON.stringify([ownerKey, selected])).digest('hex')
+      const sites = new RoutineSites(app.getPath('userData'), workspaceId, partitionOwner)
       if (choice === 'saved') {
         await sites.load()
-        this.profiles.set(state, {workspaceId, sites})
+        this.profiles.set(state, {workspaceId, partitionOwner, sites})
+        state.profileSlot = selected
         state.savedProfile = true
       } else {
         await sites.update(null, false)
-        const target = previewSessionFor(ownerKey, workspaceId)
+        const target = previewSessionFor(partitionOwner, workspaceId)
         await target.closeAllConnections()
         await target.clearStorageData()
         await target.clearAuthCache()

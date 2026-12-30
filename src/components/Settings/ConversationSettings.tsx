@@ -122,9 +122,7 @@ function OxeChatPreferencesSetting(): ReactElement {
 }
 
 /**
- * Claude artifacts in OxeChat: Claude Code keeps its artifact tools (publish to claude.ai) off for apps like OxeChat
- * unless asked. Off by default because they add context to every request; a conversation picks the change up when its
- * Claude starts again. Hidden in an app without the setting.
+ * New sessions request Claude artifacts by default. Existing preferences and provider policy still apply.
  */
 function ClaudeArtifactsSetting(): ReactElement | null {
   const { t } = useTranslation('settings')

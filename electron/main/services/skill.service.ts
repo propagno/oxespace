@@ -26,8 +26,9 @@ import type { CreateSkillInput, SkillDefinition, SkillMetadata } from '../../../
  * user skills with the same name.
  */
 export class SkillService {
+  private initialized = false
   private readonly userRoot: string
-  private readonly userWatcher: FSWatcher | null = null
+  private userWatcher: FSWatcher | null = null
   private readonly skills: Map<string, SkillDefinition> = new Map()
   private readonly workspaceWatchers: Map<string, FSWatcher> = new Map()
   private readonly onChange: (() => void) | null
@@ -35,23 +36,20 @@ export class SkillService {
   constructor(options: { userRoot?: string; onChange?: () => void } = {}) {
     this.userRoot = options.userRoot ?? join(homedir(), '.oxe', 'skills')
     this.onChange = options.onChange ?? null
-
-    // Eagerly create the user skills dir so the watcher attaches cleanly.
-    if (!existsSync(this.userRoot)) {
-      try { mkdirSync(this.userRoot, { recursive: true }) } catch { /* ignore */ }
-    }
-
-    // The watcher attaches immediately (cheap), but the initial folder scan
-    // (readFileSync/statSync/parse per skill) is deferred to init() so it
-    // doesn't block first paint. skill:list returns [] until init() runs.
-    this.userWatcher = this.attachWatcher(this.userRoot, 'user')
   }
 
-  /** Deferred from the constructor: scan the user skills folder. Idempotent —
-   *  loadFolder upserts into the same Map, so a re-call is harmless. Called from
-   *  the deferred startup hook after the window paints. */
+  /** The first consumer and the post-paint callback share one user scan. */
   init(): void {
-    this.loadFolder(this.userRoot, 'user')
+    if (this.initialized) return
+    try {
+      mkdirSync(this.userRoot, { recursive: true })
+      this.userWatcher ??= this.attachWatcher(this.userRoot, 'user')
+      this.loadFolder(this.userRoot, 'user')
+      this.initialized = true
+    } catch {
+      // A temporarily inaccessible home must not hide workspace skills.
+      // Retry on demand, retaining an existing watcher if the scan failed.
+    }
   }
 
   /** Registers a workspace's `.oxe/skills` folder for live reload. */
@@ -76,6 +74,7 @@ export class SkillService {
   }
 
   listSkills(workspaceRootPath?: string): SkillDefinition[] {
+    this.init()
     // Make sure workspace folder is registered & loaded.
     if (workspaceRootPath) this.registerWorkspaceFolder(workspaceRootPath)
     return Array.from(this.skills.values()).sort((a, b) => {
@@ -86,6 +85,7 @@ export class SkillService {
   }
 
   getSkill(name: string): SkillDefinition | null {
+    this.init()
     return this.skills.get(name) ?? null
   }
 

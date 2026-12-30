@@ -19,6 +19,15 @@ describe('TitleTooltips', () => {
     expect(button).toHaveAttribute('title', 'Open settings')
   })
 
+  it.each([[220, 'top'], [40, 'bottom']] as const)('places hints above native views if space permits at y=%i', (y, side) => {
+    render(<><TitleTooltips /><div data-tooltip-side="top"><button title="Autonomous">Mode</button></div></>)
+    const trigger = screen.getByText('Mode')
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, y, 90, 24))
+    fireEvent.pointerOver(trigger)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.getByRole('tooltip')).toHaveAttribute('data-side', side)
+  })
+
   it('leaves terminals alone and drops the hint on press', () => {
     render(<><TitleTooltips /><div className="xterm"><span title="cell">x</span></div><button title="Save">Save</button></>)
     fireEvent.pointerOver(screen.getByText('x'))

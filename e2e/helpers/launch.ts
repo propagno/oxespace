@@ -1,5 +1,5 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withoutLiveApp } from './live-app-env'
@@ -234,4 +234,14 @@ export async function pinWorkspaceColor(page: Page, color = 1, index = 0): Promi
   await page.waitForTimeout(500)
   await expect(card).toHaveAttribute('data-ws', String(color))
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur() })
+}
+
+/** Native pixels include the entire viewport at the zoom used by layoutAtWidth. */
+export async function captureProviderWindow(app: ElectronApplication, page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  const png = await app.evaluate(async ({ BrowserWindow }) =>
+    (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
+  const output = join(process.cwd(), 'dist', 'qa1631')
+  mkdirSync(output, { recursive: true })
+  writeFileSync(join(output, name + '.png'), Buffer.from(png, 'base64'))
 }

@@ -83,14 +83,13 @@ describe('Integrated slash commands across providers', () => {
     }
   })
 
-  it('toggles /hooks on|off and /fast on|off via host.configure and dispatches /recap, /init, /output-style via host.send', async () => {
+  it('toggles /hooks and refuses unsupported /fast without changing effort and dispatches /recap, /init, /output-style via host.send', async () => {
     const { fake, configure, send } = idleHost('claude')
     await expect(runThreadCommand(fake, 't1', '/hooks on')).resolves.toEqual({ kind: 'applied' })
     expect(configure).toHaveBeenCalledWith('t1', { hooksEnabled: true }, 2)
-    await expect(runThreadCommand(fake, 't1', '/fast on')).resolves.toEqual({ kind: 'applied' })
-    expect(configure).toHaveBeenCalledWith('t1', { reasoningEffort: 'low' }, 2)
-    await expect(runThreadCommand(fake, 't1', '/fast off')).resolves.toEqual({ kind: 'applied' })
-    expect(configure).toHaveBeenCalledWith('t1', { reasoningEffort: 'medium' }, 2)
+    await expect(runThreadCommand(fake, 't1', '/fast on')).rejects.toThrow('Fast service')
+    await expect(runThreadCommand(fake, 't1', '/fast off')).rejects.toThrow('Fast service')
+    expect(configure).toHaveBeenCalledTimes(1)
     await expect(runThreadCommand(fake, 't1', '/recap')).resolves.toEqual({ kind: 'applied' })
     expect(send).toHaveBeenCalledWith('t1', expect.stringContaining('recap'))
     await expect(runThreadCommand(fake, 't1', '/init')).resolves.toEqual({ kind: 'applied' })

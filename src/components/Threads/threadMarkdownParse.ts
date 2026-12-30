@@ -119,6 +119,12 @@ function classNameOf(properties: Record<string, unknown> | undefined): string | 
   return undefined
 }
 
+/** Rich fences accept the same language case and :filename suffix as highlighted snippets. */
+export function richFenceLanguage(className?: string): 'math' | 'mermaid' | null {
+  const id = languageId(className)
+  return id === 'math' || id === 'mermaid' ? id : null
+}
+
 function plainTextOf(children: unknown[]): string | null {
   let out = ''
   for (const child of children) {
@@ -164,7 +170,7 @@ function stripAndEnrich(
     const className = classNameOf(properties)
     const text = plainTextOf(children)
     if (inPre && text !== null) {
-      const special = /(?:^|\s)language-(math|mermaid)(?:\s|$)/.exec(className ?? '')?.[1]
+      const special = richFenceLanguage(className)
       if (special === 'math') {
         const tex = text.replace(/\n$/, '')
         if (tex && renderMath) data = { threadMathHtml: renderMath(tex, true) }
@@ -212,7 +218,7 @@ export function parseMarkdownHast(
  * closer, metadata, normalization or richer preview needs the full parser. */
 export function parseOpenCodeFence(text: string): ThreadHastRoot | undefined {
   const opener = /^(```|~~~)([a-zA-Z0-9_+#-]*)\n/.exec(text)
-  if (!opener || opener[2] === 'math' || opener[2] === 'mermaid') return
+  if (!opener || richFenceLanguage(`language-${opener[2]}`)) return
   const body = text.slice(opener[0].length)
   if (body.includes(opener[1]) || body.includes('\r') || body.includes('\0')) return
   // mdast excludes the last line ending. remark-rehype restores it for nonempty code.

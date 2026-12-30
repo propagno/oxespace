@@ -22,9 +22,9 @@ type PaneHeaderProps = Omit<HTMLAttributes<HTMLElement>, 'title'> & {
  */
 export function PaneHeader({ status, title, provider, branch, meta, actions, focused = false, className, children, ...rest }: PaneHeaderProps): ReactElement {
   const trailing = actions ?? children
-  return <header {...rest} data-ui="pane-header" data-focused={focused ? 'true' : undefined} className={cx(styles.header, focused && styles.focused, className)}>
+  return <header {...rest} data-ui="pane-header" aria-current={focused ? true : undefined} data-focused={focused ? 'true' : undefined} className={cx(styles.header, focused && styles.focused, className)}>
     {status ? <span className={styles.status}>{status}</span> : null}
-    <span data-ui="pane-title" className={styles.title}>{title}</span>
+    <span data-ui="pane-title" title={typeof title === 'string' ? title : undefined} className={styles.title}>{title}</span>
     {provider ? <span className={styles.provider}>{provider}</span> : null}
     {branch ? <span className={styles.branch}>{branch}</span> : null}
     <span className={styles.spacer} />

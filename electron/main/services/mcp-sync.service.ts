@@ -149,11 +149,13 @@ export class McpConfigSync {
     // Merge: read existing .mcp.json (if any), preserve keys the user added
     // manually, drop keys we previously managed but no longer want, add/update
     // our current set.
-    const existing = readJsonSafe(mcpPath) ?? {}
+    const previousText = readTextSafe(mcpPath)
+    const existing = parseJsonSafe(previousText) ?? {}
     const rawServers = (existing as { mcpServers?: unknown }).mcpServers
     const mcpServers: Record<string, unknown> = isRecord(rawServers) ? { ...rawServers } : {}
 
-    const previousSnapshot = readSnapshotSafe(snapshotPath)
+    const snapshotText = readTextSafe(snapshotPath)
+    const previousSnapshot = readSnapshotSafe(snapshotText)
     for (const oldName of previousSnapshot?.names ?? []) {
       if (!desiredEntries.has(oldName)) delete mcpServers[oldName]
     }
@@ -164,16 +166,26 @@ export class McpConfigSync {
     for (const key of Object.keys(mcpServers)) if (!desiredEntries.has(key) && !mcpServerAllowed(key, workspaceRoot, undefined, policyRead)) delete mcpServers[key]
 
     const nextDoc = { ...(existing as object), mcpServers }
-    writeFileSync(mcpPath, JSON.stringify(nextDoc, null, 2) + '\n', 'utf8')
+    // Startup reconciles every workspace again after the local RPC port binds.
+    // Compare with this read, never with cached policy, trust or port state.
+    const nextText = JSON.stringify(nextDoc, null, 2) + '\n'
+    const changed = nextText !== previousText
+    if (changed) writeFileSync(mcpPath, nextText, 'utf8')
 
     // Internal credentials are inherited from the managed terminal, never
     // serialized here (gitignore cannot protect an already-tracked file).
     ensureGitignored(workspaceRoot, MCP_FILE)
 
-    const snapshot: ManagedSnapshot = { names: desiredNames, updatedAtMs: Date.now() }
+    // updatedAtMs tracks a materialization, not a poll. A missing or malformed
+    // ownership file must still be repaired even when the config is identical.
     const snapshotDir = join(workspaceRoot, SNAPSHOT_DIR)
-    mkdirSync(snapshotDir, { recursive: true })
-    writeFileSync(snapshotPath, JSON.stringify(snapshot, null, 2) + '\n', 'utf8')
+    const stamp = previousSnapshot?.updatedAtMs ?? 0
+    if (changed || !Number.isSafeInteger(stamp) || stamp <= 0 ||
+        snapshotText !== JSON.stringify({ names: desiredNames, updatedAtMs: stamp }, null, 2) + '\n') {
+      const snapshot: ManagedSnapshot = { names: desiredNames, updatedAtMs: Date.now() }
+      mkdirSync(snapshotDir, { recursive: true })
+      writeFileSync(snapshotPath, JSON.stringify(snapshot, null, 2) + '\n', 'utf8')
+    }
     // Self-contained .gitignore so the snapshot dir never enters version
     // control — the snapshot is local state for OXESpace. (.mcp.json is kept out
     // of VCS separately via ensureGitignored above — it holds a local token.)
@@ -377,17 +389,17 @@ function ensureGitignored(workspaceRoot: string, entry: string): void {
 }
 
 
-function readJsonSafe(path: string): unknown {
-  if (!existsSync(path)) return null
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'))
-  } catch {
-    return null
-  }
+function readTextSafe(path: string): string | null {
+  try { return readFileSync(path, 'utf8') } catch { return null }
 }
 
-function readSnapshotSafe(path: string): ManagedSnapshot | null {
-  const value = readJsonSafe(path)
+function parseJsonSafe(text: string | null): unknown {
+  if (text === null) return null
+  try { return JSON.parse(text) } catch { return null }
+}
+
+function readSnapshotSafe(text: string | null): ManagedSnapshot | null {
+  const value = parseJsonSafe(text)
   if (!isRecord(value)) return null
   const names = Array.isArray((value as { names?: unknown }).names) ? (value as { names: unknown[] }).names.filter((n): n is string => typeof n === 'string') : []
   return { names, updatedAtMs: Number((value as { updatedAtMs?: unknown }).updatedAtMs) || 0 }

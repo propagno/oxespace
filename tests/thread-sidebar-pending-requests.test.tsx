@@ -1,4 +1,5 @@
 import { ThreadRowAttention } from '../src/components/Threads/ThreadRowAttention'
+import { useSingleApprovalVisible } from '../src/components/Threads/useInlineApproval'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadSidebar } from '../src/components/Threads/ThreadSidebar'
@@ -59,6 +60,31 @@ const CRITICAL_REQUEST: ThreadPendingRequestSummary = {
   policy: { decision: 'ask', reasons: ['deletes files'], risk: 'high', level: 'red' },
   impact: { risk: 'critical', reversible: false }
 }
+
+it('links to the open thread even with its approval virtualized and restores quick actions in the background', () => {
+  const jump = vi.fn()
+  const onOpen = vi.fn()
+  const request = {
+    id: LATE_PERMISSION.requestId, generation: LATE_PERMISSION.generation, nativeId: '1', nativeMethod: 'command',
+    kind: 'approval', state: 'pending', title: LATE_PERMISSION.title, createdAt: LATE_PERMISSION.createdAt
+  } as const
+  function OpenThread() {
+    useSingleApprovalVisible(LATE_PERMISSION.threadId, [request], [], jump)
+    return null
+  }
+  const row = <ThreadRowAttention request={LATE_PERMISSION} onOpen={onOpen} />
+  const { rerender, unmount } = render(<>{row}<OpenThread /></>)
+  try {
+    expect(screen.queryByRole('button', { name: tt('f7.card.allowOnce') })).toBeNull()
+    const review = screen.getByRole('button', { name: /npm run typecheck/ })
+    expect(review).toHaveTextContent(tt('dockChanges.review'))
+    fireEvent.click(review)
+    expect(jump).toHaveBeenCalledWith(request.id)
+    expect(onOpen).not.toHaveBeenCalled()
+    rerender(<>{row}</>)
+    expect(screen.getByRole('button', { name: tt('f7.card.allowOnce') })).toBeVisible()
+  } finally { unmount() }
+})
 
 it('reviews a clipped command instead of approving a hidden tail, including resize before click', () => {
   const onOpen = vi.fn()

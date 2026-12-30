@@ -16,6 +16,7 @@ import type { ThreadCheckpointService } from '../thread-checkpoints'
 import type { ThreadNativeCli } from '../thread-cli'
 import type { ThreadExportService } from '../thread-export.service'
 import type { ThreadHistory, ThreadHistoryWriteOptions } from '../thread-history'
+import { readClaudeArtifacts } from '../claude-artifacts-setting'
 import { threadCapabilityManifest } from '../thread-capabilities'
 import { runCrashRecoveryCommand } from '../thread-crash-recovery'
 import { instructionLabel, instructionSources } from '../instruction-sources'
@@ -180,7 +181,8 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     }
     if (name === 'doctor') {
       const sources = instructionSources(thread.provider, thread.rootPath)
-      const manifest = thread.capabilities ?? threadCapabilityManifest(thread.provider, host.adapterCapabilities(id))
+      const live = host.adapterCapabilities(id)
+      const manifest = live || !thread.capabilities ? threadCapabilityManifest(thread.provider, live, !!live, undefined, thread) : thread.capabilities
       const enabledCount = Object.values(manifest.features).filter(f => f.implemented && f.enabled).length
       const totalCount = Object.keys(manifest.features).length
       return { kind: 'panel', title: 'Session diagnostics', rows: [
@@ -191,6 +193,10 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
         { label: 'Access / Approvals', detail: `${thread.access ?? 'read-only'} · ${thread.approvalPolicy ?? 'on-request'}` },
         { label: 'Native hooks', detail: thread.hooksEnabled ? 'enabled' : 'disabled' },
         { label: 'Instruction files', detail: `${sources.length} found` },
+        ...(thread.provider === 'claude' ? [
+          { label: 'Claude artifacts · Settings', detail: readClaudeArtifacts(host.db) ? 'On' : 'Off' },
+          { label: 'Claude artifacts · Session', detail: !live ? 'No live session. Start a turn to check the available tools.' : manifest.features.artifacts?.reason ?? 'Not verified yet' }
+        ] : []),
         { label: 'Capabilities', detail: `${enabledCount}/${totalCount} active` },
         { label: 'Directory', detail: thread.rootPath },
         { label: 'Native session ID', detail: thread.nativeSessionId ?? 'Not started' }
@@ -202,11 +208,8 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
       await host.configure(id, { hooksEnabled: argument.toLowerCase() === 'on' }, thread.configurationRevision ?? 0)
       return { kind: 'applied' }
     }
-    if (name === 'fast') {
-      if (argument && !['on', 'off'].includes(argument.toLowerCase())) throw Error('Use /fast, /fast on, or /fast off')
-      const effort = argument.toLowerCase() === 'off' ? 'medium' : 'low'
-      await host.configure(id, { reasoningEffort: effort }, thread.configurationRevision ?? 0)
-      return { kind: 'applied' }
+    if (name === 'fast' && thread.provider !== 'codex') {
+      throw Error('Fast service is unavailable in this Chat. Use the provider CLI for speed options or /effort for reasoning.')
     }
     if (['model', 'effort', 'permissions'].includes(name)) {
       if (!argument) return { kind: 'panel', surface: name as 'model' | 'effort' | 'permissions' }
@@ -243,7 +246,7 @@ export async function runThreadCommand(host: CommandHost, id: string, text: stri
     }
     if (name === 'capabilities') {
       const manifest = thread.capabilities ?? threadCapabilityManifest(thread.provider, host.adapterCapabilities(id))
-      return { kind: 'panel', title: 'Chat capabilities', rows: Object.entries(manifest.features).map(([label, value]) => ({ label, detail: value.implemented ? `${value.verified} · ${value.enabled ? 'enabled' : 'disabled'}` : value.reason ?? 'Unavailable' })) }
+      return { kind: 'panel', title: 'Chat capabilities', rows: Object.entries(manifest.features).map(([label, value]) => ({ label, detail: value.implemented ? [value.verified, value.enabled ? 'enabled' : 'disabled', value.reason].filter(Boolean).join(' · ') : value.reason ?? 'Unavailable' })) }
     }
     if (name === 'copy' || name === 'export') return { kind: 'panel', title: name === 'copy' ? 'Copy response' : 'Export conversation', text: name === 'copy'
       ? snapshot.events.filter(event => event.type === 'message' && event.role === 'assistant').map(event => event.type === 'message' ? event.text : '').at(-1) ?? ''

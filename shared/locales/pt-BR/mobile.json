@@ -92,6 +92,11 @@
     "waitingComputer": "Esperando o computador…"
   },
   "live": {
+    "navigation": "Abrir navegação",
+    "recent": "Conversas recentes",
+    "changes": "Revisar alterações",
+    "patch": "Alterações desta etapa",
+    "sessionDetails": "Detalhes da conversa",
     "tabs": {
       "threads": "Conversas",
       "requests": "Pedidos",
@@ -442,6 +447,13 @@
     "refused": "O computador não aceitou."
   },
   "composer": {
+    "received": "Recebida pelo computador. Aguardando atualização.",
+    "sending": "Enviando…",
+    "waiting": "Aguardando o agente…",
+    "replying": "Respondendo…",
+    "queueShort": "Adicionar à fila",
+    "shortHint": "Mensagem",
+    "declined": "Não foi possível enviar a mensagem. O computador recusou o pedido.",
     "quickActions": "Ações rápidas",
     "paste": "Colar da área de transferência",
     "plan": "Planejar antes de editar",
@@ -452,7 +464,7 @@
     "send": "Enviar",
     "steer": "Enviar",
     "steerFinishedBefore": "O agente terminou antes de a sua instrução chegar. Nada foi enviado.",
-    "queuedPlaceholder": "Na fila até o passo atual terminar",
+    "queuedPlaceholder": "Na fila após este passo",
     "readAfterStep": "lida depois do passo atual",
     "queuedLine": "na fila",
     "steerPlaceholder": "Orientar: lida depois do passo atual"

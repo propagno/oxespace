@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { launchApp } from './helpers/launch'
+import { launchPhases, type LaunchMark } from './helpers/chat-launch-phases'
 import { modeButton } from './helpers/modes'
 
 import type { ChatStage } from '../electron/main/services/conversation/chat-timing'
@@ -11,7 +12,8 @@ import type { ChatStage } from '../electron/main/services/conversation/chat-timi
 type MainSample = Partial<Record<ChatStage, number>>
 type SampleHost = {
   chatMainSample: MainSample
-  chatLaunches: { id: number; sequence: number; stage: string; elapsedMs: number }[]
+  chatLaunches: LaunchMark[]
+  chatGitProcesses: { kind: string; offsetMs: number; durationMs: number | null }[]
   chatNativeCounts: Record<string, number>
 }
 
@@ -60,6 +62,7 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
         host.chatMainSample = {}
         host.chatLaunches = []
         host.chatNativeCounts = {}
+        host.chatGitProcesses = []
       })
       await page.evaluate(threadId => {
         const metric = { start: 0, user: 0, ipc: 0, first: 0, last: 0, chunks: 0, frames: 0, chars: 0, maxGap: 0,
@@ -183,9 +186,9 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
           turns: snap.turns?.map(t => t.status), queue: snap.thread.queue?.length ?? 0,
           firstMarker: snap.events.some(e => e.type === 'message' && e.role === 'assistant' && e.text.includes('ALFA-73')) }
       }, id)
-      const { main, launches, native } = await app.evaluate(() => {
+      const { main, launches, native, gitProcesses } = await app.evaluate(() => {
         const host = globalThis as unknown as SampleHost
-        return { main: host.chatMainSample, launches: host.chatLaunches, native: host.chatNativeCounts }
+        return { main: host.chatMainSample, launches: host.chatLaunches, native: host.chatNativeCounts, gitProcesses: host.chatGitProcesses }
       })
       expect(launches.some(mark => mark.stage === 'persisted')).toBe(true)
       const span = (from: keyof MainSample, to: keyof MainSample) => {
@@ -205,7 +208,7 @@ for (const provider of THREAD_PROVIDERS) test('OxeChat live ' + provider + ' con
         deltaToDispatchMs: span('delta', 'dispatch')
       }
       // Initialization can overlap prerequisites and is absent on adapter reuse.
-      console.log(JSON.stringify({ provider, ...result, ...timing, launches, native, handshakeMs: span('initializing', 'initialized'),
+      console.log(JSON.stringify({ provider, ...result, ...timing, launches, phases: launchPhases(launches), native, gitProcesses, handshakeMs: span('initializing', 'initialized'),
         sessionMs: span('initialized', 'session'), reused: main.reused !== undefined,
         checkDoneMs: span('received', 'checked'), briefDoneMs: span('received', 'briefed'),
         gitReadMs: span('gitStart', 'gitRead'), baselineMs: span('persisted', 'baseline') }))

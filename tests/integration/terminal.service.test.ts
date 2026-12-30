@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { parseTerminalWriteInput } from '../../electron/main/ipc/validation'
 import { ThreadProjectService } from '../../electron/main/services/conversation/thread-projects'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -187,6 +188,33 @@ describe('TerminalManager', () => {
       expect(manager.hasSession(input.paneId)).toBe(true)
     } finally { manager.stopAll(); db.close() }
   })
+  test('pins a paste to one live PTY, refuses an expired destination and never submits Enter', async () => {
+    const db = openInMemoryDatabase()
+    const workspace = new WorkspaceService(db).create({ rootPath: 'C:/repo', layout: '1x1', autoStart: false })
+    const pty = createFakePtyModule()
+    const manager = new TerminalManager(db, { pty, platform: 'linux' })
+    try {
+      const paneId = workspace.panes[0].id
+      const workspaceId = workspace.id
+      await manager.start({ workspaceId, paneId })
+      const pasteTarget = { workspaceId, sessionId: manager.status(paneId).sessionId! }
+      const data = '\x1b[200~review\x1b[201~'
+      const request = parseTerminalWriteInput({ paneId, data, pasteTarget })
+      expect(() => parseTerminalWriteInput({ ...request, data: data + '\r' })).toThrow()
+      expect(() => parseTerminalWriteInput({ ...request, data: data + data })).toThrow()
+      expect(() => parseTerminalWriteInput({ ...request, pasteTarget: {} })).toThrow()
+      await expect(manager.write({ ...request, pasteTarget: { ...pasteTarget, workspaceId: 'other' } })).rejects.toThrow()
+      await expect(manager.write({ ...request, data: data.replace('review', 'two\nlines') })).rejects.toThrow()
+      await manager.write(request)
+      expect(pty.instances[0].write.mock.calls.flat().join('')).toBe(data)
+      await manager.restart({ paneId })
+      await expect(manager.write(request)).rejects.toThrow()
+      expect(pty.instances[1].write).not.toHaveBeenCalled()
+      manager.stop({ paneId })
+      await expect(manager.write(request)).rejects.toThrow()
+    } finally { manager.stopAll(); db.close() }
+  })
+
   test('spawns isolated ptys with workspace cwd and shell profile', async () => {
     const db = openInMemoryDatabase()
     const workspaceService = new WorkspaceService(db)

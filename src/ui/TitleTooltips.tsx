@@ -8,7 +8,7 @@ const CHROME = 44
 const EDGE = 8
 const SKIP = '.xterm, iframe, webview, [data-native-title]'
 
-interface Tip { text: string; anchor: DOMRect }
+interface Tip { text: string; anchor: DOMRect; preferAbove: boolean }
 type TriggerSource = 'pointer' | 'keyboard'
 
 function hasLayoutGeometry(): boolean {
@@ -147,7 +147,7 @@ export function TitleTooltips(): ReactElement | null {
           target.setAttribute('aria-describedby', ids ? `${ids} ${tipId}` : tipId)
         }
         visible = true
-        setTip({ text, anchor: rect })
+        setTip({ text, anchor: rect, preferAbove: !!target.closest('[data-tooltip-side="top"]') })
       }, DELAY_MS)
     }
     const titled = (node: EventTarget | null): HTMLElement | null =>
@@ -220,7 +220,8 @@ export function TitleTooltips(): ReactElement | null {
     const anchor = tip.anchor
     const below = window.innerHeight - EDGE - anchor.bottom
     const above = anchor.top - CHROME
-    const placeBelow = below >= rect.height + 6 || below >= above
+    // Controls above a native view can keep their hint outside the guest when space permits.
+    const placeBelow = tip.preferAbove && above >= rect.height + 6 ? false : below >= rect.height + 6 || below >= above
     const top = placeBelow ? anchor.bottom + 6 : anchor.top - rect.height - 6
     const left = anchor.left + (anchor.width - rect.width) / 2
     el.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - rect.width))}px`

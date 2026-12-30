@@ -15,6 +15,21 @@ const command: Extract<ThreadEvent, { type: 'tool' }> = {
 const end: ThreadEvent = { type: 'completed', status: 'completed' }
 const events: ThreadEvent[] = [command, { ...command, id: 'b', state: 'completed' }, end]
 
+it('keeps the warning visible and reads the count only once on screen when the fold covers all actions', () => {
+  const closed = createThreadTimelineBuilder()([{ ...command, state: 'failed', exitCode: 1 }, end], 'normal', false)
+  const rows = flattenThreadTimeline(foldWorkRuns(foldFinishedTurns(closed, new Set()), new Set()))
+  const footer = rows.at(-1)!
+  expect(footer.summarizedActions).toBe(1)
+  const { getByText, rerender } = render(<ThreadTurnTiming events={footer.turnEvents} summarizedActions={footer.summarizedActions} />)
+  expect(getByText('Finished with warnings')).not.toHaveClass('sr-only')
+  expect(getByText('1 action · 1 failed')).toHaveClass('sr-only')
+
+  rerender(<ThreadTurnTiming events={footer.turnEvents} />)
+  expect(getByText('1 action · 1 failed')).not.toHaveClass('sr-only')
+  rerender(<ThreadTurnTiming events={[{ ...command, id: 'other', state: 'completed' }, ...footer.turnEvents]} summarizedActions={1} />)
+  expect(getByText('2 actions · 1 failed')).not.toHaveClass('sr-only')
+})
+
 it('reconciles a late running snapshot without mutating the command or hiding its uncertainty', () => {
   const build = createThreadTimelineBuilder()
   const live = build(events, 'normal', true)

@@ -91,6 +91,11 @@
     "waitingComputer": "Waiting for the computer…"
   },
   "live": {
+    "navigation": "Open navigation",
+    "recent": "Recent conversations",
+    "changes": "Review changes",
+    "patch": "Changes from this step",
+    "sessionDetails": "Conversation details",
     "tabs": {
       "threads": "Conversations",
       "requests": "Requests",
@@ -428,6 +433,13 @@
     "refused": "Your computer didn't accept it."
   },
   "composer": {
+    "received": "Received by the computer. Waiting for an update.",
+    "sending": "Sending…",
+    "waiting": "Waiting for the agent…",
+    "replying": "Replying…",
+    "queueShort": "Add to queue",
+    "shortHint": "Message",
+    "declined": "The desktop declined this message.",
     "quickActions": "Quick actions",
     "paste": "Paste from clipboard",
     "plan": "Plan before editing",
@@ -438,7 +450,7 @@
     "send": "Send",
     "steer": "Send",
     "steerFinishedBefore": "The agent finished before your instruction arrived. Nothing was sent.",
-    "queuedPlaceholder": "Queued until the current step ends",
+    "queuedPlaceholder": "Queued after this step",
     "readAfterStep": "read after the current step",
     "queuedLine": "queued",
     "steerPlaceholder": "Steer: read after the current step"

@@ -149,7 +149,7 @@ export function ThreadDockQueue({ snapshot, pending, textarea, action }: {
   const api = window.oxe?.thread
   const id = snapshot.thread.id
   const queue = snapshot.thread.queue
-  const canSteer = Boolean(snapshot.thread.capabilities?.features.steering?.enabled)
+  const canSteer = Boolean(snapshot.thread.capabilities?.features.steering?.enabled && !snapshot.thread.capabilities.features.redirect?.enabled)
   const working = snapshot.thread.status === 'running'
   if (!queue?.length) return null
   if (

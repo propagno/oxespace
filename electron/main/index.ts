@@ -28,7 +28,7 @@ import { configureExperimentalFeatures } from './services/experimental-features'
 import { redactLogMessage } from './services/log-redaction'
 import { recordRuntime, startRuntimeDiagnostics, stopRuntimeDiagnostics } from './services/runtime-diagnostics'
 import { describeStartupFailure, registerStartupFailureIpc } from './startup-failure'
-import { markAppReady, measureStartup, trackWindowStartup } from './startup-timing'
+import { afterFirstInteraction, markAppReady, measureStartup, trackWindowStartup } from './startup-timing'
 import { flushStorage } from './storage-flush'
 import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
@@ -40,6 +40,7 @@ import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
 import { readConsoleMessage } from './utils/console-message'
 
+const mainEntry = performance.now()
 installIpcSenderGuard() // B12: before any channel exists (markAppReady registers one ahead of registerIpcHandlers)
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 log.initialize()
@@ -139,7 +140,7 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     return noop
   }
 
-  // The packaged renderer can parse its own modules while SQLite opens.
+  // The built renderer can parse its own modules while SQLite opens.
   // Register the answer first, even on a slow migration or a database failure.
   const reportStartupFailure = registerStartupFailureIpc(ready)
   // Chromium binds custom protocols to the document when navigation begins.
@@ -164,6 +165,9 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     return noop
   }
 
+  // Give Chromium a turn to start the document request before the burst
+  // of synchronous work evaluating the service modules.
+  if (parallelStartup) await new Promise<void>(resolve => setImmediate(resolve))
   configureExperimentalFeatures(app.getPath('userData'))
   const delegationRef: DelegationHandleRef = {}
   const coreReady = measureStartup('core-services', () => bootstrapCoreServices({ db, rootExists: existsSync, delegationRef }))
@@ -388,6 +392,11 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     if (memoryShutdownStarted) return
     memoryShutdownStarted = true
     quitMark('accepted')
+    if (process.env.OXESPACE_QUIT_TRACE === '1') {
+      app.once('will-quit', () => quitMark('will-quit'))
+      app.once('quit', () => quitMark('app-quit'))
+      process.once('exit', () => quitMark('process-exit'))
+    }
     // Overlap normal renderer unload with the drain only after F26 accepted quit.
     if (process.platform === 'win32') setImmediate(closeApprovedWindow)
     const detachOnQuit = Boolean(core.ptyDaemon) && core.terminalManager.quitBehavior() === 'detach'
@@ -417,21 +426,9 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
   // rewrites its own row with the live port last.
   return () => {
     if (memoryShutdownStarted) return
-    workspace.mcpManager.primeConfigs()
-    workspace.skillService.init()
+    measureStartup('mcp-prime', () => workspace.mcpManager.primeConfigs())
     workspace.backgroundManager.init()
-    void internalMcp.start()
-    // R0b: the one-time export of the removed features' data, after the window shows; it never throws.
-    void runDataExport()
-    void removeLegacyAgentHooks({
-      claudeSettings: join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'),
-      windowsClaude: process.platform === 'win32' ? { home: homedir(), directory: join(app.getPath('userData'), 'agent-hooks') } : undefined,
-      codexHooks: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json'),
-      memoryAdapters: join(app.getPath('userData'), 'memory', 'adapters')
-    }).then(({ skipped, missingLaunchers }) => {
-      if (skipped.length) log.warn('[agent-hooks] Skipped migration of %d configuration file(s).', skipped.length)
-      if (missingLaunchers) log.warn('[agent-hooks] Claude settings contain %d missing external hook executable(s). Check hooks in settings.json.', missingLaunchers)
-    }).catch(() => log.warn('[agent-hooks] Could not finish hook migration.'))
+    void measureStartup('mcp-start', () => internalMcp.start())
     // F3 · Local RPC bus (named pipe / unix socket). Out-of-process callers
     // (CLI now, orchestration coordinator later) reach the same services the
     // renderer reaches over IPC. Failure here must not affect the app.
@@ -450,7 +447,29 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
         log.info(`[rpc] listening on ${handle.endpoint}`)
       })
       .catch((error: unknown) => log.warn('[rpc] failed to start:', toMessage(error)))
-    void startAutoUpdater(undefined, (message) => log.warn('[updater] failed to load:', message))
+    // Keep RPC and the live MCP port at first show. Maintenance can wait
+    // for the first painted screen. Each step starts on its own event-loop turn.
+    afterFirstInteraction([
+      () => measureStartup('user-skills', () => workspace.skillService.init()),
+      () => {
+        // R0b: the one-time export of the removed features' data, after the window shows; it never throws.
+        void runDataExport()
+      },
+      () => {
+        void removeLegacyAgentHooks({
+          claudeSettings: join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'),
+          windowsClaude: process.platform === 'win32' ? { home: homedir(), directory: join(app.getPath('userData'), 'agent-hooks') } : undefined,
+          codexHooks: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'hooks.json'),
+          memoryAdapters: join(app.getPath('userData'), 'memory', 'adapters')
+        }).then(({ skipped, missingLaunchers }) => {
+          if (skipped.length) log.warn('[agent-hooks] Skipped migration of %d configuration file(s).', skipped.length)
+          if (missingLaunchers) log.warn('[agent-hooks] Claude settings contain %d missing external hook executable(s). Check hooks in settings.json.', missingLaunchers)
+        }).catch(() => log.warn('[agent-hooks] Could not finish hook migration.'))
+      },
+      () => {
+        void startAutoUpdater(undefined, (message) => log.warn('[updater] failed to load:', message))
+      }
+    ], () => memoryShutdownStarted, () => log.warn('[startup] optional maintenance failed'))
   }
 }
 
@@ -480,6 +499,12 @@ async function cleanupTempFile(filePath: string): Promise<void> {
     // Temp file may already be gone.
   }
 }
+
+// Exercise the same preload barrier and window reveal when running the local
+// production bundle with real services. HMR and the mock bridge have their
+// own startup lifecycle (the latter never registers the readiness handler).
+const parallelStartup = app.isPackaged ||
+  (!process.env.ELECTRON_RENDERER_URL && !e2eMocksEnabled(process.env, app.isPackaged))
 
 function createMainWindow(first = false): BrowserWindow {
   // Windows wants the multi-resolution .ico; Linux/macOS cannot read it and
@@ -522,7 +547,7 @@ function createMainWindow(first = false): BrowserWindow {
       zoomFactor: savedUiScale(),
       // A sandboxed preload cannot ask app.getLocale() or os.release(), so the default interface language and Windows build travel as arguments.
       additionalArguments: [
-        ...(first && app.isPackaged ? ['--oxe-wait-for-services'] : []),
+        ...(first && parallelStartup ? ['--oxe-wait-for-services'] : []),
         `--oxe-locale=${systemLocale()}`,
         ...(process.env.OXESPACE_TERM_LEVERS ? [`--oxe-term-levers=${process.env.OXESPACE_TERM_LEVERS}`] : []),
         ...(winBuild ? [`${WINDOWS_BUILD_ARG}${winBuild}`] : [])
@@ -665,7 +690,11 @@ function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> 
     })
   }
   mainWindow.once('ready-to-show', reveal)
-  if (app.isPackaged && process.platform === 'win32') mainWindow.webContents.once('did-finish-load', reveal)
+  // The reveal signal depends on document readiness, independently of how
+  // services start. A bundled renderer can also load after IPC registration.
+  if (process.platform === 'win32' && !(isDev && process.env.ELECTRON_RENDERER_URL)) {
+    mainWindow.webContents.once('did-finish-load', reveal)
+  }
   installCloseGuard(mainWindow)
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
@@ -684,6 +713,7 @@ function loadMainWindow(mainWindow: BrowserWindow, servicesReady: Promise<void> 
   }
 }
 
+const beforeLock = performance.now()
 // T50: a packaged build allows a second instance only on its own --user-data-dir (test-switches.ts).
 const gotLock = singleInstanceDisabled({
   env: process.env,
@@ -696,20 +726,22 @@ const gotLock = singleInstanceDisabled({
 if (!gotLock) {
   app.quit()
 } else {
+  const lockAcquired = performance.now()
   const diagnosticsDir = join(app.getPath('userData'), 'diagnostics')
   startRuntimeDiagnostics(diagnosticsDir, APP_VERSION)
   app.on('child-process-gone', (_event, details) => {
     recordRuntime('child-gone', { kind: details.type, state: details.reason, exitCode: details.exitCode })
   })
   app.once('will-quit', stopRuntimeDiagnostics)
+  const waitingForReady = performance.now()
   app.whenReady().then(async () => {
-    markAppReady()
+    markAppReady({ mainEntry, beforeLock, lockAcquired, waitingForReady })
     const mainWindow = trackWindowStartup(measureStartup('window-create', () => createMainWindow(true)))
     let release!: () => void
     const ready = new Promise<void>(resolve => { release = resolve })
     let navigating = false
     const beginNavigation = (): void => {
-      if (app.isPackaged) {
+      if (parallelStartup) {
         navigating = true
         loadMainWindow(mainWindow, ready)
       }

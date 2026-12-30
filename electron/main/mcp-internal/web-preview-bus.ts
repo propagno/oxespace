@@ -22,7 +22,7 @@ const STALE_FAILURE_MS = 750
 export class WebPreviewBus extends EventEmitter {
   /** Main only. Never send an existing page's path, query or hash to the caller. */
   projectTab?: (workspaceId: string, owner: import('../services/execution-registry').ExecutionOwner) =>
-    Promise<{ state: 'closed' | 'blocked' } | { state: 'active'; href: string; fromDevServer?: boolean }>
+    Promise<{ state: 'closed' | 'blocked' } | { state: 'active'; href: string; fromDevServer?: boolean; assisted?: boolean; external?: boolean }>
 
   constructor(private readonly probe?: PreviewLoadProbe) {
     super()

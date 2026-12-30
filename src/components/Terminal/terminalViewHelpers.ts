@@ -156,7 +156,7 @@ interface TerminalSchemeFallback {
 /** Lightweight fallback palette per color scheme when computed CSS tokens are unavailable (e.g. jsdom). */
 const TERMINAL_SCHEME_FALLBACKS: Record<ColorScheme, TerminalSchemeFallback> = {
   default: { bg: '#050507', fg: '#f0f1f5', accent: '#6dadd2', selection: '#2a2e3a', selectionInactive: '#1f222b', pureSelection: '#252934', pureSelectionInactive: '#1a1d25' },
-  mandacaru: { bg: '#0b0d0c', fg: '#edf2ee', accent: '#52c794', selection: '#28342d', selectionInactive: '#1e2722', pureSelection: '#242f29', pureSelectionInactive: '#19211d' },
+  mandacaru: { bg: '#0b0d0c', fg: '#edf2ee', accent: '#6ec29a', selection: '#333e37', selectionInactive: '#28302b', pureSelection: '#242f29', pureSelectionInactive: '#19211d' },
   xingo: { bg: '#0a0f14', fg: '#ebf2f8', accent: '#3fc8c4', selection: '#253749', selectionInactive: '#1b2937', pureSelection: '#213141', pureSelectionInactive: '#17232f' },
   terracota: { bg: '#110e0c', fg: '#f5ede5', accent: '#f58967', selection: '#362d27', selectionInactive: '#29221d', pureSelection: '#2c251f', pureSelectionInactive: '#1f1a16' },
   atalaia: { bg: '#0c131c', fg: '#eef3f8', accent: '#3bbee8', selection: '#283d56', selectionInactive: '#1d2d41', pureSelection: '#23354b', pureSelectionInactive: '#192636' },

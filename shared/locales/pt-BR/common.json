@@ -320,6 +320,8 @@
     "detailsFor": "Detalhes de {{field}}",
     "cancel": "Cancelar",
     "undo": "Desfazer",
+    "expandDialog": "Ampliar janela",
+    "restoreDialog": "Restaurar tamanho",
     "close": "Fechar",
     "dismiss": "Dispensar",
     "toast": {

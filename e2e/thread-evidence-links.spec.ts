@@ -60,6 +60,10 @@ for (const appearance of ['dark', 'light'] as const) {
       }
       await answer.screenshot({ path: info.outputPath(appearance + '-evidence.png') })
       for (const [index, expected] of ['dist/MEMORIA-1.6.27.md', '{"samples":42,"cpu":1}', 'docs/plans/oxechat-capacidade-1627.md'].entries()) {
+        const opener = links.nth(index)
+        const timeline = page.locator('.thread-timeline:visible')
+        await opener.focus()
+        const top = await timeline.evaluate(el => el.scrollTop)
         if (index === 1) await links.nth(index).press('Enter')
         else await links.nth(index).click()
         const dialog = page.getByRole('dialog')
@@ -67,6 +71,8 @@ for (const appearance of ['dark', 'light'] as const) {
         await expect(dialog.locator(index === 1 ? 'pre' : 'h1')).toContainText(expected)
         await page.keyboard.press('Escape')
         await expect(dialog).toHaveCount(0)
+        await expect(opener).toBeFocused()
+        await expect.poll(async () => Math.abs(await timeline.evaluate(el => el.scrollTop) - top)).toBeLessThanOrEqual(1)
       }
     } finally { await app.close() }
   })

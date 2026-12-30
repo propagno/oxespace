@@ -183,7 +183,7 @@ export async function enqueueThreadInput(params: { id: string; text: string; att
   const { id, text, attachmentIds, attachments, author, origin, snapshot, adapter, isBusy, history, save } = params
   const generation = snapshot.thread.generation ?? 1
   const operationId = randomUUID()
-  const native = isBusy && snapshot.thread.provider !== 'codex' && !!adapter?.enqueue
+  const native = isBusy && snapshot.thread.provider !== 'codex' && !!adapter?.enqueue && !adapter.capabilities?.localQueueOnly
   const item: ThreadQueuedInput = {
     id: randomUUID(), operationId, text, attachmentIds,
     ...(attachments.length ? { attachments: stripAttachmentPaths(attachments) } : {}),
@@ -418,7 +418,7 @@ export function prepareRequestEvent(params: { id: string; snapshot: ThreadSnapsh
   const { id, snapshot, event, adapter, policy, requests, emitEvent } = params
   if (event.type === 'request') {
     event.request.generation = snapshot.thread.generation ?? 1
-    const evaluated = policy.evaluate(snapshot.thread.rootPath, event.request, effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access, id)
+    const evaluated = policy.evaluate(snapshot.thread.rootPath, event.request, snapshot.thread.approvalPolicy === 'untrusted' ? undefined : effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access, id)
     if (evaluated) attachPolicy(event.request, evaluated)
     if (adapter?.respondRequest) requests.register(id, event.request, response => adapter.respondRequest!(event.id, response), expired => {
       try { emitEvent(id, { type: 'request-resolved', id: expired.id, state: 'expired', resolution: 'unknown', resolvedAt: expired.resolvedAt }, expired.generation) }
@@ -511,9 +511,11 @@ export async function openAndStartAdapter(params: {
     latest.thread.capabilities = threadCapabilityManifest(latest.thread.provider, adapter.capabilities, false, adapter.evidence, latest.thread)
     save(latest, { eventsFrom: latest.events.length })
     const owned = adapter, generation = latest.thread.generation ?? 1
+    markConnection('adapterStart')
     await adapter.start(buildAdapterStartOptions(latest.thread), event => { if (adapters.get(id) === owned) onEvent(id, event, generation) })
     assertOwner(adapter)
     if (adapter.closed) throw Error('Provider closed during connection')
+    markConnection('adapterReady')
     const connected = read(id)
     connected.thread.capabilities = threadCapabilityManifest(connected.thread.provider, adapter.capabilities, true, adapter.evidence, connected.thread)
     connected.thread.connection = sessions.connected(id)

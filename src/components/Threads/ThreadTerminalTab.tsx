@@ -34,7 +34,7 @@ function PaneGroup(props: { title: string; panes: ThreadPaneEntry[]; openLabel: 
       <h3>{props.title}</h3>
       <ul>
         {props.panes.map(pane => <li key={pane.paneId} data-pane-id={pane.paneId}>
-          <Button variant="ghost" className="thread-terminal-row" title={props.openLabel} onClick={() => openPaneInCode(pane)}>
+          <Button variant="ghost" className="thread-terminal-row" title={`${pane.title} · ${props.openLabel}`} onClick={() => openPaneInCode(pane)}>
             <TerminalSquare size={14} aria-hidden="true" />
             <span className="thread-terminal-row-title">{pane.title}</span>
             <span className="thread-terminal-row-open">{props.openLabel}<ArrowUpRight size={12} aria-hidden="true" /></span>
@@ -47,23 +47,28 @@ function PaneGroup(props: { title: string; panes: ThreadPaneEntry[]; openLabel: 
 
 /** The task's Terminal tab (DESIGN U4.4): the agent's panes and yours whose cwd is in a place; it follows quietly, no toast. */
 export function ThreadTerminalTab(props: { threadId: string }): ReactElement {
-  const { threadId } = props
+  return <TerminalPaneList key={props.threadId} threadId={props.threadId} />
+}
+
+function TerminalPaneList({ threadId }: { threadId: string }): ReactElement {
   const { t } = useTranslation('thread')
   const [panes, setPanes] = useState<ThreadPaneEntry[]>([])
 
   useEffect(() => {
     const api = bridge()
-    let alive = true
+    let generation = 0
     const read = (): void => {
-      void api?.panes?.(threadId).then(value => { if (alive) setPanes(Array.isArray(value) ? value : []) }, () => undefined)
+      const ticket = ++generation
+      void api?.panes?.(threadId).then(value => {
+        if (ticket === generation) setPanes(Array.isArray(value) ? value : [])
+      }, () => { if (ticket === generation) setPanes([]) })
     }
-    setPanes([])
     read()
     const off = api?.onPlacesChanged?.(event => {
       if (event?.threadId && event.threadId !== threadId) return
       read()
     })
-    return () => { alive = false; off?.() }
+    return () => { generation++; off?.() }
   }, [threadId])
 
   const agent = panes.filter(pane => pane.group === 'agent')

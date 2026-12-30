@@ -28,8 +28,11 @@ const workspacePhases = [
 ] as const
 export type WorkspacePhase = typeof workspacePhases[number]
 export const STARTUP_PHASES = [
-  'app-ready', 'ipc-handlers', 'database', 'core-imports', 'core-services', 'pty-host', 'workspace-services', 'media-imports',
-  ...workspacePhases, 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init'
+  'main-entry', 'main-setup', 'instance-lock', 'diagnostics-setup', 'ready-wait',
+  'app-ready', 'ipc-handlers', 'database', 'core-imports', 'service-imports', 'core-services', 'pty-host', 'workspace-services', 'media-imports',
+  'thread-runtime-import', 'thread-manager-create',
+  ...workspacePhases, 'mcp-audit', 'window-visible', 'window-create', 'ready-to-show', 'interactive', 'deferred-init',
+  'user-skills', 'mcp-prime', 'mcp-start'
 ] as const
 const phases = new Set<string>(STARTUP_PHASES)
 export function diagnosticId(value: string): string { return createHash('sha256').update(value).digest('hex').slice(0, 16) }

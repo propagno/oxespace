@@ -203,7 +203,7 @@ private fun NeedsYouCard(
         NeedsYouHeader(request, critical, question)
         Column(
             Modifier.fillMaxWidth().padding(OxeSpace.space4),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
         ) {
             if (reviewFirst) ReviewButton(onReview)
             NeedsYouSummary(request, provider, question, onOpen = onReview, onCommandCut = { commandCut = true })

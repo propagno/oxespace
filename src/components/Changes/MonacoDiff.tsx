@@ -23,7 +23,7 @@ function relabelFolds(root: HTMLElement): void {
 
 export interface MonacoDiffReview {
   comments: DiffComment[]
-  onAdd(side: DiffSide, lineNo: number, lineContent: string, body: string): void
+  onAdd(side: DiffSide, lineNo: number, lineContent: string, body: string, endLine?: number): void
   onRemove(id: string): void
 }
 
@@ -157,7 +157,7 @@ export default function MonacoDiff({ original, modified, language, path, review,
             cleanup.current.push(() => { measuring = false; document.fonts?.removeEventListener('loadingdone', remeasure) })
             const comments = attachLineComments(editor, monaco, {
               comments: () => latest.current?.comments ?? [],
-              add: (side, lineNo, lineContent, body) => latest.current?.onAdd(side, lineNo, lineContent, body),
+              add: (side, lineNo, lineContent, body, endLine) => latest.current?.onAdd(side, lineNo, lineContent, body, endLine),
               remove: id => latest.current?.onRemove(id)
             })
             sync.current = comments.sync

@@ -99,8 +99,7 @@
 .thread-message-assistant > .thread-markdown { color: var(--tx-primary); }
 .thread-message-assistant :not(pre) > code { overflow-wrap: anywhere; }
 .thread-delivery-note { display: flex; align-items: center; gap: 6px; margin: 7px 0 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
-/* Delivery progress occupies the live line already. Keep the accessible
-   status without resizing the prompt when the provider acknowledges it. */
+/* Keep delivery progress anchored to the prompt without resizing it on acknowledgement. */
 .thread-view .thread-message-user .thread-delivery-note.is-sending {
   position: absolute;
   inset-inline-end: 0;
@@ -130,6 +129,8 @@
 .thread-step-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; max-width: 100%; min-height: var(--row-1); padding-inline-start: var(--space-2); border-inline-start: 1.5px solid color-mix(in srgb, var(--accent) 24%, var(--bd-subtle)); overflow: hidden; transition: border-color var(--duration-fast) var(--ease-standard); }
 .thread-request-links { display: flex; gap: var(--space-2); flex-wrap: wrap; max-height: 25vh; overflow-y: auto; padding: var(--space-1); }
 .thread-request-links button { height: auto; min-height: var(--row-1); white-space: normal; overflow-wrap: anywhere; }
+.thread-request-links[data-compact] { align-items: center; gap: var(--space-1); color: var(--tx-secondary); font-size: var(--fs-xs); }
+.thread-request-links[data-compact] button { min-width: max(24px, var(--row-1)); min-height: max(24px, var(--row-1)); padding-inline: var(--space-1); font-variant-numeric: tabular-nums; }
 .thread-request-links button:focus-visible, .thread-step-line:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thread-step-line:hover { border-inline-start-color: var(--accent); }
 [data-ui="step"][data-state="failed"] > .thread-step-line {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { Command, RefreshCw, Slash } from 'lucide-react'
 import type { ThreadCommand, ThreadCommandCatalog, ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
@@ -7,8 +7,23 @@ import { hasDesktopCommand } from '../../../shared/threadDesktopCommands'
 import { Button, EmptyState, ErrorState, IconButton, LoadingState, Spinner } from '../../ui'
 import { useTranslation } from 'react-i18next'
 import { useThreadStore } from '../../store/thread.store'
+import { useThreadPrefs } from '../../store/thread-prefs.store'
+import { isSendKey, sendKeyEvent } from './sendKey'
 import { i18n } from '../../i18n'
 import { cacheBudget, onMemoryPressure } from '../../lib/memoryPressure'
+
+const ThreadCommandTerminal = lazy(() => import('./ThreadCommandTerminal'))
+
+function unavailable(command: ThreadCommand): boolean {
+  return command.execution === 'unavailable' || command.execution === 'cli'
+}
+
+// The catalog also marks policy-blocked skills unavailable. Only native provider operations
+// have a terminal alternative. Never infer one from an arbitrary slash token or error text.
+function terminalCommand(command: ThreadCommand, provider: ThreadProvider): boolean {
+  return unavailable(command) && command.source === provider &&
+    (hasDesktopCommand(provider, command.name) || NATIVE_CLI_COMMANDS[provider].some(native => native.name === command.name))
+}
 
 // Commands participate in routing typed /commands even with the menu closed.
 // Keep the first read eager, then reuse a small result only on rapid revisits.
@@ -58,6 +73,7 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
   const [focused, setFocused] = useState(false), [cursor, setCursor] = useState(draft.length)
   const [dismissed, setDismissed] = useState<string | null>(null), [manual, setManual] = useState(false)
   const [selected, setSelected] = useState(0)
+  const [terminal, setTerminal] = useState<{ scope: string; name: string; thread: ThreadSnapshot['thread'] } | null>(null)
   const [popupHeight, setPopupHeight] = useState(360)
   const listId = useId(), menu = useRef<HTMLDivElement>(null)
   // Where the caret goes once the chosen command is on screen. Placed right after that render, not in a later frame:
@@ -88,9 +104,14 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
   }, [open, textarea])
   const thread = snapshot?.thread
+  const commandRevision = thread?.capabilities?.commandRevision
+  const compactEnabled = thread?.capabilities?.features.compact?.enabled
   const catalogKey = useMemo(() => JSON.stringify([threadId, provider, rootPath, thread?.accountId,
-    thread?.agentProfileId, thread?.configurationRevision]), [threadId, provider, rootPath, thread?.accountId,
-    thread?.agentProfileId, thread?.configurationRevision])
+    thread?.agentProfileId, thread?.configurationRevision, thread?.nativeSessionId, compactEnabled, commandRevision]), [threadId, provider, rootPath, thread?.accountId,
+    thread?.agentProfileId, thread?.configurationRevision, thread?.nativeSessionId, compactEnabled, commandRevision])
+  const terminalScope = () => JSON.stringify([catalogKey, thread?.workspaceId, thread?.ownedWorktree?.path,
+    thread?.status, thread?.cliActive, !!thread?.queue?.length, !!thread?.background?.running])
+  if (terminal && terminal.scope !== terminalScope()) setTerminal(null)
   useEffect(() => { setCatalog({ commands: [] }); setDismissed(null); setManual(false); setSelected(0) }, [catalogKey])
   useEffect(() => {
     if (!threadId) return
@@ -127,14 +148,15 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
       .filter(command => command.name !== 'new' || canCreate)
       .filter(command => command.name !== 'accounts' || canManageAccounts)
       .filter(command => command.name !== 'btw' || canSideChat)
-    // The built-in lists name every native command; only those Thread can run are offered. A command that would only
-    // answer "not integrated" is left out of the list (typing it still explains why).
+    // Only the live catalog can designate a command as terminal-only.
     const baseline = provider ? [...new Map([...NATIVE_CLI_COMMANDS[provider], ...(provider === 'codex' ? CODEX_THREAD_COMMANDS : [])].map(command => [command.name, command])).values()]
       .filter(command => hasDesktopCommand(provider, command.name)) : []
     const known = new Set(catalog.commands.map(command => command.name))
-    const native = [...catalog.commands.filter(command => command.execution !== 'unavailable' && (!canSideChat || command.name !== 'btw')), ...baseline.filter(command => !known.has(command.name)).map(command => ({ ...command, execution: 'desktop' as const }))]
+    const listed = catalog.commands.filter(command => (!canSideChat || command.name !== 'btw') &&
+      (!unavailable(command) || provider && terminalCommand(command, provider)))
+    const native = [...listed, ...baseline.filter(command => !known.has(command.name)).map(command => ({ ...command, execution: 'desktop' as const }))]
       .map(command => provider ? { ...command, description: describeThreadCommand(command, provider) } : command)
-    return [...native, ...local.filter(command => !native.some(item => item.name === command.name))]
+    return [...native.filter(command => !unavailable(command)), ...local.filter(command => !native.some(item => item.name === command.name)), ...native.filter(unavailable)]
     // t: the descriptions follow a language switch.
   }, [catalog, provider, canCreate, canManageAccounts, canSideChat, t]) // eslint-disable-line react-hooks/exhaustive-deps
   const commands = useMemo(() => {
@@ -150,7 +172,20 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     if (threadId && useThreadStore.getState().drafts[threadId] === draft && /^\/\S*\s*$/.test(draft)) setDraft('')
     dismiss()
   }
+  const offerTerminal = (command: ThreadCommand) => {
+    dismiss()
+    if (thread && terminalCommand(command, thread.provider)) setTerminal({ scope: terminalScope(), name: command.name, thread })
+    else onError(command.unavailableReason || t('commands.notIntegrated', { name: command.name }))
+  }
+  const handleUnavailable = (text: string): boolean => {
+    const name = text.trim().match(/^\/([\w:-]+)(?=\s|$)/)?.[1].toLowerCase()
+    const entry = name && catalog.commands.find(command => command.name.toLowerCase() === name)
+    if (!entry || !unavailable(entry)) return false
+    offerTerminal(entry)
+    return true
+  }
   const executeLocal = (text: string): boolean => {
+    if (handleUnavailable(text)) return true
     const btw = text.trim().match(/^\/(?:btw|side)(?:\s+([\s\S]*))?$/i)
     if (btw && onSideChat) {
       if (pending || !snapshot) return true
@@ -191,7 +226,7 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     return true
   }
   const choose = (command: ThreadCommand) => {
-    if (command.execution === 'unavailable') { onError(command.unavailableReason || t('commands.notIntegrated', { name: command.name })); return }
+    if (unavailable(command)) { offerTerminal(command); return }
     // "/new" takes no argument: chosen from the list it starts the new conversation at once, as its description says,
     // instead of only writing "/new " into the composer (OXE-356). OxeChat's own entry opens the new conversation;
     // the integrated one runs like sending it. An agent's own alias (a catalog command) still goes to the agent.
@@ -206,8 +241,10 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     caretAfterChoose.current = text.length
     setDraft(text); setManual(false); setDismissed(text); setCursor(text.length)
   }
+  // /help and /skills request the picker just before their desktop action releases the input.
+  useLayoutEffect(() => { if (manual && !pending) textarea.current?.focus() }, [manual, pending, textarea])
   const show = () => {
-    if (!snapshot || pending) return
+    if (!snapshot) return
     // The store, not this render's copy: a key pressed right after the text changed would see the old text.
     const current = threadId ? useThreadStore.getState().drafts[threadId] ?? '' : draft
     if (!current) { setDraft('/'); setCursor(1) }
@@ -216,6 +253,10 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return true
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key === '/') { event.preventDefault(); event.stopPropagation(); show(); return true }
+    if (!manual && event.key === 'Enter' && isSendKey(sendKeyEvent(event), useThreadPrefs.getState().sendKey) && handleUnavailable(draft)) {
+      event.preventDefault()
+      return true
+    }
     if (!open) return false
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss(); return true }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -229,18 +270,26 @@ export function useThreadCommands({ snapshot, draft, textarea, pending, run, onN
     }
     return false
   }
+  const commandLabel = (command: ThreadCommand) => {
+    if (unavailable(command)) return t('threadTabs.terminal')
+    if (command.execution === 'desktop') return 'Chat'
+    if (command.source !== 'oxe') return threadAgentName(command.source)
+    return localNames.has(command.name) && !catalog.commands.some(native => native.name === command.name) ? 'Chat' : t('commands.skill')
+  }
   return {
     open, show, executeLocal, onKeyDown,
     onFocus: () => setFocused(true), onBlur: () => { setFocused(false); setManual(false) },
     onChange: (value: string, position: number) => { setDraft(value); setCursor(position); setDismissed(null); setManual(false) },
     onSelect: (position: number) => setCursor(position),
     inputProps: { 'aria-autocomplete': 'list' as const, 'aria-haspopup': 'listbox' as const, 'aria-controls': open ? listId : undefined, 'aria-activedescendant': open && commands.length ? `${listId}-${activeIndex}` : undefined },
-    popup: open ? <div className="thread-command-popup" style={{ maxHeight: popupHeight }}>
+    popup: terminal ? <Suspense fallback={null}>
+      <ThreadCommandTerminal name={terminal.name} thread={terminal.thread} onClose={() => setTerminal(null)} returnFocusTo={() => textarea.current} />
+    </Suspense> : open ? <div className="thread-command-popup" style={{ maxHeight: popupHeight }}>
       <header><Command size={14} /><span>{t('commands.title')}</span>{loading && <Spinner size="sm" label={t('commands.loading')} />}<IconButton size="sm" label={t('commands.refresh')} title={t('commands.refresh')} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} onMouseDown={event => event.preventDefault()} onClick={() => { refreshRequested.current = true; setCatalogRevision(value => value + 1) }} /></header>
       <div className="thread-command-list" id={listId} role="listbox" aria-label={t('commands.list')} ref={menu}>
         {commands.map((command, index) => <Button key={command.name} variant="ghost" size="sm" role="option" id={`${listId}-${index}`} aria-selected={activeIndex === index} tabIndex={-1}
           onMouseDown={event => event.preventDefault()} onMouseMove={() => setSelected(index)} onClick={() => choose(command)}>
-          <Slash size={14} /><span><strong>/{command.name}{command.argumentHint && <small>{command.argumentHint}</small>}</strong><span>{command.description}</span></span><small>{command.execution === 'desktop' || localNames.has(command.name) && command.source === 'oxe' && !catalog.commands.some(native => native.name === command.name) ? 'Chat' : command.source === 'oxe' ? t('commands.skill') : threadAgentName(command.source)}</small>
+          <Slash size={14} /><span><strong>/{command.name}{command.argumentHint && <small>{command.argumentHint}</small>}</strong><span>{command.description}</span></span><small>{commandLabel(command)}</small>
         </Button>)}
       </div>
       {!commands.length && (loading ? <LoadingState label={t('commands.loading')} /> : <EmptyState compact title={t('commands.none')} />)}

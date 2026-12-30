@@ -16,6 +16,16 @@ const rows = [
 ]
 
 describe('Thread managed MCP servers', () => {
+  it('skips the key query for empty, internal-only and fully denied catalogs', () => {
+    for (const batch of [[], [rows[2]], rows]) {
+      const db = dbWith(batch)
+      const queries: string[] = []
+      const tracked = { prepare: (sql: string) => { queries.push(sql); return db.prepare(sql) } } as unknown as AppDatabase
+      expect(readManagedMcp(tracked, 'w1', 'linux', () => batch !== rows)).toEqual({ servers: [], env: {} })
+      expect(queries).toHaveLength(1)
+    }
+  })
+
   it('leaves out the servers a policy blocks, and their secrets with them', () => {
     const managed = readManagedMcp(dbWith(rows), 'w1', 'linux', name => name !== 'GitHub')
     expect(managed.servers.map(server => server.key)).toEqual(['linear', 'shadow'])

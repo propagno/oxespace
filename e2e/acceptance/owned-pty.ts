@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -48,6 +48,30 @@ async function shutdownProfile(userData: string): Promise<void> {
     if (Date.now() >= deadline) throw Error('Acceptance PTY did not exit')
     await delay(25)
   }
+}
+
+// In a packaged test --user-data-dir points to the profile itself. Keep its
+// descriptor until authenticated cleanup finishes, including after a failed
+// observer. The test measures and asserts survivors before this fallback runs.
+export async function withPackagedQuitProfile(run: (profile: string) => Promise<void>): Promise<void> {
+  const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-native-window-')))
+  const failures: unknown[] = []
+  try {
+    await run(profile)
+  } catch (error) {
+    failures.push(error)
+  }
+  try {
+    if (realpathSync.native(profile) !== profile) throw Error('Packaged quit profile changed')
+    await shutdownProfile(profile)
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+  } catch (error) {
+    if (failures.length) {
+      throw new AggregateError([...failures, error], 'Window test and profile cleanup failed: ' + String(failures[0]), { cause: error })
+    }
+    throw error
+  }
+  if (failures.length) throw failures[0]
 }
 
 /** One lease per Electron launch. Late callbacks cannot shut down the next generation. */

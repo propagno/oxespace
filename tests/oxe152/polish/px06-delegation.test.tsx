@@ -6,7 +6,8 @@
 // from the catalog with no defaultValue in DelegatedWorkDialog.tsx.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { DelegatedWorkDialog } from '../../../src/components/Delegation/DelegatedWorkDialog'
 import { changeLanguage } from '../../../src/i18n'
@@ -80,5 +81,122 @@ describe('OXE-271 · PX-06·12 the delegation dialogs on the brand scale, in pt-
     expect(screen.getAllByText('aceita').length).toBeGreaterThan(0)
     expect(screen.getAllByText('em revisão').length).toBeGreaterThan(0)
     expect(document.body.textContent).not.toMatch(/Blocked: |Waits for: |\baccepted\b|\breview\b/)
+  })
+})
+
+describe('A03 A07 B04 · observable prerequisites and confirmed admission', () => {
+  const review = { id: 'a', objective: 'API', state: 'review' }
+  const waiting = { version: 1, revision: 2, phase: 'waiting', reason: 'dependency', pendingCount: 1 }
+  function display(tasks: ReturnType<typeof task>[], kind: 'thread' | 'pane' = 'thread') {
+    let changed = () => {}
+    const adopt = vi.fn(async () => undefined)
+    const control = vi.fn(async () => undefined)
+    const status = vi.fn(async () => ({ enabled: true, tasks }))
+    Object.assign(window, { oxe: { delegation: {
+      status, control, adopt, onChanged: (fn: (event: { workspaceId: string }) => void) => {
+        changed = () => fn({ workspaceId: 'ws-1' })
+        return () => undefined
+      }
+    } } })
+    render(<DelegatedWorkDialog workspaces={[{ id: 'ws-1', name: 'repo' } as never]} workspaceId="ws-1"
+      origin={{ kind, id: 'origin' }} onClose={() => undefined} onOpen={async () => true} />)
+    return { control, adopt, refresh: () => act(async () => changed()) }
+  }
+
+  test('legacy requirements remain distinct from execution and expand from keyboard without disclosing ids', async () => {
+    const user = userEvent.setup()
+    const long = 'Schema'.repeat(60)
+    display([
+      task('b', 'Client', [review, { id: 'c', objective: long, state: 'accepted' }]),
+      task('d', 'Docs', [{ ...review, state: 'cancelled' }]),
+      task('e', 'Docs v2', [{ ...review, state: 'interrupted' }]),
+      task('f', 'Notes', [], { dependsOn: ['private-id'] }),
+      task('g', 'No requirements', [])
+    ])
+    const group = await screen.findByRole('group', { name: 'Declared prerequisites · scheduling unverified' })
+    const card = group.closest('article')!
+    expect(group).toHaveTextContent('Waits for: API and 1 more')
+    expect(card.querySelector('[data-state="accepted"]')).toBeVisible()
+    const summary = within(card).getByText('Dependencies · 0 of 2 approved').closest('button')!
+    summary.focus()
+    await user.keyboard('{Enter}')
+    expect(summary).toHaveFocus()
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(within(card).getByText(long)).toBeVisible()
+    expect(screen.getByText('Dependency · API · cancelled')).toBeVisible()
+    expect(screen.getByText('Dependency · API · interrupted')).toBeVisible()
+    expect(screen.queryByText(/Blocked:|private-id/)).toBeNull()
+    expect(screen.getByText('Dependency status unavailable')).toBeVisible()
+    expect(screen.getByText('No requirements').closest('article')!.querySelector('.delegated-dependencies')).toBeNull()
+  })
+
+  test('confirmed admission exposes only the permitted action, rejects stale projections and keeps terminal state', async () => {
+    const tasks = [task('b', 'Client', [review], { state: 'preparing', admission: waiting, recoveryActions: ['resume', 'cancel'] })]
+    const { control, refresh } = display(tasks)
+    const card = (await screen.findByText('Client')).closest('article')!
+    expect(card).toHaveTextContent('Waiting for approval of “API”')
+    expect(card).not.toHaveTextContent('Waits for:')
+    expect(within(card).getAllByRole('button').filter(button => !button.hasAttribute('aria-expanded'))).toHaveLength(1)
+    expect(card.querySelector('[data-action="cancel"]')).toBeVisible()
+    tasks[0] = task('b', 'Client', [review], { state: 'preparing', admission: { ...waiting, revision: 1, phase: 'eligible' } })
+    await refresh()
+    expect(card).toHaveTextContent('Waiting for approval')
+    tasks[0] = task('b', 'Client', [], { state: 'cancelled' })
+    await refresh()
+    tasks[0] = task('b', 'Client', [review], { state: 'preparing', admission: waiting })
+    await refresh()
+    expect(card.querySelector('[data-state="cancelled"]')).toBeVisible()
+    expect(card).not.toHaveTextContent('Waiting for approval')
+    expect(control).not.toHaveBeenCalled()
+  })
+
+  test('queued cancellation requires confirmation, restores focus on dismissal and sends once', async () => {
+    const user = userEvent.setup()
+    const { control } = display([task('b', 'Client', [review], { state: 'preparing', admission: waiting, recoveryActions: ['cancel'] })])
+    const card = (await screen.findByText('Client')).closest('article')!
+    const cancel = card.querySelector<HTMLButtonElement>('[data-action="cancel"]')!
+    await user.click(cancel)
+    await user.click(await screen.findByText('Keep task'))
+    expect(control).not.toHaveBeenCalled()
+    expect(cancel).toHaveFocus()
+    await user.click(cancel)
+    const modal = (await screen.findByText('Remove this task from the queue?')).closest('[role="alertdialog"],[role="dialog"]')!
+    await user.dblClick(within(modal as HTMLElement).getByRole('button', { name: cancel.textContent! }))
+    expect(control).toHaveBeenCalledTimes(1)
+  })
+
+  test.each(['thread', 'pane'] as const)('only the owner can explicitly reconnect a held task from the same %s', async kind => {
+    const user = userEvent.setup()
+    const originPaneId = kind === 'thread' ? 'thread:origin' : 'origin'
+    const held = { state: 'preparing', originPaneId, admission: { ...waiting, phase: 'held', reason: 'authorization' } }
+    const { adopt } = display([
+      task('b', 'Client', [], held),
+      task('c', 'Other scope', [], { ...held, originWorkspaceId: 'other' }),
+      task('d', 'Waiting', [], { ...held, admission: waiting }),
+      task('e', 'Future', [], { ...held, admission: { ...held.admission, version: 2 } }),
+      task('f', 'Legacy', [], { originPaneId }),
+      task('g', 'Executor', [], { ...held, destinationThreadId: 'origin', paneId: 'origin' })
+    ], kind)
+    const button = await screen.findByRole('button', { name: /Reconnect current/ })
+    expect(adopt).not.toHaveBeenCalled()
+    await user.dblClick(button)
+    expect(adopt).toHaveBeenCalledTimes(1)
+    expect(adopt).toHaveBeenCalledWith('ws-1', 'b', originPaneId)
+  })
+
+  test('compact Portuguese reasons and attempt, no invented actions', async () => {
+    await changeLanguage('pt-BR')
+    display(['capacity', 'outcome_unknown', 'authorization', 'unavailable', 'revision'].map((reason, i) =>
+      task(String(i), reason, [], { state: 'preparing', admission: { ...waiting, phase: i ? 'held' : 'waiting', reason, attempt: 2 } })
+    ))
+    expect(await screen.findByText(/Aguarda uma vaga para iniciar/)).toHaveTextContent('Tentativa 2')
+    for (const text of [/Resultado incerto/, /autorização necessária/, /requisito indisponível/, /revise as alterações/]) {
+      expect(screen.getByText(text)).toBeVisible()
+    }
+    const reconnect = screen.getByText('authorization').closest('article')!
+    expect(within(reconnect).getAllByRole('button')).toHaveLength(1)
+    for (const card of screen.getAllByRole('article')) {
+      if (card !== reconnect) expect(within(card).queryByRole('button')).toBeNull()
+    }
   })
 })

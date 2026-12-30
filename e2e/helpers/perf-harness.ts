@@ -6,12 +6,15 @@
  * memory sampling helpers.
  */
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs'
+import { execFile, type ChildProcess } from 'node:child_process'
+import { promisify } from 'node:util'
+import { processEnd } from './pty-host'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { armInputTimer, armInputTimerUntil, readInputTimer, WORKSPACE_LAUNCH_DONE_CHECKS } from './input-timer'
+import { createPerfProfile } from './perf-profile'
 import { launchForPerf } from './perf-launch'
 
 export const REPEATS = 6
@@ -166,9 +169,11 @@ export function report(op: string, xs: number[]): void {
   }
 }
 
+const profiles = new WeakMap<ElectronApplication, { child: ChildProcess; dispose: () => Promise<void> }>()
+
 export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfAppHandle> {
   ensureOutJunction()
-  const root = mkdtempSync(join(tmpdir(), 'oxe-perf-'))
+  const { root, dispose } = createPerfProfile()
   const mockNative = options.mockNative ?? true
   const app = await launchForPerf({
     ...process.env,
@@ -176,47 +181,83 @@ export async function launchApp(options: LaunchAppOptions = {}): Promise<PerfApp
     OXESPACE_E2E_MOCK_NATIVE: mockNative ? '1' : '0',
     OXESPACE_DB_PATH: join(root, 'db.sqlite3')
   })
-  const pid = app.process().pid
-  const page = await app.firstWindow()
-  return { app, page, pid }
+  // Playwright discards the process handle on disconnect.
+  const child = app.process()
+  const pid = child.pid
+  profiles.set(app, { child, dispose })
+  try {
+    const page = await app.firstWindow()
+    return { app, page, pid }
+  } catch (error) {
+    await killApp(app, pid)
+    throw error
+  }
 }
 
-async function waitForProcessExit(pid: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0)
-    } catch {
-      return true
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50))
+// Playwright asks app.quit(), not BrowserWindow.close(). Electron re-emits
+// before-quit after the renderer answers. Keep the original request and use
+// only main-process timestamps, never the delivery time of a stdout chunk.
+export function syntheticGuardTiming() {
+  const phases = ['request', 'guard-wait', 'guard-hold', 'guard-proceed', 'guard-cancel', 'accepted']
+  const marks = new Map<string, number>()
+  function delta(from: string, to: string) {
+    const a = marks.get(from), b = marks.get(to)
+    return a !== undefined && b !== undefined && b >= a ? b - a : null
   }
-  return false
+  return {
+    observe(line: string) {
+      if (!line.startsWith('[quit] {')) return
+      let mark: { phase: string; atMs: number }
+      try { mark = JSON.parse(line.slice(7)) } catch { return }
+      if (!phases.includes(mark.phase) || marks.has(mark.phase) || !Number.isSafeInteger(mark.atMs) || mark.atMs < 0) return
+      marks.set(mark.phase, mark.atMs)
+    },
+    result: () => ({
+      observed: [...marks.keys()],
+      requestToHoldMs: delta('request', 'guard-hold'),
+      holdToProceedMs: delta('guard-hold', 'guard-proceed'),
+      proceedToAcceptedMs: delta('guard-proceed', 'accepted'),
+      requestToAcceptedMs: delta('request', 'accepted')
+    })
+  }
 }
 
 export async function killApp(app: ElectronApplication, pid?: number): Promise<void> {
+  const profile = profiles.get(app)
+  const child = profile?.child ?? app.process()
+  const forced = await stopApp(app, child, pid)
+  if (profile) {
+    profiles.delete(app)
+    if (child.exitCode === null && child.signalCode === null) {
+      console.warn('[perf] Kept temporary profile because process exit was not confirmed')
+    } else {
+      await profile.dispose().catch(() => console.warn('[perf] Could not remove temporary profile'))
+    }
+  }
+  if (forced) throw Error('Test Electron did not exit within the original close deadline')
+}
+
+async function stopApp(app: ElectronApplication, child: ChildProcess, pid?: number): Promise<boolean> {
   await Promise.race([
     app.close().catch(() => undefined),
     new Promise((resolve) => setTimeout(resolve, 3000))
   ])
-  if (!pid) return
-
-  // Playwright's close promise can resolve while a Chromium child keeps the
-  // process tree alive (observed after 15 repeated Electron launches). Check
-  // the exact PID from this test before force-stopping its tree; never target a
-  // process name, which could terminate a developer's unrelated Electron app.
-  const exited = await waitForProcessExit(pid, 1_000)
-  if (exited) return
+  // The PID can disappear before Node delivers the exit event. Only that event
+  // (or the recorded exit status) confirms the original child's termination.
+  if (!(await processEnd(child, 1_000)).hung) return false
+  if (!pid || child.pid !== pid || child.exitCode !== null || child.signalCode !== null) return true
   try {
     if (process.platform === 'win32') {
-      execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      process.kill(pid, 0)
+      await promisify(execFile)('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 2_000 })
     } else {
-      process.kill(pid, 'SIGKILL')
+      child.kill('SIGKILL')
     }
   } catch {
     // Already exited between the liveness check and the signal.
   }
-  await waitForProcessExit(pid, 2_000)
+  await processEnd(child, 2_000)
+  return true
 }
 
 export async function createWorkspace(page: Page, requestedRoot?: string): Promise<WorkspaceCreateTiming> {
@@ -545,6 +586,15 @@ export async function sampleMainProcessMemory(app: ElectronApplication, naturalG
     const detail = `v8 resident=${mb(heap.total_physical_size)} (${spaces}) malloced=${mb(heap.malloced_memory)} external=${mb(usage.external)} buffers=${mb(usage.arrayBuffers)}`
     return { rss: usage.rss / 1024 / 1024, heap: usage.heapUsed / 1024 / 1024, gc, anon, file, detail, young, beforeGc }
   }, { trace: process.env.OXE_MAIN_MEMORY_TRACE === '1', naturalGc })
+}
+
+/** Electron counters only, without PIDs, command lines or window titles. */
+export function processFootprints(app: ElectronApplication) {
+  return app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) => ({
+    type,
+    workingSetKiB: memory.workingSetSize,
+    privateKiB: memory.privateBytes ?? null
+  })))
 }
 
 // Windows can report an unchanged working set in the same sample that

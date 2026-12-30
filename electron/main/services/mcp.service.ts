@@ -50,7 +50,7 @@ import { probeHttpServer } from './mcp-http-probe'
 import { recordIncident } from './diagnostics/incident-sink'
 import { checkConfig, parseGuard, summarizeGuard, trustState, configHash, type GuardState, type GuardVerdict } from './mcp-pin'
 import { shellSafeInvocation } from '../utils/windows-command-line'
-import { McpStartBusy, McpStartQueue } from './mcp-start-queue'
+import { McpStartBusy, McpStartQueue, remoteStartKey } from './mcp-start-queue'
 
 interface McpServerRow {
   id: string
@@ -129,7 +129,7 @@ export class McpManager {
   private readonly runtimes = new Map<string, RuntimeServer>()
   /** Starts in flight, so a second click joins the first instead of killing a sign-in half way. */
   private readonly starting = new Map<string, { promise: Promise<McpToolDescriptor[]>; probe: boolean; controller: AbortController }>()
-  private readonly probes = new Map<string, Promise<McpServer>>()
+  private readonly probes = new Map<string, { promise: Promise<McpServer>; controller: AbortController }>()
   private readonly tested = new Map<string, TestResult>()
   /** The tools a quarantined server announced, for this run of the app. */
   private readonly said = new Map<string, McpToolDescriptor[]>()
@@ -300,11 +300,12 @@ export class McpManager {
     if (existing) this.stopRuntime(id)
     const controller = new AbortController()
     const signal = controller.signal
+    const destination = server.transport === 'stdio' ? undefined : remoteStartKey((server.config as McpHttpConfig).url)
     const promise = this.starts.run(signal, probe, async () => {
       const tools = await (server.transport === 'stdio' ? this.startStdio(server, signal) : this.startHttp(server, signal))
       signal.throwIfAborted()
       return tools
-    }).finally(() => {
+    }, destination).finally(() => {
       const owner = this.starting.get(id)
       if (owner?.controller !== controller) return
       this.starting.delete(id)
@@ -315,26 +316,25 @@ export class McpManager {
   }
 
   /**
-   * Lists tools and releases a probe-only connection. A concurrent app request keeps it. The agent
-   * runs its own connection to the server; OXESpace does not keep a second copy
-   * alive, so this is a check on request, not a status. Never throws: the
-   * outcome is on the returned server.
+   * Release probe-only connections unless joined by an app request. Agents own separate
+   * connections. Report the check outcome on the returned server.
    */
   async test(id: string): Promise<McpServer> {
     const pending = this.probes.get(id)
-    if (pending) return pending
+    if (pending) return pending.promise
     const server = this.get(id)
     if (!server) throw new Error(`MCP server ${id} not found`)
     // Register before any health event can re-enter. Only this generation can publish a result.
-    const current = (): boolean => this.probes.get(id) === probe
-    const probe = Promise.resolve().then(() => this.runProbe(server, current)).finally(() => {
+    const controller = new AbortController()
+    const current = (): boolean => this.probes.get(id)?.controller === controller
+    const probe = Promise.resolve().then(() => this.runProbe(server, current, controller.signal)).finally(() => {
       if (current()) this.probes.delete(id)
     })
-    this.probes.set(id, probe)
+    this.probes.set(id, { promise: probe, controller })
     return probe
   }
 
-  private async runProbe(server: McpServer, current: () => boolean): Promise<McpServer> {
+  private async runProbe(server: McpServer, current: () => boolean, signal: AbortSignal): Promise<McpServer> {
     const { id } = server
     const stopped = (): McpServer => ({ ...server, health: 'unhealthy', healthMessage: 'MCP server stopped', tools: [] })
     if (!current()) return stopped()
@@ -360,13 +360,13 @@ export class McpManager {
         // Fallback probe for legacy SSE endpoints that only expose stream reachability without MCP endpoint handshake.
         if (!(err instanceof McpStartBusy) && server.transport === 'sse' && current() && this.get(id)?.trusted) {
           try {
-            const authHeader = await this.authHeaderFor(server.id)
-            if (!current() || !this.get(id)?.trusted) return stopped()
             const cfg = server.config as McpHttpConfig
-            const probed = await probeHttpServer(
-              authHeader ? { ...cfg, headers: { ...cfg.headers, Authorization: authHeader } } : cfg,
-              this.options.fetchImpl
-            )
+            const probed = await this.starts.run(signal, true, async () => {
+              const authHeader = await this.authHeaderFor(id)
+              if (!current() || !this.get(id)?.trusted) throw new Error('MCP server stopped')
+              const config = authHeader ? { ...cfg, headers: { ...cfg.headers, Authorization: authHeader } } : cfg
+              return probeHttpServer(config, this.options.fetchImpl, undefined, signal)
+            }, remoteStartKey(cfg.url))
             if (probed.status === 'needs-auth') return record('needs-auth', 'Answers and asks for a sign-in. Connect OAuth or sign in on first use.')
             if (probed.status === 'reachable') return record('healthy', 'Answers. Its tools show once the agent connects.')
           } catch {
@@ -435,6 +435,7 @@ export class McpManager {
 
   /** `quiet`: the caller reports the outcome itself (a finished test). */
   stopRuntime(id: string, quiet = false): void {
+    this.probes.get(id)?.controller.abort()
     this.probes.delete(id)
     this.releaseRuntime(id, quiet)
   }

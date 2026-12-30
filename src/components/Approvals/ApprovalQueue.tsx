@@ -182,6 +182,7 @@ export function ApprovalQueue({
 
   const selectedIndex = sorted.length === 0 ? -1 : Math.max(0, sorted.findIndex(item => item.request.id === selectedId))
   const selected = selectedIndex >= 0 ? sorted[selectedIndex] : null
+  const single = sorted.length === 1
   const activeOption = selected ? `${optionPrefix}-${selectedIndex}` : undefined
   useLayoutEffect(() => {
     if (!activeOption) return
@@ -351,6 +352,7 @@ export function ApprovalQueue({
     <div
       className={styles.queue}
       data-clear={!selected || undefined}
+      data-single={single || undefined}
       onKeyDown={handleKeyDown}
     >
       <div className={styles.left}>
@@ -384,8 +386,8 @@ export function ApprovalQueue({
               const meta = [
                 item.agent,
                 item.conversation,
-                ...(showWhere && impact?.where ? [impact.where] : []),
-                ...(showSub && impact?.whereSub ? [impact.whereSub] : [])
+                ...(!single && showWhere && impact?.where ? [impact.where] : []),
+                ...(!single && showSub && impact?.whereSub ? [impact.whereSub] : [])
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -484,12 +486,12 @@ export function ApprovalQueue({
       {selected ? (
         <section aria-label={t('f7.queue.previewLabel')} className={styles.right}>
           <div className={styles.rightBody}>
-            <header className={styles.previewHeader}>
+            {!single && <header className={styles.previewHeader}>
               <div className={styles.previewContextRow}>
                 <span>{t('f7.preview.context', { agent: selected.agent, conversation: selected.conversation })}</span>
               </div>
               <h3 className={styles.previewTitle}>{selected.request.title}</h3>
-            </header>
+            </header>}
 
             {selectedImpact?.why ? <p className={styles.previewWhy}>{selectedImpact.why}</p> : null}
 

@@ -179,7 +179,7 @@ describe('OXE-36 · VIS-17 Browser panel browserbar at 960px', () => {
 
     // Window media query is replaced by panel container query
     expect(css).not.toMatch(/@media\s*\(\s*max-width:\s*760px\s*\)/)
-    expect(css).toMatch(/@container\s+web-preview\s*\(\s*max-width:\s*560px\s*\)\s*\{[\s\S]*\.web-preview-secondary-controls\s*\{\s*display:\s*none;\s*\}[\s\S]*\.web-preview-overflow-menu\s*\{\s*display:\s*inline-flex;\s*\}/)
+    expect(css).toMatch(/@container\s+web-preview\s*\(\s*max-width:\s*860px\s*\)\s*\{[\s\S]*\.web-preview-secondary-controls\s*\{\s*display:\s*none;\s*\}[\s\S]*\.web-preview-overflow-menu\s*\{\s*display:\s*inline-flex;\s*\}/)
 
     const bridge = stubPreviewBridge()
     try {

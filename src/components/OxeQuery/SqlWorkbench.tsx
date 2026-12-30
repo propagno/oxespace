@@ -2,12 +2,12 @@ import type { OnMount } from '@monaco-editor/react'
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Button, IconButton } from '../../ui/Button'
-import { AnchoredMenu, type MenuEntry } from '../../ui'
+import { AnchoredMenu, Menu, type MenuEntry } from '../../ui'
 import { useQueryTabs } from './useQueryTabs'
 import { Kbd } from '../../ui/Field'
 import { formatChord } from '../../keyboard/chords'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
-import { ChevronDown, ChevronRight, ClipboardPaste, Copy, Gauge, Play, Plus, Scissors, Sparkles, Square, Table2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ClipboardPaste, Copy, Gauge, Play, Plus, Scissors, Sparkles, Square, Table2, X } from 'lucide-react'
 import { MONACO_THEME } from '../../lib/monacoTheme'
 import { Skeleton } from '../../ui/Display'
 import type { OxeQueryConnection, SqlFilter, SqlResult, SqlTable, SqlTableDetails, SqlTxState, WorkspaceState } from '../../../shared/types/oxequery'
@@ -86,7 +86,22 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   const [typedName, setTypedName] = useState('')
   const [paramsAsk, setParamsAsk] = useState<ParamsAsk | null>(null)
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({})
-  const [selectedRow, setSelectedRow] = useState<number | null>(null)
+  // Row editors stay local to this connection. Only dirty editors survive
+  // tab changes. No draft values are included in serializeWorkspace.
+  const [selectedRows, setSelectedRows] = useState<Record<string, number | null>>({})
+  const [pendingRows, setPendingRows] = useState<ReadonlySet<string>>(() => new Set())
+  const pendingRef = useRef(new Set<string>())
+  const updatePending = useCallback((id: string, pending: boolean) => {
+    if (pendingRef.current.has(id) === pending) return
+    if (pending) pendingRef.current.add(id)
+    else pendingRef.current.delete(id)
+    setPendingRows(new Set(pendingRef.current))
+  }, [])
+  const protectsRows = useCallback((id: string) => {
+    if (!pendingRef.current.has(id)) return false
+    toast({ title: t('rows.finishEdits'), intent: 'warning' })
+    return true
+  }, [t])
   const [cell, setCell] = useState<{ column: string; type?: string; value: unknown; row: number } | null>(null)
   const [libraryTick, setLibraryTick] = useState(0)
   const [tx, setTx] = useState<SqlTxState>({ state: 'none', statements: 0 })
@@ -102,6 +117,10 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   const active = tabs.find(tab => tab.id === activeId) ?? tabs[0]
   const navigation = useQueryTabs(tabs.indexOf(active), true)
   const barsHeight = useHeight(navigation.list, 'border') + useHeight(toolbar, 'border')
+  const selectedRow = selectedRows[active.id] ?? null
+  const setSelectedRow = useCallback((next: number | null | ((row: number | null) => number | null)) => {
+    setSelectedRows(previous => ({ ...previous, [active.id]: typeof next === 'function' ? next(previous[active.id] ?? null) : next }))
+  }, [active.id])
   const activeRef = useRef(active)
   // OXE-322: kept current after each render, never written while rendering (react-hooks/refs).
   useLayoutEffect(() => { activeRef.current = active })
@@ -216,6 +235,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   // ---- running -------------------------------------------------------------------------------------
   const run = useCallback(async (text: string, base: number, confirmed = false, values: Record<string, ParamValue> = paramValues, confirmName?: string): Promise<void> => {
     const tab = activeRef.current
+    if (protectsRows(tab.id)) return
     if (!text.trim()) return
     const spans = splitStatements(text)
     const scan = scanParameters(text)
@@ -260,7 +280,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
         if (cause instanceof OxeQueryClientError && cause.position) markError(base + cause.position - 1, cause.message)
       }
     } finally { setRunning(false); setLibraryTick(value => value + 1); void refreshTx() }
-  }, [clearMarkers, connection, lint, lineOf, markError, maxRows, paramValues, patch, refreshTx, safety, t])
+  }, [protectsRows, setSelectedRow, clearMarkers, connection, lint, lineOf, markError, maxRows, paramValues, patch, refreshTx, safety, t])
 
   /** Appends the next rows of a long SELECT; the server keeps its cursor until they run out or another statement runs. */
   const loadMore = useCallback(async (): Promise<void> => {
@@ -320,6 +340,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   // ---- browsing a table ------------------------------------------------------------------------------
   const openTable = useCallback(async (table: SqlTable, options: { offset?: number; sort?: GridSort | null; filters?: SqlFilter[] } = {}): Promise<void> => {
     const tab = activeRef.current
+    if (protectsRows(tab.id)) return
     const offset = options.offset ?? 0
     const previous = tab.browse && tab.browse.schema === table.schema && tab.browse.table === table.name ? tab.browse : null
     const filters = options.filters ?? previous?.filters ?? []
@@ -336,13 +357,13 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
       })
       patch(tab.id, { outputs: [{ id: 's0', label: table.name, start: 0, text: '', result: rows }], outputIndex: 0, browse: { schema: table.schema, table: table.name, offset, kind: table.kind, sort, filters }, details, explain: null, title: table.name })
     } catch (cause) { patch(tab.id, { outputs: [{ id: 's0', label: table.name, start: 0, text: '', error: outputError(cause, errorMessage(cause)) }], outputIndex: 0 }) } finally { setRunning(false) }
-  }, [connection.id, patch])
+  }, [connection.id, patch, protectsRows, setSelectedRow])
 
   const addTab = (sql = ''): void => {
     // The tree and the definition panel open tabs too; at the limit they say so instead of doing nothing.
     if (tabs.length >= MAX_TABS) { toast({ title: t('workbench.tabLimit', { count: MAX_TABS }), intent: 'info' }); return }
     const tab = newTab(sql)
-    setTabs(current => [...current, tab]); setActiveId(tab.id); setSelectedRow(null); setCell(null)
+    setTabs(current => [...current, tab]); setActiveId(tab.id); setCell(null)
   }
   // A query sent from the agent activity opens in a new tab once the saved tabs are back; it is never run from here.
   const editorRequest = useOxeQueryStore(state => state.editorRequest)
@@ -355,6 +376,8 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   }, [loaded, editorRequest, connection.id])
 
   const closeTab = (id: string): void => {
+    if (protectsRows(id)) return
+    setSelectedRows(previous => { const next = { ...previous }; delete next[id]; return next })
     navigation.focusAfterClose()
     if (tabs.length === 1) { patch(id, { outputs: [], outputIndex: 0, browse: null, details: null, explain: null }); replaceText(id, ''); return }
     const index = tabs.findIndex(tab => tab.id === id)
@@ -421,6 +444,11 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
     instance?.focus()
     instance?.trigger('oxequery', 'editor.action.clipboardPasteAction', null)
   }
+  const planActions = [
+    { label: t('workbench.explain'), title: t('workbench.explainTitle'), disabled: running, onSelect: () => { pendingExplain.current = null; void explain(false) } },
+    { label: t('workbench.analyze'), title: t('workbench.analyzeTitle'), disabled: running, onSelect: () => { pendingExplain.current = null; void explain(true) } },
+    { label: t('workbench.format'), title: t('workbench.formatTitle'), disabled: false, onSelect: format }
+  ]
   const editorMenuItems: MenuEntry[] = [
     { label: t('contextMenu.runQuery'), icon: <Play size={14} aria-hidden="true" />, disabled: running, onSelect: runCurrent },
     { label: t('contextMenu.runSelection'), icon: <Play size={14} aria-hidden="true" />, disabled: running || !editorHasSelection, onSelect: runSelection },
@@ -452,7 +480,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
     <div className="oq-workbench-main" ref={main}>
       <div className="oq-qtabs" ref={navigation.list} onKeyDown={navigation.onKeyDown} role="tablist" aria-label={t('workbench.queries')}>
         {tabs.map((tab, index) => <span key={tab.id} className="oq-qtab" data-active={tab.id === active.id}>
-          <button type="button" {...navigation.tab(index)} title={tab.title} onClick={() => { setActiveId(tab.id); setSelectedRow(null); setCell(null) }}><span>{tab.title}</span></button>
+          <button type="button" {...navigation.tab(index)} title={tab.title} onClick={() => { setActiveId(tab.id); setCell(null) }}><span>{tab.title}</span>{pendingRows.has(tab.id) && <span className="oq-pending-dot" role="img" aria-label={t('rows.unsaved')} title={t('rows.unsaved')}>●</span>}</button>
           <IconButton size="sm" variant="ghost" className="oq-tab-close" tabIndex={tab.id === active.id ? 0 : -1} label={t('view.closeTab', { name: tab.title })} title={t('view.closeTab', { name: tab.title })} icon={<X size={11} aria-hidden="true" />} onClick={() => closeTab(tab.id)} />
         </span>)}
         <IconButton size="sm" variant="ghost" className="oq-qtab-add" data-oq-action="newQuery" label={t('workbench.newQuery')} title={t('workbench.newQueryTitle')} disabled={tabs.length >= MAX_TABS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => addTab('')} />
@@ -466,11 +494,14 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           <Button size="sm" data-oq-action="runAll" onClick={runAll} disabled={running} title={t('workbench.runAllTitle')}>{t('workbench.runAll')}</Button>
           {running && <Button size="sm" icon={<Square size={13} aria-hidden="true" />} onClick={cancel} title={t('workbench.cancelTitle')}>{t('common.cancel')}</Button>}
         </div>
-        <div className="oq-tb-group" role="group" aria-label={t('workbench.planAndFormat')}>
-          <Button size="sm" variant="ghost" icon={<Gauge size={13} aria-hidden="true" />} onClick={() => { pendingExplain.current = null; void explain(false) }} disabled={running} title={t('workbench.explainTitle')}>{t('workbench.explain')}</Button>
-          <Button size="sm" variant="ghost" onClick={() => { pendingExplain.current = null; void explain(true) }} disabled={running} title={t('workbench.analyzeTitle')}>{t('workbench.analyze')}</Button>
-          <Button size="sm" variant="ghost" onClick={format} title={t('workbench.formatTitle')}>{t('workbench.format')}</Button>
+        <div className="oq-tb-group oq-plan-controls" role="group" aria-label={t('workbench.planAndFormat')}>
+          {planActions.map((action, index) => <Button key={action.label} size="sm" variant="ghost" icon={index === 0 ? <Gauge size={13} aria-hidden="true" /> : undefined}
+            onClick={action.onSelect} disabled={action.disabled} title={action.title}>{action.label}</Button>)}
         </div>
+        <span className="oq-plan-menu">
+          <Menu compact label={t('workbench.planAndFormat')} items={planActions}
+            trigger={<IconButton size="sm" label={t('workbench.planAndFormat')} title={t('workbench.planAndFormat')} icon={<Gauge size={14} aria-hidden="true" />} />} />
+        </span>
         <label className="oq-inline" title={safety.maxRowsCeiling < Math.max(...ROW_LIMITS) ? t('workbench.limitTitle', { formatted: formatNumber(safety.maxRowsCeiling) }) : undefined}>{t('workbench.limit')}<Select className="oq-select" value={maxRows} onChange={event => setMaxRows(Number(event.target.value))}>{[...new Set([...ROW_LIMITS, connection.maxRows, safety.maxRowsCeiling])].filter(value => value <= safety.maxRowsCeiling).sort((a, b) => a - b).map(value => <option key={value} value={value}>{t('common.rows', { count: value, formatted: formatNumber(value) })}</option>)}</Select></label>
         <span className="oq-badge" data-oq-timeout title={t('workbench.timeoutTitle', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}>{t('workbench.timeout', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}</span>
         <div className="oq-tb-group oq-tb-end">
@@ -530,16 +561,20 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           {active.browse && <span className="oq-results-title"><Table2 size={13} aria-hidden="true" /> {active.browse.schema}.{active.browse.table}</span>}
           <span className="oq-muted">{running ? t('workbench.running') : result ? summary(result, active.browse) : error ? t('workbench.noResult') : t('workbench.resultsHere')}</span>
           <span className="oq-spacer" />
-          {active.browse && <><Button size="sm" disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}>{t('common.previous')}</Button>
-            <Button size="sm" disabled={running || !result?.truncated} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: active.browse!.offset + PAGE })}>{t('common.next')}</Button></>}
+          {active.browse && <div className="oq-results-paging">
+            <Button size="sm" icon={<ChevronLeft size={14} aria-hidden="true" />} aria-label={t('common.previous')} title={t('common.previous')} disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}><span>{t('common.previous')}</span></Button>
+            <Button size="sm" icon={<ChevronRight size={14} aria-hidden="true" />} aria-label={t('common.next')} title={t('common.next')} disabled={running || !result?.truncated} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: active.browse!.offset + PAGE })}><span>{t('common.next')}</span></Button>
+          </div>}
           {!active.browse && result?.pageId && <Button size="sm" disabled={running} onClick={() => void loadMore()}>{t('workbench.loadMore', { count: maxRows, formatted: formatNumber(maxRows) })}</Button>}
-          {(active.browse || (result && columns.length > 0 && executedText?.trim())) && <ExportButton connection={connection}
-            source={active.browse ? { kind: 'table', schema: active.browse.schema, table: active.browse.table } : { kind: 'sql', sql: executedText ?? '' }}
-            label={active.browse ? t('export.table') : t('export.query')} />}
-          {active.browse && <ImportButton connection={connection} target={{ kind: 'table', schema: active.browse.schema, table: active.browse.table }}
-            onImported={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' })} />}
-          {result && columns.length > 0 && <Select className="oq-select" aria-label={t('workbench.copyAs')} value="" onChange={event => { if (event.target.value) copyAs(event.target.value as CopyFormat) }}>
-            <option value="">{t('workbench.copyAsPlaceholder')}</option>{COPY_FORMATS.map(format => <option key={format} value={format}>{t(`workbench.copyFormat.${format}`)}</option>)}</Select>}
+          {(active.browse || columns.length > 0) && <div className="oq-result-actions">
+            {(active.browse || (result && columns.length > 0 && executedText?.trim())) && <ExportButton connection={connection}
+              source={active.browse ? { kind: 'table', schema: active.browse.schema, table: active.browse.table } : { kind: 'sql', sql: executedText ?? '' }}
+              label={active.browse ? t('export.table') : t('export.query')} />}
+            {active.browse && <ImportButton connection={connection} target={{ kind: 'table', schema: active.browse.schema, table: active.browse.table }}
+              onImported={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' })} />}
+            {result && columns.length > 0 && <Select className="oq-select" aria-label={t('workbench.copyAs')} value="" onChange={event => { if (event.target.value) copyAs(event.target.value as CopyFormat) }}>
+              <option value="">{t('workbench.copyAsPlaceholder')}</option>{COPY_FORMATS.map(format => <option key={format} value={format}>{t(`workbench.copyFormat.${format}`)}</option>)}</Select>}
+          </div>}
         </div>
         {error && <QueryError error={error}>{looksLikeLostConnection(error.message) && <ReconnectBar connection={connection} />}</QueryError>}
         {result?.notices?.map(text => <p key={text} className="oq-muted oq-notice">{text}</p>)}
@@ -549,9 +584,21 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
         {active.browse && active.details && <FilterBar key={`${active.browse.schema}.${active.browse.table}:${JSON.stringify(active.browse.filters)}`} columns={active.details.columns} filters={active.browse.filters}
           onApply={filters => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: active.browse!.kind as SqlTable['kind'] }, { offset: 0, filters })} />}
         {active.browse && <DefinitionPanel connection={connection} schema={active.browse.schema} name={active.browse.table} kind={active.browse.kind} onOpen={text => addTab(text)} />}
-        {active.browse && result && <TableEditor key={`${active.browse.schema}.${active.browse.table}`} connection={connection} schema={active.browse.schema} table={active.browse.table}
-          result={result} selectedRow={selectedRow} onClearSelection={() => setSelectedRow(null)}
-          onApplied={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: active.browse!.offset })} />}
+        {tabs.map(tab => {
+          const browse = tab.browse
+          const displayed = tab.id === active.id
+          if (!browse || (!displayed && !pendingRows.has(tab.id))) return null
+          const rows = displayed ? result : tab.outputs[tab.outputIndex]?.result
+          if (!rows) return null
+          return <TableEditor key={JSON.stringify([connection.id, tab.id, browse.schema, browse.table])}
+            tabId={tab.id} hidden={!displayed} onPending={updatePending} connection={connection} schema={browse.schema} table={browse.table}
+            result={rows} selectedRow={selectedRows[tab.id] ?? null} onClearSelection={() => setSelectedRow(null)}
+            onApplied={() => {
+              updatePending(tab.id, false)
+              if (activeRef.current.id === tab.id) void openTable({ schema: browse.schema, name: browse.table, kind: 'table' }, { offset: browse.offset })
+              else patch(tab.id, { outputs: [], browse: null, details: null })
+            }} />
+        })}
         </div>
         <div className="oq-results-body">
           {active.explain ? <ExplainView explain={active.explain} onClose={() => patch(active.id, { explain: null })} />

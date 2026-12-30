@@ -3,7 +3,36 @@ import { once } from 'node:events'
 import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { exitSpans } from './quit-exits'
+import { processEnd } from './pty-host'
+import { daemonQuit, daemonTiming, quitLines, type DaemonQuit } from './quit-lines'
 import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
+
+// Only durations and fixed roles leave the observer. Never include raw process details.
+export function parseWindowExit(stdout: string, exitEpoch?: number) {
+  const { elapsedMs, alive, left, times, clockGapMs, epochMs, wallMs } = JSON.parse(stdout)
+  const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
+  const roles = ['Browser', 'PTY owner', 'shell', 'GPU', 'Renderer', 'Utility']
+  if (![elapsedMs, alive, left].every(valid) || !Array.isArray(times) || times.length > 64 ||
+      (clockGapMs !== undefined && !valid(clockGapMs)) ||
+      !times.every(t => t && roles.includes(t.role) && (t.ms === null || valid(t.ms)))) {
+    throw Error('Invalid Windows exit observation')
+  }
+  // Use the OS clock at both ends. The stopwatch deadline also includes
+  // the time Windows takes to schedule the waiting observer after exit.
+  const browsers = times.filter(t => t.role === 'Browser')
+  const browser = browsers.length === 1 ? browsers[0].ms : null
+  const browserToObservationMs = valid(browser) && valid(wallMs) && wallMs >= browser &&
+    clockGapMs < 25 && Math.abs(wallMs - elapsedMs) === clockGapMs ? wallMs - browser : null
+  const samples = times.map(({ role, ms }) => ({ role, ms: clockGapMs >= 25 ? null : ms }))
+  // Only correlate a JS exit captured by this child with a trusted OS
+  // interval. Never fall back to the time the pipe happened to deliver it.
+  const offset = exitEpoch !== undefined && valid(exitEpoch) && valid(epochMs) &&
+    valid(clockGapMs) && clockGapMs < 25 ? exitEpoch - epochMs : null
+  const jsExitMs = offset !== null && offset >= 0 && offset <= elapsedMs ? offset : null
+  return { elapsedMs, alive, left, ...(clockGapMs === undefined ? {} : { clockGapMs }),
+    browserToObservationMs, times: samples, ...exitSpans(samples, jsExitMs) }
+}
 
 // A Playwright inspection copy prepares the fixture. The actual close uses
 // the unmodified package and Windows' normal close request, without a debugger.
@@ -15,15 +44,13 @@ export async function nativeWindowClose(executable: string, profile: string) {
     OXESPACE_DISABLE_AUTO_UPDATE: '1', OXESPACE_UPDATE_FEED_URL: 'http://127.0.0.1:1/', OXESPACE_QUIT_TRACE: '1'
   })
   const child = spawn(exe, ['--user-data-dir=' + preparePerfProfile(db)], { env, stdio: ['ignore', 'pipe', 'ignore'] })
-  const exited = new Promise<void>(resolve => child.once('close', () => resolve()))
-  let confirmed = false
-  let tail = ''
-  child.stdout.setEncoding('utf8')
-  child.stdout.on('data', (chunk: string) => {
-    const text = tail + chunk
-    if (text.includes('[quit] {"phase":"daemon-reply"')) confirmed = true
-    tail = text.slice(-40)
-  })
+  const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
+  const trace: { state: DaemonQuit } = { state: 'unobserved' }
+  const timing = daemonTiming()
+  child.stdout.on('data', quitLines(line => {
+    trace.state = daemonQuit(trace.state, line)
+    timing.observe(line)
+  }))
   try {
     await once(child, 'spawn')
     const shell = join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -32,11 +59,36 @@ export async function nativeWindowClose(executable: string, profile: string) {
       windowsHide: true, timeout: 90_000, maxBuffer: 8192,
       env: { ...env, OXE_CLOSE_CHILD: String(child.pid), OXE_CLOSE_EXE: exe, OXE_CLOSE_PROFILE: profile }
     })
-    await exited
-    if (!/^\d+ \d+ \d+$/.test(stdout.trim())) throw Error('Invalid Windows exit observation')
-    const [elapsedMs, alive, left] = stdout.trim().split(' ').map(Number)
-    return { elapsedMs, alive, left, confirmed, code: child.exitCode }
+    const observation = () => ({
+      ...parseWindowExit(stdout, timing.exitEpoch()), confirmed: trace.state === 'confirmed', daemon: trace.state,
+      ...timing.result(), internal: timing.windowSpans(), code: child.exitCode
+    })
+    // An inherited pipe can outlive the process. Do not wait for the whole
+    // Playwright timeout and lose the opportunity to reclaim detached PTYs.
+    let timer: NodeJS.Timeout | undefined
+    try {
+      await Promise.race([closed, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('Windows package stdio did not close')), 3_000)
+      })])
+    } catch (error) {
+      // Keep the independent OS evidence even if the pipe never drains.
+      console.error('[native-close] stdio timeout', JSON.stringify(observation()))
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+    return observation()
+  } catch (error) {
+    const running = child.pid !== undefined && child.exitCode === null && child.signalCode === null
+    console.error('[native-close] observer failed', { running, daemon: trace.state, ...timing.result(), code: child.exitCode })
+    if (running) {
+      child.kill()
+      if ((await processEnd(child, 5000)).hung) {
+        throw new AggregateError([error], 'Windows package still alive after observer failure: ' + String(error), { cause: error })
+      }
+    }
+    throw error
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill()
+    child.stdout.destroy()
   }
 }

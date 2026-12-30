@@ -1,3 +1,4 @@
+import { codexModelPages } from './codex-model-list'
 import type { ThreadEvent } from '../../../../shared/types/thread'
 import { ThreadAgentError } from './thread-failure'
 
@@ -14,17 +15,11 @@ const MODEL_ID = /^[a-z0-9][a-z0-9._:/-]*$/i
 export async function readCodexCatalog(rpc: { request(method: string, params: unknown, timeoutMs?: number): Promise<unknown> }, timeoutMs = 3_000): Promise<CodexCatalogModel[] | null> {
   const read = async (): Promise<CodexCatalogModel[]> => {
     const models: CodexCatalogModel[] = []
-    let cursor: string | undefined
-    for (let page = 0; page < 5; page++) {
-      const response = record(await rpc.request('model/list', { limit: 100, includeHidden: false, ...(cursor ? { cursor } : {}) }, timeoutMs))
-      for (const item of Array.isArray(response.data) ? response.data : []) {
-        const value = record(item), id = String(value.model || value.id || '')
-        if (!MODEL_ID.test(id) || value.hidden || models.some(model => model.id === id)) continue
-        const efforts = (Array.isArray(value.supportedReasoningEfforts) ? value.supportedReasoningEfforts : []).map(entry => record(entry).reasoningEffort).filter((effort): effort is string => typeof effort === 'string')
-        models.push({ id, isDefault: value.isDefault === true, efforts, ...(typeof value.defaultReasoningEffort === 'string' ? { defaultEffort: value.defaultReasoningEffort } : {}) })
-      }
-      cursor = typeof response.nextCursor === 'string' && response.nextCursor ? response.nextCursor : undefined
-      if (!cursor) break
+    for (const value of await codexModelPages(rpc, timeoutMs)) {
+      const id = String(value.model || value.id || '')
+      if (!MODEL_ID.test(id) || value.hidden || models.some(model => model.id === id)) continue
+      const efforts = (Array.isArray(value.supportedReasoningEfforts) ? value.supportedReasoningEfforts : []).map(entry => record(entry).reasoningEffort).filter((effort): effort is string => typeof effort === 'string')
+      models.push({ id, isDefault: value.isDefault === true, efforts, ...(typeof value.defaultReasoningEffort === 'string' ? { defaultEffort: value.defaultReasoningEffort } : {}) })
     }
     return models
   }

@@ -126,10 +126,13 @@ export function FloatingHoverCard({
     if (!open) return
     const dismiss = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
       clearTimers()
       setOpen(false)
+      // A hint behind a newer modal must never intercept that modal's Escape.
+      const dialog = event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"], dialog[open]')
+      if (dialog && !dialog.contains(triggerRef.current)) return
+      event.preventDefault()
+      event.stopPropagation()
     }
     window.addEventListener('keydown', dismiss, true)
     return () => window.removeEventListener('keydown', dismiss, true)
@@ -182,6 +185,12 @@ export function FloatingHoverCard({
       onMouseLeave={scheduleClose}
       onFocus={scheduleOpen}
       onBlur={scheduleClose}
+      onClickCapture={event => {
+        // A plain activator may immediately open a lightbox. Drop its hover bridge now.
+        if (typeof children === 'function' || !event.currentTarget.contains(event.target as Node)) return
+        clearTimers()
+        setOpen(false)
+      }}
       onClick={typeof children === 'function' ? event => {
         if (!event.currentTarget.contains(event.target as Node)) return
         event.stopPropagation()

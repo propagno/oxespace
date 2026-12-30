@@ -1,4 +1,4 @@
-import { ChevronsRight, Maximize2, Minimize2 } from 'lucide-react'
+import { ChevronsRight, FileDiff, Maximize2, MessageSquareText, Minimize2 } from 'lucide-react'
 import { Suspense, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Workspace } from '../../../shared/types/workspace'
@@ -31,7 +31,7 @@ export function WorkspaceReviewPanel({ isExpanded, onCollapse, onToggleExpanded,
   return (
     <DockPanel
       testId="workspace-review-panel"
-      className="workspace-editor-panel"
+      className="workspace-editor-panel workspace-review-panel"
       title={tc('panels.changes')}
       count={<PanelScopeBadge workspaceId={workspace.id} scope={scope} />}
       actions={<>
@@ -40,8 +40,8 @@ export function WorkspaceReviewPanel({ isExpanded, onCollapse, onToggleExpanded,
           onChange={setView}
           label={tc('workspace.review.viewLabel')}
           options={[
-            { value: 'changes', label: tc('workspace.review.changesOption') },
-            { value: 'classic', label: tc('workspace.review.classicOption') }
+            { value: 'changes', label: <span title={tc('workspace.review.changesOption')}><FileDiff size={14} aria-hidden="true" /><span>{tc('workspace.review.changesOption')}</span></span> },
+            { value: 'classic', label: <span title={tc('workspace.review.classicOption')}><MessageSquareText size={14} aria-hidden="true" /><span>{tc('workspace.review.classicOption')}</span></span> }
           ]}
         />
         <IconButton label={expandLabel} title={expandLabel} icon={isExpanded ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />} onClick={onToggleExpanded} />
@@ -51,7 +51,7 @@ export function WorkspaceReviewPanel({ isExpanded, onCollapse, onToggleExpanded,
       <div className="workspace-editor-content">
         {view === 'classic'
           ? <ReviewPane workspaceId={workspace.id} rootPath={scope.rootPath} />
-          : <Suspense fallback={<Skeleton lines={6} />}><ChangesPanel workspaceId={workspace.id} rootPath={scope.rootPath} onSendComments={async text => (await pasteIntoAgentTerminal(workspace.id, text)).ok} /></Suspense>}
+          : <Suspense fallback={<Skeleton lines={6} />}><ChangesPanel workspaceId={workspace.id} rootPath={scope.rootPath} onSendComments={(text, stillCurrent) => pasteIntoAgentTerminal(workspace.id, text, stillCurrent)} /></Suspense>}
       </div>
     </DockPanel>
   )

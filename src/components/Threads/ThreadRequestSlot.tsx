@@ -1,8 +1,9 @@
-import { createContext, useContext, useMemo, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadRequest, ThreadSnapshot } from '../../../shared/types/thread'
 import { IconButton } from '../../ui'
+import { useTrackInlineApproval } from './useInlineApproval'
 import styles from './ThreadRequestSlot.module.css'
 
 /** The ids of the conversation's pending requests that have a card in the timeline, in conversation order. */
@@ -11,6 +12,9 @@ export function pendingRequestIds(events: ThreadSnapshot['events']): string[] {
   for (const event of events) if (event.type === 'request' && event.request.state === 'pending') ids.push(event.request.id)
   return ids
 }
+
+// Virtual rows mount during keyboard navigation. Only a single prompt may take focus on arrival.
+export const MultipleRequests = createContext(false)
 
 /** Brings the card of request `id` into view and gives it the focus (its section takes it: tabIndex -1). */
 export const RequestNavigation = createContext<((id: string | undefined) => void) | null>(null)
@@ -31,6 +35,8 @@ export function focusRequest(id: string | undefined, root: ParentNode = document
  */
 export function ThreadRequestSlot({ snapshot, request, children }: { snapshot: ThreadSnapshot; request: ThreadRequest; children: ReactNode }): ReactElement {
   const { t } = useTranslation('thread')
+  const slot = useRef<HTMLDivElement>(null)
+  useTrackInlineApproval(slot, snapshot.thread.id, request)
   const navigate = useContext(RequestNavigation) ?? focusRequest
   const pending = useMemo(() => pendingRequestIds(snapshot.events), [snapshot.events])
   const index = request.state === 'pending' ? pending.indexOf(request.id) : -1
@@ -43,7 +49,7 @@ export function ThreadRequestSlot({ snapshot, request, children }: { snapshot: T
     event.preventDefault()
     navigate(pending[next])
   }
-  return <div className="thread-timeline-request" data-request-id={request.id} onKeyDown={several ? onKeyDown : undefined}>
+  return <div ref={slot} className="thread-timeline-request" data-request-id={request.id} onKeyDown={several ? onKeyDown : undefined}>
     {several && <nav className={styles.position} data-ui="request-position" aria-label={t('requests.positionLabel')} title={t('requests.positionHint')}>
       <IconButton size="sm" variant="ghost" data-action="previous-request" disabled={index === 0} label={t('requests.previous')} title={t('requests.positionHint')} icon={<ArrowUp size={13} aria-hidden="true" />} onClick={() => navigate(pending[index - 1])} />
       <span className={styles.counter} data-ui="request-position-counter">{t('requests.position', { current: index + 1, total: pending.length })}</span>
@@ -53,6 +59,6 @@ export function ThreadRequestSlot({ snapshot, request, children }: { snapshot: T
       <summary>SHA-256 · {request.artifactReview.version.slice(0, 16)} {request.artifactReview.truncated && t('fold.truncated')}</summary>
       <pre>{request.artifactReview.preview}</pre>
     </details>}
-    {children}
+    <MultipleRequests.Provider value={several}>{children}</MultipleRequests.Provider>
   </div>
 }

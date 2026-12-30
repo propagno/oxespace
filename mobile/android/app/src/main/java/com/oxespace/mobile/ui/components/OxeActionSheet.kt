@@ -65,6 +65,7 @@ fun OxeConfirmDialog(
 fun OxeActionSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Oxe.colors.surfaceOverlay,
         contentColor = Oxe.colors.textPrimary,
         shape = RoundedCornerShape(topStart = OxeRadius.xl, topEnd = OxeRadius.xl),

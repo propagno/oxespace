@@ -17,6 +17,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,10 +31,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -69,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -106,6 +110,7 @@ import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StepsSummary
 import com.oxespace.mobile.approval.PresenceGate
 import com.oxespace.mobile.approval.PresenceReason
+import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.RemoteLimits
 import com.oxespace.mobile.protocol.RemotePendingRequest
 import com.oxespace.mobile.protocol.RemoteTextLimits
@@ -133,6 +138,7 @@ import com.oxespace.mobile.ui.components.OxeIconButton
 import com.oxespace.mobile.ui.components.OxeIconButtonVariant
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import java.util.UUID
@@ -159,6 +165,7 @@ fun ThreadScreen(
     onOpenRequest: (requestId: String) -> Unit = {},
     /** Before this the previous screen stays (motion.md); screenshots pass 0. */
     skeletonAfterMs: Long = SKELETON_DELAY_MS,
+    positions: ReaderPositions? = null,
     onBack: () -> Unit,
 ) {
     // SECURITY #236: the conversation shows each tool's command and output in full, so it keeps out of Recents too.
@@ -178,7 +185,17 @@ fun ThreadScreen(
     // Created already on the last item once the conversation is loaded, so even the first frame shows the end. A list
     // created at the top and scrolled afterwards flashed the oldest messages first.
     val itemCount = rows.size + (if (timeline.hasMore && entries.isNotEmpty()) 1 else 0) + (if (timeline.skipped > 0) 1 else 0)
-    val list = remember(threadId, watched.loaded) { LazyListState(firstVisibleItemIndex = (itemCount - 1).coerceAtLeast(0)) }
+    val anchor = remember(threadId, watched.loaded, positions) {
+        if (watched.loaded) positions?.get(threadId) else null
+    }
+    val restored = remember(threadId, watched.loaded, anchor) {
+        anchor?.let { saved ->
+            rows.indexOfFirst { it.key == saved.key }.takeIf { it >= 0 }?.let { it + itemCount - rows.size }
+        }
+    }
+    val list = remember(threadId, watched.loaded, restored) {
+        LazyListState(restored ?: (itemCount - 1).coerceAtLeast(0), if (restored != null) anchor?.offset ?: 0 else 0)
+    }
     val scope = rememberCoroutineScope()
     var loadingOlder by remember { mutableStateOf(false) }
     var stopping by rememberSaveable { mutableStateOf(false) }
@@ -207,12 +224,73 @@ fun ThreadScreen(
     // A conversation opens at its latest message and follows new ones (T100). In 1.4.2 it opened at the top and
     // followed only from near the bottom. Scrolling up to read stops following; "Latest" or scrolling back down
     // starts it again. Pinned until the person scrolls, so a late snapshot or a growing reply still lands at the end.
-    var follow by rememberSaveable(threadId) { mutableStateOf(true) }
-    LaunchedEffect(list) {
-        snapshotFlow { list.isScrollInProgress }.collect { scrolling -> if (!scrolling) follow = !list.canScrollForward }
+    var follow by remember(list) { mutableStateOf(restored == null) }
+    if (positions != null && watched.loaded) {
+        DisposableEffect(list, positions) {
+            onDispose {
+                val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+                positions.leave(threadId, if (follow) null else visible?.key as? String, list.firstVisibleItemScrollOffset)
+            }
+        }
     }
-    LaunchedEffect(rows.size, rows.lastOrNull(), watched.loaded) {
-        if (follow && rows.isNotEmpty()) list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+    LaunchedEffect(list) {
+        // The first measurement can precede the bottom bar and system insets. Only
+        // a completed scroll changes the reader's intent to follow the tail.
+        var previousIndex = list.firstVisibleItemIndex
+        var previousOffset = list.firstVisibleItemScrollOffset
+        var previousHeight = list.layoutInfo.viewportEndOffset
+        var moving = false
+        snapshotFlow {
+            Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        }.collect { (scrolling, index, offset) ->
+            // Accessibility and direct scroll-to-index actions may complete within
+            // a frame. In that case there is no observable "scrolling" sample.
+            val height = list.layoutInfo.viewportEndOffset
+            val backward = index < previousIndex || (index == previousIndex && offset < previousOffset)
+            if (list.layoutInfo.totalItemsCount > 0 && !scrolling &&
+                (moving || (previousHeight == height && backward) || !list.canScrollForward)
+            ) {
+                follow = !list.canScrollForward
+            }
+            moving = scrolling
+            previousIndex = index
+            previousOffset = offset
+            previousHeight = height
+        }
+    }
+    val tail = rows.lastOrNull()
+    val beforeTail = rows.getOrNull(rows.lastIndex - 1)
+    var delivery by remember(threadId) { mutableStateOf<Delivery?>(null) }
+    val latest = entries.lastOrNull()
+    val advanced = latest?.seq != delivery?.after
+    val echoed = advanced && (latest?.item as? RemoteThreadItem.Message)?.role == "user"
+    // A running header can arrive before the first item of a new turn.
+    val feedback = delivery?.takeIf { connected && tail !is TimelineRow.Running && (!advanced || echoed) }
+    LaunchedEffect(delivery, feedback != null) {
+        if (feedback == null) delivery = null
+        else if (feedback.confirmed && !feedback.delayed) {
+            // The desktop accepted the message. Stop animating without retracting
+            // it or implying that the agent has begun work.
+            delay(12_000)
+            if (delivery === feedback) delivery = feedback.copy(delayed = true)
+        }
+    }
+    LaunchedEffect(list, rows.size, tail, beforeTail, feedback) {
+        if (follow && (tail != null || feedback != null) && !list.isScrollInProgress) {
+            list.scrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+        }
+        // Keep a message visible when the composer settles. Resizing alone must
+        // not scroll past a tool or a request just to expose a progress footer.
+        if (tail is TimelineRow.Answer || tail is TimelineRow.Prose || tail is TimelineRow.Prompt ||
+            feedback != null || (tail is TimelineRow.Running && beforeTail is TimelineRow.Prose)
+        ) {
+            snapshotFlow { list.layoutInfo.let { it.viewportEndOffset to it.totalItemsCount } }
+                .collect { (end, count) ->
+                    if (follow && end > 0 && count > 0 && list.canScrollForward && !list.isScrollInProgress) {
+                        list.scrollToItem(count - 1)
+                    }
+                }
+        }
     }
     if (stopping) {
         StopTurnDialog(
@@ -226,37 +304,39 @@ fun ThreadScreen(
         )
     }
     val title = (header?.title ?: knownTitle)?.let { displaySafe(it, TITLE_MAX) }
+    val window = LocalWindowInfo.current.containerSize
+    val landscapeEditor = window.width > window.height && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
         containerColor = Oxe.colors.surfaceCanvas,
         topBar = {
             Column {
-            TopAppBar(
+            if (!landscapeEditor) TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceCanvas),
                 title = {
                     Box {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(OxeRadius.full))
-                                .clickable(role = Role.Button, onClick = { menu = true })
+                                .combinedClickable(
+                                    role = Role.Button,
+                                    onLongClickLabel = stringResource(R.string.live_session_details),
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        menu = true
+                                    },
+                                    onClick = { menu = true },
+                                )
                                 .heightIn(min = 48.dp)
                                 .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space1),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
                         ) {
-                            header?.let { ProviderAvatar(it.provider, size = 20.dp) }
                             Text(
                                 title.orEmpty(),
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
-                            )
-                            if (running) StateDot(Oxe.colors.accent, pulsing = true)
-                            Icon(
-                                imageVector = ImageVector.vectorResource(R.drawable.ic_chevron),
-                                contentDescription = null,
-                                tint = Oxe.colors.textMuted,
-                                modifier = Modifier.size(16.dp).rotate(90f),
                             )
                         }
                         DropdownMenu(
@@ -265,6 +345,10 @@ fun ThreadScreen(
                             containerColor = Oxe.colors.surfaceOverlay,
                             shape = RoundedCornerShape(OxeRadius.xl),
                         ) {
+                            title?.let { fullTitle ->
+                                Text(fullTitle, Modifier.padding(MobileLayout.gutter), style = MaterialTheme.typography.titleMedium)
+                            }
+
                             header?.let {
                                 Box(Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2)) {
                                     StateLine(it.status, it.updatedAt, it.provider, turnClockOf(it, receivedAt))
@@ -288,13 +372,11 @@ fun ThreadScreen(
                     )
                 },
                 actions = {
-                    if (running) {
-                        OxeIconButton(
-                            icon = ImageVector.vectorResource(R.drawable.ic_more),
-                            contentDescription = stringResource(R.string.live_menu),
-                            onClick = { menu = true },
-                        )
-                    }
+                    OxeIconButton(
+                        icon = ImageVector.vectorResource(R.drawable.ic_more),
+                        contentDescription = stringResource(R.string.live_menu),
+                        onClick = { menu = true },
+                    )
                 },
             )
             // CR-A42b-2 (M4): the now line under the app bar while the conversation waits on the person.
@@ -325,7 +407,11 @@ fun ThreadScreen(
                     enabled = watched.loaded,
                     commands = commands,
                     presence = presence,
-                    latestItem = entries.lastOrNull()?.seq,
+                    latestItem = latest?.seq,
+                    onDelivery = { update, manual ->
+                        delivery = update
+                        if (manual && update != null && !update.confirmed) follow = true
+                    },
                     onStop = { stopping = true },
                 )
             }
@@ -339,8 +425,8 @@ fun ThreadScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
-            contentPadding = PaddingValues(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
-            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
+            contentPadding = PaddingValues(horizontal = MobileLayout.gutter, vertical = OxeSpace.space3),
+            verticalArrangement = Arrangement.spacedBy(MobileLayout.block),
         ) {
             if (timeline.hasMore && entries.isNotEmpty()) {
                 item(key = "older") {
@@ -362,7 +448,7 @@ fun ThreadScreen(
             if (timeline.skipped > 0) {
                 item(key = "skipped") { Text(pluralStringResource(R.plurals.thread_unknown_items, timeline.skipped, timeline.skipped), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textMuted) }
             }
-            items(rows, key = { it.key }) { row ->
+            items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 when (row) {
                     is TimelineRow.Prompt -> PromptBlock(row.text, row.truncated)
                     // OXE-385: the agent's prose is selectable, as on the desktop.
@@ -389,8 +475,22 @@ fun ThreadScreen(
                         }
                     }
                     is TimelineRow.TurnBar -> TurnBar(row) { openTurns = if (row.open) openTurns - row.turnId else openTurns + row.turnId }
-                    is TimelineRow.Running -> RunningRows(row)
+                    is TimelineRow.Running -> RunningRows(row, beforeTail is TimelineRow.Prose)
                     is TimelineRow.Subagents -> Text("${toolStateLabel(row.item.state)} · ${row.item.agents}", style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary)
+                }
+            }
+            if (feedback != null) {
+                item(key = "local-delivery") {
+                    Column(verticalArrangement = Arrangement.spacedBy(MobileLayout.block)) {
+                        if (!advanced) PromptBlock(feedback.text, truncated = false)
+                        val status = when {
+                            running -> R.string.thread_analyzing
+                            feedback.delayed -> R.string.composer_received
+                            feedback.confirmed -> R.string.composer_waiting
+                            else -> R.string.composer_sending
+                        }
+                        DeliveryLine(stringResource(status), receipt = feedback.delayed && !running)
+                    }
                 }
             }
         }
@@ -517,11 +617,11 @@ private fun PromptBlock(text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
     val notice = if (truncated) stringResource(R.string.thread_truncated) else null
     val spoken = listOfNotNull(stringResource(R.string.thread_you_said, shown), notice).joinToString(". ")
-    val shape = RoundedCornerShape(OxeRadius.xl)
-    Box(Modifier.fillMaxWidth().padding(start = OxeSpace.space4), contentAlignment = Alignment.CenterEnd) {
+    val shape = MobileLayout.prompt
+    Box(Modifier.fillMaxWidth().padding(start = if (LocalDensity.current.fontScale > 1.3f) MobileLayout.inset else OxeSpace.space8), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.widthIn(max = 300.dp)
-                .background(Oxe.colors.fillSelected, shape)
+                .background(Oxe.colors.accentSoft, shape)
                 .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3)
                 .clearAndSetSemantics { contentDescription = spoken },
         ) {
@@ -665,21 +765,14 @@ private fun TurnBar(row: TimelineRow.TurnBar, onToggle: () -> Unit) {
 
 /** While the agent works: the live row (what is happening now), then the turn's bar with its step count. */
 @Composable
-private fun RunningRows(row: TimelineRow.Running) {
+private fun RunningRows(row: TimelineRow.Running, replying: Boolean) {
     val now = row.current?.let { tool ->
         val kind = stepKind(tool.name)
         stringResource(doingRes(kind), displaySafe(if (kind == StepKind.OTHER) tool.name else tool.detail, TARGET_MAX))
-    } ?: stringResource(R.string.thread_analyzing)
+    } ?: stringResource(if (replying) R.string.composer_replying else R.string.thread_analyzing)
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-        Row(
-            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { Spinner() }
-            Text(now, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Text(
+        DeliveryLine(now)
+        if (row.steps > 0) Text(
             stringResource(R.string.thread_turn_working, pluralStringResource(R.plurals.thread_steps, row.steps, row.steps)),
             style = MaterialTheme.typography.bodySmall,
             color = Oxe.colors.textMuted,
@@ -706,7 +799,8 @@ private fun Composer(
     commands: CommandApi,
     presence: PresenceGate,
     /** The newest timeline item; the line under a message sent while working stays until it changes. */
-    latestItem: Any?,
+    latestItem: Long?,
+    onDelivery: (Delivery?, Boolean) -> Unit,
     onStop: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -719,7 +813,12 @@ private fun Composer(
     var sentWhileWorking by remember(threadId) { mutableStateOf<SentWhileWorking?>(null) }
     LaunchedEffect(latestItem) { if (sentWhileWorking?.latestItem != latestItem) sentWhileWorking = null }
     var clientId by rememberSaveable(threadId) { mutableStateOf(UUID.randomUUID().toString()) }
-    var busy by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    var busy by remember(threadId) { mutableStateOf(false) }
+    var sendingToQueue by remember(threadId) { mutableStateOf(false) }
+    var staged by remember(threadId) { mutableStateOf(false) }
+    var revision by remember(threadId) { mutableStateOf(0L) }
+    var previous by remember(threadId) { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
     var unsentText by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     var unsentSteer by rememberSaveable(threadId) { mutableStateOf(false) }
@@ -728,37 +827,68 @@ private fun Composer(
 
     /** [ask] false for the resend after a reconnection: inside the window it goes, outside it waits for a tap on Send. */
     suspend fun send(outgoing: Outgoing, ask: Boolean = true) {
+        if (busy || text != outgoing.text || text.isBlank()) return
         busy = true
-        val gated = presence.run(PresenceReason.SEND, ask) {
-            if (outgoing.steer) commands.steer(RemoteThreadSteerArgs(threadId, outgoing.text, clientId))
-            else commands.send(RemoteThreadSendArgs(threadId, outgoing.text, clientId))
-        }
-        when (gated) {
-            is Gated.Blocked -> message = presenceMessage(gated.reason)
-            is Gated.Done -> {
-                val result = gated.value
-                message = if (outgoing.steer) steerMessage(result) else commandMessage(result)
-                // A refused steer (the turn ended) is never resent: it can't reach a later turn.
-                unsentText = unsentAfter(result, outgoing)?.text
-                unsentSteer = outgoing.steer
-                if (result is CommandResult.Done && running) {
-                    val line = if (outgoing.steer) R.string.composer_read_after_step else R.string.composer_queued_line
-                    sentWhileWorking = SentWhileWorking(outgoing.text, line, latestItem)
-                }
-                if (!keepsText(result)) text = ""
-                clientId = clientIdAfter(result, clientId) { UUID.randomUUID().toString() }
+        val originalRevision = revision
+        val id = clientId
+        val echo = if (running) null else Delivery(outgoing.text, latestItem)
+        try {
+            val gated = presence.run(PresenceReason.SEND, ask) {
+                if (ask && revision == originalRevision) focus.clearFocus()
+                sendingToQueue = running
+                staged = revision == originalRevision
+                message = null
+                previous = null
+                onDelivery(echo, ask)
+                if (outgoing.steer) commands.steer(RemoteThreadSteerArgs(threadId, outgoing.text, id))
+                else commands.send(RemoteThreadSendArgs(threadId, outgoing.text, id))
             }
+            when (gated) {
+                is Gated.Blocked -> message = presenceMessage(gated.reason)
+                is Gated.Done -> {
+                    val result = gated.value
+                    message = when {
+                        outgoing.steer -> steerMessage(result)
+                        result is CommandResult.Refused && result.code == RemoteErrorCode.FORBIDDEN ->
+                            R.string.composer_declined
+                        else -> commandMessage(result)
+                    }
+                    onDelivery(if (result is CommandResult.Done) echo?.copy(confirmed = true) else null, ask)
+                    if (result is CommandResult.Done && running) {
+                        val line = if (outgoing.steer) R.string.composer_read_after_step else R.string.composer_queued_line
+                        sentWhileWorking = SentWhileWorking(outgoing.text, line, latestItem)
+                    }
+                    if (revision == originalRevision) {
+                        unsentText = unsentAfter(result, outgoing)?.text
+                        unsentSteer = outgoing.steer
+                        if (!keepsText(result)) text = ""
+                        clientId = clientIdAfter(result, id) { UUID.randomUUID().toString() }
+                    } else {
+                        // Neither a late ack nor a reconnect owns the next draft.
+                        if (keepsText(result)) previous = outgoing.text
+                        unsentText = null
+                        clientId = UUID.randomUUID().toString()
+                    }
+                }
+            }
+        } finally {
+            staged = false
+            sendingToQueue = false
+            busy = false
         }
-        busy = false
     }
 
     LaunchedEffect(connected) {
-        if (connected && !busy) resendOf(unsent, text)?.let { send(it, ask = false) }
+        if (connected && !busy) resendOf(unsent, text)?.let { scope.launch { send(it, ask = false) } }
     }
-    val typed = text.isNotBlank()
+    val draft = if (staged) "" else text
+    val typed = draft.isNotBlank()
     fun updateComposerText(next: String) {
+        if (next == (if (staged) "" else text)) return
+        revision++
+        staged = false
         text = next.take(RemoteLimits.MAX_TEXT_LENGTH)
-        message = null
+        if (previous == null) message = null
         // An edit of an unsent message is a new message: it never goes by itself, and it gets its own clientId.
         if (unsentText != null && text != unsentText) {
             unsentText = null
@@ -792,6 +922,12 @@ private fun Composer(
     }
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         message?.let { Notice(NoticeIntent.WARNING, title = stringResource(it), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        previous?.let {
+            SelectionContainer {
+                Text(displaySafeBlock(it, RemoteTextLimits.ITEM_TEXT), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (busy && sendingToQueue) DeliveryLine(stringResource(R.string.composer_sending))
         sentWhileWorking?.let { sent ->
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                 Text(displaySafe(sent.text, TARGET_MAX), style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -801,7 +937,8 @@ private fun Composer(
         val stops = ComposerControl.STOP in mode.controls
         val enlarged = LocalDensity.current.fontScale > 1.3f
         val width = LocalWindowInfo.current.containerSize.width
-        val compact = stops && (enlarged || width < with(LocalDensity.current) { 356.dp.roundToPx() })
+        val landscape = width > LocalWindowInfo.current.containerSize.height
+        val compact = landscape || enlarged || width < with(LocalDensity.current) { 356.dp.roundToPx() }
         // CR-F10-10 (SPEC A47): while the agent works and can be steered, the field says how the message is read.
         val placeholder = stringResource(
             when {
@@ -811,54 +948,54 @@ private fun Composer(
             },
         )
         OxeComposerField(
-            value = text,
+            value = draft,
             onValueChange = ::updateComposerText,
             enabled = enabled,
-            maxLines = if (compact) 2 else 6,
+            maxLines = if (landscape) 2 else if (enlarged) 3 else 5,
             label = placeholder,
-            hint = if (compact && steer && !mode.queuedPlaceholder) stringResource(R.string.composer_steer_short) else placeholder,
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = OxeSpace.space1_5),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            hint = when {
+                enlarged && mode.queuedPlaceholder -> stringResource(R.string.composer_queue_short)
+                compact && steer -> stringResource(R.string.composer_steer_short)
+                compact && !mode.queuedPlaceholder -> stringResource(R.string.composer_short_hint)
+                else -> placeholder
+            },
+            leading = {
                 OxeIconButton(
                     icon = OxeIcons.Plus,
+                    modifier = Modifier.background(Oxe.colors.fillHover, CircleShape),
                     contentDescription = stringResource(R.string.composer_quick_actions),
                     enabled = enabled && !busy,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        focus.clearFocus()
                         showQuickActions = true
                     },
                 )
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (stops && typed) {
-                        val stopDescription = stringResource(R.string.thread_stop_turn)
-                        val stopLabel = if (compact) stringResource(R.string.thread_stop_short) else stopDescription
+            },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (stops && typed) {
+                    val stopDescription = stringResource(R.string.thread_stop_turn)
+                    val stopAction = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStop()
+                    }
+                    if (!compact && width >= with(LocalDensity.current) { 412.dp.roundToPx() }) {
+                        val stopLabel = stringResource(R.string.thread_stop_short)
                         OxeButton(
                             text = stopLabel,
                             kind = OxeButtonKind.DANGER,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onStop()
-                            },
+                            onClick = stopAction,
                             enabled = connected && enabled,
                             modifier = Modifier.semantics { contentDescription = stopDescription },
                         )
-                    } else if (running && !compact) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1_5),
-                        ) {
-                            StateDot(Oxe.colors.accent, pulsing = true)
-                            Text(
-                                stringResource(R.string.thread_state_working),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Oxe.colors.textMuted,
-                            )
-                        }
-                    }
+                    } else OxeIconButton(
+                        icon = OxeIcons.Stop,
+                        contentDescription = stopDescription,
+                        variant = OxeIconButtonVariant.Danger,
+                        enabled = connected && enabled,
+                        onClick = stopAction,
+                    )
                 }
                 val motionMs = Oxe.motion.durationFast
                 val trailingState = when {
@@ -867,7 +1004,7 @@ private fun Composer(
                     typed -> ComposerTrailingState.SEND
                     else -> ComposerTrailingState.IDLE
                 }
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(MobileLayout.target), contentAlignment = Alignment.Center) {
                     AnimatedContent(
                         targetState = trailingState,
                         transitionSpec = {
@@ -882,6 +1019,7 @@ private fun Composer(
                                 icon = OxeIcons.Stop,
                                 contentDescription = stringResource(R.string.thread_stop_turn),
                                 variant = OxeIconButtonVariant.Inverse,
+                                insetFill = true,
                                 enabled = connected && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -894,6 +1032,7 @@ private fun Composer(
                                 icon = ImageVector.vectorResource(R.drawable.ic_send),
                                 contentDescription = stringResource(desc),
                                 variant = OxeIconButtonVariant.Primary,
+                                insetFill = true,
                                 enabled = !busy && typed && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

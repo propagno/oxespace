@@ -1,5 +1,6 @@
+import { codexIntegrationList, codexFast, codexGoal, codexPlugins, pluginCatalog, type CodexSpeed } from './codex-service-commands'
 import { randomUUID } from 'node:crypto'
-import { listCodexModels } from './codex-model-list'
+import { listCodexModels, codexModelPages } from './codex-model-list'
 import { OXESPACE_BRIDGE_KEY } from './read-only-mcp-tools'
 import { recordRuntime } from '../runtime-diagnostics'
 import { markChat, markConnection, markProvider } from './chat-timing'
@@ -38,7 +39,6 @@ import {
   parseCodexMcpCommand,
   parseCodexModelPickerModels,
   parseCodexPlanEvent,
-  parseCodexPluginsCommand,
   parseCodexSubagentEvent,
   parseCodexToolEvent,
   record,
@@ -81,6 +81,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   /** A final answer or Stop waits for the native outcome before releasing the queue. */
   private stopping?: { turnId: string; requested: boolean; ended: Promise<void>; end: () => void }
   private effort = ''
+  private readonly speed: CodexSpeed = { tier: null }
   private rootPath = ''
   private access: ThreadConfiguration['access'] = 'read-only'
   private networkAccess = false
@@ -98,6 +99,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private terminalEvidence?: { turnId: string; state: 'completed' | 'failed'; revision: number }
   private readonly settledTurns = new Set<string>()
   private launch = 0
+  private preparing = false
   private readonly reasoningSummaries = new Map<string, { text: string; emittedAt: number; truncated?: boolean }>()
   private readonly commandOutputs = new Map<string, {
     text: string
@@ -212,6 +214,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       const response = record(await opening)
       this.threadId = text(record(response.thread).id)
       markChat('session')
+      this.speed.tier = text(response.serviceTier) || null
       this.model = context.model || text(response.model)
       this.effort = context.reasoningEffort || text(response.reasoningEffort)
       if (!this.threadId) throw new Error('Agent did not return a conversation identifier')
@@ -271,6 +274,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       if (!cursor) break
     }
     if (uncoveredMcpServers(statuses, approvals.servers).length) throw new CodexForkUnsupportedError('An MCP server of the copy would run tools without asking')
+    this.speed.tier = text(response.serviceTier) || null
     this.model = context.model || text(response.model)
     emit({ type: 'session', nativeSessionId: this.threadId })
     emit({ type: 'configuration', model: this.model || undefined, access: this.access, networkAccess: false, approvalPolicy: this.approvalPolicy, confirmed: true })
@@ -323,6 +327,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
         throw new CodexForkUnsupportedError('An MCP server of the copy would run tools without asking')
       }
     }
+    this.speed.tier = text(response.serviceTier) || null
     this.model = context.model || text(response.model)
     this.effort = context.reasoningEffort || text(response.reasoningEffort)
     emit({ type: 'session', nativeSessionId: this.threadId })
@@ -335,6 +340,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (this.busy) throw new Error('A conversation turn is already running')
     if (!input.trim() || input.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
     const launch = ++this.launch
+    this.preparing = true
     this.busy = true
     this.turnTokens = undefined
     this.turnError = undefined
@@ -342,7 +348,9 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     this.clearCommandOutputs()
     try {
       if (!skill && await this.slashCommand(input)) return
+      if (this.disposed || launch !== this.launch || !this.busy) return
       if (input.trim() === '/compact' && !skill) {
+        this.preparing = false
         await this.rpc.request('thread/compact/start', { threadId: this.threadId })
         return
       }
@@ -350,6 +358,8 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       const check = this.modelCheck
       this.modelCheck = undefined
       if (check) await check
+      if (this.disposed || launch !== this.launch || !this.busy) return
+      this.preparing = false
       const turnStart = (): Promise<unknown> => {
         markProvider(this, 'turnRequest')
         return rpc.request('turn/start', buildTurnStartParams(
@@ -362,8 +372,11 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       }
       // OXE-519: a turn refused for its model was not accepted, so it is sent once more on a model the account lists.
       const result = record(await turnStart().catch(async error => {
+        if (launch !== this.launch || !this.busy || this.disposed) throw error
+        this.preparing = true
         const fallback = refusedForModel(error) ? fallbackModel(this.model, await readCodexCatalog(rpc), true) : null
         if (!fallback || this.disposed || !this.busy || launch !== this.launch) throw error
+        this.preparing = false
         this.useModel(fallback)
         this.emit({ type: 'configuration', model: this.model, reasoningEffort: this.effort || undefined })
         return turnStart()
@@ -519,6 +532,7 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   async startQueued(nativeId?: string): Promise<void> {
     if (this.stopping) await this.waitForNativeEnd()
     if (!this.rpc || this.busy) throw Error('Conversation is not ready to start queued input')
+    this.preparing = false
     const launch = ++this.launch
     this.busy = true
     this.turnTokens = undefined
@@ -567,14 +581,16 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     }
     if (match[1] === 'review') {
       const launch = this.launch
+      this.preparing = false
       const result = record(await this.rpc.request('review/start', {
         threadId: this.threadId, delivery: 'inline', target: match[2]?.trim() ? { type: 'custom', instructions: match[2].trim() } : { type: 'uncommittedChanges' }
       }))
       this.acceptStart(result, launch)
       return true
     }
-    const result = record(await this.rpc.request('model/list', { limit: 100, includeHidden: false }))
-    const models = (Array.isArray(result.data) ? result.data : []).map(record)
+    const launch = this.launch
+    const models = await codexModelPages(this.rpc, 8000, () => launch === this.launch && this.busy && !this.disposed)
+    if (launch !== this.launch || !this.busy || this.disposed) return true
     if (!match[2]?.trim()) {
       this.busy = false
       this.emit({ type: 'model-picker', id: randomUUID(), selectedModel: this.model, selectedEffort: this.effort, models: parseCodexModelPickerModels(models) })
@@ -595,6 +611,13 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
 
   async interrupt(): Promise<void> {
     if (!this.busy) return
+    if (!this.turnId && this.preparing) {
+      this.preparing = false
+      this.launch++
+      this.settleTurn('interrupted')
+      this.emit({ type: 'completed', status: 'interrupted' })
+      return
+    }
     if (!this.turnId || !this.rpc) throw new Error('Turn has not been acknowledged yet; retry cancellation shortly')
     const turnId = this.turnId
     this.awaitTerminal(turnId, true)
@@ -636,12 +659,10 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
 
   async command(name: string, argument: string): Promise<ThreadCommandResult> {
     if (!this.rpc || this.disposed) throw Error('Conversation is not connected')
-    if (name === 'goal') {
-      const value = argument.trim()
-      if (value === 'clear') { await this.rpc.request('thread/goal/clear', { threadId: this.threadId }); return { kind: 'applied', title: 'Goal cleared' } }
-      if (value) { await this.rpc.request('thread/goal/set', { threadId: this.threadId, goal: value }); return { kind: 'applied', title: 'Goal updated' } }
-      const result = record(await this.rpc.request('thread/goal/get', { threadId: this.threadId }))
-      return { kind: 'panel', title: 'Conversation goal', text: text(result.goal) || 'No active goal.' }
+    if (name === 'goal') return codexGoal(this.rpc, this.threadId, argument)
+    if (name === 'fast') {
+      this.speed.effort = this.effort
+      return codexFast(this.rpc, this.threadId, this.model, argument, this.speed)
     }
     if (name === 'rename') { await this.rpc.request('thread/name/set', { threadId: this.threadId, name: argument }); return { kind: 'applied', title: 'Conversation renamed' } }
     if (name === 'archive') { await this.rpc.request('thread/archive', { threadId: this.threadId }); return { kind: 'applied', title: 'Conversation archived' } }
@@ -658,23 +679,21 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
       this.pendingOauth.add(parsed.server)
       return { kind: 'panel', title: `Connect ${parsed.server}`, text: 'Continue authorization in your browser. This conversation will receive the provider completion event.', externalUrl: authorizationUrl }
     }
-    if (name === 'plugins' && argument) {
-      const parsed = parseCodexPluginsCommand(argument)
-      if (parsed.action === 'install') await this.rpc.request('plugin/install', { pluginName: parsed.value, installAttemptId: randomUUID() }, 60_000)
-      else if (parsed.action === 'uninstall') await this.rpc.request('plugin/uninstall', { pluginId: parsed.value }, 60_000)
-      else await this.rpc.request('plugin/reconcile', { reason: 'Requested from OXESpace Thread' }, 60_000)
-      return { kind: 'applied', title: parsed.action === 'install' ? 'Plugin installed' : parsed.action === 'uninstall' ? 'Plugin uninstalled' : 'Plugins reconciled' }
-    }
+    if (name === 'plugins' && argument) return codexPlugins(this.rpc, argument, this.rootPath)
     if (name === 'apps' && argument) {
       const appId = argument.trim()
       if (!/^[a-z0-9][a-z0-9._:/-]{0,199}$/i.test(appId)) throw Error('Invalid app identifier')
       const result = record(await this.rpc.request('app/read', { appIds: [appId], includeTools: true, threadId: this.threadId }))
       return formatCodexAppReadResult(result, appId)
     }
+    if (name === 'apps' || name === 'experimental' || name === 'mcp') {
+      const rpc = this.rpc
+      return codexIntegrationList(rpc, name, this.threadId, () => this.rpc === rpc && !this.disposed)
+    }
     const methods: Record<string, [string, unknown]> = {
-      usage: ['account/rateLimits/read', {}], mcp: ['mcpServerStatus/list', { limit: 100, threadId: this.threadId }],
-      apps: ['app/list', { limit: 100, threadId: this.threadId }], plugins: ['plugin/list', { cwds: [this.rootPath] }],
-      hooks: ['hooks/list', { cwd: this.rootPath }], experimental: ['experimentalFeature/list', {}],
+      usage: ['account/rateLimits/read', {}],
+      plugins: ['plugin/list', { cwds: [this.rootPath] }],
+      hooks: ['hooks/list', { cwd: this.rootPath }],
       'debug-config': ['config/read', { cwd: this.rootPath, includeLayers: true }],
       ps: ['thread/backgroundTerminals/list', { threadId: this.threadId }], memories: ['config/read', { cwd: this.rootPath, includeLayers: false }],
       fork: ['thread/fork', { threadId: this.threadId, excludeTurns: true, cwd: this.rootPath, sandbox: this.nativeSandbox, approvalPolicy: this.approvalPolicy }]
@@ -683,9 +702,11 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
     if (!operation) throw Error(`/${name} is not supported by this adapter`)
     if (name === 'fork' && this.busy) throw Error('Finish the active turn first')
     if (name === 'usage') return formatCodexUsagePanel(await this.readUsage())
-    const result = record(await this.rpc.request(operation[0], operation[1], ['mcp', 'plugins'].includes(name) ? 60_000 : undefined))
+    const result = record(await this.rpc.request(operation[0], operation[1], name === 'plugins' ? 60_000 : undefined))
     if (name === 'fork') return { kind: 'navigate', threadId: text(record(result.thread).id) }
-    return formatCodexCommandPanel(name, result)
+    const panel = formatCodexCommandPanel(name, result)
+    if (name === 'plugins') panel.codexPlugins = pluginCatalog(result)
+    return panel
   }
 
   async approve(requestId: string, decision: 'accept' | 'decline'): Promise<void> {
@@ -786,6 +807,11 @@ export class CodexConversationAdapter implements AgentConversationAdapter {
   private notification(message: AgentRpcMessage): void {
     const params = record(message.params)
     if (this.disposed) return
+    if (message.method === 'thread/settings/updated' && params.threadId === this.threadId) {
+      const settings = record(params.threadSettings)
+      if ('serviceTier' in settings) this.speed.tier = text(settings.serviceTier) || null
+      return
+    }
     if (message.method === 'account/rateLimits/updated') {
       if (mergeRateLimitUpdate(this.usageSnapshots, record(params.rateLimits))) {
         this.usage = parseThreadUsage({ rateLimitsByLimitId: this.usageSnapshots })

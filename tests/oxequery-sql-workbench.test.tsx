@@ -102,6 +102,34 @@ describe('SqlWorkbench', () => {
     expect(screen.queryByRole('button', { name: 'Begin transaction' })).toBeNull()
   })
 
+  it('retains staged changes per tab without applying on return or a double click', async () => {
+    api.on('sql.browse', users)
+    api.on('sql.editability', { editable: true, columns: [
+      { name: 'id', type: 'integer', nullable: false, hasDefault: true, generated: false, key: true },
+      { name: 'name', type: 'text', nullable: false, hasDefault: false, generated: false, key: false }
+    ] })
+    render(<SqlWorkbench connection={connection()} />)
+    await screen.findByLabelText('SQL editor')
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'users' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit rows' }))
+    fireEvent.click(screen.getAllByRole('rowheader')[0])
+    const form = await screen.findByRole('group', { name: 'Edit row' })
+    fireEvent.change(within(form).getByLabelText(/^name/), { target: { value: 'draft' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Stage update' }))
+    const list = screen.getByRole('tablist', { name: 'Queries' })
+    fireEvent.click(within(list).getByRole('button', { name: 'New query' }))
+    expect(screen.queryByRole('button', { name: 'Apply 1' })).toBeNull()
+    fireEvent.click(within(list).getAllByRole('tab')[0])
+    const apply = await screen.findByRole('button', { name: 'Apply 1' })
+    expect(api.callsOf('sql.apply')).toHaveLength(0)
+    api.on('sql.apply', { applied: 1, statements: [] })
+    fireEvent.click(apply)
+    fireEvent.click(apply)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply 1' })).toBeNull())
+    expect(api.callsOf('sql.apply')).toHaveLength(1)
+    expect(api.callsOf('sql.apply')[0]).toMatchObject({ connectionId: 'c1', table: 'users', changes: [{ set: { name: 'draft' } }] })
+  })
+
   it('opens a table from the tree, and asks the server to order it by a clicked column', async () => {
     api.on('sql.browse', users)
     render(<SqlWorkbench connection={connection()} />)

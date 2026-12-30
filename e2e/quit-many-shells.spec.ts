@@ -434,8 +434,8 @@ if (process.platform === 'win32' && process.env.OXE_QUIT_NATIVE_EXECUTABLE) {
   test('Windows window close with 16 restored shells without a debugger', async () => {
     test.setTimeout(210_000)
     if (!packagedExecutable() || process.env.OXE_QUIT_BUILD_ROOT) throw Error('Prepare with the matching inspection copy')
-    const profile = realpathSync.native(mkdtempSync(join(tmpdir(), 'oxe-native-window-')))
-    try {
+    const { withPackagedQuitProfile } = await import('./acceptance/owned-pty')
+    await withPackagedQuitProfile(async profile => {
       const { execFileSync } = await import('node:child_process')
       execFileSync(process.execPath, ['scripts/check-fuses.mjs', '--app', packagedExecutable()!,
         '--test-copy-of', process.env.OXE_QUIT_NATIVE_EXECUTABLE!], { windowsHide: true })
@@ -456,9 +456,7 @@ if (process.platform === 'win32' && process.env.OXE_QUIT_NATIVE_EXECUTABLE) {
       console.log('[native-close]', JSON.stringify(result))
       expect(result).toMatchObject({ alive: TOTAL + 1, left: 0, confirmed: true, code: 0 })
       expect(result.elapsedMs).toBeLessThanOrEqual(QUIT_MS)
-    } finally {
-      if (realpathSync.native(profile) === profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
-    }
+    })
   })
 }
 

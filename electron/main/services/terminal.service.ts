@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../db/index'
 import { terminatePty } from '../utils/process-tree'
-import { drainTerminalProcesses, stopPaneTree, collectLiveShellProcesses, findReclaimableIdleSession, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
+import { drainTerminalProcesses, stopPaneTree, collectLiveShellProcesses, reclaimIdleSession, raceWithTimeout, trackManagedTerminalAgent, unregisterManagedTerminalPid } from './terminal/lifecycle-helpers'
 import { PtyInputQueue } from './pty-input-queue'
 import { PtyOutputBatcher } from './pty-output-batcher'
 import { PtyRingBuffer } from './pty-ring-buffer'
@@ -237,7 +237,11 @@ export class TerminalManager {
     this.typedCommands.set(input.paneId, new TerminalTypedCommandTracker())
     if (explicitSession) this.localSessions.set(input.paneId, { ...explicitSession, source: 'launch' })
     else this.localSessions.delete(input.paneId)
-    this.reclaimIdleSession()
+    reclaimIdleSession(this.sessions, MAX_LIVE_PTYS, RECLAIM_IDLE_MS, paneId => {
+      this.stop({ paneId })
+      // Synthetic exit so the pane can explain itself rather than looking crashed.
+      this.emitExit({ paneId, exitCode: null })
+    })
 
     const directHosted = isDirectHostedPty(ptyProcess) ? ptyProcess : null
     const startScreen = this.platform === 'win32' && !remote ? CONPTY_START_SCREEN : undefined
@@ -302,6 +306,15 @@ export class TerminalManager {
 
   async write(input: TerminalWriteInput): Promise<void> {
     const session = this.sessions.get(input.paneId)
+    if (input.pasteTarget) {
+      const { sessionId, workspaceId } = input.pasteTarget
+      if (!session || session.sessionId !== sessionId || session.workspaceId !== workspaceId ||
+        (!session.modes.bracketedPaste && input.data.includes('\n'))) throw Error('Terminal paste target unavailable')
+      // A paste is not a submitted command. Do not update the command tracker.
+      await session.inputQueue.enqueue(input.data)
+      if (this.sessions.get(input.paneId) !== session) throw Error('Terminal paste unconfirmed')
+      return
+    }
     if (!session || !input.data) return
 
     const tracker = this.typedCommands.get(input.paneId)
@@ -750,25 +763,6 @@ export class TerminalManager {
 
   isStarting(paneId: string): boolean {
     return this.starting.has(paneId)
-  }
-
-  /**
-   * Free a slot when too many shells are alive. Only reclaims a session that
-   * is detached AND has been silent for a while: a working agent is never
-   * killed to make room. When nothing qualifies the start proceeds anyway —
-   * blocking the user on a resource heuristic would be worse than the memory.
-   */
-  private reclaimIdleSession(): void {
-    if (this.sessions.size < MAX_LIVE_PTYS) return
-    const oldest = findReclaimableIdleSession(this.sessions.values(), this.sessions.size, MAX_LIVE_PTYS, RECLAIM_IDLE_MS)
-    if (!oldest) {
-      console.warn(`[OXESpace] ${this.sessions.size} live terminals and none reclaimable; starting anyway`)
-      return
-    }
-    const paneId = oldest.paneId
-    this.stop({ paneId })
-    // Synthetic exit so the pane can explain itself rather than looking crashed.
-    this.emitExit({ paneId, exitCode: null })
   }
 
   /** Live sessions and how many run an agent, for the diagnostics panel (B8.3). */

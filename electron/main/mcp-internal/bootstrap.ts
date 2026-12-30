@@ -105,7 +105,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
     const tab = service.activeFor(workspaceId, owner)
     if (!tab?.visible || tab.guest.isLoading()) return { state: 'blocked' }
     const href = tab.guest.getURL()
-    return { state: 'active', href, fromDevServer: service.isServerTab(tab.window, tab.ownerKey, tab.tabId, href) }
+    return { state: 'active', href, assisted:service.isAssisted(tab.window,tab.ownerKey), external:tab.external, fromDevServer: service.isServerTab(tab.window, tab.ownerKey, tab.tabId, href) }
   }
   const worktree = new WorktreeEventBus()
   const actionAudit = new ActionAudit(deps.db)

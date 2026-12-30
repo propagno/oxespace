@@ -1,3 +1,4 @@
+import { inheritPromptIndex } from './threadPromptIndex'
 import { markSameRowKeys, tailRun } from '../../store/threadStreamIdentity'
 import { destinations } from '../../../shared/threadExecution'
 import { answerCandidate, failedTool } from './threadTurnPresentation'
@@ -37,6 +38,8 @@ export interface ThreadTimelineItem extends ThreadTimelineRow {
   turnEvents: ThreadEvent[]
   firstInTurn: boolean
   lastInTurn: boolean
+  /** A single fold must cover the whole action count to replace the footer's count. */
+  summarizedActions?: number
 }
 
 
@@ -301,8 +304,11 @@ export function flattenThreadTimeline(turns: ThreadTimelineTurn[]): ThreadTimeli
   const raw = turns.flatMap(turn => {
     let items = flatCache.get(turn)
     if (!items) {
+      const fold = !turn.active && turn.rows.find(row => row.event.type === 'turn-fold')?.event
       items = turn.rows.map((row, index) => ({
         ...row,
+        ...(index === turn.rows.length - 1 && fold && fold.type === 'turn-fold' && fold.work
+          ? { summarizedActions: fold.steps } : {}),
         turnId: turn.id,
         active: turn.active,
         turnEvents: turn.events,
@@ -376,8 +382,9 @@ export function createThreadTimelineProjection() {
         prefixKeys ??= new Set(prefix.map(row => row.key))
         const tail = flattenThreadTimeline([updated])
         // Disambiguate collisions across turns with the full algorithm.
-        const timelineRows = tail.some(row => prefixKeys!.has(row.key))
-          ? flattenThreadTimeline(turns) : prefix.concat(tail)
+        const collision = tail.some(row => prefixKeys!.has(row.key))
+        const timelineRows = collision ? flattenThreadTimeline(turns) : prefix.concat(tail)
+        if (!collision) inheritPromptIndex(previous.timelineRows, timelineRows, prefix.length)
         previous = { events, mode, expanded, pending, running, turns, timelineRows }
         return previous
       }
@@ -408,6 +415,7 @@ export function createThreadTimelineProjection() {
           const key = timelineRows[start + i].key
           timelineRows[start + i] = row.key === key ? row : { ...row, key }
         })
+        inheritPromptIndex(previous.timelineRows, timelineRows, start)
       } else timelineRows = flattenThreadTimeline(turns)
       previous = { events, mode, expanded, pending, running, turns, timelineRows }
     } else {

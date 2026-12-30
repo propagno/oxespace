@@ -36,7 +36,7 @@ internal fun JobSummary(jobs: List<RemoteJob>) {
     OxeCard(Modifier.padding(vertical = OxeSpace.space1)) {
         Text(
             stringResource(R.string.live_jobs),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = Oxe.colors.textPrimary,
             modifier = Modifier.semantics { heading() },
         )

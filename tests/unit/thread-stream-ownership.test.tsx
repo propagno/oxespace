@@ -77,6 +77,37 @@ describe('stream ownership', () => {
     }
   })
 
+  it('isolates interleaved streams with identical turn and message IDs across rapid pane switches', () => {
+    const prior = useThreadStore.getState()
+    const frames: (() => void)[] = []
+    const left = snapshot(), right = snapshot()
+    right.thread = { ...right.thread, id: 'other' }
+    let receive!: (event: ThreadStreamEvent) => void
+    vi.stubGlobal('oxe', { thread: { onStream: (cb: typeof receive) => { receive = cb; return () => {} } } })
+    useThreadStore.setState({ selectedId: left.thread.id, snapshot: left, secondaryId: 'other',
+      snapshotCache: { other: right }, drafts: { t: 'draft A', other: 'draft B' } })
+    const stop = startLiveText(cb => frames.push(cb), () => {})
+    try {
+      for (let i = 0; i < 64; i++) {
+        useThreadStore.getState().setActiveCell(i % 2 ? 'secondary' : 'primary')
+        for (const target of [right, left]) {
+          receive({ threadId: target.thread.id, owner: liveTurnKey(target),
+            chunks: [{ id: 'm', at: i, text: target === right ? 'R' : 'L' }] })
+        }
+        if (i % 8 === 7) frames.shift()!()
+      }
+      const displayed = useThreadStore.getState()
+      expect(displayed.snapshot?.events.at(-1)).toEqual(answer('L'.repeat(64)))
+      expect(displayed.snapshotCache.other.events.at(-1)).toEqual(answer('R'.repeat(64)))
+      expect(displayed.drafts).toEqual({ t: 'draft A', other: 'draft B' })
+      expect(frames).toHaveLength(0)
+    } finally {
+      stop()
+      useThreadStore.setState(prior, true)
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('does not wake the renderer for invalid or repeated chunks and still accepts overlap and history', () => {
     const prior = useThreadStore.getState()
     const frames: (() => void)[] = []

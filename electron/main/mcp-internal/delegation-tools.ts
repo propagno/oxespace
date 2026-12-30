@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { orderDelegationPlan } from './delegation-plan'
 import type { ToolEntry } from './tool-registry'
 import type { DelegationCreateDraft, DelegationInput } from '../../../shared/types/delegation'
 import { projectIdentity } from '../services/project-identity'
@@ -187,9 +188,10 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
   tool('oxespace_delegate_task','Delegate to an independent, persistent worktree. Choose an existing exact branch, create an exact branch, or use a local generated template. Pass agentProfileId or provider (claude, codex, antigravity). Optional targetWorkspaceId must be user-authorized. Reuse key for idempotency. No push or merge.',{ key: string, agentProfileId: string, provider:{type:'string',enum:[...PROVIDERS]}, objective: string, handoff: string, acceptance: string, targetWorkspaceId: string,
     schemaVersion:{type:'integer',enum:[2]}, surface:{type:'string',enum:['thread','terminal']}, mode:{type:'string',enum:['analysis','isolated-change']},
     branchIntent:BRANCH_INTENT_SCHEMA, evidenceFiles:{type:'array',maxItems:8,items:{type:'string',maxLength:512}},
-    sourceThreadIds:{type:'array',maxItems:5,uniqueItems:true,items:{type:'string',pattern:'^[a-fA-F0-9-]{36}$'},description:'Explicitly selected saved conversations from the origin project. Transfers a bounded public-message snapshot, not full history.'},
-    includeMemory:{type:'boolean',description:'Deprecated and ignored since 1.5.0; accepted so older callers do not fail. The handoff, evidence files and selected conversations are the context.'},
-    dependsOn:{type:'array',maxItems:12,uniqueItems:true,items:{type:'string',minLength:1,maxLength:128},description:'IDs of delegated tasks this task waits for.'}
+    sourceThreadIds:{type:'array',maxItems:5,uniqueItems:true,items:{type:'string',pattern:'^[a-fA-F0-9-]{36}$'},description:'Explicit origin project chats. Only a bounded public-message snapshot is shared.'},
+    includeMemory:{type:'boolean',description:'Deprecated, ignored since 1.5.0. Context comes from handoff, evidence and selected chats.'},
+    dependsOn:{type:'array',maxItems:12,uniqueItems:true,items:{type:'string',minLength:1,maxLength:128},description:'Wait for approval of these task IDs.'},
+    codeDependencies:{type:'array',maxItems:12,uniqueItems:true,items:{type:'string',minLength:1,maxLength:128},description:'Subset of dependsOn whose clean approved commits must be in the base. Never merges.'}
   },['key','objective','handoff','acceptance']),
   tool('oxespace_delegation_status','Read provisioning, acceptance and result state. A running process is not task completion.',{taskId:string},['taskId']),
   tool('oxespace_delegation_context','Read the task-specific handoff, evidence files and selected conversation snapshots. Verify historical claims against the checkout.',{taskId:string},['taskId']),
@@ -202,7 +204,7 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_work_plan',
-      description: 'Alias for Delegation (kept for 1.5.0; use oxespace_delegate_task): delegates each planned task through Delegation, resolving task dependencies to delegation task IDs.',
+      description: 'Legacy Delegation alias. Prefer oxespace_delegate_task. Maps planned dependencies to task IDs.',
       inputSchema: {
         type: 'object', required: ['key', 'title', 'tasks'], additionalProperties: false,
         properties: {
@@ -214,7 +216,8 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
               type: 'object', required: ['key', 'title', 'prompt'], additionalProperties: false,
               properties: {
                 key: string, title: string, prompt: string, agentProfileId: string,
-                dependsOn: { type: 'array', maxItems: 12, items: string }
+                dependsOn: { type: 'array', maxItems: 12, items: string },
+                codeDependencies: { type: 'array', maxItems: 12, items: string }
               }
             }
           }
@@ -232,20 +235,20 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
       if (!planKey || !planTitle || !rawTasks.length) throw new Error('Invalid delegation plan input')
       const defaultProfile = typeof a.agentProfileId === 'string' && a.agentProfileId.trim() ? a.agentProfileId.trim() : 'builtin-claude'
       const surface = a.surface === 'terminal' ? 'terminal' as const : 'thread' as const
+      const ordered = orderDelegationPlan(rawTasks, planKey, planTitle, defaultProfile, surface)
+      const project = await projectIdentity(origin.cwd)
+      const keys = new Set(ordered.map(item => item.key))
+      for (const item of ordered) {
+        service.validatePlanEntry(origin, project, item.input.agentProfileId, item.deps.filter(dep => !keys.has(dep)))
+      }
       const idByKey = new Map<string, string>()
       const tasks = []
-      for (const item of rawTasks) {
-        const itemKey = String(item?.key ?? '').trim(), objective = String(item?.title ?? '').trim(), handoff = String(item?.prompt ?? '').trim()
-        const depKeys = Array.isArray(item?.dependsOn) ? item.dependsOn.map(dep => String(dep)) : []
-        const dependsOn = depKeys.map(dep => idByKey.get(dep) ?? dep)
-        const created = await service.create(origin, {
-          schemaVersion: 2, key: `${planKey}:${itemKey}`.slice(0, 64),
-          agentProfileId: typeof item?.agentProfileId === 'string' && item.agentProfileId.trim() ? item.agentProfileId.trim() : defaultProfile,
-          objective, handoff, acceptance: `Complete "${objective}" (${planTitle}).`, surface,
-          ...(dependsOn.length ? { dependsOn } : {})
-        })
-        idByKey.set(itemKey, created.id)
-        tasks.push(created)
+      for (const { key, deps, input, index } of ordered) {
+        const dependsOn = deps.map(dep => idByKey.get(dep) ?? dep)
+        const codeDependencies = input.codeDependencies?.map(dep => idByKey.get(dep) ?? dep)
+        const created = await service.create(origin, { ...input, codeDependencies, ...(dependsOn.length ? { dependsOn } : {}) })
+        idByKey.set(key, created.id)
+        tasks[index] = created
       }
       return { content: [{ type: 'text', text: JSON.stringify({ aliasFor: 'oxespace_delegate_task', tasks }) }] }
     }

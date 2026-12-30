@@ -196,7 +196,11 @@ private fun ChannelEventCard(line: RemoteChannelEvent) {
     }
     val locale = LocalConfiguration.current.locales[0]
     val time = remember(line.createdAt, locale) { SimpleDateFormat("HH:mm", locale).format(Date(line.createdAt)) }
-    OxeCard(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = OxeSpace.space3)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
             Icon(icon, null, Modifier.size(18.dp), tint = tint)
             Text(who + kind, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = tint)

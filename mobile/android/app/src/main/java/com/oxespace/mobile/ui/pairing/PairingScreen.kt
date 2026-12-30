@@ -144,7 +144,7 @@ fun PairingScreen(state: PairingState, onScanAgain: () -> Unit, onDone: () -> Un
         ) {
             TopBar(onBack)
             // CR-A42b-2 (M2): the four steps above every state; a failure marks the step it happened at.
-            OxeCard {
+            Column(Modifier.fillMaxWidth().padding(vertical = OxeSpace.space1)) {
                 PairingStepper(
                     labels = listOf(
                         stringResource(R.string.pairing_step_scan),

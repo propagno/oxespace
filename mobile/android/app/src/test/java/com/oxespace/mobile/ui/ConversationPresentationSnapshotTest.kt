@@ -107,6 +107,22 @@ class ConversationPresentationSnapshotTest(private val night: Boolean, private v
     }
 
     @Test
+    fun conversationEntry() = shot("drawer-home") {
+        LiveHome("Studio", null, Samples.live(), {}, {}, {}, {}, {}, conversationFirst = true)
+    }
+
+    @Test
+    fun reviewChanges() = shot("reader") {
+        com.oxespace.mobile.ui.live.PatchReader(
+            RemoteToolDiff(
+                files = listOf(RemoteToolDiffFile("src/navigation/Window.kt", 1, 1)),
+                patch = "-index = 0\n+index = 1",
+                truncated = true,
+            ),
+        ) {}
+    }
+
+    @Test
     fun reading() {
         if (!large) return // ScreensSnapshotTest covers these screens at the default scale.
         shot("list") { LiveHome("Studio", null, Samples.live(), {}, {}, {}, {}, {}, initialTab = LiveTab.THREADS) }

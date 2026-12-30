@@ -1,7 +1,7 @@
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import type { PreloadIpc } from './api'
 
-/** Only the first packaged window can navigate while main is registering IPC.
+/** Only the first window with the built renderer and real services can navigate while main is registering IPC.
  * Listen immediately. Calls must wait for the same sender-checked startup reply.
  * Keep the original failure result for the recovery screen and fail closed on IPC error.
  */

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import type { GitControlFile, GitControlStatus } from '../../../shared/types/git'
 import { useEditorStore } from '../../store/editor.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
+import { isElementVisible, useElementVisibility } from '../../hooks/useElementVisibility'
+import { pullRequestTarget } from './pullRequestTarget'
 import './GitControlPanel.css'
 import { Button, EmptyState, ErrorState, IconButton, LoadingState, Spinner, TextArea, TextField } from '../../ui'
 import { formatNumber } from '../../utils/formatTime'
@@ -117,6 +119,38 @@ const FileGroup = memo(function FileGroup({
  * behind it (the refresh button spins meanwhile), instead of a loading line for the length of a git status.
  */
 const lastStatusByRoot = new Map<string, GitControlStatus>()
+// Only identical local status reads may share an IPC request. Drop the shared
+// handle after settlement, when the last viewer leaves, or on a mutation.
+const pendingStatus = new Map<string, Promise<GitControlStatus>>()
+const viewers = new Map<string, Set<() => Promise<void>>>()
+
+function readStatus(key: string, workspaceId: string, rootPath: string) {
+  const pending = pendingStatus.get(key)
+  if (pending) return pending
+  const read = Promise.resolve(window.oxe.git.getStatus({ workspaceId, rootPath })).finally(() => {
+    if (pendingStatus.get(key) === read) pendingStatus.delete(key)
+  })
+  pendingStatus.set(key, read)
+  return read
+}
+
+function watchStatus(key: string, refresh: () => Promise<void>) {
+  const subscribers = viewers.get(key) ?? new Set<() => Promise<void>>()
+  viewers.set(key, subscribers)
+  subscribers.add(refresh)
+  return () => {
+    subscribers.delete(refresh)
+    if (subscribers.size) return
+    viewers.delete(key)
+    pendingStatus.delete(key)
+  }
+}
+
+async function refreshAfterWrite(key: string) {
+  pendingStatus.delete(key)
+  lastStatusByRoot.delete(key)
+  await Promise.all(Array.from(viewers.get(key) ?? [], refresh => refresh()))
+}
 const KEPT_ROOTS = 16
 function keepStatus(rootPath: string, status: GitControlStatus): void {
   lastStatusByRoot.delete(rootPath)
@@ -125,21 +159,39 @@ function keepStatus(rootPath: string, status: GitControlStatus): void {
 }
 
 /** Provider-agnostic local Git control surface: works with any remote (GitHub, GitLab, Azure DevOps, Bitbucket, local). */
-export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Props) {
+export function GitControlPanel(props: Props) {
+  // Never render the previous checkout's actions or commit text under a new root.
+  const cacheKey = JSON.stringify(['local', props.workspaceId, props.rootPath])
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const message = drafts[cacheKey] ?? ''
+  const setMessage = (value: string, sent?: string) => setDrafts(current => {
+    if (sent !== undefined && current[cacheKey] !== sent) return current
+    const next = { ...current }
+    if (value) next[cacheKey] = value
+    else delete next[cacheKey]
+    return next
+  })
+  return <CheckoutControls key={cacheKey} cacheKey={cacheKey} message={message} setMessage={setMessage} {...props} />
+}
+
+function CheckoutControls({ workspaceId, rootPath, onOpenFile, draft, cacheKey, message, setMessage }: Props & { cacheKey: string; message: string; setMessage: (value: string, sent?: string) => void }) {
   const { t } = useTranslation('code')
-  const [status, setStatus] = useState<GitControlStatus | null>(() => lastStatusByRoot.get(rootPath) ?? null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const visible = useElementVisibility(panelRef)
+  const [prTarget, setPrTarget] = useState<string | null | undefined>(undefined)
+  const checkSequence = useRef(0)
+  const nextCheck = useCallback(() => ++checkSequence.current, [])
+  const [status, setStatus] = useState<GitControlStatus | null>(() => lastStatusByRoot.get(cacheKey) ?? null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [message, setMessage] = useState('')
-  const [pr, setPr] = useState<{ title: string; body: string; draft: boolean } | null>(null)
+  const [pr, setPr] = useState<{ title: string; body: string; draft: boolean; branch: string | null; upstream?: string | null } | null>(null)
   const [notice, setNotice] = useState('')
   const [justMovedPath, setJustMovedPath] = useState<string | null>(null)
   const request = useRef(0)
   const movedTimerRef = useRef<number | null>(null)
   const lastRefreshAtRef = useRef(0)
   const busyRef = useRef(false)
-  busyRef.current = busy
   const cancelPending = useCallback(() => { request.current++ }, [])
   const markMoved = useCallback((path: string) => {
     if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current)
@@ -161,37 +213,41 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
     void useEditorStore.getState().openFile({ workspaceId, rootPath, relativePath: path })
   }, [onOpenFile, workspaceId, rootPath])
   const refresh = useCallback(async () => {
-    if (document.visibilityState === 'hidden') return
+    if (!panelRef.current || !isElementVisible(panelRef.current)) return
     lastRefreshAtRef.current = Date.now()
     const generation = ++request.current
     setRefreshing(true)
     try {
-      const next = await window.oxe.git.getStatus({ workspaceId, rootPath })
+      const next = await readStatus(cacheKey, workspaceId, rootPath)
       if (generation !== request.current) return
-      if (next.error) lastStatusByRoot.delete(rootPath); else keepStatus(rootPath, next)
+      if (next.error) lastStatusByRoot.delete(cacheKey); else keepStatus(cacheKey, next)
       setStatus(next); setError(next.error ?? '')
     } catch (cause) { if (generation === request.current) setError(humanizeError(cause)) }
     finally { if (generation === request.current) setRefreshing(false) }
-  }, [workspaceId, rootPath])
+  }, [workspaceId, rootPath, cacheKey])
+  useEffect(() => () => { nextCheck() }, [nextCheck])
   useEffect(() => {
-    setStatus(lastStatusByRoot.get(rootPath) ?? null); setError('')
-    void refresh()
+    if (!visible) return
+    // Skip the initial read if this root was replaced before its visibility settled.
+    const unsubscribe = watchStatus(cacheKey, refresh)
+    let current = true
+    queueMicrotask(() => { if (current) void refresh() })
     const timer = window.setInterval(() => void refresh(), 60_000)
     const wake = () => {
       if (Date.now() - lastRefreshAtRef.current < 2_000) return
       void refresh()
     }
-    window.addEventListener('focus', wake); document.addEventListener('visibilitychange', wake)
-    return () => { cancelPending(); clearInterval(timer); window.removeEventListener('focus', wake); document.removeEventListener('visibilitychange', wake) }
-  }, [refresh, cancelPending, rootPath])
+    window.addEventListener('focus', wake)
+    return () => { current = false; unsubscribe(); cancelPending(); clearInterval(timer); window.removeEventListener('focus', wake) }
+  }, [refresh, cancelPending, visible, cacheKey])
   const mutate = useCallback(async (operation: () => Promise<unknown>, movedPath?: string) => {
     if (busyRef.current) return
     busyRef.current = true
     setBusy(true); setError('')
-    try { await operation(); await refresh(); if (movedPath) markMoved(movedPath) }
+    try { await operation(); await refreshAfterWrite(cacheKey); if (movedPath && panelRef.current) markMoved(movedPath) }
     catch (cause) { setError(humanizeError(cause)) }
     finally { busyRef.current = false; setBusy(false) }
-  }, [refresh, markMoved])
+  }, [cacheKey, markMoved])
   const files = status?.files ?? []
   const { staged, changed, untracked, conflicts } = useMemo(() => {
     const nextStaged: GitControlFile[] = []
@@ -220,28 +276,26 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
   const handleStageAll = useCallback(() => {
     void mutate(() => window.oxe.github.stageAll(input))
   }, [mutate, input])
-  const stagedRef = useRef(staged)
-  stagedRef.current = staged
   const handleUnstageAll = useCallback(() => {
-    const paths = stagedRef.current.map(file => file.path)
+    const paths = staged.map(file => file.path)
     if (!paths.length) return
     void mutate(async () => {
       for (const path of paths) {
         await window.oxe.github.unstageFile({ ...input, path })
       }
     })
-  }, [mutate, input])
+  }, [mutate, input, staged])
 
   const submitCommit = (): void => {
     if (busy || !staged.length || !message.trim()) return
     void mutate(async () => {
       await window.oxe.github.commit({ ...input, message: message.trim() })
-      setMessage('')
+      setMessage('', message)
     })
   }
 
   return (
-    <div className="git-control" aria-busy={refreshing || busy}>
+    <div ref={panelRef} className="git-control" aria-busy={refreshing || busy}>
       {/* Compact Branch & Remote Sync Bar */}
       <header className="git-control-heading">
         <div className="git-control-branch-meta">
@@ -372,13 +426,32 @@ export function GitControlPanel({ workspaceId, rootPath, onOpenFile, draft }: Pr
             )}
 
             {draft && status.upstream && (
-              <details className="git-control-pr" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open && !pr) { const value = draft(); setPr({ title: value.prTitle, body: value.prBody, draft: true }) } }}>
+              <details key={JSON.stringify([cacheKey, status.branch, status.upstream])} className="git-control-pr" onToggle={event => {
+                const sequence = nextCheck()
+                setPrTarget(undefined)
+                if (!event.currentTarget.open) return
+                if (!pr || pr.branch !== status.branch || pr.upstream !== status.upstream) {
+                  const value = draft()
+                  setPr({ title: value.prTitle, body: value.prBody, draft: true, branch: status.branch, upstream: status.upstream })
+                }
+                if (!window.oxe.github?.getWorkspaceStatus || !window.oxe.github.createPullRequest) { setPrTarget(null); return }
+                void window.oxe.github.getWorkspaceStatus(input).then(remote => {
+                  if (sequence === checkSequence.current) setPrTarget(pullRequestTarget(status, remote))
+                }, () => { if (sequence === checkSequence.current) setPrTarget(null) })
+              }}>
                 <summary>{t('git.control.pr')}<ChevronDown size={14} aria-hidden="true" /></summary>
-                {pr && (
+                <p role="status" className="git-control-note">{prTarget === undefined ? t('git.control.prChecking') : prTarget || t('git.control.prUnavailable')}</p>
+                {pr && prTarget && pr.branch === status.branch && pr.upstream === status.upstream && (
                   <form onSubmit={event => {
                     event.preventDefault()
-                    if (!pr.title.trim()) return
+                    if (!pr.title.trim() || !prTarget || status.ahead) return
+                    const sequence = checkSequence.current
                     void mutate(async () => {
+                      const [remote, current] = await Promise.all([window.oxe.github.getWorkspaceStatus(input), window.oxe.git.getStatus(input)])
+                      if (sequence !== checkSequence.current || !isElementVisible(panelRef.current) || current.ahead || pullRequestTarget(current, remote) !== prTarget) {
+                        setPrTarget(null)
+                        throw Error(t('git.control.prUnavailable'))
+                      }
                       const result = await window.oxe.github.createPullRequest({ ...input, title: pr.title.trim(), body: pr.body, draft: pr.draft })
                       if (!result.ok) throw Error(result.message || t('git.control.prFailed'))
                       setNotice(result.message || t('git.control.prCreated'))

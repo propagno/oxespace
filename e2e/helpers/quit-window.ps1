@@ -27,12 +27,55 @@ while ([DateTime]::UtcNow -lt $deadline) {
 }
 # Close the test window even when not all panes started. An incomplete set
 # cannot qualify, and only the JS parent may clean up a hung test child.
+# Only inspect direct children of the verified test executable. Capture handles
+# before timing. A missing optional process must never mask the close result.
+$graphics = @()
+if ($env:OXE_QUIT_ROLES -eq '1') {
+    $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" -ErrorAction SilentlyContinue
+    foreach ($child in $children) {
+        if ($child.ExecutablePath -ne $app.Path -or $child.CommandLine -notmatch '(?:^| )--type=(gpu-process|renderer|utility)(?: |$)') { continue }
+        $role = $Matches[1]
+        try {
+            $handle = [Diagnostics.Process]::GetProcessById($child.ProcessId)
+            $null = $handle.Handle
+            if (!$handle.HasExited -and $handle.Path -eq $app.Path) {
+                $graphics += @{ role = $role; process = $handle }
+            }
+        } catch { continue }
+    }
+}
 Start-Sleep -Seconds 2
 $app.Refresh()
 $alive = @($watched | Where-Object { !$_.HasExited }).Count
+# Resolve the stopwatch type before taking the two clock samples. The drift
+# guard must reject clock jumps even when the machine is under pressure.
 $timer = [Diagnostics.Stopwatch]::StartNew()
+$null = $timer.ElapsedMilliseconds
+$timer.Restart()
+$epoch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$timer.Restart()
 if (!$app.CloseMainWindow()) { throw 'Window rejected close' }
 if (!$app.WaitForExit(20000)) { throw 'Package did not exit' }
 $elapsed = $timer.ElapsedMilliseconds
+$wall = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
+$clockGapMs = [Math]::Abs($wall - $elapsed)
 $left = @($watched | Where-Object { !$_.HasExited }).Count
-[Console]::WriteLine("$elapsed $alive $left")
+function Get-ObservedExitMs($process) {
+    if ($clockGapMs -ge 25) { return $null }
+    try {
+        if (!$process.HasExited) { return $null }
+        $offset = ([DateTimeOffset]$process.ExitTime).ToUnixTimeMilliseconds() - $epoch
+        if ($offset -ge 0 -and $offset -le $wall) { return $offset }
+    } catch { return $null }
+    return $null
+}
+$times = @(@{ role = 'Browser'; ms = Get-ObservedExitMs $app })
+foreach ($process in $watched) {
+    $role = if ($process.Id -eq $owner) { 'PTY owner' } else { 'shell' }
+    $times += @{ role = $role; ms = Get-ObservedExitMs $process }
+}
+foreach ($item in $graphics) {
+    $role = switch ($item.role) { 'gpu-process' { 'GPU' } 'utility' { 'Utility' } 'renderer' { 'Renderer' } }
+    $times += @{ role = $role; ms = Get-ObservedExitMs $item.process }
+}
+[Console]::WriteLine((@{ epochMs = $epoch; elapsedMs = $elapsed; wallMs = $wall; clockGapMs = $clockGapMs; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))

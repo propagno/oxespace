@@ -7,9 +7,9 @@ afterEach(() => { for (const db of databases.splice(0)) db.close() })
 const open = () => { const db = openInMemoryDatabase(); databases.push(db); return db }
 
 describe('Claude artifacts in OxeChat', () => {
-  it('is off until the person turns it on, and the choice is remembered', () => {
+  it('defaults on for missing settings and remembers an explicit opt-out', () => {
     const db = open()
-    expect(readClaudeArtifacts(db)).toBe(false)
+    expect(readClaudeArtifacts(db)).toBe(true)
     expect(writeClaudeArtifacts(db, true)).toBe(true)
     expect(readClaudeArtifacts(db)).toBe(true)
     expect(writeClaudeArtifacts(db, false)).toBe(false)
@@ -28,7 +28,7 @@ describe('Claude artifacts in OxeChat', () => {
 
   it('asks Claude Code for its artifact tools only for Claude, only when on, and keeps a value the person set', () => {
     expect(claudeArtifactsEnvironment('claude', true, {})).toEqual({ CLAUDE_CODE_ARTIFACT: '1' })
-    expect(claudeArtifactsEnvironment('claude', false, {})).toEqual({})
+    expect(claudeArtifactsEnvironment('claude', false, { CLAUDE_CODE_ARTIFACT: '1' })).toEqual({ CLAUDE_CODE_ARTIFACT: '0' })
     expect(claudeArtifactsEnvironment('codex', true, {})).toEqual({})
     expect(claudeArtifactsEnvironment('antigravity', true, {})).toEqual({})
     expect(claudeArtifactsEnvironment('claude', true, { CLAUDE_CODE_ARTIFACT: '0' })).toEqual({})

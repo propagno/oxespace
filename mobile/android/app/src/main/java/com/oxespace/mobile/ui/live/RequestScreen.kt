@@ -483,7 +483,7 @@ private fun Facts(rows: List<Triple<String, String, Boolean>>) {
             if (index > 0) HorizontalDivider(color = c.borderSubtle)
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                Text(value, style = if (mono) OxeCodeStyle else MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+                Text(value, style = if (mono) OxeCodeStyle else MaterialTheme.typography.bodyLarge, color = c.textPrimary)
             }
         }
     }

@@ -116,6 +116,9 @@ export function validateDelegationInput(input: DelegationInput): void {
   if (input.dependsOn !== undefined && (!Array.isArray(input.dependsOn) || input.dependsOn.length > 12 || new Set(input.dependsOn).size !== input.dependsOn.length || input.dependsOn.some(id => typeof id !== 'string' || !id.trim() || id.length > 128))) {
     throw new Error('Invalid task dependencies')
   }
+  const code = input.codeDependencies
+  if (code !== undefined && (!Array.isArray(code) || code.length > 12 || new Set(code).size !== code.length ||
+    code.some(id => !input.dependsOn?.includes(id)))) throw new Error('Invalid code dependencies')
   if (input.targetWorkspaceId !== undefined) validateTargetWorkspaceId(input.targetWorkspaceId)
 }
 
@@ -165,7 +168,8 @@ export function normalizeDelegationInput(input: DelegationInput, targetId: strin
     evidenceFiles: input.evidenceFiles ?? [],
     ...(input.sourceThreadIds?.length ? { sourceThreadIds: input.sourceThreadIds } : {}),
     ...(input.includeMemory !== undefined ? { includeMemory: input.includeMemory } : {}),
-    ...(input.dependsOn?.length ? { dependsOn: input.dependsOn } : {})
+    ...(input.dependsOn?.length ? { dependsOn: input.dependsOn } : {}),
+    ...(input.codeDependencies?.length ? { codeDependencies: input.codeDependencies } : {})
   }
 }
 
@@ -186,6 +190,8 @@ export function assertIdempotentMatch(
     acceptance: input.acceptance, targetWorkspaceId: targetId, mode: input.mode ?? 'isolated-change',
     evidenceFiles: input.evidenceFiles ?? []
   })).digest('hex')
+  if (JSON.stringify(existing.dependsOn ?? []) !== JSON.stringify(input.dependsOn ?? []) ||
+    JSON.stringify(existing.codeDependencies ?? []) !== JSON.stringify(input.codeDependencies ?? [])) throw new Error('Idempotency key already used with different input')
   const legacyCompatible = !existing.schemaVersion && !input.schemaVersion && !input.branchIntent && !input.surface && request?.hash === legacyHash
   if (request && request.hash !== payloadHash && !legacyCompatible) throw new Error('Idempotency key already used with different input')
   for (const field of ['agentProfileId', 'objective', 'handoff', 'acceptance'] as const) {

@@ -24,7 +24,7 @@ export function AskAgent({ context, hasError, hasPlan }: { context: AskContext; 
     setMessage('')
     if (!workspaceId) { setMessage(t('ask.noWorkspace')); return }
     const result = await pasteIntoAgentTerminal(workspaceId, buildAgentPrompt(kind, { ...context, ...(kind === 'write' ? { request } : {}) }))
-    setMessage(result.ok ? t('ask.pasted') : t('ask.noTerminal'))
+    setMessage(result.ok ? t('ask.pasted') : result.message)
     if (result.ok) { setWriting(false); setRequest('') }
   }
   const hasText = Boolean(context.sql?.trim())
@@ -35,11 +35,11 @@ export function AskAgent({ context, hasError, hasPlan }: { context: AskContext; 
         { label: t('ask.fix'), disabled: !hasError, onSelect: () => void send('fix') },
         { label: t('ask.plan'), disabled: !hasPlan, onSelect: () => void send('plan') },
         { type: 'separator' },
-        { label: t('ask.write'), onSelect: () => setWriting(true) },
+        { label: t('ask.write'), onSelect: () => { setMessage(''); setWriting(true) } },
         { type: 'separator' },
         { type: 'label', label: t('ask.noRows') }
       ]} />
-    {message && <small className="oq-muted" role="status">{message}</small>}
+    {!writing && message && <small className="oq-muted" role="status">{message}</small>}
     {writing && <Dialog title={t('ask.writeTitle')} size="sm" closeLabel={t('common.close')} onClose={() => setWriting(false)}
       description={t('ask.writeDescription')}
       footer={<><Button onClick={() => setWriting(false)}>{t('common.cancel')}</Button>
@@ -47,6 +47,7 @@ export function AskAgent({ context, hasError, hasPlan }: { context: AskContext; 
       <form onSubmit={event => { event.preventDefault(); if (request.trim()) void send('write') }}>
         <TextField label={t('ask.request')} autoFocus value={request} onChange={event => setRequest(event.target.value)} placeholder={t('ask.requestPlaceholder')} />
       </form>
+      {message && <small className="oq-muted" role="status">{message}</small>}
     </Dialog>}
   </span>
 }

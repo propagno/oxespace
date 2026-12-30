@@ -1,0 +1,75 @@
+.stack, .card, .field, .info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.stack {
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.between, .actions, .plugin {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.between, .plugin {
+  justify-content: space-between;
+}
+
+.between > *, .message {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.message {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.card, .info {
+  color: var(--tx-secondary);
+}
+
+.card {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--bd-subtle);
+  background: var(--surface-canvas);
+}
+
+.stack strong {
+  color: var(--tx-primary);
+  font-weight: var(--weight-semibold);
+}
+
+.field > button {
+  justify-self: start;
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.plugin {
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--bd-subtle);
+}
+
+.info {
+  flex: 1 1 14rem;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.info span {
+  font-size: var(--fs-xs);
+}

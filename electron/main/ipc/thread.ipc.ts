@@ -22,6 +22,7 @@ import { parsePermissionRuleInput } from '../services/conversation/thread-permis
 import type { ThreadMcpBindings } from '../services/conversation/thread-mcp'
 import { windowOrigin } from '../services/conversation/thread-send-origin'
 import { markChat } from '../services/conversation/chat-timing'
+import { measureStartup } from '../startup-timing'
 import { createThreadWorktree, discardThreadWorktree, ThreadWorktreeError, type ThreadWorktreeHost } from '../services/conversation/thread-worktree'
 import { tagThreadWorktreeError } from '../../../shared/threadWorktree'
 import { registerThreadWorktreeIpc } from './thread-worktree.ipc'
@@ -262,16 +263,22 @@ export function registerThreadIpc(
     },
     connected: async provider => { await (await manager).refreshAccounts(provider) }
   }))
+  // This load runs across several registrations. Attribute it independently
+  // of whichever channel happens to await its own import at the same time.
+  const runtimeModule = measureStartup('thread-runtime-import', () => import('../services/conversation/thread-runtime'))
   const sharedModels = Promise.all([
-    import('../services/conversation/thread-runtime'),
+    runtimeModule,
     import('../services/conversation/thread-models')
   ]).then(([runtime, models]) => new models.ThreadModelService(
     thread => runtime.threadAgentProfile(db, thread).command, undefined, undefined,
     thread => accountsRegistry.resolveAccountEnv(thread.provider, thread.accountId)
   ))
   const streamTargets = new ThreadStreamTargets()
-  const manager: Promise<ThreadManager> = import('../services/conversation/thread-runtime').then(async module => {
-    const service = module.createThreadManager(db, await accounts, mcp, await sharedModels, accountsRegistry)
+  const manager: Promise<ThreadManager> = runtimeModule.then(async module => {
+    const accountService = await accounts
+    const models = await sharedModels
+    const service = measureStartup('thread-manager-create', () =>
+      module.createThreadManager(db, accountService, mcp, models, accountsRegistry))
     // OXE-520: streamed text reaches the window within a frame, ahead of the batched thread:changed.
     service.configureStream((threadId, chunks, owner) => {
       markChat('dispatch')

@@ -16,6 +16,29 @@ export class DelegationGitProvisioner {
     private readonly fetchRemote: (task: DelegationTask, remote: string) => Promise<void> = async () => { throw new Error('FETCH_NEEDS_PERSON: OXESpace fetches only when a person asks') }
   ) {}
 
+  async approvedRevision(task: DelegationTask): Promise<string | undefined> {
+    // A review can cover uncommitted work. Only a clean, attached HEAD certifies a code dependency.
+    try {
+      if (await projectIdentity(task.path) !== task.project) return
+      const lines = (await this.git(task.path, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal'])).split(/\r?\n/)
+      if (!lines.includes('# branch.head ' + task.branch) || lines.some(line => !line.startsWith('# '))) return
+      return lines.find(line => line.startsWith('# branch.oid '))?.split(' ')[2]?.match(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)?.[0]
+    } catch { return undefined }
+  }
+
+  async includesApprovedCode(task: DelegationTask, actual = false): Promise<boolean> {
+    for (const id of task.codeDependencies ?? []) {
+      const dep = this.repository.get(id)
+      if (!dep?.approvedSha || dep.state !== 'approved' || dep.project !== task.project ||
+        dep.workspaceId !== task.workspaceId || !task.dependencies?.some(d => d.id === id)) return false
+      try {
+        await this.git(actual ? task.path : task.cwd,
+          ['merge-base', '--is-ancestor', dep.approvedSha, actual ? 'HEAD' : task.baseSha])
+      } catch { return false }
+    }
+    return true
+  }
+
   async apply(task: DelegationTask, assertActive: () => void = () => {}): Promise<WorktreeProvisionReport | undefined> {
     const checkout = task.checkout
     if (!checkout) throw new Error('Delegation checkout plan is missing')
@@ -56,8 +79,10 @@ export class DelegationGitProvisioner {
         }
         if (!checkout.createBranch && await this.git(task.cwd, ['rev-parse', '--verify', `refs/heads/${checkout.branch}^{commit}`]) !== checkout.baseSha) throw new Error('BRANCH_MOVED: run preflight again before creating the worktree')
         // The persisted SHA, rather than a moving ref, is the create start point.
-        await this.git(task.cwd, ['cat-file', '-e', `${checkout.baseSha}^{commit}`])
-        const existingSha = checkout.createBranch ? await this.git(task.cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${checkout.branch}^{commit}`]).catch(() => '') : ''
+        const [, existingSha] = await Promise.all([
+          this.git(task.cwd, ['cat-file', '-e', `${checkout.baseSha}^{commit}`]),
+          checkout.createBranch ? this.git(task.cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${checkout.branch}^{commit}`]).catch(() => '') : ''
+        ])
         if (existingSha && existingSha !== checkout.baseSha) throw new Error('BRANCH_MOVED: preserved branch differs from the checkout plan')
         assertActive()
         createdResult = await this.gitApi.createWorktree({
@@ -75,8 +100,7 @@ export class DelegationGitProvisioner {
           await this.git(checkout.path, ['branch', '--set-upstream-to', checkout.remoteRef, checkout.branch])
         }
       }
-      await this.verify(task)
-      if (await this.git(task.path, ['rev-parse', 'HEAD']) !== checkout.baseSha) throw new Error('CHECKOUT_BASE_CHANGED: inspect the worktree before retrying')
+      await this.verify(task, true)
       if (checkout.reuseExistingWorktree && await this.git(task.path, ['status', '--porcelain'])) {
         throw new MainMessageError(mainMessage('delegation.worktreeHasLocalChanges', {}), 'WORKTREE_HAS_LOCAL_CHANGES')
       }
@@ -95,10 +119,15 @@ export class DelegationGitProvisioner {
     }
   }
 
-  private async verify(task: DelegationTask): Promise<void> {
+  private async verify(task: DelegationTask, checkBase = false): Promise<void> {
     if (!existsSync(task.path)) throw new Error('Destination worktree was not created')
     if (await projectIdentity(task.path) !== task.project) throw new Error('Destination worktree belongs to another repository')
-    const branch = await this.git(task.path, ['branch', '--show-current'])
+    const [branch, head] = await Promise.all([
+      this.git(task.path, ['branch', '--show-current']),
+      checkBase ? this.git(task.path, ['rev-parse', 'HEAD']) : undefined
+    ])
+    if (checkBase && head !== task.checkout?.baseSha) throw new Error('CHECKOUT_BASE_CHANGED: inspect the worktree before retrying')
+    if (task.codeDependencies?.length && !await this.includesApprovedCode(task, true)) throw Error('CHECKOUT_MISSING_APPROVED_CODE')
     if (branch !== task.branch) throw new Error(`Destination worktree is on ${branch || 'detached HEAD'}, expected ${task.branch}`)
   }
 }

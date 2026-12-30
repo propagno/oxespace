@@ -86,7 +86,7 @@ describe('Settings › Tools', () => {
     mount({ dataMode: 'off', yaml: { oxeYaml: 'invalid', effectiveFrom: 'last-valid' } })
     expect(await screen.findByRole('alert')).toHaveTextContent('Agents keep using the last modes that could be read')
     const data = await panel('Data')
-    expect(within(data).getByText('Off', { selector: 'span' })).toBeVisible()
+    expect(within(data).getByText('Off', { selector: '[role="radio"][aria-checked="true"]' })).toBeVisible()
     for (const radio of within(data).getAllByRole('radio')) expect(radio).toBeDisabled()
     // With effectiveFrom the control shows the mode in force.
     expect(within(data).getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true')
@@ -113,12 +113,14 @@ describe('Settings › Tools', () => {
     expect(api.toolGroups).toHaveBeenCalledWith({ rootPath: ROOT })
     expect(policy.get).toHaveBeenCalledWith('ws-1')
     const data = await panel('Data')
-    expect(within(data).getByText('Off', { selector: 'span' })).toBeVisible()
+    expect(within(data).getByText('Off')).toHaveAttribute('aria-checked', 'true')
     expect(within(data).getByText('oxe.yaml')).toHaveAttribute('title', 'Set in the project\'s oxe.yaml (thread.tools).')
     expect(within(data).getAllByText('Not offered')).toHaveLength(3)
     fireEvent.click(screen.getByText('Planned tools by profile'))
     expect(screen.getByText('14 tools · 8,460 bytes')).toBeVisible()
     const orchestration = await panel('Orchestration')
+    expect(within(orchestration).getByText('On demand')).toHaveAttribute('aria-checked', 'true')
+    expect(within(orchestration).getByText('App default')).toBeVisible()
     const costs = orchestration.querySelector('details')!
     expect(costs.open).toBe(false)
     fireEvent.click(costs.querySelector('summary')!)
@@ -133,11 +135,22 @@ describe('Settings › Tools', () => {
     expect(within(core).queryByRole('radiogroup')).toBeNull()
     expect(screen.getByRole('radiogroup', { name: 'How Data is offered in this project' })).toBeVisible()
     expect(screen.getByText('≈ 5,144 tokens · 12,345 characters')).toBeVisible()
+    expect(screen.getByText('≈ 5,417 tokens · 13,000 characters')).toBeVisible()
     for (const name of ['Team', 'Delegated task', 'Code terminal']) {
       const role = await panel(name)
       expect(within(role).getByText('By role')).toBeVisible()
       expect(within(role).queryByRole('radiogroup')).toBeNull()
     }
+  })
+
+  it('shows a single estimate only when the base and on-demand costs match', async () => {
+    const { api } = mount()
+    await panel('Data')
+    const same = cost(12_345, 5_144)
+    api.toolGroups.mockResolvedValueOnce({ ...report(), totals: { plainConversation: same, everythingOnDemand: same } })
+    fireEvent.click(screen.getByRole('button', { name: /Reload/ }))
+    expect(await screen.findByText('Base and on-demand estimates match')).toBeVisible()
+    expect(screen.getByText('≈ 5,144 tokens · 12,345 characters')).toBeVisible()
   })
 
   it('explains provider-agnostic MCP loading across all connected AI engines', async () => {

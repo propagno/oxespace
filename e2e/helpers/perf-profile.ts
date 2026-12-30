@@ -1,7 +1,23 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { withoutLiveApp } from './live-app-env'
+
+// Only profiles allocated here can be disposed. A caller-supplied fixture or
+// a directory that replaced our root must never be recursively deleted.
+export function createPerfProfile() {
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'oxe-perf-'))
+  const original = lstatSync(root, { bigint: true })
+  async function dispose(): Promise<void> {
+    const current = lstatSync(root, { bigint: true, throwIfNoEntry: false })
+    if (!current) return
+    if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino ||
+        realpathSync.native(root) !== root) throw Error('Performance profile identity changed')
+    await rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  }
+  return { root, dispose }
+}
 
 function profileDirectory(dbPath: string | undefined): string {
   if (!dbPath || !isAbsolute(dbPath)) throw new Error('Packaged performance tests require an isolated OXESPACE_DB_PATH')

@@ -247,7 +247,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
         loadHunks={snapshot && turnId && api?.turnFileHunks ? path => api.turnFileHunks!(snapshot.thread.id, turnId, path) : undefined}
         onUndoHunk={snapshot && !running && turnId && api?.undoTurnHunk ? async (path, hunkId) => { await api.undoTurnHunk!(snapshot.thread.id, turnId, path, hunkId); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
         onComment={onDraft} />
-      <ThreadTurnTiming threadId={snapshot?.thread.id} turn={resolvedTurn} events={turnEvents} uncertainBackground={uncertainBackground} />
+      <ThreadTurnTiming threadId={snapshot?.thread.id} turn={resolvedTurn} events={turnEvents} uncertainBackground={uncertainBackground} summarizedActions={row.summarizedActions} />
     </div>}
     {finished && !running && planOnlyTurn(snapshot, turnId) && <ThreadPlanOnlyHint agent={threadAgentName(snapshot!.thread.provider)} onChangeAccess={onPermissions} />}
     {lastInTurn && snapshot && showRunPlan(snapshot, turnId, turnEvents) && <RunPlanButton threadId={snapshot.thread.id} turnId={turnId} />}
@@ -260,6 +260,7 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
       prev.row.turnId !== next.row.turnId ||
       prev.row.firstInTurn !== next.row.firstInTurn ||
       prev.row.lastInTurn !== next.row.lastInTurn ||
+      prev.row.summarizedActions !== next.row.summarizedActions ||
       prev.row.active !== next.row.active ||
       prev.row.event !== next.row.event ||
       prev.row.turnEvents !== next.row.turnEvents

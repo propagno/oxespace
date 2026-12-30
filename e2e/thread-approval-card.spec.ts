@@ -244,3 +244,47 @@ test('several pending requests show a counter and collapse once decided', async 
     await app.close()
   }
 })
+
+test('20 approvals stay separate and removed cards cannot decide again', async ({ browserName }, info) => {
+  expect(browserName).toBe('chromium')
+  test.setTimeout(100_000)
+  const queue = Array.from({ length: 20 }, (_, index) => sessionApproval('queue-' + index, 'npm test -- case-' + index))
+  const { app, page, responses } = await openApprovals('dark', queue)
+  try {
+    const positions = page.locator('[data-ui="request-position-counter"]')
+    // Only the visible window is mounted. Walk every request, including virtual rows.
+    await expect(positions.first()).toContainText('of 20')
+    const links = page.locator('.thread-request-links button')
+    await expect(links).toHaveCount(20)
+    await expect(links.last()).toHaveAccessibleName(/^Go to request 20/)
+    await expect(links.last()).toHaveText('20')
+    const rows = await links.evaluateAll(buttons => buttons.map(node => node.getBoundingClientRect().top))
+    expect(new Set(rows).size).toBe(1)
+    await links.last().press('Enter')
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const row = page.locator('[data-request-id="queue-' + i + '"]')
+      await expect(row.locator('[data-ui="request-position-counter"]')).toHaveText('Request ' + (i + 1) + ' of 20')
+      const current = row.locator('[data-ui="request-card"]')
+      await expect(current).toBeFocused()
+      if (i > 0) await current.press('Alt+ArrowUp')
+    }
+    const card = page.locator('[data-request-id="queue-0"] [data-ui="request-card"]')
+    await card.scrollIntoViewIfNeeded()
+    await expect(card.getByRole('button', { name: 'Deny', exact: true })).toBeVisible()
+    const once = card.getByRole('button', { name: 'Allow once' })
+    await once.focus()
+    await page.screenshot({ path: info.outputPath('queue-20.png') })
+    await once.evaluate(button => { (button as HTMLElement).click(); (button as HTMLElement).click() })
+    await expect.poll(responses).toHaveLength(1)
+    expect((await responses())[0]).toMatchObject({ requestId: 'queue-0' })
+    await app.evaluate((_ctx, events) => {
+      ;(globalThis as unknown as { applyThreadState: (payload: unknown) => void }).applyThreadState({
+        status: 'approval', title: 'Check and push', events
+      })
+    }, [{ type: 'message', id: 'u1', role: 'user', text: 'Check and push.' }, ...queue.slice(2)])
+    await expect(positions.first()).toContainText('of 18')
+    await expect(card).toHaveCount(0)
+    await expect(page.locator('[data-request-id="queue-1"] [data-ui="request-card"]')).toHaveCount(0)
+    expect(await responses()).toHaveLength(1)
+  } finally { await app.close() }
+})

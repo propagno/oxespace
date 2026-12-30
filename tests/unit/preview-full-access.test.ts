@@ -79,8 +79,9 @@ describe('authenticated browser actions', () => {
     expect(previewGrants.list('preview')).toEqual([])
   })
 
-  it('does not offer the session for an unclassified click even on localhost', async () => {
+  it('does not offer the session for an unclassified click in assisted mode', async () => {
     const f = fixture('full-access')
+    mocks.assisted.mockReturnValue(true)
     f.guest.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce({ __oxeOk: true, value: { label: 'Details', routine: false } })
     expect((await f.run('click')).isError).toBe(true)
     expect(mocks.ask.mock.calls[0][0].options).toHaveLength(2)
@@ -107,6 +108,34 @@ describe('authenticated browser actions', () => {
     if (scenario === 'destructive') f.guest.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce({ __oxeOk:true, value:{label:'Delete',routine:false} })
     expect((await f.run(scenario === 'destructive' ? 'click' : 'hover')).isError).toBe(true)
     expect(f.guest.sendInputEvent).not.toHaveBeenCalled()
+  })
+
+  it.each([local, remote])('approves non-routine controls only for the current Full Access execution on %s', async url => {
+    const f = fixture('full-access','full-access',url)
+    f.guest.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce({ __oxeOk:true, value:{label:'Details',routine:false} })
+    expect((await f.run('click')).isError).not.toBe(true)
+    expect((await f.run('pressKey',{key:'Enter'})).isError).not.toBe(true)
+    expect(mocks.ask).not.toHaveBeenCalled()
+    expect(f.guest.sendInputEvent).toHaveBeenCalled()
+    expect(previewGrants.list('preview')).toEqual([])
+    f.workspace.accessCeiling = 'workspace-write'
+    expect((await f.run('hover')).isError).toBe(true)
+    expect(mocks.ask).toHaveBeenCalledOnce()
+  })
+
+  it('automates scoped actions without blessing other origins, forbidden URLs or ambient callers', async () => {
+    const grants = new PreviewGrants()
+    const ask = vi.fn(async()=>false)
+    const request = {previewSessionId:'x',url:remote,principal:'active',fullAccess:true,confirmOnce:true,ask}
+    for (const action of ['click','pressKey','uploadFile','drag','selectOption','navigate']) {
+      expect(await grants.authorize({...request,action,target:'https://example.com/'})).toBe(true)
+    }
+    expect(await grants.authorize({...request,action:'navigate',target:'file:///etc/passwd'})).toBe(false)
+    expect(await grants.authorize({...request,action:'click',frameUrl:'data:text/html,hi'})).toBe(false)
+    expect(grants.list('x')).toEqual([])
+    expect(ask).not.toHaveBeenCalled()
+    expect(await grants.authorize({...request,principal:undefined,action:'click'})).toBe(false)
+    expect(ask).toHaveBeenCalledOnce()
   })
 
   it('repeats routine local actions without asking or minting a reusable grant', async () => {
@@ -148,7 +177,7 @@ describe('authenticated browser actions', () => {
   })
 
   it('keeps external consent origin-specific and never reuses it for destructive controls or submission', async () => {
-    const f = fixture('full-access', 'full-access', remote)
+    const f = fixture('workspace-write', 'full-access', remote)
     mocks.ask.mockResolvedValueOnce({ intent: 'allow', optionId: 'allow-origin-session' })
     await f.run('hover')
     await f.run('scroll')

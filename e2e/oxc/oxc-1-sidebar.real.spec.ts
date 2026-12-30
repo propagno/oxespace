@@ -23,6 +23,12 @@ test('OXE-166 (A10, e2e): a real conversation is a two-line row, and its pending
     await expect(row.locator('[data-ui="row-title"]')).toContainText('Run the migration')
     const card = sidebar.locator('[data-ui="row-attention"]').filter({ hasText: 'npm run migrate' })
     await expect(card).toBeVisible({ timeout: 30_000 })
+    // Review the active conversation first. Quick decisions belong to background conversations.
+    await card.getByRole('button', { name: /Review/ }).press('Enter')
+    await expect(chat.page.locator('[data-request-id] section.thread-request-approval:focus')).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Allow once' })).toHaveCount(0)
+    await sidebar.getByRole('button', { name: /^New conversation/ }).first().click()
+    await expect(chat.page.getByTestId('new-conversation')).toBeVisible()
     await card.getByRole('button', { name: 'Allow once' }).click()
     await expect.poll(() => chat.log().some(entry => entry.event === 'answer' && entry.tool === 'Bash' && entry.behavior === 'allow'), { timeout: 30_000 }).toBe(true)
     await expect(sidebar.locator('button:not([data-ui])')).toHaveCount(0)

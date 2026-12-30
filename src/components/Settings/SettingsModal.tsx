@@ -7,6 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from 'r
 import type { AgentProfile, AgentProvider, AgentReadiness } from '../../../shared/types/agent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { AgentCliOnboarding, openInstallDocs } from '../Onboarding/AgentCliOnboarding'
+import { CapabilityCenter } from './CapabilityCenter'
 import { AgentActivitySettings } from './AgentActivitySettings'
 import { useAgentStore } from '../../store/agent.store'
 import { TERMINAL_PREFS_DEFAULTS, useTerminalPrefsStore, type TerminalCursorStyle, type TerminalPrefs } from '../../store/terminal-prefs.store'
@@ -386,6 +387,8 @@ function ProvidersSettingsSection({
             ) : null}
           </>
         )}
+
+        <CapabilityCenter readiness={agentReadiness} lastHealthCheckAt={lastHealthCheckAt} />
 
         {/* BRD-23: Custom agent is a Button in a section header, not a field or a row. With no agent yet the empty
             state's health check is the one main action. */}

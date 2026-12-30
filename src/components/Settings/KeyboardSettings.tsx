@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
 import { Button, InfoHint, SegmentedControl, applyWithUndo } from '../../ui'
@@ -20,6 +20,10 @@ export function KeyboardSettings(): ReactElement {
   const setOverride = useSettingsStore(state => state.setKeybindingOverride)
   const resetAll = useSettingsStore(state => state.resetKeybindings)
   const [capturing, setCapturing] = useState<KeybindingId | null>(null)
+  const conflictId = useId()
+  const scopeId = useId()
+  const resetSummary = useRef<HTMLSpanElement>(null)
+  const cancelCapture = () => { setCapturing(null); setRefused(null) }
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [scopeFilter, setScopeFilter] = useState<'all' | KeybindingScope>('all')
   /** The last shortcut pressed for the row being changed that another command already uses. */
@@ -74,12 +78,17 @@ export function KeyboardSettings(): ReactElement {
     }))
     .filter(group => group.bindings.length > 0)
   const handleResetAll = async (): Promise<void> => {
+    cancelCapture()
     const previous = { ...useSettingsStore.getState().keybindingOverrides }
-    await applyWithUndo({
+    const applied = await applyWithUndo({
       apply: async () => { resetAll() },
-      undo: async () => { useSettingsStore.setState({ keybindingOverrides: previous }) },
-      done: t('keyboard.reset')
+      undo: async () => {
+        // A new edit made while the toast is open takes precedence over the old binding.
+        useSettingsStore.setState(state => ({ keybindingOverrides: { ...previous, ...state.keybindingOverrides } }))
+      },
+      done: t('keyboard.restored')
     })
+    if (applied) resetSummary.current?.focus({ preventScroll: true })
   }
 
   const customized = Object.keys(overrides).length
@@ -89,11 +98,11 @@ export function KeyboardSettings(): ReactElement {
       <h2>{t('keyboard.title')}</h2>
       <InfoHint field={t('keyboard.title')} content={<RichText text={t('keyboard.intro')} />} />
     </div>
-    <KeyboardVisualMap keyCounts={keyCounts} selectedKey={selectedKey} onSelectKey={setSelectedKey} />
+    <KeyboardVisualMap keyCounts={keyCounts} selectedKey={selectedKey} onSelectKey={key => { cancelCapture(); setSelectedKey(key) }} />
     <SegmentedControl<'all' | KeybindingScope>
       label={isPt ? 'Escopo de atalhos' : 'Shortcut scope'}
       value={scopeFilter}
-      onChange={setScopeFilter}
+      onChange={scope => { cancelCapture(); setScopeFilter(scope) }}
       options={[
         { value: 'all', label: isPt ? 'Todos' : 'All' },
         ...SCOPES.map(scope => ({ value: scope, label: scopeLabel(scope) }))
@@ -111,20 +120,26 @@ export function KeyboardSettings(): ReactElement {
             return <li key={id} className={`${styles.row} ${styles.settingsRow}`} data-keybinding={id}>
               <span className={styles.settingsLabel}>
                 <span>{name}</span>
+                {binding.fixed && <span className={styles.capturing}>{t('keyboard.fixedReason')}</span>}
                 {conflicts.length > 0 && <span className={styles.warning} role="status">
                   {t('keyboard.alsoUsed', { bindings: conflicts.map(other => `${bindingLabel(other)} (${scopeLabel(other.scope)})`).join(', ') })}
                 </span>}
                 {active && <span className={styles.capturing} role="status">{t('keyboard.capturing')}</span>}
-                {active && refused?.id === id && <span className={styles.warning} role="status" data-testid="shortcut-taken">{refused.text}</span>}
+                {active && refused?.id === id && <span className={styles.warning} role="status" id={conflictId} data-testid="shortcut-taken">{refused.text}</span>}
               </span>
               <span className={styles.actions}>
                 <KeyChords chords={chordsFor(id)} />
                 {binding.fixed ? <span className={styles.fixed}>{t('keyboard.fixed')}</span> : <>
-                <Button size="sm" variant="ghost" className={styles.rowAction} data-shown={active || undefined} aria-pressed={active} aria-label={t('keyboard.changeLabel', { name })}
+                <Button size="sm" variant="ghost" className={styles.rowAction} data-shown={active || undefined} aria-pressed={active} aria-describedby={active && refused?.id === id ? conflictId : undefined} aria-label={t('keyboard.changeLabel', { name })}
                   onClick={() => { setRefused(null); setCapturing(active ? null : id) }}>{active ? t('keyboard.pressKeys') : t('keyboard.change')}</Button>
                 {/* S-04: Reset only for a shortcut that differs from its default; the empty cell keeps the columns. */}
                 {isOverridden(id)
-                  ? <Button size="sm" variant="ghost" className={styles.rowAction} aria-label={t('keyboard.resetLabel', { name })} onClick={() => setOverride(id, null)}>{t('keyboard.reset')}</Button>
+                  ? <Button size="sm" variant="ghost" className={styles.rowAction} aria-label={t('keyboard.resetLabel', { name })} onClick={event => {
+                    const change = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('button[aria-pressed]')
+                    cancelCapture()
+                    setOverride(id, null)
+                    change?.focus({ preventScroll: true })
+                  }}>{t('keyboard.reset')}</Button>
                   : <span aria-hidden="true" />}
                 <Button size="sm" variant="ghost" className={styles.rowAction} disabled={chordsFor(id).length === 0} aria-label={t('keyboard.offLabel', { name })} onClick={() => setOverride(id, [])}>{t('keyboard.off')}</Button>
                 </>}
@@ -135,7 +150,8 @@ export function KeyboardSettings(): ReactElement {
       </div>
     </div>)}
     <div className="settings-inline-actions">
-      <Button variant="secondary" disabled={!customized} onClick={() => void handleResetAll()}>{t('keyboard.resetAll')}</Button>
+      <Button variant="secondary" aria-describedby={scopeId} disabled={!customized} onClick={() => void handleResetAll()}>{t('keyboard.resetAll')}</Button>
+      <span id={scopeId} ref={resetSummary} tabIndex={-1} className={styles.resetScope}>{t(customized ? 'keyboard.resetScope' : 'keyboard.defaults')}</span>
     </div>
   </section>
 }

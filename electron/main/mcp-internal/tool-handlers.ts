@@ -28,7 +28,7 @@ function errorResult(message: string): InternalMcpToolCallResult {
 import { resolve } from 'node:path'
 import { detectDevServers, packageManagerFor, urlFromOutput } from '../../../shared/dev-server'
 import { createToolCallBlocker } from './tool-policy'
-import { requirePreviewExecution } from './preview-scope'
+import { previewAuthority, requirePreviewExecution } from './preview-scope'
 import { PREVIEW_LOAD_WAIT_MS } from './web-preview-bus'
 import type { PreviewRequest } from '../services/browser-preview/preview-automation'
 import { mainMessage, type MainMessage } from '../../../shared/messages'
@@ -332,8 +332,7 @@ export function previewApproval(target: Extract<PreviewUrl, { kind: 'external' }
 }
 
 /**
- * Local pages open as before (write: a live execution, recorded, rate limited). Any other http(s) page is confirm:
- * nothing is queued until a person approves that exact URL. Other schemes, file: included, are refused.
+ * Full Access and allowed local pages use the audited write gate. Other external pages require confirmation.
  */
 async function openWebPreview(args: unknown, ctx: ToolContext): Promise<InternalMcpToolCallResult> {
   const execution = requirePreviewExecution(ctx)
@@ -453,14 +452,32 @@ async function openWebPreview(args: unknown, ctx: ToolContext): Promise<Internal
   }
   const { runGated } = await import('./app-settings-actions')
   if (target.kind === 'local') return runGated({ tool: 'oxespace_open_web_preview', level: 'write', handler: open }, args, ctx)
-  // OXE-109: the workspace's host access (Settings › What agents can do) is asked first; only 'deny' skips the question,
-  // since an unknown host reads as allowed and cannot mean the person allowed this page.
+  // The registry passes the effective session access after applying the workspace ceiling.
   const workspace = execution.workspaceId.startsWith('thread:') ? undefined : ctx.workspaceServ.get(execution.workspaceId)
   const host = new URL(target.href).hostname
   // Loaded here, on an agent's first external page, not at start: the permissions model lives in the approvals chunk.
   const { activeHostDecision } = await import('../services/approvals/agent-permissions')
-  if (activeHostDecision(workspace?.rootPath ?? execution.canonicalRoot, host) === 'deny') {
+  const hostDecision = activeHostDecision(workspace?.rootPath ?? execution.canonicalRoot, host)
+  if (hostDecision === 'deny') {
     return errorResult(`Agents may not open ${host} in this workspace. The person can change that in Settings › What agents can do.`)
+  }
+  if (hostDecision === 'allow' && execution.access === 'full-access' && ctx.sessionAccess === 'full-access') {
+    const current = () => ctx.webPreview.projectTab?.(execution.workspaceId,execution.owner)
+    const tab = await current()
+    verifyExecution()
+    if (tab?.state === 'blocked' || (tab?.state === 'active' && tab.external === false))
+      return textResult({opened:false, next:'Check Browser access, external sites and pause status before continuing.'})
+    if (tab?.state !== 'active' || !tab.assisted) {
+      return runGated({tool:'oxespace_open_web_preview',level:'write',handler:async()=>{
+        const latest = await current()
+        const authority = previewAuthority(ctx)
+        if (authority.access !== 'full-access' || latest?.state !== tab?.state ||
+            (latest?.state === 'active' && (latest.assisted || latest.external === false)) ||
+            activeHostDecision(authority.rootPath, host) !== 'allow')
+          throw Error('Preview authorization changed')
+        return open()
+      }},args,ctx)
+    }
   }
   // The approval center's record exists: the panel opens on it while the agent waits; nothing loads before the OK.
   const asked = (approvalId: string): void => {
@@ -612,6 +629,11 @@ async function previewInteract(args: unknown, ctx: ToolContext): Promise<Interna
     return { content: [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, status: 'ok', data: result }) }] }
   } catch (error) {
     // Never include fill values, page errors, tokens or stack traces.
+    if (error instanceof Error && error.message === 'Preview account check required') {
+      return { isError:true, content:[{type:'text', text:JSON.stringify({schemaVersion:1,status:'error',error:{
+        code:'PREVIEW_ACTION_FAILED',message:error.message,next:'Stop. Confirm the intended account in Browser and repeat inspect with expectedProfile and accountLabel.'
+      }})}] }
+    }
     const message = error instanceof Error && SAFE_PREVIEW_ERROR_PATTERN.test(error.message) ? error.message : 'Preview action failed. Verify scope, permission, preview and request parameters.'
     const guidance = error instanceof Error && error.message === 'Invalid preview receipt'
       ? { next: previewReceiptHint((args as { action?: unknown })?.action) }
