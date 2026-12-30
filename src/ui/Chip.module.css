@@ -1,5 +1,6 @@
 .chip {
   --chip-h: var(--control-md);
+  max-inline-size: 100%;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
@@ -54,6 +55,7 @@
 }
 
 .trigger {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
@@ -97,6 +99,7 @@
 }
 
 .remove {
+  flex: none;
   border-radius: var(--radius-full);
   color: inherit;
 }

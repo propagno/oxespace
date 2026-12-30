@@ -87,7 +87,7 @@ export function NewConversationModelPicker({ provider, installedProviders, onPro
 
   return <Popover label={t('opening.modelLabel')} open={open} side="bottom" align="end" sideOffset={8} className={popoverStyles.popover} onOpenChange={next => { setOpen(next); if (!next) setQuery('') }}
     trigger={<Button variant="ghost" size="sm" data-ui="new-conversation-model" className={styles.modelPicker} disabled={disabled || !provider}
-      aria-label={`${t('opening.modelLabel')}: ${fullTriggerLabel}`}>
+      title={fullTriggerLabel} aria-label={`${t('opening.modelLabel')}: ${fullTriggerLabel}`}>
       <SwapLabel text={fullTriggerLabel} />
       <ChevronDown size={12} aria-hidden="true" />
     </Button>}>

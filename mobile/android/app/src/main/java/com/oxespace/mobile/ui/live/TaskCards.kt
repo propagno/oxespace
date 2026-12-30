@@ -18,6 +18,7 @@ import com.oxespace.mobile.protocol.showHidden
 import com.oxespace.mobile.ui.components.OxeCard
 import com.oxespace.mobile.ui.components.OxeProgress
 import com.oxespace.mobile.ui.components.OxeStatusPill
+import com.oxespace.mobile.ui.components.StatusTone
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeCodeStyle
@@ -61,7 +62,8 @@ internal fun JobCard(job: RemoteJob) {
         val code = job.exitCode
         val exit = if (code != null && job.status != "running") stringResource(R.string.live_exit_code, code.toString()) else null
         val status = listOfNotNull(displaySafe(jobStatusLabel(job.status), 80), exit).joinToString(" · ")
-        OxeStatusPill(status, icon)
+        val failed = job.status == "failed" || (job.status == "exited" && code != null && code != 0L)
+        OxeStatusPill(status, icon, tone = if (failed) StatusTone.Failure else StatusTone.Neutral)
     }
 }
 
@@ -78,7 +80,12 @@ internal fun DelegationCard(delegation: RemoteDelegation) {
     OxeCard {
         Text(displaySafe(delegation.objective, 2048), style = MaterialTheme.typography.titleMedium, color = Oxe.colors.textPrimary)
         Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-            OxeStatusPill(stringResource(delegationStateLabel(delegation.state)), icon)
+            val tone = when (delegation.state) {
+                "failed" -> StatusTone.Failure
+                "blocked", "review" -> StatusTone.Warning
+                else -> StatusTone.Neutral
+            }
+            OxeStatusPill(stringResource(delegationStateLabel(delegation.state)), icon, tone = tone)
             delegation.branch?.takeIf { it.isNotBlank() }?.let {
                 Text(displaySafe(showHidden(it), 256), style = OxeCodeStyle, color = Oxe.colors.textSecondary)
             }

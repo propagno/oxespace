@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { launchApp, openDemoWorkspace, resizeWindow } from './helpers/launch'
-import { installThreadFixtures, openThreadWithState, registerThreadProject, setThreadState } from './helpers/thread-fixtures'
+import { installThreadFixtures, openThreadWithState, registerThreadProject, setThreadState, THREAD_STATES } from './helpers/thread-fixtures'
 
 for (const appearance of ['dark', 'light'] as const) {
   test('Backspace keeps the conversation stable ' + appearance, async ({ browserName }, info) => {
@@ -86,6 +86,20 @@ for (const appearance of ['dark', 'light'] as const) {
         expect(await read()).toEqual(reading)
       }
       await expect(field).toHaveValue('')
+      const state = THREAD_STATES.anatomy
+      const previous = typeof state.events === 'function' ? state.events({ root: workspaceRoot }) : state.events
+      for (const text of ['Streaming first part', 'Streaming first part and another paragraph']) {
+        await app.evaluate((_electron, payload) => {
+          ;(globalThis as unknown as Record<string, (s: unknown) => void>).applyThreadState(payload)
+        }, {
+          title: state.title, status: 'running', turnFiles: state.turnFiles,
+          turns: [...(state.turns ?? []), { id: 'anatomy-t3', sequence: 3, status: 'running' }],
+          events: [...previous, { type: 'message', id: 'q3', role: 'user', text: 'Continue' },
+            { type: 'message', id: 'a3', role: 'assistant', text }]
+        })
+        await expect(timeline).toContainText(text)
+        expect(Math.abs((await read()).scrollTop - reading.scrollTop)).toBeLessThanOrEqual(1)
+      }
     } finally { await app.close() }
   })
 }

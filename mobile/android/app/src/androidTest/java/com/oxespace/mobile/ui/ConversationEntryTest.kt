@@ -91,6 +91,14 @@ class ConversationEntryTest {
         back()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
         tap(R.string.live_tabs_requests)
+        val waiting = activity.getString(R.string.request_refreshing)
+        val caughtUp = activity.getString(R.string.live_caught_up)
+        compose.onNodeWithText(waiting).assertIsDisplayed()
+        compose.onNodeWithText(caughtUp).assertDoesNotExist()
+        compose.runOnIdle {
+            live.pendingRequests.onSnapshot(listOf(RemoteFrames.json.parseToJsonElement("""{"requests":[]}""")))
+        }
+        compose.onNodeWithText(waiting).assertDoesNotExist()
         compose.onNodeWithText(activity.getString(R.string.live_caught_up)).assertIsDisplayed()
         back()
         compose.onNodeWithText("Demo 42").assertIsDisplayed()

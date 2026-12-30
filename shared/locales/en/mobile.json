@@ -218,6 +218,7 @@
     "connectedHint": "Connected · local network"
   },
   "thread": {
+    "offlineDraft": "Offline · Draft kept here",
     "tool": {
       "running": "Running",
       "completed": "Done",
@@ -379,6 +380,7 @@
     }
   },
   "request": {
+    "refreshing": "Waiting for the latest requests from your computer.",
     "title": "Request",
     "paths": "Files it would change",
     "reason": "Why",
@@ -414,7 +416,7 @@
       "staleGeneration": "The conversation moved on; this request no longer applies.",
       "forbidden": "Only your computer can answer this one.",
       "rateLimited": "Too many actions in a minute. Try again shortly.",
-      "other": "Your computer didn't accept the answer."
+      "other": "Answer not confirmed. Check on your computer."
     },
     "riskBadge": "Risk: {{risk}}",
     "fromAgent": "Written by the agent",

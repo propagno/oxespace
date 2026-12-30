@@ -25,16 +25,24 @@ fun OxeStatusPill(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    tone: StatusTone = StatusTone.Neutral,
 ) {
     val c = Oxe.colors
+    val (fill, ink) = when (tone) {
+        StatusTone.Neutral -> c.fillSelected to c.textPrimary
+        StatusTone.Warning -> c.intentWarningBg to c.intentWarningFg
+        StatusTone.Failure -> c.intentDangerBg to c.intentDangerFg
+    }
     Row(
         modifier
-            .background(c.fillSelected, RoundedCornerShape(OxeRadius.lg))
+            .background(fill, RoundedCornerShape(OxeRadius.xl))
             .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space0_5),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
     ) {
-        Icon(icon, contentDescription = if (compact) label else null, tint = c.textPrimary, modifier = Modifier.size(16.dp))
-        if (!compact) Text(label, style = MaterialTheme.typography.labelSmall, color = c.textPrimary)
+        Icon(icon, contentDescription = if (compact) label else null, tint = ink, modifier = Modifier.size(16.dp))
+        if (!compact) Text(label, style = MaterialTheme.typography.labelSmall, color = ink)
     }
 }
+
+enum class StatusTone { Neutral, Warning, Failure }

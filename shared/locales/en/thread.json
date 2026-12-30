@@ -685,6 +685,7 @@
     },
     "filterModels": "Filter models",
     "searchModels": "Search models…",
+    "noModelMatches": "No matching models.",
     "noModels": "No models available.",
     "selectEffort": "Select effort",
     "effortLevel": {
@@ -1121,6 +1122,25 @@
     "split": "Side-by-side conversations",
     "single": "Conversation"
   },
+  "workCenter": {
+    "scope": "Chat · Loaded conversations ({{total}})",
+    "filter": "Needs you only",
+    "clear": "No loaded conversations need your attention.",
+    "groups": {
+      "attention": "Needs you",
+      "running": "In progress",
+      "failed": "Failed",
+      "unconfirmed": "Unconfirmed",
+      "interrupted": "Interrupted",
+      "completed": "Completed",
+      "ready": "Idle sessions"
+    },
+    "title": "Session overview",
+    "search": "Find a conversation, project or provider",
+    "empty": "No matching conversations",
+    "side": "Open {{title}} to the side",
+    "more": "Show more conversations"
+  },
   "header": {
     "browserRetention": "Up to four hidden pages are kept for up to ten minutes. Save changes before leaving.",
     "countScope": "Conversation or isolated worktree files. Branch comparison may include other files.",
@@ -1130,6 +1150,18 @@
     "yourProjects": "Your projects",
     "worktree": "worktree",
     "projectConversations": "Project conversations",
+    "focusAnswer": "Focus on last answer",
+    "swapAnswers": "Swap sides",
+    "olderAnswer": "Older answer",
+    "newerAnswer": "Newer answer",
+    "answerOf": "Answer in {{name}}",
+    "compareAnswers": "Compare answers",
+    "previewUnavailable": "Preview unavailable for {{name}}.",
+    "refreshAnswers": "Update history",
+    "newAnswerReady": "New complete answer in {{name}}",
+    "answerScope": "Only complete answers from loaded conversations. Updating history keeps your place.",
+    "noAnswer": "No complete answer in the loaded history.",
+    "untitledReader": "Untitled conversation",
     "moreActions": "More actions",
     "delegate": "Delegate work",
     "pin": "Pin conversation",
@@ -1910,6 +1942,7 @@
     "filterPlaceholder": "Filter…",
     "resumeRecent": "Resume a recent conversation",
     "filterUnread": "Unread",
+    "resetViewFilters": "Clear filters",
     "filterByState": "Filter by state",
     "stateFilter": {
       "label": "Show",
@@ -2458,6 +2491,8 @@
   "pathLink": {
     "column": "Column {{number}}",
     "resizeColumn": "Resize {{name}}",
+    "wrapCells": "Wrap cell text",
+    "pinColumn": "Pin first column",
     "fitColumns": "Fit columns to content",
     "searchRows": "Search rows",
     "clearSearch": "Clear search",
@@ -2922,6 +2957,11 @@
       "deny": "Deny",
       "paneWaiting": "Waiting for you in the terminal",
       "goToPane": "Go to terminal",
+      "expired": "Request expired",
+      "waitOriginal": "Review this request in the app dialog when it reaches the front of the queue.",
+      "reviewOriginal": "Review in the original dialog",
+      "selectionChanged": "The request changed. Review the current selection.",
+      "appSource": "App",
       "respondFailed": "Couldn't send your answer. Try again.",
       "reviewToApprove": "Review impact to approve or deny"
     },
@@ -3544,6 +3584,11 @@
     }
   },
   "media": {
+    "kind": {
+      "image": "Image",
+      "video": "Video",
+      "audio": "Audio"
+    },
     "openItem": "Open {{name}}",
     "outsideScope": "Outside allowed scope",
     "fileNotFound": "File not found on disk",

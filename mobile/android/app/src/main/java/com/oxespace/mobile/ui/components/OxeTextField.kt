@@ -1,6 +1,5 @@
 package com.oxespace.mobile.ui.components
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -11,8 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeType
 
 /**
@@ -64,7 +63,7 @@ fun OxeTextField(
         maxLines = maxLines,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        shape = RoundedCornerShape(OxeRadius.lg),
+        shape = MobileLayout.group,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = c.textPrimary,
             unfocusedTextColor = c.textPrimary,

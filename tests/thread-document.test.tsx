@@ -18,6 +18,18 @@ function show(relativePath: string, content?: string) {
 }
 afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await changeLanguage('en') })
 
+test('a new project cannot display the previous file while a same-name preview is loading', async () => {
+  const readFile = vi.fn().mockResolvedValueOnce({ content: 'Heading\nFirst project' })
+    .mockRejectedValueOnce(new Error('missing'))
+  vi.stubGlobal('oxe', { fs: { readFile } })
+  const view = render(<ThreadDocument {...location} relativePath="data.csv" />)
+  await screen.findByText('First project')
+  view.rerender(<ThreadDocument {...location} rootPath="C:/other" relativePath="data.csv" />)
+  expect(screen.queryByText('First project')).toBeNull()
+  await screen.findByText(i18n.t('thread:outsideFile.failed', { path: 'data.csv' }))
+  expect(readFile).toHaveBeenCalledTimes(2)
+})
+
 test.each(['en', 'pt-BR'] as const)('search and page through the CSV without evaluating formulas in %s', async lang => {
   await changeLanguage(lang)
   const rows = Array.from({length:32}, (_, i) => [String(i+1), '"Task; number ' + (i+1) + '"', '=2+2'].join(';'))
@@ -75,4 +87,17 @@ test('opens a 32-task CSV from a sibling worktree via a Chat message', async () 
   expect(within(dialog).getByText('26–32 of 32')).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+test('the sheet retains the pinned ID and wrap mode across search', async () => {
+  show('notes.csv', 'ID,Title\n1,Alpha\n2,Beta')
+  const table = await screen.findByRole('table')
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Pin first column' }))
+  await user.click(screen.getByRole('button', { name: 'Wrap cell text' }))
+  await user.type(screen.getByRole('searchbox'), 'Beta')
+  expect(table).toHaveAttribute('data-pin', 'true')
+  expect(table).toHaveAttribute('data-wrap', 'false')
+  expect(within(table).getByText('Beta')).toHaveAttribute('title', 'Beta')
+  expect(within(table).queryByText('Alpha')).toBeNull()
 })

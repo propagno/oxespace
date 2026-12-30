@@ -278,9 +278,10 @@
     <string name="request_paths">Files it would change</string>
     <string name="request_project_folder">project folder</string>
     <string name="request_reason">Why</string>
+    <string name="request_refreshing">Waiting for the latest requests from your computer.</string>
     <string name="request_refused_forbidden">Only your computer can answer this one.</string>
     <string name="request_refused_not_pending">It was already answered or no longer waits.</string>
-    <string name="request_refused_other">Your computer didn\'t accept the answer.</string>
+    <string name="request_refused_other">Answer not confirmed. Check on your computer.</string>
     <string name="request_refused_rate_limited">Too many actions in a minute. Try again shortly.</string>
     <string name="request_refused_stale_generation">The conversation moved on; this request no longer applies.</string>
     <string name="request_risk_critical">Critical</string>
@@ -446,6 +447,7 @@
         <item quantity="other">+%1$d more</item>
     </plurals>
     <string name="thread_offline_copy">Saved copy from %1$s. Reconnecting to the computer…</string>
+    <string name="thread_offline_draft">Offline · Draft kept here</string>
     <string name="thread_plan_progress">Plan · %1$s of %2$s</string>
     <string name="thread_request_state_cancelled">cancelled</string>
     <string name="thread_request_state_expired">expired</string>

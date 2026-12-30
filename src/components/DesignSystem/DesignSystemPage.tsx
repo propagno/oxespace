@@ -365,7 +365,7 @@ export function DesignSystemPage({ onClose }: { onClose: () => void }): ReactEle
     </nav>
     <main className={styles.main}>
       <header className={styles.header}>
-        <div><h2 className={styles.title}>{current.label}</h2><p className={styles.lead}>OXESpace design system. Everything here is rendered from the tokens and primitives the app uses, in light and dark mode across all {COLOR_SCHEMES.length} color schemes and Default/Pure surface styles.</p></div>
+        <div><h2 className={styles.title}>{current.label}</h2><p className={styles.lead}>Compare light and dark across {COLOR_SCHEMES.length} color schemes.</p></div>
         <div className={styles.headerControls}>
           <Select
             aria-label="Color scheme"

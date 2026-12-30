@@ -66,3 +66,53 @@ it('shows recent decisions first with context and no empty impact pane', async (
   expect(screen.queryByRole('region', { name: 'Selected request impact' })).toBeNull()
   expect(screen.getByText('All clear')).toBeTruthy()
 })
+
+function pending(threadId: string, generation = 1, createdAt = 5) {
+  return { agent: 'Codex', conversation: threadId, threadId,
+    request: { id: 'same', generation, createdAt, nativeId: 'n', nativeMethod: 'command',
+      title: 'Build ' + threadId, kind: 'approval' as const, state: 'pending' as const } }
+}
+
+it('keeps the same source on earlier arrivals, ignores repeats and never sends a burst twice', async () => {
+  const first = pending('Beta')
+  const other = pending('Alpha', 1, 2)
+  const decide = vi.fn(async () => {})
+  const view = (items: typeof first[]) => <ApprovalQueue items={items} decided={[]} onDecide={decide} />
+  const { rerender } = render(view([first]))
+  rerender(view([other, first]))
+  const list = screen.getByRole('listbox')
+  expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Beta')
+  fireEvent.keyDown(list, { key: 'd', repeat: true })
+  expect(decide).not.toHaveBeenCalled()
+  fireEvent.keyDown(list, { key: 'd' })
+  await screen.findByRole('button', { name: /Deny/ })
+  fireEvent.keyDown(list, { key: 'd' })
+  expect(decide).toHaveBeenCalledExactlyOnceWith(first, { decision: 'decline' })
+  rerender(view([other]))
+  expect(list).toHaveFocus()
+  fireEvent.keyDown(list, { key: 'd' })
+  expect(decide).toHaveBeenLastCalledWith(other, { decision: 'decline' })
+})
+
+it('cancels the critical confirmation when the generation changes and blocks expired requests', async () => {
+  await changeLanguage('en')
+  const respond = vi.fn()
+  const view = (generation: number, expiresAt?: number) => {
+    const item = pending('Beta', generation)
+    const request = { ...item.request, expiresAt, impact: { kind: 'command' as const, risk: 'critical' as const,
+      reversible: false, where: 'repo', text: 'review', lang: 'shell' as const,
+      affects: { count: null, unit: 'resources' as const } } }
+    return <ApprovalQueue items={[{ ...item, request }]} decided={[]} onRespond={respond} />
+  }
+  const { rerender } = render(view(1))
+  fireEvent.click(screen.getByRole('button', { name: /without holding/i }))
+  fireEvent.click(screen.getByRole('checkbox'))
+  rerender(view(2))
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('request changed')
+  expect(screen.getByRole('listbox')).toHaveFocus()
+  rerender(view(2, Date.now() - 1))
+  expect(screen.getByText('Request expired')).toBeVisible()
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'd' })
+  expect(respond).not.toHaveBeenCalled()
+})

@@ -79,13 +79,17 @@ internal fun StepRow(tool: RemoteThreadItem.Tool, indent: Boolean = false) {
     val spoken = listOfNotNull(name, state, "$verb $target".trim(), count).filter { it.isNotBlank() }.joinToString(", ")
     val collapsed = stringResource(R.string.thread_step_collapsed)
     val expanded = stringResource(R.string.thread_step_expanded)
-    val shape = RoundedCornerShape(OxeRadius.md)
+    val shape = RoundedCornerShape(OxeRadius.lg)
     val railColor = when (tool.state) {
         "running" -> Oxe.colors.accent
         "failed" -> Oxe.colors.intentDangerFg
         else -> Oxe.colors.borderSubtle.copy(alpha = 0.6f)
     }
-    val rowBg = if (open) Oxe.colors.surfaceRaised.copy(alpha = 0.5f) else Color.Transparent
+    val rowBg = when {
+        tool.state == "failed" -> Oxe.colors.intentDangerBg
+        open -> Oxe.colors.surfaceRaised
+        else -> Color.Transparent
+    }
     Column(
         Modifier.fillMaxWidth().padding(start = if (indent) INDENT else 0.dp),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),

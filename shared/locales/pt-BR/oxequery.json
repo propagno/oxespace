@@ -310,6 +310,7 @@
     "filterLabel": "Filtrar linhas carregadas",
     "filterPlaceholder": "Filtrar linhas carregadas…",
     "filterCount": "{{shown}} de {{total}} linhas carregadas",
+    "removeFilterFor": "Remover filtro de {{scope}}",
     "filterClear": "Limpar filtro",
     "pin": "Fixar a coluna {{name}}",
     "unpin": "Desafixar a coluna {{name}}",
@@ -693,7 +694,10 @@
       "markdown": "Tabela Markdown",
       "insert": "Instruções INSERT"
     },
-    "emptyHint": "Escreva uma consulta e tecle <kbd>Ctrl ↵</kbd> para executar a instrução em que está, <kbd>Ctrl ⇧ ↵</kbd> para executar todas, ou escolha uma tabela à esquerda.",
+    "emptyHint": "Escreva uma consulta ou abra uma tabela",
+    "runCurrentShortcut": "Executar instrução atual",
+    "runScriptShortcut": "Executar script",
+    "copyField": "Copiar valor de {{name}}",
     "rowDetails": "Detalhes da linha",
     "row": "Linha {{number}}",
     "closeRowDetails": "Fechar detalhes da linha",
@@ -1274,8 +1278,9 @@
     "readOnlyAgents": "Somente leitura (agentes)"
   },
   "pagination": {
-    "showing": "Mostrando {{from}}–{{to}}",
-    "showingOf": "Mostrando {{from}}–{{to}} de {{total}}",
+    "emptyRange": "Nenhuma linha carregada",
+    "showing": "Linhas carregadas {{from}}–{{to}}",
+    "showingOf": "Linhas carregadas {{from}}–{{to}} de {{total}}",
     "loadMoreCount": "Carregar +{{count}}",
     "cursorActive": "Cursor ativo",
     "allLoaded": "Todos os resultados carregados"

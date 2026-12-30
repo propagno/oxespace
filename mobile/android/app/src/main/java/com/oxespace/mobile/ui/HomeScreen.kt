@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -72,8 +71,8 @@ import com.oxespace.mobile.ui.components.OxeTextField
 import com.oxespace.mobile.ui.components.SergipeHorizonBackdrop
 import com.oxespace.mobile.ui.components.Skeleton
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeTheme
 
@@ -131,7 +130,7 @@ private fun Unpaired(status: DesktopStatus.Unpaired, onPair: () -> Unit, onSetti
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
     ) {
         OxeMark(size = 30.dp)
-        Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+        Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
         OxeIconButton(icon = OxeIcons.Settings, contentDescription = stringResource(R.string.live_menu_settings), onClick = onSettings)
     }
     if (status.revoked) {
@@ -190,7 +189,7 @@ internal fun PairingGuide(onBack: () -> Unit, onScan: () -> Unit, onSettings: ()
     PairingIllustration()
     OxeCard {
         GuideStep(OxeIcons.Monitor, stringResource(R.string.home_guide_computer), stringResource(R.string.home_guide_computer_body))
-        HorizontalDivider(color = c.borderDefault)
+        HorizontalDivider(color = c.borderSubtle)
         GuideStep(OxeIcons.Qr, stringResource(R.string.home_guide_phone), stringResource(R.string.home_guide_phone_body))
     }
     OxeButton(stringResource(R.string.home_scan), onScan, Modifier.fillMaxWidth())
@@ -201,7 +200,7 @@ internal fun PairingGuide(onBack: () -> Unit, onScan: () -> Unit, onSettings: ()
 private fun GuideStep(icon: ImageVector, title: String, body: String) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-            Icon(icon, null, Modifier.size(20.dp), tint = Oxe.colors.textAccent)
+            Icon(icon, null, Modifier.size(OxeSpace.space6), tint = Oxe.colors.textAccent)
             Text(title, style = MaterialTheme.typography.titleMedium, color = Oxe.colors.textPrimary, modifier = Modifier.semantics { heading() })
         }
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
@@ -380,7 +379,7 @@ fun AddressDialog(initial: String, onSave: (String) -> Boolean, onDismiss: () ->
         containerColor = colors.surfaceOverlay,
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,
-        shape = RoundedCornerShape(OxeRadius.xl),
+        shape = MobileLayout.group,
         title = { Text(stringResource(R.string.home_address_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space3)) {

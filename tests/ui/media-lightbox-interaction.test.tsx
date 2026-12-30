@@ -62,3 +62,20 @@ it.each(['image', 'video', 'audio'] as const)('recovers an unavailable %s withou
   await user.keyboard('{Escape}')
   await waitFor(() => expect(opener).toHaveFocus())
 })
+
+it('opens a long path using the keyboard and keeps it separate from dimensions', async () => {
+  const user = userEvent.setup()
+  const path = '/demo/evidence/screenshots/desktop/settings/palette.png'
+  render(<TooltipProvider>
+    <MediaLightbox kind="image" name="palette.png" mediaUrl="/palette.png" fullPath={path} width={820} height={640} onClose={() => {}} />
+  </TooltipProvider>)
+  const summary = screen.getByText(path).closest('summary')!
+  expect(screen.getByText('820×640')).toBeVisible()
+  summary.focus()
+  expect(summary).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(summary.closest('details')).toHaveAttribute('open')
+  expect(summary).toHaveFocus()
+  await user.click(summary)
+  expect(summary.closest('details')).not.toHaveAttribute('open')
+})

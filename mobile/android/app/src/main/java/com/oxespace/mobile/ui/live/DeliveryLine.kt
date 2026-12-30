@@ -19,7 +19,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import com.oxespace.mobile.ui.icons.OxeIcons
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -67,8 +66,6 @@ internal fun DeliveryLine(label: String, receipt: Boolean = false) {
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = Oxe.colors.textSecondary,
-            maxLines = if (receipt) Int.MAX_VALUE else 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

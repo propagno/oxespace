@@ -67,3 +67,29 @@ it('invalidates a renamed or removed target, and cancels without pasting in Port
   expect(props.onCancel).toHaveBeenCalledTimes(1)
   expect(props.onChoose).not.toHaveBeenCalled()
 })
+
+it('shows a single destination path once and invalidates the choice on checkout change', async () => {
+  const { user, props, rerender } = setup()
+  const view = (path: string) => <AgentPasteDialog {...props} source="querySource"
+    targets={[{ paneId: 'long-panel-id', label: 'Project · QA', path }]} />
+  rerender(view('/demo/project'))
+  await user.selectOptions(screen.getByRole('combobox'), 'long-panel-id')
+  expect(screen.getByRole('status')).toHaveTextContent('/demo/project')
+  expect(screen.getByRole('status')).not.toHaveTextContent('long-panel-id')
+  expect(screen.getAllByText('Project · QA')).toHaveLength(1)
+  rerender(view('/demo/other'))
+  expect(screen.getByRole('button', { name: 'Paste' })).toBeDisabled()
+  expect(props.onChoose).not.toHaveBeenCalled()
+})
+
+it('abbreviates distinct pane IDs only when the prefix is unique', async () => {
+  const { user, props, rerender } = setup()
+  const targets = ['12345678-a', '12345678-b', '87654321-c'].map(paneId => ({ paneId, path: '/project', label: 'QA' }))
+  rerender(<AgentPasteDialog {...props} targets={targets} />)
+  const options = screen.getAllByRole('option').slice(1)
+  expect(options.map(option => option.textContent)).toEqual(['1 · QA · 12345678-a', '2 · QA · 12345678-b', '3 · QA · 87654321'])
+  await user.selectOptions(screen.getByRole('combobox'), '87654321-c')
+  expect(screen.getByRole('status')).toHaveAttribute('title', '87654321-c')
+  await user.click(screen.getByRole('button', { name: 'Paste' }))
+  expect(props.onChoose).toHaveBeenCalledWith('87654321-c')
+})

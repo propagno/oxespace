@@ -2,6 +2,7 @@ package com.oxespace.mobile.protocol.live
 
 import com.oxespace.mobile.protocol.RemoteDelegation
 import com.oxespace.mobile.protocol.RemoteDelegationsData
+import com.oxespace.mobile.protocol.RemoteErrorCode
 import com.oxespace.mobile.protocol.RemoteFrames
 import com.oxespace.mobile.protocol.RemoteJob
 import com.oxespace.mobile.protocol.RemoteJobsData
@@ -35,22 +36,38 @@ internal fun <T> decodeOrNull(serializer: KSerializer<T>, element: JsonElement):
  */
 class WholeListStore<Data, Item>(
     private val serializer: KSerializer<Data>,
+    private val requireComplete: Boolean = false,
     private val itemsOf: (Data) -> List<Item>,
 ) : StreamListener {
     private val mutable = MutableStateFlow<List<Item>>(emptyList())
     val items: StateFlow<List<Item>> = mutable.asStateFlow()
 
+    private val verified = MutableStateFlow<List<Item>?>(null)
+    /** null distinguishes a list awaiting verification from a confirmed empty list. */
+    val current: StateFlow<List<Item>?> = verified.asStateFlow()
+
+    override fun onInvalidated() { verified.value = null }
+    override fun onRefused(code: RemoteErrorCode) = onInvalidated()
+
+    private fun publish(items: List<Item>) {
+        mutable.value = items
+        verified.value = items
+    }
+
     override fun onSnapshot(pages: List<JsonElement>) {
-        mutable.value = pages.mapNotNull { decodeOrNull(serializer, it) }.flatMap(itemsOf)
+        val decoded = pages.mapNotNull { decodeOrNull(serializer, it) }
+        if (requireComplete && (decoded.isEmpty() || decoded.size != pages.size)) return onInvalidated()
+        publish(decoded.flatMap(itemsOf))
     }
 
     override fun onEvent(data: JsonElement) {
-        decodeOrNull(serializer, data)?.let { mutable.value = itemsOf(it) }
+        val decoded = decodeOrNull(serializer, data) ?: return onInvalidated()
+        publish(itemsOf(decoded))
     }
 }
 
 fun workspacesStore() = WholeListStore(RemoteWorkspacesData.serializer()) { it.workspaces }
-fun pendingRequestsStore() = WholeListStore(RemotePendingRequestsData.serializer()) { it.requests }
+fun pendingRequestsStore() = WholeListStore(RemotePendingRequestsData.serializer(), requireComplete = true) { it.requests }
 fun jobsStore() = WholeListStore(RemoteJobsData.serializer()) { it.jobs }
 fun delegationsStore() = WholeListStore(RemoteDelegationsData.serializer()) { it.delegations }
 

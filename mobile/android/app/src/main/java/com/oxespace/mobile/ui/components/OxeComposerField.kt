@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
@@ -65,8 +66,8 @@ fun OxeComposerField(
     }
     Box(
         Modifier.fillMaxWidth()
-            .background(c.fillHover, shape)
-            .then(if (focused) Modifier.border(1.dp, c.borderFocus, shape) else Modifier)
+            .background(c.surfaceRaised, shape)
+            .border(1.dp, if (focused) c.borderFocus else c.borderControl, shape)
             .padding(OxeSpace.space1),
     ) {
         BasicTextField(
@@ -88,7 +89,7 @@ fun OxeComposerField(
             decorationBox = { field ->
                 Box(Modifier.padding(vertical = MobileLayout.inset), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(
-                        hint, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
+                        hint, modifier = Modifier.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary,
                         maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     field()

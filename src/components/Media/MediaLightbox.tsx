@@ -167,8 +167,7 @@ export function MediaLightbox({
   const metaParts = [
     activeWidth && activeHeight ? `${activeWidth}×${activeHeight}` : null,
     activeDurationSec ? formatTimecode(activeDurationSec) : null,
-    formatMediaBytes(activeSizeBytes) || null,
-    activeFullPath || null
+    formatMediaBytes(activeSizeBytes) || null
   ].filter(Boolean)
 
   const counterLabel = isPt ? `${currentIdx + 1} de ${total}` : `${currentIdx + 1} of ${total}`
@@ -192,13 +191,22 @@ export function MediaLightbox({
         <IconButton ref={closeButton} variant="secondary" label={t('media.close')} icon={<X size={16} />} onClick={onClose} />
         <div className={styles.lightboxTitle}>
           <ModalTitle asChild><strong title={activeFullPath || activeName}>{activeName}</strong></ModalTitle>
-          {metaParts.length > 0 && <span title={activeFullPath || undefined}>{metaParts.join(' · ')}</span>}
+          <span>{t(`media.kind.${activeKind}`)}{metaParts.length > 0 && <> · <span>{metaParts.join(' · ')}</span></>}</span>
+          {activeFullPath && <details className={styles.lightboxPath} key={activeFullPath}>
+            <summary title={activeFullPath} dir="ltr" onKeyDown={event => {
+              // Keep Enter inside the disclosure, including when the gallery opened from a composer.
+              if (event.key !== 'Enter' || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              event.stopPropagation()
+              if (!event.repeat) event.currentTarget.click()
+            }}><bdi>{activeFullPath}</bdi></summary>
+          </details>}
         </div>
         <div className={styles.lightboxTools}>
           {!unavailable && activeKind === 'image' && (
             <>
               <IconButton size="sm" label={isPt ? 'Diminuir zoom' : 'Zoom out'} icon={<ZoomOut size={14} />} onClick={zoomOut} disabled={zoom <= 0.25} />
-              <span className={styles.zoomValue}>{Math.round(zoom * 100)}%</span>
+              <span className={styles.zoomValue} aria-live="polite">{Math.round(zoom * 100)}%</span>
               <IconButton size="sm" label={isPt ? 'Aumentar zoom' : 'Zoom in'} icon={<ZoomIn size={14} />} onClick={zoomIn} disabled={zoom >= 4} />
               <IconButton size="sm" label={isPt ? 'Ajustar' : 'Reset zoom'} icon={<RotateCcw size={13} />} onClick={resetZoom} />
             </>

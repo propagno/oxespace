@@ -1,3 +1,4 @@
+import { navigateRadioCards } from '../../ui/Field'
 import { useState, type ReactElement } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -86,7 +87,7 @@ export function NotificationSoundStudio({
   }
 
   return (
-    <div className={styles.grid} role="radiogroup" aria-label={t('liveStudios.sound.groupLabel')} data-testid="notification-sound-studio">
+    <div className={styles.grid} role="radiogroup" onKeyDown={navigateRadioCards} aria-label={t('liveStudios.sound.groupLabel')} data-testid="notification-sound-studio">
       {SOUND_PRESETS.map(preset => {
         const active = (enabled ? selected : 'silencio') === preset.id
         return (
@@ -95,7 +96,7 @@ export function NotificationSoundStudio({
             interactive
             padding="sm"
             role="radio"
-            aria-checked={active}
+            aria-checked={active} tabIndex={active ? 0 : -1}
             className={styles.card}
             onClick={() => choose(preset)}
           >

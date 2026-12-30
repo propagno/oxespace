@@ -17,15 +17,15 @@
 
 .main { overflow: auto; padding: var(--space-8) var(--space-8) var(--space-12); }
 .header { display: flex; align-items: flex-start; gap: var(--space-4); margin-bottom: var(--space-6); }
-.header > div { flex: 1; display: grid; gap: var(--space-1); }
-.title { margin: 0; font-family: var(--font-display); font-stretch: var(--stretch-display); font-size: var(--fs-display); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
+.header > div:first-child { flex: 1; display: grid; gap: var(--space-1); }
+.title { margin: 0; letter-spacing: -0.025em; font-family: var(--font-display); font-stretch: var(--stretch-display); font-size: var(--fs-display); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
 .lead { margin: 0; max-width: 70ch; color: var(--tx-muted); font-size: var(--fs-md); }
 .sectionTitle { margin: var(--space-8) 0 var(--space-3); font-size: var(--fs-md); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 .sectionTitle:first-child { margin-top: 0; }
 
 /* Light and dark side by side: each column forces its mode and surface style with data-mode and data-surface. */
 .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-4); }
-.mode { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-5); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-canvas); color: var(--tx-primary); }
+.mode { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; padding: var(--space-5); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); background: var(--surface-canvas); color: var(--tx-primary); }
 .modeLabel { font-size: var(--fs-xs); font-weight: var(--weight-semibold); letter-spacing: 0; text-transform: none; color: var(--tx-muted); }
 
 .presetGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
@@ -64,7 +64,8 @@
 
 .brandTile { display: grid; place-items: center; gap: var(--space-3); padding: var(--space-6); border-radius: var(--radius-lg); background: var(--surface-raised); border: 1px solid var(--bd-subtle); }
 
-.headerControls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: none; }
+.headerControls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: 100%; }
+.headerControls > span { width: auto; }
 .schemeSelect { min-width: 124px; }
 .signalGrid { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .signalItem { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-xs); color: var(--tx-secondary); }

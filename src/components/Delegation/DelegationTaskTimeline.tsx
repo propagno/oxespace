@@ -230,16 +230,18 @@ export function DelegationTaskTimeline({ scopeId, task, open, onUpdated }: {
 
       {open ? (
         <div className="delegated-timeline">
-          <h4>{t('delegated.timelineTitle')}</h4>
+          <h4>{t('delegated.timelineTitle')} {entries.length > 0 && <Badge>{entries.length}</Badge>}</h4>
           {loading && !details ? <LoadingState label={t('delegated.loading')} /> : null}
           {loadError ? <Notice intent="danger">{loadError}</Notice> : null}
           {entries.length > 0 ? (
             <ul className="delegated-timeline-list">
               {entries.map(entry => (
                 <li key={entry.id} className="delegated-timeline-item">
-                  <strong>{labelKind(entry.kind)}</strong>
+                  <div className="delegated-event-heading">
+                    <strong>{labelKind(entry.kind)}</strong>
+                    <time>{formatDateTime(entry.createdAt)}</time>
+                  </div>
                   <span>{labelEntryText(entry)}</span>
-                  <time>{formatDateTime(entry.createdAt)}</time>
                 </li>
               ))}
             </ul>

@@ -300,7 +300,7 @@ private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCanc
                 // m:ss in tabular digits, so the line doesn't jitter as it ticks.
                 Text(
                     stringResource(R.string.pairing_code_expires_in, minutesSeconds(left)),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.textSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),

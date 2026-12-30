@@ -25,7 +25,7 @@ fun OxeCard(
         modifier.fillMaxWidth()
             .clip(shape)
             .background(c.surfaceRaised)
-            .padding(horizontal = MobileLayout.gutter, vertical = OxeSpace.space3),
+            .padding(horizontal = MobileLayout.gutter, vertical = MobileLayout.gutter),
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         content = content,
     )

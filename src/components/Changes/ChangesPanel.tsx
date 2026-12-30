@@ -1,5 +1,5 @@
 import type { TerminalPasteResult } from '../../lib/sendToAgent'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { ArrowLeftRight, CheckCircle2, Circle, ChevronDown, ChevronLeft, ChevronRight, FileMinus2, FilePlus2, FileDiff, FileSymlink, FolderGit2, Info, PanelRight, RefreshCw, Search, ShieldCheck, WrapText, X } from 'lucide-react'
 import type { GitCompareMode, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal } from '../../../shared/types/git'
 import type { GitHubWorktree } from '../../../shared/types/github'
@@ -23,6 +23,7 @@ import { Button, ConfirmDialog, TextField, EmptyState, ErrorState, IconButton, L
 import { humanizeError } from '../../utils/humanizeError'
 import { chunk, lazyFrom } from '../../lib/chunk'
 
+const ReviewPullRequest = lazyFrom(chunk(() => import('./ReviewPullRequest')), m => m.ReviewPullRequest)
 const MonacoDiff = lazyFrom(chunk(() => import('./MonacoDiff')), m => m.default)
 
 type Scope = ReviewScopeKind
@@ -113,6 +114,9 @@ function TreeRow({ node, depth, open, selected, viewed, onToggle, onSelect, plac
  * pickers, one file at a time in a side-by-side diff, tree of files on the right.
  */
 interface ChangesPanelProps {
+  gitPanel?: ReactNode
+  prDraft?: () => { prTitle: string; prBody: string }
+  onExpand?: () => void
   workspaceId: string; rootPath: string; threadId?: string; currentProvider?: ThreadProvider; onClose?: () => void
   /** Receives the formatted review comments; resolve true when they were delivered so they can be cleared. */
   onSendComments?: (text: string, stillCurrent?: () => boolean) => boolean | Promise<boolean | TerminalPasteResult>
@@ -123,10 +127,10 @@ export function ChangesPanel(props: ChangesPanelProps): ReactElement {
   if (!window.oxe?.git || !window.oxe?.github) {
     return <EmptyState compact title={i18n.t('thread:workbench.unavailable')} />
   }
-  return <BranchChanges {...props} />
+  return <BranchChanges key={JSON.stringify([props.workspaceId, props.rootPath, props.threadId])} {...props} />
 }
 
-function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClose, onSendComments }: ChangesPanelProps): ReactElement {
+function BranchChanges({ gitPanel, prDraft, onExpand, workspaceId, rootPath, threadId, currentProvider, onClose, onSendComments }: ChangesPanelProps): ReactElement {
   const { t } = useTranslation('code')
   const [scope, setScope] = useState<Scope>('branch')
   const [base, setBase] = useState<string | null>(null)
@@ -144,7 +148,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
-  const [content, setContent] = useState<{ path: string; original: GitFileOriginal; modified: string } | null>(null)
+  const [content, setContent] = useState<{ source: string; path: string; original: GitFileOriginal; modified: string } | null>(null)
   const [contentError, setContentError] = useState('')
   const request = useRef(0)
   // The default comparison's summary asked for at mount, under the predicted base (OXE-501).
@@ -219,7 +223,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     const saved = readSavedComparison(rootPath)
     const guess = predictedBase(rootPath)
     early.current = guess && window.oxe.git.getDiffSummary
-      ? { key: `${rootPath} ${guess}`, summary: window.oxe.git.getDiffSummary({ workspaceId, rootPath, base: guess, includeUncommitted: true, mode: 'merge-base' }) }
+      ? { key: `${rootPath}\0${guess}`, summary: window.oxe.git.getDiffSummary({ workspaceId, rootPath, base: guess, includeUncommitted: true, mode: 'merge-base' }) }
       : null
     early.current?.summary.catch(() => undefined)
     let release: () => void = () => undefined
@@ -306,7 +310,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     const asked = early.current
     early.current = null
     try {
-      const value = defaultComparison && asked?.key === `${rootPath} ${effectiveBase}`
+      const value = defaultComparison && asked?.key === `${rootPath}\0${effectiveBase}`
         ? await asked.summary
         : await window.oxe.git.getDiffSummary({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: requestMode !== 'staged', head: headRef, mode: requestMode })
       if (id !== request.current) return
@@ -341,6 +345,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
 
   // Fetch both sides of the selected file. A work-tree side B is read through the allowlisted fs API, a ref
   // side B from git.
+  const source = JSON.stringify([workspaceId, diffRoot, effectiveBase, headRef, requestMode, selected?.path, selected?.oldPath, selected?.status])
   const compiledAt = summary?.compiledAt
   useEffect(() => {
     if (!visible || !isElementVisible(panelRef.current)) return
@@ -349,24 +354,24 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     setContentError('')
     const original = window.oxe.git.getFileOriginal({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: requestMode !== 'staged', path: selected.path, oldPath: selected.oldPath, head: headRef, mode: requestMode })
     const modified = selected.status === 'D' ? Promise.resolve('')
-      : requestMode === 'staged' ? window.oxe.git.getFileOriginal({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: false, path: selected.path, mode: 'staged', side: 'index' }).then(result => result.content, () => '')
-      : headRef ? window.oxe.git.getFileAtRef({ workspaceId, rootPath, ref: headRef, path: selected.path }).then(result => result.content, () => '')
-      : window.oxe.fs.readFile({ workspaceId, rootPath: diffRoot, relativePath: selected.path }).then(result => result.content, () => '')
+      : requestMode === 'staged' ? window.oxe.git.getFileOriginal({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: false, path: selected.path, mode: 'staged', side: 'index' }).then(result => result.content)
+      : headRef ? window.oxe.git.getFileAtRef({ workspaceId, rootPath, ref: headRef, path: selected.path }).then(result => result.content)
+      : window.oxe.fs.readFile({ workspaceId, rootPath: diffRoot, relativePath: selected.path }).then(result => result.content)
     void Promise.all([original, modified]).then(([originalValue, modifiedValue]) => {
       if (!active) return
       // Avoid replacing content with an identical snapshot on periodic polls so Monaco does not re-diff unnecessarily.
       setContent(current =>
         current &&
-        current.path === selected.path &&
+        current.source === source &&
         current.original.content === originalValue.content &&
         current.original.truncated === originalValue.truncated &&
         current.modified === modifiedValue
           ? current
-          : { path: selected.path, original: originalValue, modified: modifiedValue }
+          : { source, path: selected.path, original: originalValue, modified: modifiedValue }
       )
-    }, cause => { if (active) setContentError(humanizeError(cause)) })
+    }, cause => { if (active) { setContent(null); setContentError(humanizeError(cause)) } })
     return () => { active = false }
-  }, [visible, selected?.path, selected?.status, selected?.oldPath, selected?.binary, effectiveBase, compiledAt, workspaceId, rootPath, diffRoot, headRef, requestMode])
+  }, [source, visible, selected?.path, selected?.status, selected?.oldPath, selected?.binary, effectiveBase, compiledAt, workspaceId, rootPath, diffRoot, headRef, requestMode])
 
   const scopeVersion = useRef(0)
   useLayoutEffect(() => () => { scopeVersion.current++ }, [workspaceId, diffRoot, effectiveBase, headRef, requestMode, visible])
@@ -439,6 +444,20 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
     onAdd: (side: 'old' | 'new', lineNo: number, lineContent: string, body: string, endLine?: number) => addComment({ workspaceId, checkout: diffRoot, endLine, filePath: selectedPathForReview, side, lineNo, lineContent, body })
   } : undefined, [workspaceComments, selectedPathForReview, removeComment, addComment, workspaceId, diffRoot])
   const [showFiles, setShowFiles] = useState(true)
+  const [tool, setTool] = useState<'git' | 'pr' | null>(null)
+  const [visitedPr, setVisitedPr] = useState(false)
+  const [unified, setUnified] = useState(Boolean(threadId))
+  const checkout = scope !== 'last-turn' && headChoice === null
+  const branch = checkout && current && !current.startsWith('detached@') ? current : null
+  const activeTool = checkout && (tool !== 'pr' || branch) ? tool : null
+  function chooseTool(next: 'git' | 'pr') {
+    setTool(activeTool === next ? null : next)
+    if (activeTool !== next) {
+      if (next === 'pr') setVisitedPr(true)
+      setShowFiles(true)
+      onExpand?.()
+    }
+  }
   const hasFiles = (summary?.files.length ?? 0) > 0 || query.trim().length > 0
   const viewedCount = (summary?.files ?? []).filter(file => viewed.has(signature(file))).length
   const scopeKey = scopeTranslationKey(scope)
@@ -467,7 +486,9 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
       <div className="changes-actions">
         {summary && (summary.additions > 0 || summary.deletions > 0) && <span className="changes-totals" role="img" aria-label={t('changes.totals', { additions: formatCount(summary.additions), deletions: formatCount(summary.deletions) })}><span className="is-add" aria-hidden="true">+{formatCount(summary.additions)}</span><span className="is-del" aria-hidden="true">−{formatCount(summary.deletions)}</span></span>}
         <span className="changes-toolbar-spacer" />
-        {hasFiles && <button type="button" className="changes-icon" aria-label={t('changes.files')} title={t('changes.files')} aria-expanded={showFiles} onClick={() => setShowFiles(open => !open)}>
+        {checkout && gitPanel && <Button size="sm" variant="ghost" aria-pressed={activeTool === 'git'} onClick={() => chooseTool('git')}>Git</Button>}
+        {branch && window.oxe.pullRequest && <Button size="sm" variant="ghost" aria-pressed={activeTool === 'pr'} onClick={() => chooseTool('pr')}>PR</Button>}
+        {hasFiles && activeTool !== 'git' && <button type="button" className="changes-icon" aria-label={t('changes.files')} title={t('changes.files')} aria-expanded={showFiles} onClick={() => setShowFiles(open => !open)}>
           <PanelRight size={14} aria-hidden="true" />
         </button>}
         <Button
@@ -517,7 +538,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
         }}
       />
     )}
-    <div className="changes-body">
+    <div className="changes-body" data-tool={activeTool ?? undefined}>
       <div className="changes-diff">
         {/* OXE-365 / BRD-15: show a skeleton while reading branches or fetching the diff so 'No changes' never flashes early. */}
         {!error && ((!summary && (!ready || loading || Boolean(effectiveBase))) || (loading && !selected))
@@ -529,6 +550,8 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
               {selected.oldPath && <small title={selected.oldPath}>{t('changes.renamedFrom', { path: selected.oldPath })}</small>}
               <Counts additions={selected.additions} deletions={selected.deletions} />
               <span className="changes-toolbar-spacer" />
+              <Button size="sm" variant="ghost" aria-label={t('changes.unified')} aria-pressed={unified} onClick={() => setUnified(value => !value)}
+                title={t(unified ? 'changes.split' : 'changes.unified')}>{t(unified ? 'changes.unified' : 'changes.split')}</Button>
               <IconButton size="sm" variant={wordWrap ? 'secondary' : 'ghost'} label={t('changes.wordWrap')} title={t('changes.wordWrap')} aria-pressed={wordWrap} icon={<WrapText size={14} aria-hidden="true" />} onClick={() => setWordWrap(value => !value)} />
               <button type="button" className="changes-viewed" aria-label={t('changes.viewed')} title={t('changes.markViewed')} aria-pressed={viewed.has(signature(selected))} onClick={() => toggleViewed(selected)}>{viewed.has(signature(selected)) ? <CheckCircle2 size={14} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}<span className="changes-viewed-label">{t('changes.viewed')}</span></button>
               {!large && <span className="changes-banner-nav"><button type="button" aria-label={t('changes.previousFile')} onClick={() => go(-1)} disabled={index <= 0}><ChevronLeft size={14} aria-hidden="true" /></button><button type="button" aria-label={t('changes.nextFile')} onClick={() => go(1)} disabled={index >= ordered.length - 1}><ChevronRight size={14} aria-hidden="true" /></button></span>}
@@ -536,15 +559,22 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
             <div className="changes-editor">
               {selected.binary ? <EmptyState compact title={t('changes.binary')} />
                 : contentError ? <ErrorState compact title={t('changes.fileFailed')} message={contentError} />
-                : content?.path !== selected.path ? <div className="changes-state"><LoadingState label={t('changes.loadingDiff')} /></div>
+                : content?.source !== source ? <div className="changes-state"><LoadingState label={t('changes.loadingDiff')} /></div>
                 : <>
                   {content.original.truncated && <p className="changes-note">{t('changes.truncated')}</p>}
-                  <Suspense fallback={<div className="changes-state"><LoadingState label={t('editor.loadingEditor')} /></div>}><MonacoDiff path={selected.path} original={content.original.content} modified={content.modified} language={languageFor(selected.path)} review={fileReview} wordWrap={wordWrap} /></Suspense>
+                  <Suspense fallback={<div className="changes-state"><LoadingState label={t('editor.loadingEditor')} /></div>}><MonacoDiff key={source} path={selected.path} original={content.original.content} modified={content.modified} language={languageFor(selected.path)} review={fileReview} unified={unified} wordWrap={wordWrap} /></Suspense>
                 </>}
             </div>
           </>}
       </div>
-      {hasFiles && showFiles && (
+      <div className="changes-rail" hidden={!activeTool && !(hasFiles && showFiles)}>
+        {activeTool === 'git' && <div className="changes-rail-git">{gitPanel}</div>}
+        {visitedPr && branch && <div hidden={activeTool !== 'pr'} className="changes-rail-pr">
+          <Suspense fallback={<LoadingState label={t('changes.loading')} />}>
+            <ReviewPullRequest key={JSON.stringify([workspaceId, rootPath, branch])} workspaceId={workspaceId} rootPath={rootPath} branch={branch} draft={prDraft} />
+          </Suspense>
+        </div>}
+      {hasFiles && showFiles && activeTool !== 'git' && (
         <aside className="changes-files" aria-label={t('changes.files')}>
           <label className="changes-filter"><Search size={14} aria-hidden="true" /><TextField aria-label={t('changes.filter')} placeholder={t('changes.filterPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} /></label>
           <ChangesTree tree={tree} collapsed={collapsed} label={t('changes.files')} selected={selected?.path ?? null}
@@ -552,6 +582,7 @@ function BranchChanges({ workspaceId, rootPath, threadId, currentProvider, onClo
           {!!summary?.files.length && <footer className="changes-files-footer">{t('changes.viewedCount', { viewed: viewedCount, total: summary.files.length })}</footer>}
         </aside>
       )}
+      </div>
     </div>
   </section>
 }

@@ -222,6 +222,12 @@
       "test": "Testes"
     },
     "missingRoot": "Processo original ausente da amostra",
+    "ascending": "Crescente",
+    "descending": "Decrescente",
+    "sortAscending": "Ordenar em ordem crescente",
+    "sortDescending": "Ordenar em ordem decrescente",
+    "sortColumns": "Ordenar grupos por coluna",
+    "resourceDetails": "Detalhes de memória e disco",
     "privateRam": "RAM privada",
     "idleSession": "Sessão do chat",
     "idleReason": {
@@ -620,6 +626,9 @@
     "openTerminal": "Abrir Terminal"
   },
   "changes": {
+    "unified": "Unificado",
+    "split": "Lado a lado",
+    "fromChat": "Preencher pela conversa",
     "status": {
       "added": "Adicionado",
       "modified": "Modificado",
@@ -2916,6 +2925,7 @@
     "reopenNote": "Reabrir",
     "missingAnchor": "Sem correspondência única neste diff",
     "moveNote": "Mover para a linha {{line}}",
+    "reselectLines": "O diff mudou. Copie a nota e selecione as linhas novamente.",
     "checkNotes": "Confira as linhas alteradas antes de enviar",
     "reviewNotes": "Revisar comentários",
     "noteLimit": "Selecione até 200 linhas.",
@@ -3047,6 +3057,10 @@
     }
   },
   "agentPaste": {
+    "origin": "Origem",
+    "reviewSource": "Code · Revisão",
+    "browserSource": "Browser",
+    "querySource": "Query",
     "title": "Colar no terminal",
     "hint": "Revise o texto no terminal e pressione Enter para enviar.",
     "destination": "Terminal de destino",
@@ -3059,7 +3073,7 @@
     "uncertain": "Colagem não confirmada. Confira o terminal antes de tentar de novo.",
     "changed": "Destino indisponível ou alterado. Confira antes de tentar de novo.",
     "noTerminal": "Nenhum painel de terminal disponível para receber o prompt.",
-    "pasted": "Colado no agente — pressione Enter para enviar."
+    "pasted": "Texto colado no terminal. Revise e pressione Enter para enviar."
   },
   "reviewComments": {
     "delete": "Excluir comentário",

@@ -1,3 +1,4 @@
+import { ThreadWorkCenter } from './ThreadWorkCenter'
 import { ThreadSidebarFilters } from './ThreadSidebarFilters'
 import { useShallow } from 'zustand/react/shallow'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
@@ -667,6 +668,13 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       <>
       <ThreadSidebarFilters search={search} query={query} setQuery={setQuery} stateCounts={stateCounts}
         navStateFilter={navStateFilter} stateFilter={stateFilter} setStateFilter={setStateFilter} />
+      {listLoaded && threads.length > 0 && <ThreadWorkCenter threads={threads} projects={projects} hidden={hiddenProjects}
+        current={draft ? null : selectedId} personalName={personalAgentNameFor} canSplit={id => !sideBySideBlocked(id) && !!selectedId && !draft}
+        onOpen={(id, split) => {
+          closeOxeAgents()
+          if (split) void openSecondary(id).catch(error => setActionError(humanizeError(error, t('sidebar.openFailed'))))
+          else { onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(id) }
+        }} />}
       <nav ref={attachList} onKeyDown={onListKeyDown} className={cx('thread-project-list', styles.list)} aria-label={t('sidebar.projectsRegion')}>
         {coldSkeleton
           // motion.md rule 3 (OXE-343): no placeholder before 300 ms, so a list that arrives sooner never flashes one; the

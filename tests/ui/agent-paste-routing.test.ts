@@ -78,3 +78,17 @@ test('even one pane requires confirmation and a replacement PTY cannot inherit t
   expect((await result).ok).toBe(false)
   expect(terminal.write).not.toHaveBeenCalled()
 })
+
+test('a lost receipt never starts a second write and duplicate pane IDs are not selectable', async () => {
+  const terminal = setup()
+  const task = pasteIntoAgentTerminal('w', 'draft', undefined, 'querySource')
+  await vi.waitFor(() => expect(useAgentPastePicker.getState().picker?.source).toBe('querySource'))
+  terminal.write.mockRejectedValueOnce(new Error('receipt lost'))
+  const choose = useAgentPastePicker.getState().picker!.choose
+  choose('a')
+  choose('b')
+  expect(await task).toMatchObject({ ok: false, outcome: 'uncertain' })
+  fixture.panes = ['a', 'a']
+  expect(await pasteIntoAgentTerminal('w', 'review')).toMatchObject({ ok: false, outcome: 'unavailable' })
+  expect(terminal.write).toHaveBeenCalledTimes(1)
+})

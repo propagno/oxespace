@@ -219,6 +219,12 @@
       "test": "Tests"
     },
     "missingRoot": "Original process absent from sample",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "sortAscending": "Sort ascending",
+    "sortDescending": "Sort descending",
+    "sortColumns": "Sort groups by column",
+    "resourceDetails": "Memory and disk details",
     "privateRam": "Private RAM",
     "idleSession": "Chat session",
     "idleReason": {
@@ -604,6 +610,9 @@
     "openTerminal": "Open Terminal"
   },
   "changes": {
+    "unified": "Unified",
+    "split": "Side by side",
+    "fromChat": "Fill from conversation",
     "status": {
       "added": "Added",
       "modified": "Modified",
@@ -2839,6 +2848,7 @@
     "reopenNote": "Reopen",
     "missingAnchor": "No unique match in this diff",
     "moveNote": "Move to line {{line}}",
+    "reselectLines": "Diff changed. Copy your note and select the lines again.",
     "checkNotes": "Check changed lines before sending",
     "reviewNotes": "Review comments",
     "noteLimit": "Select up to 200 lines.",
@@ -2967,6 +2977,10 @@
     }
   },
   "agentPaste": {
+    "origin": "From",
+    "reviewSource": "Code · Review",
+    "browserSource": "Browser",
+    "querySource": "Query",
     "title": "Paste into terminal",
     "hint": "Review the text in the terminal and press Enter to submit.",
     "destination": "Destination terminal",
@@ -2979,7 +2993,7 @@
     "uncertain": "Paste unconfirmed. Check the terminal before trying again.",
     "changed": "Destination unavailable or changed. Check it before trying again.",
     "noTerminal": "No terminal pane available to receive the prompt.",
-    "pasted": "Pasted into the agent — press Enter to submit."
+    "pasted": "Pasted into the terminal. Review and press Enter to send."
   },
   "reviewComments": {
     "delete": "Delete comment",

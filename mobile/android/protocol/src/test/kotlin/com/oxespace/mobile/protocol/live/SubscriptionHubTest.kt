@@ -51,6 +51,23 @@ class SubscriptionHubTest {
     }
 
     @Test
+    fun pendingDecisionsAlwaysWaitForANewListRatherThanReplayingTheOldCursor() {
+        val pending = pendingRequestsStore()
+        hub.follow(RemoteSubscription.PENDING_REQUESTS, listener = pending)
+        hub.onConnected()
+        ack("first")
+        val list = com.oxespace.mobile.protocol.RemoteFrames.json.parseToJsonElement("{\"requests\":[]}")
+        hub.onFrame(RemoteSnapshotFrame("first", 1, 1, list, "pending:1"))
+        assertEquals(true, pending.current.value?.isEmpty())
+        hub.onDisconnected()
+        assertEquals(null, pending.current.value)
+        hub.onConnected()
+        assertEquals(null, lastSubscribe().cursor)
+        ack("next")
+        assertEquals(null, pending.current.value)
+    }
+
+    @Test
     fun resumesFromTheLastCursorAfterReconnecting() {
         val recorder = Recorder()
         hub.follow(RemoteSubscription.TERMINAL, "pane-1", recorder)

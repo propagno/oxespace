@@ -4,7 +4,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-1);
 }
 
 .row {
@@ -13,12 +13,17 @@
   justify-content: space-between;
   gap: var(--space-4);
   padding: var(--space-3);
-  border: 1px solid var(--bd-subtle);
+  flex-wrap: wrap;
   border-radius: var(--radius-md);
-  background: var(--surface-raised);
+}
+
+.row:focus-within {
+  background: var(--fill-hover);
 }
 
 .copy {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -26,12 +31,14 @@
 }
 
 .title {
+  text-wrap: balance;
   font-size: var(--fs-sm);
   font-weight: var(--weight-semibold);
   color: var(--tx-primary);
 }
 
 .body {
+  line-height: var(--leading-normal);
   margin: 0;
   font-size: var(--fs-xs);
   color: var(--tx-secondary);

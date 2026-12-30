@@ -108,6 +108,7 @@ import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StatusGlyph
 import com.oxespace.mobile.ui.components.WorkspaceChip
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeRadius
@@ -170,6 +171,7 @@ fun LiveHome(
     var tab by homeState.selected
     val threads by live.threads.threads.collectAsStateWithLifecycle()
     val requests by live.pendingRequests.items.collectAsStateWithLifecycle()
+    val verified by live.pendingRequests.current.collectAsStateWithLifecycle()
     val workspaces by live.workspaces.items.collectAsStateWithLifecycle()
     val jobs by live.jobs.items.collectAsStateWithLifecycle()
     val delegations by live.delegations.items.collectAsStateWithLifecycle()
@@ -243,8 +245,8 @@ fun LiveHome(
                     val enlarged = LocalDensity.current.fontScale > 1.3f
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Oxe.colors.surfaceCanvas,
-                            scrolledContainerColor = Oxe.colors.surfaceCanvas,
+                            containerColor = Oxe.colors.surfaceRaised,
+                            scrolledContainerColor = Oxe.colors.surfaceRaised,
                             titleContentColor = Oxe.colors.textPrimary,
                             navigationIconContentColor = Oxe.colors.textPrimary,
                             actionIconContentColor = Oxe.colors.textPrimary,
@@ -295,19 +297,27 @@ fun LiveHome(
                             if (conversationFirst) {
                                 val count = requests.size
                                 val hint = if (count > 0) pluralStringResource(R.plurals.live_requests_badge, count, count) else null
-                                BadgedBox(badge = {
+                                // Keep the count inside the touch target even at maximum font scale.
+                                Row(
+                                    Modifier
+                                        .heightIn(min = HeaderTarget)
+                                        .clip(MobileLayout.group)
+                                        .clickable(role = Role.Button) { tab = LiveTab.REQUESTS }
+                                        .semantics { if (hint != null) stateDescription = hint }
+                                        .padding(horizontal = OxeSpace.space3),
+                                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        OxeIcons.Bell,
+                                        contentDescription = stringResource(R.string.live_tabs_requests),
+                                        modifier = Modifier.size(OxeSpace.space6),
+                                    )
                                     if (count > 0) Badge(
                                         containerColor = Oxe.colors.attnBg,
                                         contentColor = Oxe.colors.attnFg,
                                         modifier = Modifier.clearAndSetSemantics { },
-                                    ) { Text(count.toString()) }
-                                }) {
-                                    OxeIconButton(
-                                        icon = OxeIcons.Bell,
-                                        contentDescription = stringResource(R.string.live_tabs_requests),
-                                        modifier = Modifier.semantics { if (hint != null) stateDescription = hint },
-                                        onClick = { tab = LiveTab.REQUESTS },
-                                    )
+                                    ) { Text(count.toString(), maxLines = 1) }
                                 }
                             } else Box {
                                 OxeIconButton(
@@ -456,13 +466,19 @@ fun LiveHome(
                         // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
                         SecureScreen()
                         // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
-                        if (requests.isEmpty()) {
+                        if (verified == null && requests.isEmpty()) {
+                            EmptyState(
+                                title = stringResource(R.string.needs_you_title),
+                                text = stringResource(R.string.request_refreshing),
+                                modifier = content.verticalScroll(rememberScrollState()),
+                            )
+                        } else if ((verified ?: requests).isEmpty()) {
                             EmptyState(title = stringResource(R.string.live_caught_up), text = stringResource(R.string.live_empty_requests), modifier = content)
                         } else {
                             NeedsYouQueue(
-                                requests = requests,
+                                requests = verified ?: requests,
                                 threads = threads,
-                                online = banner == null,
+                                online = banner == null && verified != null,
                                 commands = live.streams.commands,
                                 onOpenThread = onOpenThread,
                                 onOpenRequest = onOpenRequest,
@@ -559,13 +575,13 @@ private fun LiveDrawerContent(
         Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
             for (item in LiveTab.entries) {
                 val selected = item == selectedTab
-                val shape = RoundedCornerShape(OxeRadius.lg)
+                val shape = MobileLayout.group
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = DrawerItemHeight)
                         .clip(shape)
-                        .background(if (selected) Oxe.colors.surfaceRaised else Color.Transparent)
+                        .background(if (selected) Oxe.colors.accentSoft else Color.Transparent)
                         .clickable(role = Role.Button) { onSelectTab(item) }
                         .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                     horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
@@ -574,7 +590,7 @@ private fun LiveDrawerContent(
                     Icon(
                         item.icon,
                         contentDescription = null,
-                        tint = if (selected) Oxe.colors.textPrimary else Oxe.colors.textSecondary,
+                        tint = if (selected) Oxe.colors.textAccent else Oxe.colors.textSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -824,7 +840,7 @@ private fun WorkspacePanes(workspace: RemoteWorkspace, onOpen: (RemotePane) -> U
         // CR-A42b-2 (T-P1.6): Terminals are grouped under their workspace's chip.
         WorkspaceChip(displaySafe(workspace.name, 80), workspace.color?.toInt(), Modifier.padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space2))
         for (pane in workspace.panes) {
-            OxeListRow(onClick = { onOpen(pane) }) {
+            OxeListRow(onClick = { onOpen(pane) }, modifier = Modifier.padding(vertical = OxeSpace.space1)) {
                 Icon(
                     OxeIcons.OxeCode,
                     contentDescription = null,

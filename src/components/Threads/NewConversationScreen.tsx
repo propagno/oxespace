@@ -597,7 +597,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             </li>)}
           </ul>}
           {imageError && <Notice intent="warning">{imageError}</Notice>}
-          <textarea ref={textarea} data-thread-composer="true" className={styles.message} rows={3} aria-label={t('composer.message')} placeholder={t('opening.label')} value={draft} disabled={pending} autoFocus
+          <textarea ref={textarea} aria-describedby={titleId + '-keys'} data-thread-composer="true" className={styles.message} rows={3} aria-label={t('composer.message')} placeholder={t('opening.label')} value={draft} disabled={pending} autoFocus
             onPaste={event => {
               if (!api?.attach || !event.clipboardData.files.length) return
               event.preventDefault()
@@ -606,158 +606,161 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             onChange={event => { setDraft(event.target.value); if (imageError) setImageError('') }}
             onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void start(inWorktree) } }} />
           <div className={styles.actions}>
-            {api?.attach && <IconButton size="sm" label={t('composer.attach')} title={t('composer.attach')}
-              icon={<Paperclip size={15} aria-hidden="true" />} disabled={pending || images.length >= 8}
-              onClick={() => imageInput.current?.click()} />}
-            <span className={styles.composerHint} data-drafting={Boolean(draft) || undefined} data-ui="composer-hint">
+            <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
+              <ProjectPicker choices={choices} selected={context} branchLabel={activeBranchLabel} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
+              <Popover
+                label={t('oxeAgents.sidebar.composerSelectLabel')}
+                open={agentPopoverOpen}
+                onOpenChange={setAgentPopoverOpen}
+                trigger={
+                  <Button
+                    data-ui="persona-picker"
+                    data-picker-kind="select"
+                    data-testid="cockpit-persona-picker"
+                    title={activeAgentName ?? t('oxeAgents.sidebar.composerSelectLabel')}
+                    className={cx(styles.picker, activeAgentName ? styles.personaPicker : styles.selectPicker)}
+                    disabled={pending}
+                    icon={renderSelectedAgentIcon()}
+                  >
+                    <span>{activeAgentName ?? t('oxeAgents.sidebar.composerNoAgent')}</span>
+                    <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
+                  </Button>
+                }
+              >
+                <div className={styles.agentPopover} data-testid="composer-agent-popover">
+                  {activeAgentName && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={styles.agentOption}
+                      icon={<Bot size={14} aria-hidden="true" />}
+                      onClick={() => applyAgentSelection(null)}
+                    >
+                      <span className={styles.agentOptionCopy}>
+                        <strong>{t('oxeAgents.sidebar.composerNoneOption')}</strong>
+                      </span>
+                    </Button>
+                  )}
+
+                  <div className={styles.agentGroup}>
+                    <span className={styles.agentGroupLabel}>{t('oxeAgents.sidebar.myAgents')}</span>
+                    {personalAgents.length === 0 ? (
+                      <p className={styles.noMatch}>{t('oxeAgents.sidebar.emptyPersonal')}</p>
+                    ) : (
+                      personalAgents.map(item => {
+                        const id = `personal:${item.slug}`
+                        const isSelected = activeCustomAgentId === id
+                        return (
+                          <Button
+                            key={item.id}
+                            variant="ghost"
+                            size="sm"
+                            className={styles.agentOption}
+                            aria-pressed={isSelected}
+                            icon={<SergipeMascot face={item.face} size={16} state="idle" decorative />}
+                            onClick={() => applyAgentSelection(id, item)}
+                          >
+                            <span className={styles.agentOptionCopy}>
+                              <strong>{item.name}</strong>
+                              {item.role && <span>{item.role}</span>}
+                            </span>
+                            {isSelected && <Check size={14} aria-hidden="true" />}
+                          </Button>
+                        )
+                      })
+                    )}
+                  </div>
+
+                  {workspaceAgents.length > 0 && (
+                    <div className={styles.agentGroup}>
+                      <span className={styles.agentGroupLabel}>{t('oxeAgents.sidebar.workspaceAgents')}</span>
+                      {workspaceAgents.map(item => {
+                        const isSelected = activeCustomAgentId === item.id
+                        return (
+                          <Button
+                            key={item.id}
+                            variant="ghost"
+                            size="sm"
+                            className={styles.agentOption}
+                            aria-pressed={isSelected}
+                            icon={<Bot size={14} aria-hidden="true" />}
+                            onClick={() => applyAgentSelection(item.id, null, item.model)}
+                          >
+                            <span className={styles.agentOptionCopy}>
+                              <strong>{item.name}</strong>
+                              {item.description && <span>{item.description}</span>}
+                            </span>
+                            <Badge intent="neutral">{`.${item.source}`}</Badge>
+                            {isSelected && <Check size={14} aria-hidden="true" />}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  <div className={styles.agentPopoverFooter}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className={styles.agentManageBtn}
+                      data-testid="composer-manage-studio-btn"
+                      icon={<Settings size={14} aria-hidden="true" />}
+                      onClick={() => {
+                        setAgentPopoverOpen(false)
+                        const target = selectedPersonalAgent
+                          ? ({ kind: 'personal', id: selectedPersonalAgent.id } as const)
+                          : selectedWorkspaceAgent
+                            ? ({ kind: 'workspace', id: selectedWorkspaceAgent.id } as const)
+                            : personalAgents[0]
+                              ? ({ kind: 'personal', id: personalAgents[0].id } as const)
+                              : ({ kind: 'create' } as const)
+                        useUIStore.getState().openAgentInStudio(target)
+                      }}
+                    >
+                      <span>{t('oxeAgents.sidebar.manageInStudio')}</span>
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              </Popover>
+              <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? <Check size={14} aria-hidden="true" /> : undefined, onSelect: () => { manualProviderOverrideRef.current = true; setChosenAgent(id) } }))}
+                trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} disabled={pending || !provider} icon={provider && <AgentProviderIcon provider={provider} size={14} />}>
+                  <span>{provider ? agent : t('opening.noAgent')}</span>
+                  <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
+                </Button>} />
+              <div className={styles.scope}>
+                {parallel
+                  ? <span data-ui="context-picker" data-picker-kind="status" className={cx(styles.picker, styles.statusTag)} data-locked="true"><GitBranch size={14} aria-hidden="true" />{t('parallel.locked')}</span>
+                  : <Button data-ui="context-picker" data-picker-kind="toggle" variant="ghost" className={cx(styles.picker, styles.togglePicker)} role="switch" aria-checked={inWorktree} aria-label={t('dialogs.inWorktree')} disabled={pending}
+                    icon={<GitBranch size={14} aria-hidden="true" />} onClick={() => { setChosenWorktree(!inWorktree); setFailure(null) }}>
+                    <span>{t('dialogs.inWorktreeShort')}</span>
+                    <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
+                  </Button>}
+                <Menu label={t('config.permissions')} items={[
+                  ...(effectiveAccess === 'unreadable' && api?.newConversationAccess
+                    ? [{ label: t('common.tryAgain'), onSelect: retryAccess }, { type: 'separator' as const }] : []),
+                  { type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
+                  trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
+                    <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
+                    <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
+                  </Button>} />
+              </div>
+            </div>
+            <span className={styles.trailing}>
+              {api?.attach && <IconButton size="sm" label={t('composer.attach')} title={t('composer.attach')}
+                icon={<Paperclip size={15} aria-hidden="true" />} disabled={pending || images.length >= 8}
+                onClick={() => imageInput.current?.click()} />}
+              {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || images.length > 0 || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}><span className="sr-only">{t('queue.resume')}</span></Button>}
+              <NewConversationModelPicker provider={provider} installedProviders={installed} onProviderChange={id => { manualProviderOverrideRef.current = true; setChosenAgent(id) }} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => { manualModelOverrideRef.current = true; setModelChoice({ key: modelKey, value }) }} />
+              <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
+            </span>
+          </div>
+            <span id={titleId + '-keys'} className={styles.composerHint} data-ui="composer-hint">
               <span className={styles.hintItem}><Kbd>{t('opening.keyEnter')}</Kbd><span>{t('opening.hintSend')}</span></span>
               <span className={styles.hintSeparator} aria-hidden="true">·</span>
               <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
             </span>
-            <span className={styles.trailing}>
-            {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || images.length > 0 || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
-            <NewConversationModelPicker provider={provider} installedProviders={installed} onProviderChange={id => { manualProviderOverrideRef.current = true; setChosenAgent(id) }} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => { manualModelOverrideRef.current = true; setModelChoice({ key: modelKey, value }) }} />
-            <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
-            </span>
-          </div>
         </form>
-        <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
-          <Popover
-            label={t('oxeAgents.sidebar.composerSelectLabel')}
-            open={agentPopoverOpen}
-            onOpenChange={setAgentPopoverOpen}
-            trigger={
-              <Button
-                data-ui="persona-picker"
-                data-picker-kind="select"
-                data-testid="cockpit-persona-picker"
-                className={cx(styles.picker, activeAgentName ? styles.personaPicker : styles.selectPicker)}
-                disabled={pending}
-                icon={renderSelectedAgentIcon()}
-              >
-                <span>{activeAgentName ?? t('oxeAgents.sidebar.composerNoAgent')}</span>
-                <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
-              </Button>
-            }
-          >
-            <div className={styles.agentPopover} data-testid="composer-agent-popover">
-              {activeAgentName && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={styles.agentOption}
-                  icon={<Bot size={14} aria-hidden="true" />}
-                  onClick={() => applyAgentSelection(null)}
-                >
-                  <span className={styles.agentOptionCopy}>
-                    <strong>{t('oxeAgents.sidebar.composerNoneOption')}</strong>
-                  </span>
-                </Button>
-              )}
-
-              <div className={styles.agentGroup}>
-                <span className={styles.agentGroupLabel}>{t('oxeAgents.sidebar.myAgents')}</span>
-                {personalAgents.length === 0 ? (
-                  <p className={styles.noMatch}>{t('oxeAgents.sidebar.emptyPersonal')}</p>
-                ) : (
-                  personalAgents.map(item => {
-                    const id = `personal:${item.slug}`
-                    const isSelected = activeCustomAgentId === id
-                    return (
-                      <Button
-                        key={item.id}
-                        variant="ghost"
-                        size="sm"
-                        className={styles.agentOption}
-                        aria-pressed={isSelected}
-                        icon={<SergipeMascot face={item.face} size={16} state="idle" decorative />}
-                        onClick={() => applyAgentSelection(id, item)}
-                      >
-                        <span className={styles.agentOptionCopy}>
-                          <strong>{item.name}</strong>
-                          {item.role && <span>{item.role}</span>}
-                        </span>
-                        {isSelected && <Check size={14} aria-hidden="true" />}
-                      </Button>
-                    )
-                  })
-                )}
-              </div>
-
-              {workspaceAgents.length > 0 && (
-                <div className={styles.agentGroup}>
-                  <span className={styles.agentGroupLabel}>{t('oxeAgents.sidebar.workspaceAgents')}</span>
-                  {workspaceAgents.map(item => {
-                    const isSelected = activeCustomAgentId === item.id
-                    return (
-                      <Button
-                        key={item.id}
-                        variant="ghost"
-                        size="sm"
-                        className={styles.agentOption}
-                        aria-pressed={isSelected}
-                        icon={<Bot size={14} aria-hidden="true" />}
-                        onClick={() => applyAgentSelection(item.id, null, item.model)}
-                      >
-                        <span className={styles.agentOptionCopy}>
-                          <strong>{item.name}</strong>
-                          {item.description && <span>{item.description}</span>}
-                        </span>
-                        <Badge intent="neutral">{`.${item.source}`}</Badge>
-                        {isSelected && <Check size={14} aria-hidden="true" />}
-                      </Button>
-                    )
-                  })}
-                </div>
-              )}
-
-              <div className={styles.agentPopoverFooter}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={styles.agentManageBtn}
-                  data-testid="composer-manage-studio-btn"
-                  icon={<Settings size={14} aria-hidden="true" />}
-                  onClick={() => {
-                    setAgentPopoverOpen(false)
-                    const target = selectedPersonalAgent
-                      ? ({ kind: 'personal', id: selectedPersonalAgent.id } as const)
-                      : selectedWorkspaceAgent
-                        ? ({ kind: 'workspace', id: selectedWorkspaceAgent.id } as const)
-                        : personalAgents[0]
-                          ? ({ kind: 'personal', id: personalAgents[0].id } as const)
-                          : ({ kind: 'create' } as const)
-                    useUIStore.getState().openAgentInStudio(target)
-                  }}
-                >
-                  <span>{t('oxeAgents.sidebar.manageInStudio')}</span>
-                  <ArrowRight size={13} aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
-          </Popover>
-          <ProjectPicker choices={choices} selected={context} branchLabel={activeBranchLabel} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
-          <Menu label={t('dialogs.agent')} items={installed.map(id => ({ label: threadAgentName(id), icon: <AgentProviderIcon provider={id} size={14} />, shortcut: id === provider ? <Check size={14} aria-hidden="true" /> : undefined, onSelect: () => { manualProviderOverrideRef.current = true; setChosenAgent(id) } }))}
-            trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} disabled={pending || !provider} icon={provider && <AgentProviderIcon provider={provider} size={14} />}>
-              <span>{provider ? agent : t('opening.noAgent')}</span>
-              <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
-            </Button>} />
-          {parallel
-            ? <span data-ui="context-picker" data-picker-kind="status" className={cx(styles.picker, styles.statusTag)} data-locked="true"><GitBranch size={14} aria-hidden="true" />{t('parallel.locked')}</span>
-            : <Button data-ui="context-picker" data-picker-kind="toggle" variant="ghost" className={cx(styles.picker, styles.togglePicker)} role="switch" aria-checked={inWorktree} aria-label={t('dialogs.inWorktree')} disabled={pending}
-              icon={<GitBranch size={14} aria-hidden="true" />} onClick={() => { setChosenWorktree(!inWorktree); setFailure(null) }}>
-              <span>{t('dialogs.inWorktreeShort')}</span>
-              <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
-            </Button>}
-          <Menu label={t('config.permissions')} items={[
-            ...(effectiveAccess === 'unreadable' && api?.newConversationAccess
-              ? [{ label: t('common.tryAgain'), onSelect: retryAccess }, { type: 'separator' as const }] : []),
-            { type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
-            trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
-              <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
-              <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
-            </Button>} />
-        </div>
         {parallel && <div className={styles.cockpitNotice}><Notice intent="info">{t('parallel.notice')}</Notice></div>}
         {!parallel && !context && onAddProject && <div className={cx(styles.unregistered, styles.cockpitNotice)}>
           {rootPath && <code>{rootPath}</code>}

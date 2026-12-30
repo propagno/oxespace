@@ -1,5 +1,6 @@
 package com.oxespace.mobile.ui.live
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,7 +54,7 @@ internal fun PatchAction(diff: RemoteToolDiff) {
 internal fun PatchReader(diff: RemoteToolDiff, onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Oxe.colors.surfaceCanvas, contentColor = Oxe.colors.textPrimary) {
         Column(Modifier.safeDrawingPadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.background(Oxe.colors.surfaceRaised), verticalAlignment = Alignment.CenterVertically) {
                 OxeIconButton(OxeIcons.ArrowLeft, stringResource(R.string.live_back), onBack)
                 Text(
                     stringResource(R.string.live_patch),

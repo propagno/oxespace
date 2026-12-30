@@ -282,9 +282,10 @@
     <string name="request_paths">Arquivos que ele alteraria</string>
     <string name="request_project_folder">pasta do projeto</string>
     <string name="request_reason">Por quê</string>
+    <string name="request_refreshing">Aguardando os pedidos atualizados do computador.</string>
     <string name="request_refused_forbidden">Só o seu computador pode responder este.</string>
     <string name="request_refused_not_pending">Ele já foi respondido ou não espera mais.</string>
-    <string name="request_refused_other">O computador não aceitou a resposta.</string>
+    <string name="request_refused_other">Resposta não confirmada. Confira no computador.</string>
     <string name="request_refused_rate_limited">Ações demais em um minuto. Tente de novo daqui a pouco.</string>
     <string name="request_refused_stale_generation">A conversa seguiu em frente; este pedido não vale mais.</string>
     <string name="request_risk_critical">Crítico</string>
@@ -459,6 +460,7 @@
         <item quantity="many">+%1$d outros</item>
     </plurals>
     <string name="thread_offline_copy">Cópia salva de %1$s. Reconectando ao computador…</string>
+    <string name="thread_offline_draft">Sem conexão · Rascunho mantido aqui</string>
     <string name="thread_plan_progress">Plano · %1$s de %2$s</string>
     <string name="thread_request_state_cancelled">cancelado</string>
     <string name="thread_request_state_expired">expirou</string>

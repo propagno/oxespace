@@ -1,3 +1,4 @@
+import { DockPanelHeader } from '../../ui/DockPanel'
 import { PreviewAddress } from './PreviewAddress'
 import { RoutineSiteOptions } from './RoutineSiteOptions'
 import { SavedSites } from './SavedSites'
@@ -662,20 +663,9 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const content = (
     <>
       {/* A plain bar, not a <header>: inside the dock the DockPanel's header is the panel's one header (BRD-15). */}
-      <div className="web-preview-header">
-        <div className="web-preview-title">
-          <MonitorPlay size={14} aria-hidden="true" />
-          <strong>{t('panels.browser')}</strong>
-          <span>{workspace.name}</span>
-        </div>
-        <div className="web-preview-actions">
-          {!embedded ? (
-            <Button variant="ghost" size="sm" square aria-label={t('preview.close')} onClick={onClose}>
-              <X size={14} aria-hidden="true" />
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <DockPanelHeader className="web-preview-header" icon={<MonitorPlay size={14} />}
+        title={t('panels.browser')} count={<span title={workspace.name}>{workspace.name}</span>}
+        close={!embedded && <IconButton size="sm" variant="ghost" label={t('preview.close')} onClick={onClose} icon={<X size={14} />} />} />
 
       <div className="web-preview-tabs" role="group" aria-label={t('preview.tabs')}>
         {tabs.map((tab, index) => {

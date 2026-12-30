@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import com.oxespace.mobile.ui.icons.OxeIcons
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -242,7 +243,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
         containerColor = colors.surfaceCanvas,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surfaceCanvas),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surfaceRaised),
                 title = {
                     // CR-F10-10 / CR-34: a hidden pane keeps its privacy; the app bar says only "Terminal".
                     if (hidden) {
@@ -293,7 +294,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                 },
             )
         },
-        bottomBar = { if (pane.phoneWrite && !hidden && !reading) TerminalInput(pane.id, commands, presence, compact, typing) },
+        bottomBar = { if (pane.phoneWrite && !hidden && !reading) TerminalInput(pane.id, commands, presence, compact, typing, displaySafe(pane.title, 200)) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(colors.surfaceCanvas)) {
             if (hidden) {
@@ -570,7 +571,7 @@ private const val COPIED_RESET_MS = 2_000L
  * says so and keeps the text.
  */
 @Composable
-private fun TerminalInput(paneId: String, commands: CommandApi, presence: PresenceGate, compact: Boolean, typing: Boolean) {
+private fun TerminalInput(paneId: String, commands: CommandApi, presence: PresenceGate, compact: Boolean, typing: Boolean, destination: String) {
     val scope = rememberCoroutineScope()
     // Opening a terminal the phone can type into asks right away (MB-M-01); inside the window nothing is shown.
     var unlocked by remember(paneId) { mutableStateOf(if (presence.windowOpen()) Presence.CONFIRMED else null) }
@@ -587,6 +588,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
     var askLines by remember { mutableStateOf(0) }
 
     fun sendRaw(bytes: String) {
+        if (busy) return
         busy = true
         scope.launch {
             when (val gated = presence.run(PresenceReason.TYPE) { commands.terminalWrite(RemoteTerminalWriteArgs(paneId, bytes)) }) {
@@ -598,9 +600,11 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
     }
 
     fun sendLine() {
+        if (busy || text.isEmpty()) return
+        val submitted = text
         busy = true
         scope.launch {
-            val pieces = terminalPieces(text)
+            val pieces = terminalPieces(submitted)
             var sent = 0
             val gated = presence.run(PresenceReason.TYPE) {
                 var result: CommandResult = CommandResult.Done(null)
@@ -619,7 +623,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                 is Gated.Done -> {
                     message = commandMessage(gated.value)
                     // What went through is in the terminal already: only the rest stays, so sending again can't repeat it.
-                    text = unsentText(pieces, sent)
+                    if (text == submitted) text = unsentText(pieces, sent)
                 }
             }
             busy = false
@@ -629,6 +633,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
     // SECURITY #386: hidden characters are shown, not sent; several lines ask first. This covers Colar and the keyboard's
     // own paste alike. The Send button and the keyboard's Send key (OXE-384) both come here.
     fun submit() {
+        if (busy || text.isEmpty() || askLines > 0) return
         when (val check = lineCheck(text)) {
             is LineCheck.Hidden -> { text = check.shown; message = R.string.terminal_hidden_shown }
             is LineCheck.Lines -> askLines = check.count
@@ -647,7 +652,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
             onDismiss = { askLines = 0 },
         )
     }
-    Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised).navigationBarsPadding().imePadding()) {
         HorizontalDivider(color = Oxe.colors.borderDefault)
         Column(
             Modifier.fillMaxWidth().padding(horizontal = OxeSpace.space3, vertical = if (typing) OxeSpace.space1 else OxeSpace.space2),
@@ -675,7 +680,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                         if (!pasted.isNullOrEmpty()) text += pasted
                     }
                 },
-                fadeColor = Oxe.colors.surfaceCanvas,
+                fadeColor = Oxe.colors.surfaceRaised,
             )
             Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
                 if (typing || compact) OxeIconButton(
@@ -702,7 +707,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                     singleLine = true,
                     outlineColor = Oxe.colors.borderControl,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = OxeFonts.mono),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = destination },
                     // OXE-384: the keyboard's action key is Send and does what the button does, under the same conditions.
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (!busy && text.isNotEmpty()) submit() }),
@@ -711,6 +716,7 @@ private fun TerminalInput(paneId: String, commands: CommandApi, presence: Presen
                     icon = ImageVector.vectorResource(R.drawable.ic_send),
                     variant = OxeIconButtonVariant.Primary,
                     contentDescription = stringResource(R.string.terminal_input_send),
+                    modifier = Modifier.semantics { stateDescription = destination },
                     onClick = { submit() },
                     enabled = !busy && text.isNotEmpty(),
                 ) else OxeButton(
@@ -754,7 +760,7 @@ private fun KeyRow(
 /** In place of the input until the person proves it's them: why, and a button to try again. */
 @Composable
 private fun LockedInput(presence: Presence?, onConfirm: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised).navigationBarsPadding().imePadding()) {
         HorizontalDivider(color = Oxe.colors.borderDefault)
         Column(
             Modifier.fillMaxWidth().padding(OxeSpace.space3),

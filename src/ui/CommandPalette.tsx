@@ -51,7 +51,7 @@ export function CommandDialog({ open, onOpenChange, children, title = i18n.t('ui
 }
 
 export function CommandInput(props: ComponentProps<typeof Cmdk.Input>): ReactElement {
-  return <div className={styles.inputWrap}><Search size={16} aria-hidden="true" /><Cmdk.Input className={styles.input} {...props} /></div>
+  return <div className={styles.inputWrap}><Search size={16} aria-hidden="true" /><Cmdk.Input className={styles.input} {...props} /><kbd className={styles.escape} aria-hidden="true">Esc</kbd></div>
 }
 
 export function CommandList({ children }: { children: ReactNode }): ReactElement {

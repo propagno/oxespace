@@ -200,9 +200,15 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-row-detail { width: clamp(220px, 34%, 320px); flex-shrink: 0; overflow: auto; border-left: 1px solid var(--bd-subtle); background: var(--surface-chrome); font-size: var(--fs-xs); }
 .oq-row-detail header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); position: sticky; top: 0; background: var(--surface-chrome); border-bottom: 1px solid var(--bd-subtle); }
 .oq-row-detail header button:not([data-ui]) { border: 0; color: var(--tx-muted); background: transparent; cursor: pointer; }
-.oq-row-detail dl { margin: 0; padding: 0 12px 12px; display: grid; gap: 10px; }
-.oq-row-detail dt { color: var(--tx-muted); }
-.oq-row-detail dt small { margin-left: 6px; opacity: .7; }
+.oq-row-detail dl { margin: 0; padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.oq-row-detail dl > div { min-width: 0; }
+.oq-row-detail header { z-index: var(--layer-sticky); }
+.oq-row-detail dt { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--tx-secondary); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.oq-row-detail dt > button { flex: none; }
+@media (hover: hover) {
+  .oq-row-detail dl > div:not(:hover, :focus-within) dt > button { opacity: 0; }
+}
+.oq-row-detail dt small { margin-inline-start: var(--space-2); font-weight: var(--weight-regular); color: var(--tx-muted); }
 .oq-row-detail dd { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); }
 .oq-row-detail dd.is-null { color: var(--tx-muted); font-style: italic; }
 .oq-columns-grid { display: flex; gap: 24px; padding: 4px 0 8px 18px; overflow: auto; }
@@ -583,7 +589,15 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-grid-header > span:not([data-narrow]):hover .oq-grid-pin, .oq-grid-header > span:not([data-narrow]):hover .oq-grid-hide, .oq-grid-header > span:not([data-narrow]):focus-within .oq-grid-pin, .oq-grid-header > span:not([data-narrow]):focus-within .oq-grid-hide, .oq-grid-pin:focus-visible, .oq-grid-hide:focus-visible, .oq-grid-pin.is-on { display: inline-flex; }
 /* The name is the sort target: while the actions show, it stops before them and ellipsizes, never under them. */
 .oq-grid-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.oq-grid-header > span:not([data-narrow]):hover .oq-grid-name, .oq-grid-header > span:not([data-narrow]):focus-within .oq-grid-name { max-width: calc(100% - 2 * var(--control-sm) - var(--space-2)); }
+/* Keep the entire label, including the type and sort marker, out of the action hit area.
+   Padding also handles right-aligned numbers and a pinned header at rest. */
+.oq-grid-header > span[role='columnheader']:not([data-narrow]):is(:hover, :focus-within, .is-pinned) {
+  padding-inline-end: calc(2 * var(--control-sm) + var(--space-2));
+}
+.oq-grid-header > span[role='columnheader']:not([data-narrow]):is(:hover, :focus-within) small { display: none; }
+.oq-grid-header > span[data-narrow] .oq-grid-pin.is-on { display: none; }
+.oq-grid-header > span[data-narrow].is-pinned { box-shadow: inset 0 calc(-1 * var(--space-0-5)) var(--accent); }
+.oq-grid-header :is(.oq-grid-pin, .oq-grid-hide):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .oq-grid-pin:hover, .oq-grid-hide:hover { color: var(--tx-primary); }
 .oq-grid-pin.is-on { color: var(--accent); }
 .oq-grid-header > span.is-pinned { z-index: var(--layer-raised); background: var(--surface-sunken); border-right: 1px solid var(--bd-subtle); }
@@ -753,3 +767,33 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   gap: var(--space-2);
 }
 .oq-editor-bar .oq-staged li { overflow-wrap: anywhere; }
+
+@layer oxe-legacy {
+  .oq-host .oq-sidebar { background: var(--surface-chrome); }
+  .oq-host .oq-results-bar { padding-inline: var(--space-3); gap: var(--space-2); background: var(--surface-base); }
+  .oq-host .oq-grid-header > span { background: var(--surface-chrome); color: var(--tx-primary); font-weight: var(--weight-semibold); }
+  .oq-host .oq-grid-row { font-variant-numeric: tabular-nums; }
+  .oq-host .oq-grid-row:hover { background-color: var(--fill-hover); }
+  .oq-host .oq-grid-header small { font-size: var(--fs-2xs); color: var(--tx-muted); }
+  .oq-host .oq-connection-row { border-radius: var(--radius-md); }
+}
+
+/* Keep the active filter visible alongside the shared ghost button styling. */
+.oq-grid-criteria { display: flex; flex-basis: 100%; min-width: 0; overflow-x: auto; gap: var(--space-1); scrollbar-width: thin; padding: var(--space-1); }
+.oq-grid-criteria button[data-ui="button"] { display: inline-flex; flex: none; gap: var(--space-2); align-items: center; max-width: min(100%, 34ch); min-height: var(--control-sm); padding-inline: var(--space-2); border: 0; border-radius: var(--radius-md); background: var(--fill-selected); color: var(--tx-primary); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.oq-grid-criteria button[data-ui="button"]:hover:not(:disabled) { background: var(--fill-selected-strong); }
+.oq-grid-criteria button[data-ui="button"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.oq-grid-criteria span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.oq-grid-criteria svg { flex: none; }
+
+/* Pair the action with its platform shortcut, even in a shallow results area. */
+.oq-results-body > .oq-start { overflow: auto; align-items: safe center; padding: var(--space-3); }
+.oq-start > div { min-width: 0; }
+.oq-start strong { color: var(--tx-primary); font-weight: var(--weight-semibold); }
+.oq-start dl { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; }
+.oq-start dl > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.oq-start dt { font-size: var(--fs-xs); color: var(--tx-secondary); }
+.oq-start dd { margin: 0; }
+.oq-start dd kbd { display: inline-block; font-variant-numeric: tabular-nums; }
+.oq-editor-toolbar [data-oq-action="runAll"] { border-color: transparent; background: transparent; }
+.oq-editor-toolbar [data-oq-action="runAll"]:enabled:hover { background: var(--fill-hover); }

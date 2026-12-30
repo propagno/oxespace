@@ -18,7 +18,7 @@ import { AlwaysAllowConfirm, clearAlwaysAllowToast, showAlwaysAllowToast } from 
 import { approvalsApi } from './approvalsApi'
 import { useApprovalsStore } from './approvals.store'
 import { formatMainMessage, requesterText } from './approvalText'
-import { mainAllowStyle } from './approvalsRules'
+import { effectiveRisk, holdsAllow, mainAllowStyle, visibleOptions } from './approvalsRules'
 import sharedStyles from './Approvals.module.css'
 import styles from './ApprovalQueue.module.css'
 import { ImpactFacts, titleIncludesWhere } from './ImpactFacts'
@@ -27,6 +27,8 @@ import { formatPreviewCell, isChangedPreviewCell } from './ImpactPreview'
 
 export interface ApprovalQueueItem {
   request: ThreadRequest
+  paneRequest?: ApprovalRequest
+  firstInApp?: boolean
   agent: string
   conversation: string
   threadId?: string
@@ -76,8 +78,18 @@ function normalizeActiveEntry(raw: unknown): ActiveAgentEntry | null {
   }
 }
 
+// A request id is local to its source. Reissued generations must never inherit a confirmation.
+function queueKey(item: ApprovalQueueItem): string {
+  return JSON.stringify([item.threadId ?? null, item.request.id, item.request.generation])
+}
+
+function deadlinePassed(request: ThreadRequest): boolean {
+  return request.expiresAt != null && request.expiresAt <= Date.now()
+}
+
 function paneRequestToQueueItem(req: ApprovalRequest, fallbackAgent: string): ApprovalQueueItem {
-  const reversible = req.risk === 'low'
+  const risk = effectiveRisk(req)
+  const reversible = risk === 'low'
   const kind = req.kind === 'oxequery' ? 'db' : req.kind === 'policyChange' ? 'file' : 'command'
   const title = formatMainMessage(req.title)
   const summary = formatMainMessage(req.summary)
@@ -85,6 +97,7 @@ function paneRequestToQueueItem(req: ApprovalRequest, fallbackAgent: string): Ap
   const text = req.agentText.text || summary
   return {
     agent,
+    paneRequest: req,
     conversation: req.target || req.environment?.name || 'Code',
     request: {
       id: req.id,
@@ -95,6 +108,7 @@ function paneRequestToQueueItem(req: ApprovalRequest, fallbackAgent: string): Ap
       command: text,
       detail: summary,
       generation: req.generation,
+      expiresAt: req.expiresAt,
       createdAt: req.createdAt,
       state: 'pending',
       availableDecisions: ['accept', 'decline'],
@@ -104,7 +118,7 @@ function paneRequestToQueueItem(req: ApprovalRequest, fallbackAgent: string): Ap
         whereSub: req.environment?.production ? 'production' : req.environment?.kind,
         affects: { count: null, unit: kind === 'db' ? 'rows' : kind === 'file' ? 'files' : 'resources' },
         reversible,
-        risk: req.risk,
+        risk,
         kind,
         text,
         lang: kind === 'db' ? 'sql' : 'shell'
@@ -117,23 +131,30 @@ export function ApprovalQueue({
   items,
   decided,
   onRespond,
+  onDecide,
   onOpenTask,
   onOpenRules,
   headingId,
-  initialSelectedId
+  initialSelectedId,
+  initialThreadId
 }: {
   items: ApprovalQueueItem[]
   decided: ApprovalDecidedItem[]
-  onRespond: (id: string, response: ThreadRequestResponse) => Promise<void>
+  onRespond?: (id: string, response: ThreadRequestResponse) => Promise<void>
+  onDecide?: (item: ApprovalQueueItem, response: ThreadRequestResponse) => Promise<void>
   onOpenTask?: (item: ApprovalQueueItem) => void
   onOpenRules?: () => void
   headingId?: string
   initialSelectedId?: string | null
+  initialThreadId?: string | null
 }): ReactElement {
   const { t } = useTranslation('thread')
   const history = useMemo(() => [...decided].sort((a, b) => (b.resolvedAt ?? 0) - (a.resolvedAt ?? 0)), [decided])
   const sorted = useMemo(() => [...items].sort((a, b) => a.request.createdAt - b.request.createdAt), [items])
-  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [displayedKey, setDisplayedKey] = useState<string | null>(null)
+  const [expiredKey, setExpiredKey] = useState<string | null>(null)
+  const [replaced, setReplaced] = useState(false)
   const [activeAgents, setActiveAgents] = useState<ActiveAgentEntry[]>([])
   const [dbPreview, setDbPreview] = useState<{ id: string; data: ApprovalDatabasePreview } | null>(null)
   const [alwaysAllowOpen, setAlwaysAllowOpen] = useState(false)
@@ -144,21 +165,27 @@ export function ApprovalQueue({
   const optionPrefix = useId()
   const approveRef = useRef<HTMLButtonElement>(null)
   const withoutHoldCancelRef = useRef<HTMLButtonElement>(null)
-  const onRespondRef = useRef(onRespond)
+  const currentKey = useRef<string | null>(null)
+  const answered = useRef(new Set<string>())
   // OXE-337: one answer at a time; a failed answer (or Always allow) is shown, never swallowed.
   const sendingRef = useRef(false)
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<'respond' | 'alwaysAllow' | null>(null)
   const send = async (id: string, response: ThreadRequestResponse): Promise<boolean> => {
-    if (sendingRef.current) return false
+    if (!selected || id !== selected.request.id || selectedKey !== currentKey.current || !selectedKey ||
+      sendingRef.current || answered.current.has(selectedKey) || !canAnswer ||
+      deadlinePassed(selected.request)) return false
     sendingRef.current = true
     setSending(true)
     setFailure(null)
     try {
-      await onRespondRef.current(id, response)
+      if (onDecide) await onDecide(selected, response)
+      else if (onRespond) await onRespond(id, response)
+      else return false
+      answered.current.add(selectedKey)
       return true
     } catch {
-      setFailure('respond')
+      if (currentKey.current === selectedKey) setFailure('respond')
       return false
     } finally {
       sendingRef.current = false
@@ -166,28 +193,64 @@ export function ApprovalQueue({
     }
   }
 
-  useEffect(() => {
-    onRespondRef.current = onRespond
-  }, [onRespond])
   const holdRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (initialSelectedId) setSelectedId(initialSelectedId)
-  }, [initialSelectedId])
 
   useEffect(() => {
     if (!withoutHoldOpen) return
     withoutHoldCancelRef.current?.focus({ preventScroll: true })
   }, [withoutHoldOpen])
 
-  const selectedIndex = sorted.length === 0 ? -1 : Math.max(0, sorted.findIndex(item => item.request.id === selectedId))
+  const selectedIndex = sorted.length === 0 ? -1 : Math.max(0, sorted.findIndex(item =>
+    selectedId ? queueKey(item) === selectedId : item.request.id === initialSelectedId && (!initialThreadId || item.threadId === initialThreadId)))
   const selected = selectedIndex >= 0 ? sorted[selectedIndex] : null
+  const selectedKey = selected && queueKey(selected)
+  const expiresAt = selected?.request.expiresAt
+  const expired = selectedKey !== null && selectedKey === expiredKey
+  const pane = selected?.paneRequest
+  // Requests that require the original dialog's pacing or options stay there.
+  const originalOnly = pane && (holdsAllow(pane) || pane.enterDisabled || pane.ackRequired ||
+    pane.agentText.truncated || !visibleOptions(pane).some(option => option.intent === 'allow'))
+  const canAnswer = selected?.request.state === 'pending' && !expired && !originalOnly && selected.request.kind === 'approval'
+  useLayoutEffect(() => {
+    if (currentKey.current && currentKey.current !== selectedKey && !sorted.some(item => queueKey(item) === currentKey.current)) {
+      listboxRef.current?.focus({ preventScroll: true })
+    }
+    currentKey.current = selectedKey
+  }, [selectedKey, sorted])
+  useLayoutEffect(() => () => { currentKey.current = null }, [])
+  // Reset before rendering the next request. A confirmation must never migrate,
+  // even for a single frame, to another generation or conversation.
+  if (displayedKey !== selectedKey) {
+    setDisplayedKey(selectedKey)
+    setSelectedId(selectedKey)
+    setReplaced(!!selectedId && selectedId !== selectedKey && !sending)
+    setAlwaysAllowOpen(false)
+    setWithoutHoldOpen(false)
+    setUnderstood(false)
+    setFailure(null)
+  }
+
+  useLayoutEffect(() => {
+    if (expiresAt == null || !selectedKey) return
+    let timer: ReturnType<typeof setTimeout>
+    const check = () => {
+      const remaining = expiresAt - Date.now()
+      if (remaining <= 0) setExpiredKey(selectedKey)
+      else timer = setTimeout(check, Math.min(remaining, 2147483647))
+    }
+    check()
+    return () => clearTimeout(timer)
+  }, [expiresAt, selectedKey])
+  const selectItem = (item: ApprovalQueueItem) => {
+    setReplaced(false)
+    setSelectedId(queueKey(item))
+  }
   const single = sorted.length === 1
   const activeOption = selected ? `${optionPrefix}-${selectedIndex}` : undefined
   useLayoutEffect(() => {
     if (!activeOption) return
     listboxRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [activeOption, selected?.request.id])
+  }, [activeOption, selectedKey])
 
   // The hold leaves with its request: hand its focus back to the list (which also cancels it), so the keys keep working.
   const leaveHold = (): void => {
@@ -228,23 +291,24 @@ export function ApprovalQueue({
     }
   }, [])
 
-  const selectedDbId = selected?.request.impact?.kind === 'db' ? selected.request.id : null
+  const selectedDbId = selected?.request.impact?.kind === 'db' &&
+    sorted.filter(item => item.request.id === selected.request.id).length === 1 ? selected.request.id : null
   useEffect(() => {
-    if (!selectedDbId) return
+    if (!selectedDbId || !selectedKey || expired) return
     let alive = true
     const previewFn = window.oxe?.approvals?.preview
     if (typeof previewFn !== 'function') return
     void previewFn(selectedDbId)
       .then(data => {
-        if (alive) setDbPreview({ id: selectedDbId, data })
+        if (alive) setDbPreview({ id: selectedKey, data })
       })
       .catch(() => {
-        if (alive) setDbPreview({ id: selectedDbId, data: { status: 'failed', count: null, reason: 'unavailable' } })
+        if (alive) setDbPreview({ id: selectedKey, data: { status: 'failed', count: null, reason: 'unavailable' } })
       })
     return () => {
       alive = false
     }
-  }, [selectedDbId])
+  }, [selectedDbId, selectedKey, expired])
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     // A confirmation's keys bubble here through its portal: they never answer the request behind it.
@@ -255,7 +319,7 @@ export function ApprovalQueue({
     if (target === listboxRef.current && sorted.length && (event.key === 'Home' || event.key === 'End')) {
       event.preventDefault()
       leaveHold()
-      setSelectedId(sorted[event.key === 'Home' ? 0 : sorted.length - 1].request.id)
+      selectItem(sorted[event.key === 'Home' ? 0 : sorted.length - 1])
       return
     }
     if (lower === 'j' || event.key === 'ArrowDown') {
@@ -263,7 +327,7 @@ export function ApprovalQueue({
       event.preventDefault()
       leaveHold()
       const nextIndex = Math.min(sorted.length - 1, selectedIndex + 1)
-      setSelectedId(sorted[nextIndex].request.id)
+      selectItem(sorted[nextIndex])
       return
     }
     if (lower === 'k' || event.key === 'ArrowUp') {
@@ -271,11 +335,11 @@ export function ApprovalQueue({
       event.preventDefault()
       leaveHold()
       const prevIndex = Math.max(0, selectedIndex - 1)
-      setSelectedId(sorted[prevIndex].request.id)
+      selectItem(sorted[prevIndex])
       return
     }
     // OXE-333: a question is answered in its conversation, never denied or approved from here.
-    if ((lower === 'd' || lower === 'a') && selected?.request.kind === 'question') return
+    if (event.defaultPrevented || !canAnswer || event.repeat || event.nativeEvent.isComposing || savingRule) return
     if (lower === 'd' && selected) {
       event.preventDefault()
       leaveHold()
@@ -284,9 +348,7 @@ export function ApprovalQueue({
     }
     if (lower === 'a' && selected) {
       // The hold button handled this A itself.
-      if (event.isDefaultPrevented()) return
       event.preventDefault()
-      if (event.repeat) return
       const impact = selected.request.impact
       if (impact?.reversible) {
         void send(selected.request.id, { decision: 'accept' })
@@ -314,18 +376,21 @@ export function ApprovalQueue({
     }
   }
 
-  const currentDbPreview = selectedDbId && dbPreview?.id === selectedDbId ? dbPreview.data : null
+  const currentDbPreview = selectedDbId && !expired && dbPreview?.id === selectedKey ? dbPreview.data : null
   const selectedImpact = selected?.request.impact
-  const selectedOffer = selected?.request.alwaysAllow
+  const selectedOffer = selected && sorted.filter(item => item.request.id === selected.request.id).length === 1
+    ? selected.request.alwaysAllow : undefined
   // The main allow's weight, shared with the panels that answer the center's records inline (approvalButtons).
   const approveStyle = mainAllowStyle(selectedImpact)
   const isCriticalIrreversible = approveStyle === 'hold'
 
   const confirmAlwaysAllow = async (): Promise<void> => {
-    if (!selected || !selectedImpact || savingRule) return
+    if (!selected || !selectedImpact || savingRule || !canAnswer || currentKey.current !== selectedKey ||
+      deadlinePassed(selected.request)) return
     setSavingRule(true)
     try {
       const res = await Promise.resolve().then(() => window.oxe?.approvals?.alwaysAllow?.(selected.request.id)).catch(() => null)
+      if (currentKey.current !== selectedKey) return
       setAlwaysAllowOpen(false)
       if (!res?.ok) {
         clearAlwaysAllowToast()
@@ -393,18 +458,23 @@ export function ApprovalQueue({
                 .join(' · ')
               return (
                 <div
-                  key={item.request.id}
+                  key={queueKey(item)}
                   role="option"
                   id={`${optionPrefix}-${index}`}
                   aria-selected={isSelected}
                   className={styles.option}
                   onClick={() => {
                     leaveHold()
-                    setSelectedId(item.request.id)
+                    selectItem(item)
                   }}
                 >
+                  {impact?.risk === 'critical' && <strong className={styles.criticalLabel}>
+                    {i18n.t('approvals.risk.label', { level: i18n.t('approvals.risk.critical') })}
+                  </strong>}
                   <div className={styles.optionHead}>
-                    <Sun size={13} aria-hidden="true" className={styles.optionGlyph} />
+                    {item.threadId || item.paneRequest
+                      ? <span className={styles.source}>{item.threadId ? 'Chat' : t('f7.queue.appSource')}</span>
+                      : <Sun size={13} aria-hidden="true" className={styles.optionGlyph} />}
                     <span className={styles.optionTitle} data-truncate-tip title={item.request.title}>{item.request.title}</span>
                   </div>
                   {meta ? <div className={styles.optionMeta}>{meta}</div> : null}
@@ -575,12 +645,19 @@ export function ApprovalQueue({
             ) : null}
           </div>
 
+          {replaced && <div className={styles.change} role="status">{t('f7.queue.selectionChanged')}</div>}
           {failure ? (
             <FieldError className={sharedStyles.noteLine}>
               {failure === 'alwaysAllow' ? t('f7.alwaysAllow.failed') : t('f7.queue.respondFailed')}
             </FieldError>
           ) : null}
-          {selected.request.kind === 'question' ? (
+          {expired ? <div className={styles.change} role="status">{t('f7.queue.expired')}</div>
+          : originalOnly ? <footer className={styles.previewFooter}>
+            {selected.firstInApp && onOpenTask
+              ? <Button variant="secondary" onClick={() => onOpenTask(selected)}>{t('f7.queue.reviewOriginal')}</Button>
+              : <span>{t('f7.queue.waitOriginal')}</span>}
+          </footer>
+          : selected.request.kind === 'question' ? (
           // OXE-333: a question is answered in its conversation (the question card), never approved from the queue.
           <footer className={styles.previewFooter}>
             <Button variant="primary" onClick={() => onOpenTask?.(selected)}>
@@ -589,7 +666,7 @@ export function ApprovalQueue({
           </footer>
           ) : (
           <footer className={styles.previewFooter}>
-            <Button variant="secondary" disabled={sending} onClick={() => void send(selected.request.id, { decision: 'decline' })}>
+            <Button variant="secondary" disabled={sending || savingRule} onClick={event => event.detail < 2 && void send(selected.request.id, { decision: 'decline' })}>
               {t('request.deny')}
               <kbd aria-hidden="true" className={sharedStyles.kbdHint}>D</kbd>
             </Button>
@@ -597,7 +674,7 @@ export function ApprovalQueue({
               <>
                 <div ref={holdRef}>
                   <HoldToApprove
-                    key={selected.request.id}
+                    key={selectedKey} disabled={sending}
                     label={t('f7.preview.holdToApprove')}
                     shortcut="A"
                     onComplete={() => {
@@ -620,8 +697,8 @@ export function ApprovalQueue({
               <Button
                 ref={approveRef}
                 variant={approveStyle === 'danger' ? 'danger' : 'primary'}
-                disabled={sending}
-                onClick={() => void send(selected.request.id, { decision: 'accept' })}
+                disabled={sending || savingRule}
+                onClick={event => event.detail < 2 && void send(selected.request.id, { decision: 'accept' })}
               >
                 {t('request.approve')}
                 <kbd aria-hidden="true" className={sharedStyles.kbdHint}>A</kbd>
@@ -644,7 +721,7 @@ export function ApprovalQueue({
         </section>
       ) : null}
 
-      {alwaysAllowOpen && selectedOffer?.offered ? (
+      {alwaysAllowOpen && canAnswer && selectedOffer?.offered ? (
         <AlwaysAllowConfirm
           rule={selectedOffer.rule}
           runsProjectCode={selectedOffer.runsProjectCode}
@@ -655,7 +732,7 @@ export function ApprovalQueue({
         />
       ) : null}
 
-      {withoutHoldOpen && selected ? (
+      {withoutHoldOpen && selected && canAnswer ? (
         <Dialog
           size="sm"
           title={t('f7.preview.withoutHoldTitle')}
@@ -699,10 +776,12 @@ export function ApprovalQueue({
 
 export function ApprovalQueueModal({
   onClose,
-  initialSelectedId
+  initialSelectedId,
+  initialThreadId
 }: {
   onClose: () => void
   initialSelectedId?: string | null
+  initialThreadId?: string | null
 }): ReactElement {
   const { t: tThread } = useTranslation('thread')
   const headingId = useId()
@@ -727,7 +806,10 @@ export function ApprovalQueueModal({
         for (const row of rows) {
           if (!row?.threadId) continue
           const cached = state.snapshot?.thread.id === row.threadId ? state.snapshot : state.snapshotCache[row.threadId]
-          const hasRequest = cached?.events.some(ev => ev.type === 'request' && ev.request.id === row.requestId && ev.request.state === 'pending')
+          const hasRequest = cached?.pendingRequests?.some(request => request.id === row.requestId &&
+            request.generation === row.generation && request.state === 'pending') ??
+            cached?.events.some(ev => ev.type === 'request' && ev.request.id === row.requestId &&
+              ev.request.generation === row.generation && ev.request.state === 'pending')
           if (!hasRequest) missingThreadIds.add(row.threadId)
         }
         for (const threadId of missingThreadIds) {
@@ -743,16 +825,12 @@ export function ApprovalQueueModal({
     return () => { alive = false }
   }, [])
 
-  const { items, decided, threadById, paneById } = useMemo(() => {
+  const { items, decided } = useMemo(() => {
     const snapshots = new Map<string, NonNullable<typeof snapshot>>()
     for (const entry of Object.values(snapshotCache)) snapshots.set(entry.thread.id, entry)
     if (snapshot) snapshots.set(snapshot.thread.id, snapshot)
     const pendingItems: ApprovalQueueItem[] = []
     const decidedItems: ApprovalDecidedItem[] = []
-    const seenPending = new Set<string>()
-    const seenDecided = new Set<string>()
-    const ownerMap = new Map<string, string>()
-    const paneMap = new Map<string, ApprovalRequest>()
     const midnight = new Date()
     midnight.setHours(0, 0, 0, 0)
     const since = midnight.getTime()
@@ -760,22 +838,26 @@ export function ApprovalQueueModal({
     for (const snap of snapshots.values()) {
       const agent = threadAgentName(snap.thread.provider)
       const conversation = snap.thread.title || tThread('notify.untitled')
+      // The actionable list includes requests outside the current page of history.
+      const requests = new Map<string, ThreadRequest>()
+      for (const request of snap.pendingRequests ?? []) requests.set(request.id, request)
+      const resolved = new Set(snap.events.flatMap(event => event.type === 'request-resolved' ? [event.id] : []))
       for (const event of snap.events) {
-        if (event.type !== 'request' || (event.request.kind !== 'approval' && event.request.kind !== 'question')) continue
-        if (event.request.state === 'pending') {
-          if (seenPending.has(event.request.id)) continue
-          seenPending.add(event.request.id)
-          ownerMap.set(event.request.id, snap.thread.id)
-          pendingItems.push({ request: event.request, agent, conversation, threadId: snap.thread.id })
-        } else if ((event.request.resolvedAt ?? 0) >= since && !seenDecided.has(event.request.id)) {
-          seenDecided.add(event.request.id)
+        if (event.type !== 'request') continue
+        const request = event.request
+        if (request.state === 'pending' && (snap.pendingRequests || resolved.has(event.id) || resolved.has(request.id))) continue
+        if (!requests.has(request.id) || (!snap.pendingRequests && requests.get(request.id)!.generation <= request.generation)) {
+          requests.set(request.id, request)
+        }
+      }
+      for (const request of requests.values()) {
+        if (request.kind !== 'approval' && request.kind !== 'question') continue
+        const item = { request, agent, conversation, threadId: snap.thread.id }
+        if (request.state === 'pending') pendingItems.push(item)
+        else if ((request.resolvedAt ?? 0) >= since) {
           decidedItems.push({
-            id: event.request.id,
-            title: event.request.title,
-            agent,
-            conversation,
-            resolvedAt: event.request.resolvedAt,
-            outcome: event.request.resolution ?? event.request.state
+            id: queueKey(item), title: request.title, agent, conversation,
+            resolvedAt: request.resolvedAt, outcome: request.resolution ?? request.state
           })
         }
       }
@@ -783,15 +865,11 @@ export function ApprovalQueueModal({
 
     const defaultAgent = tThread('f7.card.defaultAgent')
     for (const req of paneQueue) {
-      if (seenPending.has(req.id)) continue
-      seenPending.add(req.id)
-      paneMap.set(req.id, req)
-      pendingItems.push(paneRequestToQueueItem(req, defaultAgent))
+      pendingItems.push({ ...paneRequestToQueueItem(req, defaultAgent), firstInApp: req === paneQueue[0] })
     }
 
     for (const row of paneHistory) {
-      if (row.resolvedAt < since || seenDecided.has(row.id)) continue
-      seenDecided.add(row.id)
+      if (row.resolvedAt < since) continue
       decidedItems.push({
         id: row.id,
         title: formatMainMessage(row.title),
@@ -801,14 +879,15 @@ export function ApprovalQueueModal({
       })
     }
 
-    return { items: pendingItems, decided: decidedItems, threadById: ownerMap, paneById: paneMap }
+    return { items: pendingItems, decided: decidedItems }
   }, [snapshot, snapshotCache, paneQueue, paneHistory, tThread])
 
+  const hasItems = items.length > 0
   useLayoutEffect(() => {
     const listbox = modalProps.ref.current?.querySelector<HTMLElement>('[role="listbox"]')
     if (listbox) listbox.focus({ preventScroll: true })
     else closeRef.current?.focus({ preventScroll: true })
-  }, [items.length > 0, modalProps.ref])
+  }, [hasItems, modalProps.ref])
 
   return createPortal(
     <div className={styles.viewport}>
@@ -825,29 +904,31 @@ export function ApprovalQueueModal({
         <ApprovalQueue
           headingId={headingId}
           initialSelectedId={initialSelectedId}
+          initialThreadId={initialThreadId}
           items={items}
           decided={decided}
           onOpenRules={onClose}
           onOpenTask={item => {
+            if (item.paneRequest && useApprovalsStore.getState().queue[0] !== item.paneRequest) return
             onClose()
             if (item.threadId) {
               void useThreadStore.getState().select(item.threadId)
             }
           }}
-          onRespond={async (requestId, response) => {
-            const paneReq = paneById.get(requestId)
-            if (paneReq) {
+          onDecide={async (item, response) => {
+            const { threadId, paneRequest } = item
+            if (paneRequest) {
               const api = approvalsApi()
-              if (!api) return
-              const targetIntent = response.decision === 'accept' || response.decision === 'acceptForSession' ? 'allow' : 'deny'
-              const option = paneReq.options.find(opt => opt.intent === targetIntent) ?? paneReq.options[0]
-              if (option) await useApprovalsStore.getState().respond(api, paneReq, option.id)
+              const intent = response.decision === 'accept' ? 'allow' : 'deny'
+              const option = visibleOptions(paneRequest).find(opt => opt.intent === intent)
+              const store = useApprovalsStore.getState()
+              if (!api || !option || store.busy) throw new Error('Decision unavailable')
+              await store.respond(api, paneRequest, option.id)
+              if (useApprovalsStore.getState().queue.some(req => req.id === paneRequest.id &&
+                req.generation === paneRequest.generation)) throw new Error('Decision not confirmed')
               return
             }
-            const threadId = threadById.get(requestId)
-            if (!threadId || (!window.oxe?.thread?.respondPending && !window.oxe?.thread?.respond)) return
-            const item = items.find(row => row.threadId === threadId && row.request.id === requestId)
-            if (!item) return
+            if (!threadId) throw new Error('Conversation unavailable')
             await respondToThreadRequest(threadId, item.request, response)
             await useThreadStore.getState().refresh(threadId)
           }}

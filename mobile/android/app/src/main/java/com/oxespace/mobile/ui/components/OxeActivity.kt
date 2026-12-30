@@ -31,7 +31,7 @@ import com.oxespace.mobile.ui.theme.OxeSpace
 @Composable
 fun OxeFilterChip(label: String, count: Int?, selected: Boolean, highlightCount: Boolean, onClick: () -> Unit) {
     val c = Oxe.colors
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = RoundedCornerShape(OxeRadius.full)
     Box(
         Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
             .clip(shape)
@@ -40,7 +40,7 @@ fun OxeFilterChip(label: String, count: Int?, selected: Boolean, highlightCount:
     ) {
         Row(
             Modifier.heightIn(min = 38.dp)
-                .background(if (selected) c.textPrimary else c.fillHover, shape)
+                .background(if (selected) c.accent else c.surfaceRaised, shape)
                 .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space1),
             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
             verticalAlignment = Alignment.CenterVertically,
@@ -49,13 +49,13 @@ fun OxeFilterChip(label: String, count: Int?, selected: Boolean, highlightCount:
                 label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) c.surfaceCanvas else c.textPrimary,
+                color = if (selected) c.textOnAccent else c.textPrimary,
             )
             if (count != null) {
                 Text(
                     count.toString(),
                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = if (selected) c.surfaceCanvas else if (highlightCount) c.attnFg else c.textSecondary,
+                    color = if (selected) c.textOnAccent else if (highlightCount) c.attnFg else c.textSecondary,
                 )
             }
         }

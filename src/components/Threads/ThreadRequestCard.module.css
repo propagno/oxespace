@@ -45,7 +45,17 @@
 .impact > header > svg { background: var(--attn-bg); color: var(--attn-fg); border: 0; }
 .root > header > div { display: grid; gap: var(--space-0-5); min-width: 0; flex: 1; }
 .root > header strong { font-size: var(--fs-sm); font-weight: var(--weight-semibold); }
-.impact > header { flex-wrap: wrap; gap: var(--space-2); }
+.impact > header {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border-bottom: 0;
+  padding-bottom: var(--space-1);
+}
+.impact > .origin {
+  margin-block: 0 var(--space-3);
+  margin-inline-start: calc(var(--space-4) + var(--space-6) + var(--space-2));
+}
+.impact > .context { color: var(--tx-primary); font-size: var(--fs-sm); }
 .impact > header > div { flex: 1 1 14ch; overflow-wrap: anywhere; }
 .impact [data-ui='risk-label'] {
   max-width: 100%;
@@ -288,6 +298,10 @@
 
 .root > footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--bd-subtle); }
 .amber > footer { border-top-color: var(--bd-subtle); }
+.impact > footer {
+  border-top: 0;
+  background: color-mix(in srgb, var(--surface-chrome) 45%, transparent);
+}
 .root > footer > small { flex: 1 1 auto; color: var(--tx-secondary); font-size: var(--fs-xs); }
 .root > footer button { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); min-height: var(--control-md); padding: 0 var(--space-3); border: 1px solid var(--bd-default); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--tx-primary); font: inherit; font-size: var(--fs-xs); font-weight: var(--weight-medium); cursor: pointer; }
 .root > footer button[data-ui='allow-menu'] { width: var(--control-md); padding: 0; justify-content: center; }

@@ -120,7 +120,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.noMatches {
+  margin: var(--space-2);
+  color: var(--tx-muted);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.paneBody > .search {
+  position: sticky;
+  top: 0;
+  background: var(--surface-raised);
+  z-index: var(--layer-sticky);
+}
+
 .paneBody {
+  scroll-padding-top: calc(var(--control-sm) + var(--space-2));
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--space-1);
   max-height: min(220px, 38vh);
@@ -153,7 +169,7 @@
 .effortPills .effortPill {
   flex: 1 0 21%;
   min-width: max-content;
-  height: 26px;
+  min-height: var(--control-sm);
   padding: 0 var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -179,9 +195,9 @@
 }
 
 .effortPills .effortPill[aria-pressed='true'] {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--tx-accent);
+  background: var(--fill-selected);
+  color: var(--tx-primary);
+  font-weight: var(--weight-semibold);
 }
 
 :global(:root[data-motion='reduce']) .railBtn,

@@ -16,6 +16,7 @@ import { SergipeMascot } from '../OxeAgents/mascots'
 import { THREAD_FONT_DEFAULT, THREAD_FONT_MAX, THREAD_FONT_MIN, useThreadPrefs } from '../../store/thread-prefs.store'
 import { THREAD_VIEW_MODES, useThreadViewModeStore } from '../../store/thread-view-mode.store'
 import type { ThreadPanel } from '../../store/thread-workbench.store'
+import { useThreadStore } from '../../store/thread.store'
 import { useUIStore } from '../../store/ui.store'
 import { WorkbenchPanelMenu, WorkbenchPanelToggle, type WorkbenchPanelItem } from '../Workbench/WorkbenchPanelMenu'
 import { THREAD_BAR_PANELS, THREAD_MENU_PANELS, WORKBENCH_PANELS, panelTitle, type WorkbenchPanelId } from '../Workbench/panelCatalog'
@@ -27,6 +28,7 @@ import routingStyles from './AccountRoutingCanvas.module.css'
 import { THREAD_MORE_ACTION_GROUPS, THREAD_MORE_ACTIONS, type NowLineAction, type OpenThreadInCodeTarget, type ThreadMoreActionId } from './threadMoreActions'
 import './ThreadHeaderChrome.css'
 
+const AnswerReader = lazyFrom(chunk(() => import('./ThreadAnswerReader')), module => module.ThreadAnswerReader)
 const ClaudeArtifactGallery = lazyFrom(chunk(() => import('./ClaudeArtifactGallery')), module => module.ClaudeArtifactGallery)
 
 /** The conversation's DockPanel each shared panel opens (the Browser is the conversation's preview). */
@@ -104,6 +106,12 @@ export const ThreadHeader = memo(function ThreadHeader({
   const { t } = useTranslation('thread')
   const moreRef = useRef<HTMLButtonElement>(null)
   const [gallery, setGallery] = useState<typeof agentSnapshot>()
+  const [reading, setReading] = useState<{ first: string; second?: string }>()
+  const readingHere = useThreadStore(state => !!reading && state.selectedId === reading.first &&
+    (!reading.second || state.secondaryId === reading.second))
+  useEffect(() => {
+    if (reading && !readingHere) setReading(undefined)
+  }, [reading, readingHere])
   const headingRef = useRef<HTMLHeadingElement>(null)
   const threadFontSize = useThreadPrefs(state => state.fontSize)
   const setThreadFontSize = useThreadPrefs(state => state.setFontSize)
@@ -133,6 +141,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   useEffect(() => {
     setRenamingTitle(false)
     setGallery(undefined)
+    setReading(undefined)
   }, [thread?.id])
 
   const startInlineRename = (fromButton = false): void => {
@@ -359,8 +368,19 @@ export const ThreadHeader = memo(function ThreadHeader({
     const openPullRequest: MenuEntry[] = !personalSpace && hasPullRequest && onNowAction
       ? [{ label: t('nowLine.actions.openPr'), icon: <ExternalLink size={14} aria-hidden="true" />, onSelect: () => onNowAction('open-pr') }]
       : []
+    const read: MenuEntry = {
+      label: t(cell ? 'header.compareAnswers' : 'header.focusAnswer'),
+      icon: <PanelsTopLeft size={14} aria-hidden="true" />,
+      onSelect: () => {
+        const { selectedId, secondaryId, snapshot } = useThreadStore.getState()
+        if (!selectedId || selectedId !== snapshot?.thread.id || thread.id !== (cell === 'secondary' ? secondaryId : selectedId)) return
+        if (cell && !secondaryId) return
+        setReading({ first: selectedId, second: cell ? secondaryId ?? undefined : undefined })
+      }
+    }
     return THREAD_MORE_ACTION_GROUPS.flatMap((group, index): MenuEntry[] => [
       ...(index > 0 ? [{ type: 'separator' } as MenuEntry] : []),
+      ...(index === 0 && agentSnapshot?.thread.id === thread.id ? [read] : []),
       ...group.flatMap(id => {
         if (id === 'show-every-tool-call' && (hasExecution || running || viewMode === 'debug')) return [byId.get(id)!, presentation]
         if (id === 'details' && thread.provider === 'claude' && agentSnapshot?.thread.id === thread.id) {
@@ -528,6 +548,9 @@ export const ThreadHeader = memo(function ThreadHeader({
           </div>
         </div>
       </div>
+      {reading && readingHere && <Suspense fallback={null}>
+        <AnswerReader {...reading} onClose={() => setReading(undefined)} returnFocusTo={() => moreRef.current} />
+      </Suspense>}
       {gallery && gallery.thread.id === thread?.id && <Suspense fallback={null}>
         <ClaudeArtifactGallery snapshot={gallery} trigger={moreRef} onClose={() => setGallery(undefined)} />
       </Suspense>}

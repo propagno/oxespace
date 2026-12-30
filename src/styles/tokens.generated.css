@@ -116,7 +116,7 @@
   --bd-subtle: #e6e6e6;
   --bd-default: #d6d6d6;
   --bd-strong: #c2c2c2;
-  --bd-control: #8c8c8c;
+  --bd-control: #8a8a8a;
   --bd-focus: #1f6284;
   --accent: #1f6284;
   --accent-hover: #115373;
@@ -1457,7 +1457,7 @@
   --bd-subtle: #e6e4d9;
   --bd-default: #cecdc3;
   --bd-strong: #b7b5ac;
-  --bd-control: #878580;
+  --bd-control: #86847f;
   --bd-focus: #006d63;
   --accent: #006d63;
   --accent-hover: #005d54;
@@ -1493,7 +1493,7 @@
   --bd-subtle: #eceae1;
   --bd-default: #dcd9ce;
   --bd-strong: #c5c2b6;
-  --bd-control: #878580;
+  --bd-control: #86847f;
   --bd-focus: #006d63;
   --accent: #006d63;
   --accent-hover: #005d54;
@@ -1530,7 +1530,7 @@
   --bd-subtle: #282726;
   --bd-default: #343331;
   --bd-strong: #403e3c;
-  --bd-control: #6f6e69;
+  --bd-control: #71706b;
   --bd-focus: #55b8ab;
   --accent: #55b8ab;
   --accent-hover: #6bc7bb;
@@ -1567,7 +1567,7 @@
   --bd-subtle: #222120;
   --bd-default: #2f2e2c;
   --bd-strong: #403e3c;
-  --bd-control: #6f6e69;
+  --bd-control: #71706b;
   --bd-focus: #55b8ab;
   --accent: #55b8ab;
   --accent-hover: #6bc7bb;
@@ -1599,7 +1599,7 @@
   --bd-subtle: #e5e9f0;
   --bd-default: #d8dee9;
   --bd-strong: #c2cad8;
-  --bd-control: #7d889c;
+  --bd-control: #7b869a;
   --bd-focus: #295f8a;
   --accent: #295f8a;
   --accent-hover: #1c5179;
@@ -1631,7 +1631,7 @@
   --bd-subtle: #e8ecf2;
   --bd-default: #d8dee9;
   --bd-strong: #c2cad8;
-  --bd-control: #7d889c;
+  --bd-control: #7b869a;
   --bd-focus: #295f8a;
   --accent: #295f8a;
   --accent-hover: #1c5179;
@@ -1740,7 +1740,7 @@
   --bd-subtle: #dce0e8;
   --bd-default: #ccd0da;
   --bd-strong: #bcc0cc;
-  --bd-control: #7c7f93;
+  --bd-control: #7b7e92;
   --bd-focus: #7737ac;
   --accent: #7737ac;
   --accent-hover: #682998;
@@ -1775,7 +1775,7 @@
   --bd-subtle: #e6e9ef;
   --bd-default: #d5d9e2;
   --bd-strong: #bcc0cc;
-  --bd-control: #7c7f93;
+  --bd-control: #7b7e92;
   --bd-focus: #7737ac;
   --accent: #7737ac;
   --accent-hover: #682998;
@@ -2248,7 +2248,7 @@
   --bd-subtle: #0f4654;
   --bd-default: #1b5868;
   --bd-strong: #2d6e7f;
-  --bd-control: #6c929c;
+  --bd-control: #6e949e;
   --bd-focus: #5bb4f3;
   --accent: #5bb4f3;
   --accent-hover: #72c3ff;
@@ -2285,7 +2285,7 @@
   --bd-subtle: #0c303b;
   --bd-default: #174350;
   --bd-strong: #275968;
-  --bd-control: #6c929c;
+  --bd-control: #6e949e;
   --bd-focus: #5bb4f3;
   --accent: #5bb4f3;
   --accent-hover: #72c3ff;

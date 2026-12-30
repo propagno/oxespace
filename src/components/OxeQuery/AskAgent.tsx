@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Sparkles } from 'lucide-react'
 import { pasteIntoAgentTerminal } from '../../lib/sendToAgent'
@@ -20,12 +20,30 @@ export function AskAgent({ context, hasError, hasPlan }: { context: AskContext; 
   const [request, setRequest] = useState('')
   const [message, setMessage] = useState('')
 
+  const busy = useRef(false)
+  const revision = useRef(0)
+  const [choosing, setChoosing] = useState(false)
+  const contextKey = JSON.stringify([workspaceId, context, writing, request])
+  useLayoutEffect(() => () => { revision.current++ }, [contextKey])
+
   const send = async (kind: AskKind): Promise<void> => {
+    if (busy.current) return
     setMessage('')
     if (!workspaceId) { setMessage(t('ask.noWorkspace')); return }
-    const result = await pasteIntoAgentTerminal(workspaceId, buildAgentPrompt(kind, { ...context, ...(kind === 'write' ? { request } : {}) }))
-    setMessage(result.ok ? t('ask.pasted') : result.message)
-    if (result.ok) { setWriting(false); setRequest('') }
+    const version = revision.current
+    const current = () => version === revision.current
+    const prompt = buildAgentPrompt(kind, { ...context, ...(kind === 'write' ? { request } : {}) })
+    busy.current = true
+    setChoosing(true)
+    try {
+      const result = await pasteIntoAgentTerminal(workspaceId, prompt, current, 'querySource')
+      if (!current()) return
+      setMessage(result.message)
+      if (result.ok) { setWriting(false); setRequest('') }
+    } finally {
+      busy.current = false
+      setChoosing(false)
+    }
   }
   const hasText = Boolean(context.sql?.trim())
   return <span className="oq-ask">
@@ -43,7 +61,7 @@ export function AskAgent({ context, hasError, hasPlan }: { context: AskContext; 
     {writing && <Dialog title={t('ask.writeTitle')} size="sm" closeLabel={t('common.close')} onClose={() => setWriting(false)}
       description={t('ask.writeDescription')}
       footer={<><Button onClick={() => setWriting(false)}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={!request.trim()} onClick={() => void send('write')}>{t('ask.paste')}</Button></>}>
+        <Button variant="primary" disabled={choosing || !request.trim()} onClick={() => void send('write')}>{t('ask.paste')}</Button></>}>
       <form onSubmit={event => { event.preventDefault(); if (request.trim()) void send('write') }}>
         <TextField label={t('ask.request')} autoFocus value={request} onChange={event => setRequest(event.target.value)} placeholder={t('ask.requestPlaceholder')} />
       </form>

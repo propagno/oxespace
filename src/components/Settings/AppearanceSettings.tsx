@@ -1,3 +1,4 @@
+import { navigateRadioCards } from '../../ui/Field'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Check, Maximize2, Minimize2, Monitor, Moon, Sun } from 'lucide-react'
@@ -46,8 +47,8 @@ function ModeOptions({ labelledBy }: { labelledBy?: string }): ReactElement {
   const setAppearance = useSettingsStore(state => state.setAppearance)
   const surfaceStyle = useSettingsStore(state => state.surfaceStyle)
   const colorScheme = useSettingsStore(state => state.colorScheme)
-  return <div className={styles.options} role="radiogroup" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : t('appearance.title')}>
-    {MODES.map(({ id, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={appearance === id} className={styles.option} onClick={event => runThemeTransition(() => setAppearance(id), event)}>
+  return <div className={styles.options} role="radiogroup" onKeyDown={navigateRadioCards} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : t('appearance.title')}>
+    {MODES.map(({ id, icon: Icon }) => <button key={id} type="button" role="radio" aria-checked={appearance === id} tabIndex={appearance === id ? 0 : -1} className={styles.option} onClick={event => runThemeTransition(() => setAppearance(id), event)}>
       <Preview mode={id} surface={surfaceStyle} scheme={colorScheme} />
       <span className={styles.label}><Icon size={14} aria-hidden="true" />{t(`appearance.mode.${id}.label`)}{appearance === id && <Check size={14} aria-hidden="true" />}</span>
       <span className={styles.hint}>{t(`appearance.mode.${id}.hint`)}</span>
@@ -73,7 +74,7 @@ function ColorSchemeOptions(): ReactElement {
       <h3 id="appearance-scheme-title" className={styles.groupTitle}>{t('appearance.scheme.title')}</h3>
       <InfoHint field={t('appearance.scheme.title')} content={t('appearance.scheme.hint')} />
     </div>
-    <div className={styles.schemeGroups} role="radiogroup" aria-labelledby="appearance-scheme-title">
+    <div className={styles.schemeGroups} role="radiogroup" onKeyDown={navigateRadioCards} aria-labelledby="appearance-scheme-title">
       {SCHEME_GROUPS.map(group => (
         <div key={group.id} className={styles.schemeSubgroup} data-scheme-group={group.id}>
           <h4 className={styles.schemeSubgroupTitle}>{t(`appearance.scheme.groups.${group.id}`)}</h4>
@@ -89,7 +90,7 @@ function ColorSchemeOptions(): ReactElement {
                   role="radio"
                   aria-label={identity?.title ?? optionLabel}
                   aria-description={identity ? (isEnglish ? identity.originEn : identity.origin) : undefined}
-                  aria-checked={colorScheme === id}
+                  aria-checked={colorScheme === id} tabIndex={colorScheme === id ? 0 : -1}
                   className={styles.schemeCard}
                   data-signature={identity ? 'true' : undefined}
                   onClick={event => runThemeTransition(() => setColorScheme(id), event)}

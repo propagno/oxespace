@@ -56,6 +56,7 @@ import com.oxespace.mobile.ui.components.Notice
 import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeButtonKind
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeCodeStyle
 import com.oxespace.mobile.ui.theme.OxeFonts
@@ -129,6 +130,12 @@ fun NeedsYouQueue(
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
     ) {
         item {
+            if (!online) Text(
+                stringResource(R.string.request_refreshing),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Oxe.colors.textSecondary,
+                modifier = Modifier.padding(horizontal = OxeSpace.space4).semantics { liveRegion = LiveRegionMode.Polite },
+            )
             Text(
                 stringResource(R.string.needs_you_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
@@ -144,7 +151,8 @@ fun NeedsYouQueue(
                 online = online,
                 busy = busy[key] == true,
                 line = lines[key],
-                onAnswer = { decision ->
+                onAnswer = submit@{ decision ->
+                    if (!online || busy[key] == true || lines[key]?.let { it !in RETRYABLE } == true) return@submit
                     busy[key] = true
                     scope.launch {
                         try {
@@ -175,7 +183,7 @@ private fun NeedsYouCard(
     onReview: () -> Unit,
 ) {
     val c = Oxe.colors
-    val shape = RoundedCornerShape(OxeRadius.xl)
+    val shape = MobileLayout.group
     val critical = request.risk?.let { riskLevel(it) == RemoteApprovalRisk.CRITICAL } == true
     val question = request.kind == "question" || request.kind == "elicitation"
     val canDeny = "decline" in request.decisions

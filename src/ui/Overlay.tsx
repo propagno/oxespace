@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type SyntheticEvent } from 'react'
-import { Check, ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
+import { Check, ChevronRight, TriangleAlert, Maximize2, Minimize2, X } from 'lucide-react'
 import { Dialog as RadixDialog, DropdownMenu as RadixMenu, Popover as RadixPopover } from 'radix-ui'
 import { i18n } from '../i18n'
 import { Button, IconButton } from './Button'
@@ -180,6 +180,7 @@ export function Dialog({ title, description, onClose, children, footer, actions,
           target?.focus({ preventScroll: true })
         }}>
         <header className={styles.dialogHeader}>
+          {actions?.primary?.danger && <TriangleAlert size={18} className={styles.caution} aria-hidden="true" />}
           <div>
             <RadixDialog.Title className={styles.dialogTitle}>{title}</RadixDialog.Title>
             {description ? <RadixDialog.Description className={styles.dialogDescription}>{description}</RadixDialog.Description> : null}
@@ -220,7 +221,12 @@ export function Popover({ trigger, children, open, onOpenChange, align = 'start'
   return <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
     <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
     <RadixPopover.Portal>
-      <RadixPopover.Content className={cx(styles.floating, !className && styles.popover, className)} align={align} side={side} sideOffset={sideOffset} collisionPadding={CHROME_COLLISION} aria-label={label}>{children}</RadixPopover.Content>
+      <RadixPopover.Content className={cx(styles.floating, !className && styles.popover, className)} align={align} side={side} sideOffset={sideOffset} collisionPadding={CHROME_COLLISION} aria-label={label}
+        onCloseAutoFocus={event => {
+          // A confirmation may have opened in the same commit. Radix restores popover
+          // focus asynchronously, after the dialog has already focused its safe action.
+          if (document.activeElement?.closest('[data-dialog-footer]')) event.preventDefault()
+        }}>{children}</RadixPopover.Content>
     </RadixPopover.Portal>
   </RadixPopover.Root>
 }

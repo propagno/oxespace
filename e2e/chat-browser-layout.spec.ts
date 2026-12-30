@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator } from '@playwright/test'
 import { launchApp, layoutAtWidth, openDemoWorkspace, resizeWindow } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
@@ -44,6 +45,17 @@ for (const appearance of ['dark', 'light'] as const) {
       await expect(panel.locator('.web-preview-address-input')).toBeVisible()
       await expect.poll(() => panel.evaluate(node => Math.round(node.getBoundingClientRect().right) <= innerWidth)).toBe(true)
       await page.screenshot({ animations: 'disabled', path: info.outputPath(appearance + '-browser-small.png') })
+      // The panel can fit while controls at its trailing edge are still clipped.
+      const controls = panel.locator('.thread-aux-actions button:visible, .agent-browser-footer button:visible, summary:visible')
+      await expect(controls.first()).toBeVisible()
+      await expect.poll(() => controls.evaluateAll(nodes => nodes.filter(node => {
+        const rect = node.getBoundingClientRect()
+        return rect.left < -1 || rect.right > window.innerWidth + 1
+      }).length)).toBe(0)
+      // Electron zooms when the CSS viewport is below the window minimum.
+      const image = await app.evaluate(async ({ BrowserWindow }) =>
+        (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
+      writeFileSync(info.outputPath(appearance + '-browser-window.png'), Buffer.from(image, 'base64'))
       await layoutAtWidth(app, page, 1500, 850)
       await expect.poll(width).toBe(chosen)
     } finally { await app.close() }

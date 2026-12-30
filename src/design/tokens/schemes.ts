@@ -221,7 +221,7 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
     light: {
       default: {
         canvas: '#fffcf0', chrome: '#f2f0e5', sunken: '#eae7db', raised: '#fffcf0', overlay: '#fffdf7', inverse: '#100f0f',
-        borderSubtle: '#e6e4d9', borderDefault: '#cecdc3', borderStrong: '#b7b5ac', borderControl: '#878580',
+        borderSubtle: '#e6e4d9', borderDefault: '#cecdc3', borderStrong: '#b7b5ac', borderControl: '#86847f',
         fillHover: '#efeade', fillPressed: '#e3dfd2', fillSelected: '#e9e5d8', fillSelectedStrong: '#dbd7c9',
         textPrimary: '#100f0f', textSecondary: '#4a4946', textMuted: '#55544f', textDisabled: '#878580'
       },
@@ -234,7 +234,7 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
     dark: {
       default: {
         canvas: '#100f0f', chrome: '#1c1b1a', sunken: '#0a0909', raised: '#1e1d1c', overlay: '#282726', inverse: '#fffcf0',
-        borderSubtle: '#282726', borderDefault: '#343331', borderStrong: '#403e3c', borderControl: '#6f6e69',
+        borderSubtle: '#282726', borderDefault: '#343331', borderStrong: '#403e3c', borderControl: '#71706b',
         fillHover: '#222120', fillPressed: '#2c2b29', fillSelected: '#262524', fillSelectedStrong: '#32312f',
         textPrimary: '#cecdc3', textSecondary: '#b1afa6', textMuted: '#9e9c93', textDisabled: '#6f6e69',
         termBg: '#100f0f', termFg: '#cecdc3', termLine: '#343331'
@@ -253,7 +253,7 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
     light: {
       default: {
         canvas: '#ffffff', chrome: '#eceff4', sunken: '#e5e9f0', raised: '#ffffff', overlay: '#ffffff', inverse: '#2e3440',
-        borderSubtle: '#e5e9f0', borderDefault: '#d8dee9', borderStrong: '#c2cad8', borderControl: '#7d889c',
+        borderSubtle: '#e5e9f0', borderDefault: '#d8dee9', borderStrong: '#c2cad8', borderControl: '#7b869a',
         fillHover: '#edf0f5', fillPressed: '#dfe5ee', fillSelected: '#e5e9f0', fillSelectedStrong: '#d5dde8',
         textPrimary: '#242933', textSecondary: '#465063', textMuted: '#505b70', textDisabled: '#8d97aa'
       },
@@ -285,7 +285,7 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
     light: {
       default: {
         canvas: '#eff1f5', chrome: '#e6e9ef', sunken: '#dce0e8', raised: '#f7f8fb', overlay: '#ffffff', inverse: '#303446',
-        borderSubtle: '#dce0e8', borderDefault: '#ccd0da', borderStrong: '#bcc0cc', borderControl: '#7c7f93',
+        borderSubtle: '#dce0e8', borderDefault: '#ccd0da', borderStrong: '#bcc0cc', borderControl: '#7b7e92',
         fillHover: '#e6e9f0', fillPressed: '#d8dce6', fillSelected: '#dfe3ec', fillSelectedStrong: '#cfd4e0',
         textPrimary: '#242638', textSecondary: '#464963', textMuted: '#4e526e', textDisabled: '#8c8fa1'
       },
@@ -394,7 +394,7 @@ const SCHEMES: Record<Exclude<ColorScheme, 'default'>, SchemeDefinition> = {
     dark: {
       default: {
         canvas: '#002b36', chrome: '#073642', sunken: '#00212b', raised: '#0a3f4d', overlay: '#0f4959', inverse: '#fdf6e3',
-        borderSubtle: '#0f4654', borderDefault: '#1b5868', borderStrong: '#2d6e7f', borderControl: '#6c929c',
+        borderSubtle: '#0f4654', borderDefault: '#1b5868', borderStrong: '#2d6e7f', borderControl: '#6e949e',
         fillHover: '#083a47', fillPressed: '#0e4554', fillSelected: '#0b404e', fillSelectedStrong: '#134e5e',
         textPrimary: '#f2ecd9', textSecondary: '#c4d2d4', textMuted: '#b3c4c7', textDisabled: '#6f8d94',
         termBg: '#002b36', termFg: '#f2ecd9', termLine: '#1b5868'

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import com.oxespace.mobile.R
 import androidx.compose.ui.unit.TextUnit
 
@@ -117,10 +118,10 @@ val OxeCodeStyle = style(OxeType.textSm, OxeType.leadingNormal, OxeType.weightRe
  * labelSmall 11, and no role under 11 sp (OxeThemeTest).
  */
 val OxeTypography = Typography(
-    displaySmall = style(OxeType.textDisplay, OxeType.leadingTight, OxeType.weightSemibold, OxeFonts.display),
-    headlineMedium = style(OxeType.textDisplay, OxeType.leadingTight, OxeType.weightSemibold, OxeFonts.display),
-    headlineSmall = style(OxeType.textXl, OxeType.leadingTight, OxeType.weightSemibold, OxeFonts.display),
-    titleLarge = style(OxeType.textXl, OxeType.leadingSnug, OxeType.weightSemibold, OxeFonts.display),
+    displaySmall = style(OxeType.textDisplay, OxeType.leadingTight, OxeType.weightSemibold, OxeFonts.display).copy(letterSpacing = (-0.02).em),
+    headlineMedium = style(OxeType.textDisplay, OxeType.leadingTight, OxeType.weightSemibold, OxeFonts.display).copy(letterSpacing = (-0.02).em),
+    headlineSmall = style(OxeType.textXl, OxeType.leadingTight, OxeType.weightSemibold, OxeFonts.display).copy(letterSpacing = (-0.02).em),
+    titleLarge = style(OxeType.textXl, OxeType.leadingSnug, OxeType.weightSemibold, OxeFonts.display).copy(letterSpacing = (-0.02).em),
     titleMedium = style(OxeType.textLg, OxeType.leadingSnug, OxeType.weightSemibold),
     titleSmall = style(OxeType.textMd, OxeType.leadingSnug, OxeType.weightMedium),
     bodyLarge = style(OxeType.textLg, OxeType.leadingNormal, OxeType.weightRegular),

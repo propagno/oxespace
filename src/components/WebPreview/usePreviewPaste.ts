@@ -9,7 +9,7 @@ export function usePreviewPaste(workspaceId: string, tabId: string | null, url: 
   return useCallback(async (prompt: string, notify: (message: string) => void, clear: () => void) => {
     const version = revision.current
     const current = () => revision.current === version
-    const result = await pasteIntoAgentTerminal(workspaceId, prompt, current)
+    const result = await pasteIntoAgentTerminal(workspaceId, prompt, current, 'browserSource')
     if (!current()) return
     notify(result.message)
     if (result.ok) clear()

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { csvParseRows, tsvParseRows, dsvFormat } from 'd3-dsv'
 import DOMPurify from 'dompurify'
-import { ChevronLeft, ChevronRight, Columns3 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Columns3, Pin, WrapText } from 'lucide-react'
 import { ErrorState, IconButton, LoadingState, SearchInput } from '../../ui'
 import { MarkdownPreview } from '../Preview/MarkdownPreview'
 import { BinaryPreview } from '../Preview/BinaryPreview'
@@ -73,6 +73,8 @@ function ColumnGrip({ label, width, onResize, onFit }: {
 function Spreadsheet({ rows }: { rows: string[][] }): ReactElement {
   const { t } = useTranslation('thread')
   const [query, setQuery] = useState('')
+  const [wrap, setWrap] = useState(true)
+  const [pin, setPin] = useState(false)
   const [start, setStart] = useState(0)
   const [overrides, setOverrides] = useState<Record<number, number>>({})
   const grid = useRef<HTMLDivElement>(null)
@@ -93,6 +95,8 @@ function Spreadsheet({ rows }: { rows: string[][] }): ReactElement {
   const defaults = natural.map(width => ratio >= 0.8 && ratio < 1
     ? MIN_COLUMN + Math.floor((width - MIN_COLUMN) * ratio) : width)
   const widths = defaults.map((width, i) => overrides[i] ?? width)
+  // Suspend pinning when one column would obscure most of the scrollable grid.
+  const canPin = widths.length > 1 && (!available || widths[0] <= available / 2)
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return rows.slice(1).filter(row => !needle || row.some(cell => cell.toLowerCase().includes(needle)))
@@ -117,12 +121,16 @@ function Spreadsheet({ rows }: { rows: string[][] }): ReactElement {
         onChange={value => { setQuery(value); page(0) }} />
       <IconButton size="sm" label={t('pathLink.fitColumns')} icon={<Columns3 size={15} />}
         onClick={() => { setOverrides({}); if (grid.current) grid.current.scrollLeft = 0 }} />
+      <IconButton size="sm" label={t('pathLink.wrapCells')} icon={<WrapText size={15} />} aria-pressed={wrap} onClick={() => setWrap(value => !value)} />
+      {widths.length > 1 && <IconButton size="sm" label={t('pathLink.pinColumn')} icon={<Pin size={15} />} aria-pressed={pin && canPin}
+        disabled={!canPin} onClick={() => setPin(value => !value)} />}
       <span role="status">{total ? t('pathLink.rows', { start: start + 1, end: Math.min(total, start + PAGE_SIZE), total }) : t('pathLink.noRows')}</span>
       <IconButton size="sm" label={t('pathLink.previousPage')} icon={<ChevronLeft size={14} />} disabled={!start} onClick={() => page(start - PAGE_SIZE)} />
       <IconButton size="sm" label={t('pathLink.nextPage')} icon={<ChevronRight size={14} />} disabled={start + PAGE_SIZE >= total} onClick={() => page(start + PAGE_SIZE)} />
     </div>
-    <div ref={grid} className="thread-sheet-grid scrollbar-sleek" tabIndex={0}>
-      <table style={{ width: widths.reduce((total, width) => total + width, 0) }}>
+    <div ref={grid} className="thread-sheet-grid scrollbar-sleek" tabIndex={0}
+      style={{ scrollPaddingInlineStart: pin && canPin ? widths[0] : undefined }}>
+      <table data-wrap={wrap} data-pin={pin && canPin} style={{ width: widths.reduce((total, width) => total + width, 0) }}>
         <colgroup>{widths.map((width, col) => <col key={col} style={{ width }} />)}</colgroup>
         <thead><tr>{widths.map((width, col) => {
           const name = rows[0]?.[col] || t('pathLink.column', { number: col + 1 })
@@ -133,7 +141,7 @@ function Spreadsheet({ rows }: { rows: string[][] }): ReactElement {
           </th>
         })}</tr></thead>
         <tbody>{matches.slice(start, start + PAGE_SIZE).map((row, index) =>
-          <tr key={index}>{widths.map((_, col) => <td key={col}>{row[col]}</td>)}</tr>)}</tbody>
+          <tr key={index}>{widths.map((_, col) => <td key={col} title={wrap ? undefined : row[col]}>{row[col]}</td>)}</tr>)}</tbody>
       </table>
     </div>
   </div>
@@ -171,7 +179,11 @@ function DocumentContent({ content, path }: { content: string; path: string }): 
 
 type DocumentLocation = { workspaceId: string; rootPath: string; relativePath: string }
 
-export function ThreadDocument({ workspaceId, rootPath, relativePath }: DocumentLocation): ReactElement {
+export function ThreadDocument(location: DocumentLocation): ReactElement {
+  return <DocumentPreview key={JSON.stringify([location.workspaceId, location.rootPath, location.relativePath])} {...location} />
+}
+
+function DocumentPreview({ workspaceId, rootPath, relativePath }: DocumentLocation): ReactElement {
   const { t } = useTranslation('thread')
   const pdf = /\.pdf$/i.test(relativePath)
   const [text, setText] = useState<string | null>()

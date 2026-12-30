@@ -207,6 +207,7 @@ fun ThreadScreen(
     val responder = remember(context, commands) { RequestResponder(BiometricApprovalGate(context), commands::respondRequest) }
     var denying by remember { mutableStateOf(false) }
     fun deny(request: RemotePendingRequest) {
+        if (!connected || denying || request !in pending) return
         denying = true
         scope.launch {
             message = when (val outcome = responder.answer(request, "decline", null, null)) {
@@ -311,7 +312,7 @@ fun ThreadScreen(
         topBar = {
             Column {
             if (!landscapeEditor) TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceCanvas),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceRaised),
                 title = {
                     Box {
                         Row(
@@ -398,9 +399,18 @@ fun ThreadScreen(
                     val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(savedAt))
                     Notice(NoticeIntent.INFO, title = stringResource(R.string.thread_offline_copy, time), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
+                if (!connected && cachedAt == null) {
+                    Text(
+                        stringResource(R.string.thread_offline_draft),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Oxe.colors.textSecondary,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 header?.let { QueuedPreview(it.queuedPreview, it.queued) }
                 Composer(
                     threadId = threadId,
+                    destination = title,
                     running = running,
                     canSteer = header?.canSteer == true,
                     connected = connected,
@@ -408,9 +418,9 @@ fun ThreadScreen(
                     commands = commands,
                     presence = presence,
                     latestItem = latest?.seq,
-                    onDelivery = { update, manual ->
+                    onDelivery = { update ->
                         delivery = update
-                        if (manual && update != null && !update.confirmed) follow = true
+                        if (update != null && !update.confirmed) follow = true
                     },
                     onStop = { stopping = true },
                 )
@@ -650,8 +660,8 @@ private fun AgentReply(provider: String?, action: @Composable (() -> Unit)? = nu
                     Box(Modifier.clearAndSetSemantics {}) { ProviderAvatar(provider) }
                     Text(
                         providerName(displaySafe(provider, PROVIDER_MAX)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Oxe.colors.textSecondary,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Oxe.colors.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
                 } else Spacer(Modifier.weight(1f))
@@ -804,6 +814,7 @@ private fun RunningRows(row: TimelineRow.Running, replying: Boolean) {
 @Composable
 private fun Composer(
     threadId: String,
+    destination: String?,
     running: Boolean,
     canSteer: Boolean,
     connected: Boolean,
@@ -812,7 +823,7 @@ private fun Composer(
     presence: PresenceGate,
     /** The newest timeline item; the line under a message sent while working stays until it changes. */
     latestItem: Long?,
-    onDelivery: (Delivery?, Boolean) -> Unit,
+    onDelivery: (Delivery?) -> Unit,
     onStop: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -831,27 +842,27 @@ private fun Composer(
     var staged by remember(threadId) { mutableStateOf(false) }
     var revision by remember(threadId) { mutableStateOf(0L) }
     var previous by remember(threadId) { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<Int?>(null) }
+    var message by rememberSaveable(threadId) { mutableStateOf<Int?>(null) }
     var unsentText by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     var unsentSteer by rememberSaveable(threadId) { mutableStateOf(false) }
     val unsent = unsentText?.let { Outgoing(it, unsentSteer) }
     val steer = ComposerControl.STEER in mode.controls
 
-    /** [ask] false for the resend after a reconnection: inside the window it goes, outside it waits for a tap on Send. */
-    suspend fun send(outgoing: Outgoing, ask: Boolean = true) {
-        if (busy || text != outgoing.text || text.isBlank()) return
+    // Reconnection refreshes the view. Only a tap can send or retry with the same clientId.
+    suspend fun send(outgoing: Outgoing) {
+        if (!connected || !enabled || busy || text != outgoing.text || text.isBlank()) return
         busy = true
         val originalRevision = revision
         val id = clientId
         val echo = if (running) null else Delivery(outgoing.text, latestItem)
         try {
-            val gated = presence.run(PresenceReason.SEND, ask) {
-                if (ask && revision == originalRevision) focus.clearFocus()
+            val gated = presence.run(PresenceReason.SEND, true) {
+                if (revision == originalRevision) focus.clearFocus()
                 sendingToQueue = running
                 staged = revision == originalRevision
                 message = null
                 previous = null
-                onDelivery(echo, ask)
+                onDelivery(echo)
                 if (outgoing.steer) commands.steer(RemoteThreadSteerArgs(threadId, outgoing.text, id))
                 else commands.send(RemoteThreadSendArgs(threadId, outgoing.text, id))
             }
@@ -865,7 +876,7 @@ private fun Composer(
                             R.string.composer_declined
                         else -> commandMessage(result)
                     }
-                    onDelivery(if (result is CommandResult.Done) echo?.copy(confirmed = true) else null, ask)
+                    onDelivery(if (result is CommandResult.Done) echo?.copy(confirmed = true) else null)
                     if (result is CommandResult.Done && running) {
                         val line = if (outgoing.steer) R.string.composer_read_after_step else R.string.composer_queued_line
                         sentWhileWorking = SentWhileWorking(outgoing.text, line, latestItem)
@@ -890,9 +901,6 @@ private fun Composer(
         }
     }
 
-    LaunchedEffect(connected) {
-        if (connected && !busy) resendOf(unsent, text)?.let { scope.launch { send(it, ask = false) } }
-    }
     val draft = if (staged) "" else text
     val typed = draft.isNotBlank()
     fun updateComposerText(next: String) {
@@ -1043,12 +1051,14 @@ private fun Composer(
                             OxeIconButton(
                                 icon = ImageVector.vectorResource(R.drawable.ic_send),
                                 contentDescription = stringResource(desc),
+                                modifier = Modifier.semantics { if (!destination.isNullOrBlank()) stateDescription = destination },
                                 variant = OxeIconButtonVariant.Primary,
                                 insetFill = true,
-                                enabled = !busy && typed && enabled,
+                                enabled = connected && !busy && typed && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { send(outgoingFor(unsent, text, steer)) }
+                                    val outgoing = outgoingFor(unsent, text, steer)
+                                    scope.launch { send(outgoing) }
                                 },
                             )
                         }

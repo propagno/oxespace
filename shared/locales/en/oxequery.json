@@ -304,6 +304,7 @@
     "filterLabel": "Filter loaded rows",
     "filterPlaceholder": "Filter loaded rows…",
     "filterCount": "{{shown}} of {{total}} loaded rows",
+    "removeFilterFor": "Remove filter for {{scope}}",
     "filterClear": "Clear filter",
     "pin": "Pin column {{name}}",
     "unpin": "Unpin column {{name}}",
@@ -666,7 +667,10 @@
       "markdown": "Markdown table",
       "insert": "INSERT statements"
     },
-    "emptyHint": "Write a query and press <kbd>Ctrl ↵</kbd> to run the statement you are in, <kbd>Ctrl ⇧ ↵</kbd> to run them all, or pick a table on the left.",
+    "emptyHint": "Write a query or open a table",
+    "runCurrentShortcut": "Run current statement",
+    "runScriptShortcut": "Run script",
+    "copyField": "Copy value of {{name}}",
     "rowDetails": "Row details",
     "row": "Row {{number}}",
     "closeRowDetails": "Close row details",
@@ -1229,8 +1233,9 @@
     "readOnlyAgents": "Read-only (agents)"
   },
   "pagination": {
-    "showing": "Showing {{from}}–{{to}}",
-    "showingOf": "Showing {{from}}–{{to}} of {{total}}",
+    "emptyRange": "No rows loaded",
+    "showing": "Loaded rows {{from}}–{{to}}",
+    "showingOf": "Loaded rows {{from}}–{{to}} of {{total}}",
     "loadMoreCount": "Load +{{count}}",
     "cursorActive": "Cursor active",
     "allLoaded": "All results loaded"

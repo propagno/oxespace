@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.oxespace.mobile.R
 import com.oxespace.mobile.agents.AgentState
@@ -41,6 +40,7 @@ import com.oxespace.mobile.ui.components.OxeListRow
 import com.oxespace.mobile.ui.components.OxeTextField
 import com.oxespace.mobile.ui.components.StatusGlyph
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeSpace
 
@@ -140,7 +140,7 @@ private fun InboxRows(
             if (entries.isEmpty()) continue
             if (active.isNotEmpty()) item(key = group, contentType = "group") {
                 Row(
-                    Modifier.padding(start = OxeSpace.space2, top = if (group == R.string.live_in_progress) OxeSpace.space1 else OxeSpace.space5, bottom = OxeSpace.space1)
+                    Modifier.padding(start = OxeSpace.space2, top = if (group == R.string.live_in_progress) OxeSpace.space1 else OxeSpace.space5, bottom = OxeSpace.space2)
                         .semantics(mergeDescendants = true) { heading() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
@@ -150,10 +150,15 @@ private fun InboxRows(
                         color = if (group == R.string.live_in_progress) Oxe.colors.textAccent else Oxe.colors.textSecondary)
                 }
             }
-            items(entries, key = { it.id }, contentType = { "chat" }) { entry ->
-                OxeListRow(onClick = { onOpen(entry.id) }) {
+            itemsIndexed(entries, key = { _, item -> item.id }, contentType = { _, _ -> "chat" }) { index, entry ->
+                OxeListRow(
+                    onClick = { onOpen(entry.id) },
+                    modifier = Modifier.padding(top = OxeSpace.space0_5),
+                    shape = MobileLayout.sectionRow(index, entries.lastIndex),
+                    surface = if (group == R.string.live_in_progress) Oxe.colors.accentSoft else Oxe.colors.surfaceRaised,
+                ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
-                        Text(entry.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        Text(entry.title, style = MaterialTheme.typography.titleMedium,
                             maxLines = if (enlarged) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                         val context = if (enlarged) entry.context + " · " + shortAgeLabel(entry.updated) else entry.context
                         Text(context, style = MaterialTheme.typography.bodySmall, color = Oxe.colors.textSecondary,

@@ -221,6 +221,7 @@
     "connectedHint": "Conectado · rede local"
   },
   "thread": {
+    "offlineDraft": "Sem conexão · Rascunho mantido aqui",
     "tool": {
       "running": "Rodando",
       "completed": "Concluído",
@@ -393,6 +394,7 @@
     }
   },
   "request": {
+    "refreshing": "Aguardando os pedidos atualizados do computador.",
     "title": "Pedido",
     "paths": "Arquivos que ele alteraria",
     "reason": "Por quê",
@@ -428,7 +430,7 @@
       "staleGeneration": "A conversa seguiu em frente; este pedido não vale mais.",
       "forbidden": "Só o seu computador pode responder este.",
       "rateLimited": "Ações demais em um minuto. Tente de novo daqui a pouco.",
-      "other": "O computador não aceitou a resposta."
+      "other": "Resposta não confirmada. Confira no computador."
     },
     "riskBadge": "Risco: {{risk}}",
     "fromAgent": "Escrito pelo agente",

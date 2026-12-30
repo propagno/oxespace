@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { changeLanguage } from '../src/i18n'
 import { afterEach, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { AttachmentPreview, attachmentMediaUrl } from '../src/components/Threads/AttachmentPreview'
@@ -19,8 +20,10 @@ it('tries the original once and isolates preview failures between attachments', 
   expect(image().getAttribute('src')).toBe('oxe-media://attachment/?threadId=t&id=next&w=160')
 })
 
-it('does not retry the same in-memory image', () => {
+it('does not retry the same in-memory image', async () => {
+  await changeLanguage('en')
   render(<AttachmentPreview src="blob:test" original="blob:test" name="photo.png" hover />)
   fireEvent.error(screen.getByRole('img'))
   expect(document.querySelector('img')).toBeNull()
+  expect(screen.getByRole('status').textContent).toContain('Preview unavailable for photo.png.')
 })

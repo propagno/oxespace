@@ -694,6 +694,7 @@
     },
     "filterModels": "Filtrar modelos",
     "searchModels": "Buscar modelos…",
+    "noModelMatches": "Nenhum modelo encontrado.",
     "noModels": "Nenhum modelo disponível.",
     "selectEffort": "Escolher esforço",
     "effortLevel": {
@@ -1157,6 +1158,25 @@
     "split": "Conversas lado a lado",
     "single": "Conversa"
   },
+  "workCenter": {
+    "scope": "Chat · Conversas carregadas ({{total}})",
+    "filter": "Só pendências",
+    "clear": "Nenhuma conversa carregada precisa de você.",
+    "groups": {
+      "attention": "Precisa de você",
+      "running": "Em andamento",
+      "failed": "Com falha",
+      "unconfirmed": "Estado não confirmado",
+      "interrupted": "Interrompidas",
+      "completed": "Concluídas",
+      "ready": "Sem atividade"
+    },
+    "title": "Central de sessões",
+    "search": "Buscar conversa, projeto ou provedor",
+    "empty": "Nenhuma conversa encontrada",
+    "side": "Abrir {{title}} ao lado",
+    "more": "Mostrar mais conversas"
+  },
   "header": {
     "browserRetention": "Até quatro páginas ocultas são mantidas por até dez minutos. Salve as alterações antes de sair.",
     "countScope": "Arquivos da conversa ou da worktree isolada. A comparação de branches pode incluir outros arquivos.",
@@ -1166,6 +1186,18 @@
     "yourProjects": "Seus projetos",
     "worktree": "worktree",
     "projectConversations": "Conversas do projeto",
+    "focusAnswer": "Ler última resposta",
+    "swapAnswers": "Trocar lados",
+    "olderAnswer": "Resposta anterior",
+    "newerAnswer": "Resposta seguinte",
+    "answerOf": "Resposta em {{name}}",
+    "compareAnswers": "Comparar respostas",
+    "previewUnavailable": "Prévia indisponível para {{name}}.",
+    "refreshAnswers": "Atualizar histórico",
+    "newAnswerReady": "Nova resposta completa em {{name}}",
+    "answerScope": "Somente respostas completas das conversas carregadas. Atualizar o histórico mantém a leitura atual.",
+    "noAnswer": "Nenhuma resposta completa no histórico carregado.",
+    "untitledReader": "Conversa sem título",
     "moreActions": "Mais ações",
     "delegate": "Delegar trabalho",
     "pin": "Fixar conversa",
@@ -1970,6 +2002,7 @@
     "filterPlaceholder": "Filtrar…",
     "resumeRecent": "Retomar conversa recente",
     "filterUnread": "Não lidas",
+    "resetViewFilters": "Limpar filtros",
     "filterByState": "Filtrar por estado",
     "stateFilter": {
       "label": "Mostrar",
@@ -2534,6 +2567,8 @@
   "pathLink": {
     "column": "Coluna {{number}}",
     "resizeColumn": "Ajustar largura de {{name}}",
+    "wrapCells": "Quebrar texto das células",
+    "pinColumn": "Fixar primeira coluna",
     "fitColumns": "Ajustar colunas ao conteúdo",
     "searchRows": "Buscar nas linhas",
     "clearSearch": "Limpar busca",
@@ -3014,6 +3049,11 @@
       "deny": "Negar",
       "paneWaiting": "Esperando você no terminal",
       "goToPane": "Ir ao terminal",
+      "expired": "Solicitação expirada",
+      "waitOriginal": "Revise no diálogo do aplicativo quando chegar a vez desta solicitação.",
+      "reviewOriginal": "Revisar no diálogo original",
+      "selectionChanged": "A solicitação mudou. Revise a seleção atual.",
+      "appSource": "Aplicativo",
       "respondFailed": "Não foi possível enviar a sua resposta. Tente de novo.",
       "reviewToApprove": "Revise o impacto para aprovar ou negar"
     },
@@ -3649,6 +3689,11 @@
     }
   },
   "media": {
+    "kind": {
+      "image": "Imagem",
+      "video": "Vídeo",
+      "audio": "Áudio"
+    },
     "openItem": "Abrir {{name}}",
     "outsideScope": "Fora do escopo permitido",
     "fileNotFound": "Arquivo não encontrado no disco",

@@ -41,6 +41,28 @@ for (const appearance of ['light', 'dark'] as const) {
           writeFileSync(info.outputPath(name + '-' + zoom + '.png'), Buffer.from(png, 'base64'))
         }
         await capture('opening')
+        const cockpit = page.locator('[data-ui="composer-cockpit"]')
+        expect(await cockpit.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        // Attachment, history, model and send remain a single reachable group at high zoom.
+        const inline = await cockpit.locator('[data-ui="new-conversation-resume"]').evaluate(el => {
+          const controls = [...el.parentElement!.children].filter(button => button.tagName === 'BUTTON')
+          const centers = controls.map(button => {
+            const rect = button.getBoundingClientRect()
+            return rect.top + rect.height / 2
+          })
+          return { count: controls.length, spread: Math.max(...centers) - Math.min(...centers) }
+        })
+        expect(inline.count).toBe(4)
+        expect(inline.spread).toBeLessThanOrEqual(1)
+        if (zoom === 1) {
+          const controls = await cockpit.locator('[data-ui="context-picker"], [data-ui="new-conversation-resume"], button[type=submit]').evaluateAll(elements =>
+            elements.map(element => {
+              const rect = element.getBoundingClientRect()
+              return rect.top + rect.height / 2
+            }))
+          expect(controls.length).toBeGreaterThanOrEqual(6)
+          expect(Math.max(...controls) - Math.min(...controls)).toBeLessThanOrEqual(1)
+        }
         for (let index = 0; index < 4; index++) {
           const starter = starters.nth(index)
           for (let tab = 0; tab < 10 && !await starter.evaluate(el => el === document.activeElement); tab++) await page.keyboard.press('Tab')

@@ -1,4 +1,4 @@
-/* Mode switcher in the title bar: sculpted tactile segmented capsule with a floating sliding pill. */
+/* Match the title bar and let only the active mode carry a fill. */
 .switch {
   position: relative;
   isolation: isolate;
@@ -9,8 +9,8 @@
   gap: var(--space-0-5);
   padding: 0;
   border-radius: var(--radius-md);
-  background: var(--surface-canvas);
-  box-shadow: 0 0 0 1px var(--bd-subtle);
+  background: transparent;
+  box-shadow: none;
   -webkit-app-region: no-drag;
 }
 
@@ -45,7 +45,7 @@
   position: relative;
   height: var(--bar-md);
   gap: var(--space-1);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   color: var(--tx-muted);
   -webkit-app-region: no-drag;

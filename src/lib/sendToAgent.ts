@@ -1,4 +1,4 @@
-import { choosePasteTarget } from './agentPastePicker'
+import { choosePasteTarget, type PasteSource } from './agentPastePicker'
 import { useWorkspaceStore } from '../store/workspace.store'
 import { i18n } from '../i18n'
 
@@ -19,7 +19,7 @@ export type TerminalPasteResult = {
 
 // Pin the PTY incarnation before the user chooses. Never start a spare shell,
 // switch to a different pane on focus change, or submit Enter.
-export async function pasteIntoAgentTerminal(workspaceId: string, prompt: string, stillCurrent?: () => boolean): Promise<TerminalPasteResult> {
+export async function pasteIntoAgentTerminal(workspaceId: string, prompt: string, stillCurrent?: () => boolean, source: PasteSource = 'reviewSource'): Promise<TerminalPasteResult> {
   const unavailable = (): TerminalPasteResult => ({ ok: false, outcome: 'unavailable', message: i18n.t('agentPaste.changed', { ns: 'code' }) })
   try {
     const text = prompt.replace(/\r\n?/g, '\n')
@@ -31,16 +31,18 @@ export async function pasteIntoAgentTerminal(workspaceId: string, prompt: string
     const project = workspace()
     const active = useWorkspaceStore.getState().activeWorkspaceId
     const identity = (pane: typeof candidates[number]) => JSON.stringify([pane.agentProfileId, pane.agentName, pane.displayName, pane.rootPath])
+    if (new Set(candidates.map(item => item.id)).size !== candidates.length) return unavailable()
     if (!candidates.length) return { ok: false, outcome: 'unavailable', message: i18n.t('agentPaste.noTerminal', { ns: 'code' }) }
     const targets = (await Promise.all(candidates.map(async pane => {
       const signature = identity(pane)
       const status = await window.oxe.terminal.status(pane.id)
       if (!status.running || !status.sessionId) return null
       return { paneId: pane.id, sessionId: status.sessionId, signature,
-        label: [project?.name, pane.displayName || pane.agentName || 'Terminal', pane.rootPath || project?.rootPath].filter(Boolean).join(' · ') }
+        label: [project?.name, pane.displayName || pane.agentName || 'Terminal'].filter(Boolean).join(' · '),
+        path: pane.rootPath || project?.rootPath || undefined }
     }))).filter(target => target !== null)
-    if (!targets.length) return unavailable()
-    const id = await choosePasteTarget(text, targets.map(({ paneId, label }) => ({ paneId, label })))
+    if (!targets.length || (stillCurrent && !stillCurrent())) return unavailable()
+    const id = await choosePasteTarget(text, targets.map(({ paneId, label, path }) => ({ paneId, label, path })), source)
     if (!id) return { ok: false, outcome: 'cancelled', message: i18n.t('agentPaste.cancelled', { ns: 'code' }) }
     const target = targets.find(item => item.paneId === id)
     if (!target) return unavailable()

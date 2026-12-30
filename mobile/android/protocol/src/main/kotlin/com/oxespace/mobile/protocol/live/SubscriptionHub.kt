@@ -19,6 +19,8 @@ interface StreamListener {
     fun onEvent(data: JsonElement)
     /** `not-found`, `forbidden`, `too-many-subscriptions`…: the stream is no longer followed. */
     fun onRefused(code: RemoteErrorCode) {}
+    /** Previously displayed items can be read, but cannot authorize an action until refreshed. */
+    fun onInvalidated() {}
     /**
      * CR-34: the desktop ended an open stream (an `error` frame naming it). The stream is no longer followed and is
      * never asked for again. [reason] is [PANE_HIDDEN_REASON] when the pane was switched off "Show on phone";
@@ -179,6 +181,11 @@ class SubscriptionHub(private val send: (RemoteFrame) -> Unit, private val newId
     }
 
     private fun Followed.forget() {
+        if (topic == RemoteSubscription.PENDING_REQUESTS) {
+            // Always obtain a complete list after reconnect, even if nothing changed.
+            cursor = null
+            listener.onInvalidated()
+        }
         name = null
         pendingId = null
         lastSeq = null

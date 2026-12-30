@@ -440,3 +440,17 @@
   background: var(--intent-danger-bg);
   color: var(--intent-danger-fg);
 }
+
+.delegated-timeline-list .delegated-timeline-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  gap: var(--space-1);
+  padding: var(--space-1) 0 var(--space-3) var(--space-4);
+  margin-inline-start: var(--space-1);
+  overflow-wrap: anywhere;
+  color: var(--tx-secondary);
+}
+.delegated-timeline-item:not(:last-child)::after { content: ''; position: absolute; inset: var(--space-4) auto calc(-1 * var(--space-2)) 0; width: 1px; background: var(--bd-default); }
+.delegated-timeline-item::before { content: ''; position: absolute; inset-block-start: var(--space-2); inset-inline-start: -3px; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--tx-muted); }
+.delegated-event-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--tx-primary); font-variant-numeric: tabular-nums; }

@@ -119,7 +119,7 @@ internal fun TerminalKeyRow(
     onCtrlChord: (CtrlChord) -> Unit,
     onKey: (TerminalKey) -> Unit,
     onPaste: () -> Unit,
-    fadeColor: Color = Oxe.colors.surfaceCanvas,
+    fadeColor: Color = Oxe.colors.surfaceRaised,
 ) {
     val scroll = rememberScrollState()
     val ctrlSpoken = stringResource(if (ctrlActive) R.string.terminal_key_ctrl_active else R.string.terminal_key_ctrl)

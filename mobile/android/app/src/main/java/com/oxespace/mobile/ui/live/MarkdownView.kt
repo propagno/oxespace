@@ -61,6 +61,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeCodeStyle
 import com.oxespace.mobile.ui.theme.OxeColors
@@ -81,7 +82,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MarkdownText(text: String, truncated: Boolean) {
     val blocks = remember(text) { parseMarkdown(text) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space3)) {
         blocks.forEachIndexed { index, block ->
             when (block) {
                 is MdBlock.Heading -> Column(
@@ -227,7 +228,7 @@ fun CodeBlock(
     val colors = Oxe.colors
     var copied by remember(text) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = MobileLayout.group
     val label = language?.trim()?.takeIf { it.isNotEmpty() }
     val actionColor = if (copied) colors.intentSuccessFg else colors.textSecondary
     val body = if (lineBackground != null) {
@@ -245,7 +246,7 @@ fun CodeBlock(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(colors.surfaceSunken.copy(alpha = 0.55f))
+                .background(colors.surfaceSunken)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,

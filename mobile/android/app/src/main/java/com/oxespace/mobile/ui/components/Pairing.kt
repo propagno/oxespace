@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeRadius
@@ -214,10 +215,10 @@ fun CodeBoxes(code: String, spoken: String, modifier: Modifier = Modifier) {
         fun Group(value: String) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 value.forEach { char ->
-                    val shape = RoundedCornerShape(OxeRadius.lg)
+                    val shape = MobileLayout.group
                     Box(
                         Modifier.width(tile).heightIn(min = 60.dp)
-                            .background(Oxe.colors.fillSelected, shape)
+                            .background(Oxe.colors.surfaceSunken, shape)
                             .border(1.dp, Oxe.colors.borderControl, shape)
                             .padding(vertical = OxeSpace.space2),
                         contentAlignment = Alignment.Center,

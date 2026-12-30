@@ -165,14 +165,33 @@ export const Slider = forwardRef<HTMLInputElement, SliderProps>(function Slider(
   )
 })
 
+function nextRadioIndex(event: KeyboardEvent, count: number, index: number): number | undefined {
+  const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
+  if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.nativeEvent.isComposing || !count || index < 0) return
+  if (!step && event.key !== 'Home' && event.key !== 'End') return
+  event.preventDefault()
+  event.stopPropagation()
+  return event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : (index + step + count) % count
+}
+
+/** Settings cards can be grouped under several headings inside one radio group. */
+export function navigateRadioCards(event: KeyboardEvent<HTMLElement>): void {
+  const group = event.currentTarget
+  const cards = Array.from(group.querySelectorAll<HTMLButtonElement>('button[role="radio"]:not(:disabled):not([aria-disabled="true"])'))
+    .filter(card => card.closest('[role="radiogroup"]') === group && !card.closest('[hidden], [inert]'))
+  const current = cards.findIndex(card => card === event.target)
+  const next = nextRadioIndex(event, cards.length, current)
+  if (next === undefined || next === current) return
+  cards[next].focus()
+  cards[next].click()
+}
+
 /** Arrow keys move the choice of a radio group to the next option and focus it (roving tab stop). */
 function radioKeys<T extends string>(options: Array<{ value: T }>, onChange: (value: T) => void) {
   return (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
-    if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing || !options.length) return
-    if (!step && event.key !== 'Home' && event.key !== 'End') return
-    event.preventDefault()
-    const next = options[event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + step + options.length) % options.length]
+    const targetIndex = nextRadioIndex(event, options.length, index)
+    if (targetIndex === undefined) return
+    const next = options[targetIndex]
     onChange(next.value)
     const group = event.currentTarget.parentElement
     // Move focus in the same key event so rapid navigation cannot steal focus back after Tab.

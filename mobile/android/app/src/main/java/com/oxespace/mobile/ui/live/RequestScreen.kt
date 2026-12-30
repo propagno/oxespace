@@ -100,6 +100,7 @@ fun RequestScreen(
     provider: String? = null,
     /** The workspace's name, shown for a request at the project root instead of ".". */
     workspaceName: String? = null,
+    verified: Boolean = true,
     onBack: () -> Unit,
 ) {
     SecureScreen()
@@ -112,7 +113,12 @@ fun RequestScreen(
     var reason by rememberSaveable { mutableStateOf("") }
     val chosen = remember { mutableStateMapOf<String, Set<String>>() }
 
+    val locked = busy || !verified || message in listOf(
+        R.string.request_answered, R.string.request_refused_not_pending,
+        R.string.request_refused_stale_generation, R.string.action_no_answer,
+    )
     fun answer(decision: String?, answers: Map<String, List<String>>?) {
+        if (busy || locked) return
         val current = request ?: return
         busy = true
         scope.launch {
@@ -188,7 +194,7 @@ fun RequestScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 answer(null, chosen.mapValues { it.value.toList() }.filterValues { it.isNotEmpty() })
                             },
-                            enabled = !busy && complete,
+                            enabled = !locked && complete,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -201,7 +207,7 @@ fun RequestScreen(
                                 else -> R.string.request_decision_cancel
                             },
                         )
-                        val enabled = !busy && action.enabled
+                        val enabled = !locked && action.enabled
                         // The lead is the accent's filled button; Deny is never danger red: it is the safe answer (§6).
                         if (decision == "accept" && hold > 0L) {
                             // CR-A42b-2 (M5): Allow at critical risk waits the hold with its ring, then the biometric.
@@ -262,6 +268,13 @@ fun RequestScreen(
                     color = c.textPrimary,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+            }
+            if (!verified) {
+                Notice(
+                    NoticeIntent.INFO, title = stringResource(R.string.request_refreshing),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                if (request == null) return@Column
             }
             if (request == null) {
                 if (message == null) {
@@ -412,7 +425,7 @@ fun RequestScreen(
 @Composable
 private fun DecisionBar(content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(
-        Modifier.fillMaxWidth().background(Oxe.colors.surfaceCanvas).navigationBarsPadding().imePadding(),
+        Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised).navigationBarsPadding().imePadding(),
     ) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.5f)
@@ -420,7 +433,6 @@ private fun DecisionBar(content: @Composable ColumnScope.() -> Unit) {
                 .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space3),
             verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
         ) {
-            HorizontalDivider(color = Oxe.colors.borderDefault)
             content()
         }
     }

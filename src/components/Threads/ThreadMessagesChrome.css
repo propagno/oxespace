@@ -38,6 +38,17 @@
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
+.thread-view .thread-message-user:focus-within .thread-prompt-actions { transition: none; }
+.thread-view .thread-prompt-actions button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@container (max-width: 32rem) {
+  .thread-view .thread-message-user:not(:has(.thread-prompt-editor)) {
+    max-width: calc(100% - var(--space-6));
+    padding: var(--space-2) var(--space-3);
+  }
+}
 .thread-view .thread-prompt-actions::before {
   content: '';
   position: absolute;
@@ -84,6 +95,7 @@
 }
 .thread-opening-mark { color: var(--tx-accent); flex: none; }
 .thread-view .thread-message-user > :is(.thread-markdown, .thread-long-prompt, .thread-pasted-message) {
+  overflow-wrap: anywhere;
   color: var(--tx-primary);
   font-weight: var(--weight-regular);
   line-height: 1.55;
@@ -129,7 +141,7 @@
 .thread-outside-file { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-base); }
 .thread-outside-file-content { flex: 1; min-height: 0; margin: 0; padding: var(--space-3); overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .thread-path-link { display: inline; margin: 0; padding: 0; border: 0; background: transparent; color: var(--tx-accent); font-family: var(--font-mono); font-size: inherit; text-decoration: none; cursor: pointer; }
-.thread-path-link:hover { text-decoration: none; }
+.thread-path-link:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 0.18em; }
 /* The project path link (F33) is a button. In a conversation the generic button rule gave it a button's box: 34 px tall
    in an 18 px line, 10 px of padding on each side of a path in a sentence, and a smaller font than the code beside it.
    It is text in the line, with zero outer margin/padding so trailing punctuation hugs it cleanly. */

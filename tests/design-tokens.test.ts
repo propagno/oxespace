@@ -123,7 +123,7 @@ describe('design tokens', () => {
               expect.soft(contrast(roles['focus-ring'], roles[surfaceRole]), `focus on ${surfaceRole}`).toBeGreaterThanOrEqual(3)
               for (const intent of ['success', 'warning', 'danger', 'info']) expect.soft(contrast(roles[`intent-${intent}-solid`], roles[surfaceRole]), `${intent} solid on ${surfaceRole}`).toBeGreaterThanOrEqual(3)
             }
-            for (const surfaceRole of ['surface-canvas', 'surface-raised']) {
+            for (const surfaceRole of ['surface-canvas', 'surface-raised', 'surface-base', 'surface-chrome', 'surface-overlay', 'surface-sunken']) {
               expect.soft(contrast(roles['border-control'], roles[surfaceRole]), `border-control on ${surfaceRole}`).toBeGreaterThanOrEqual(3)
             }
           })

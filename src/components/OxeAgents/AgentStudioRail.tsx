@@ -179,6 +179,9 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
                       : liveState === 'done'
                         ? 'done'
                         : 'idle'
+                const status = dotTone === 'needs-you' ? t('status.attention')
+                  : dotTone === 'working' ? t('status.running')
+                    : dotTone === 'done' ? t('status.completed') : ''
                 const sublabel = `${providerLabel(agent.provider)} · ${resolveScopeSublabel(agent)}`
 
                 return (
@@ -200,8 +203,11 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
                       )}
                     </span>
                     <span className={styles.rowCopy}>
-                      <span className={styles.rowName}>{agent.name}</span>
-                      <span className={styles.rowSub}>{sublabel}</span>
+                      <span className={styles.rowName} title={agent.name}>{agent.name}</span>
+                      <span className={styles.agentMeta}>
+                        {status && <span className={styles.stateWord} data-tone={dotTone}>{status}</span>}
+                        <span className={styles.rowSub} title={sublabel}>{sublabel}</span>
+                      </span>
                     </span>
                   </button>
                 )
@@ -240,8 +246,8 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
                           <Bot size={15} aria-hidden="true" />
                         </span>
                         <span className={styles.rowCopy}>
-                          <span className={styles.rowName}>{agent.name}</span>
-                          {agent.description && <span className={styles.rowSub}>{agent.description}</span>}
+                          <span className={styles.rowName} title={agent.name}>{agent.name}</span>
+                          {agent.description && <span className={styles.rowSub} title={agent.description}>{agent.description}</span>}
                         </span>
                         <Badge intent="neutral" className={styles.sourceTag}>
                           {SOURCE_LABELS[agent.source]}

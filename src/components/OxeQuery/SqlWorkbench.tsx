@@ -1,6 +1,6 @@
 import type { OnMount } from '@monaco-editor/react'
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '../../ui/Button'
 import { AnchoredMenu, Menu, type MenuEntry } from '../../ui'
 import { useQueryTabs } from './useQueryTabs'
@@ -559,7 +559,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           }))} />}
         <div className="oq-results-bar">
           {active.browse && <span className="oq-results-title"><Table2 size={13} aria-hidden="true" /> {active.browse.schema}.{active.browse.table}</span>}
-          <span className="oq-muted">{running ? t('workbench.running') : result ? summary(result, active.browse) : error ? t('workbench.noResult') : t('workbench.resultsHere')}</span>
+          <span className="oq-muted">{running ? t('workbench.running') : result ? summary(result, active.browse) : error ? t('workbench.noResult') : t('workbench.results')}</span>
           <span className="oq-spacer" />
           {active.browse && <div className="oq-results-paging">
             <Button size="sm" icon={<ChevronLeft size={14} aria-hidden="true" />} aria-label={t('common.previous')} title={t('common.previous')} disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}><span>{t('common.previous')}</span></Button>
@@ -606,17 +606,36 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
               onSelect={index => setSelectedRow(current => current === index ? null : index)} onOpenCell={setCell}
               {...(active.browse ? { sort: active.browse.sort, onSort: (sort: GridSort | null) => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: active.browse!.kind as SqlTable['kind'] }, { offset: 0, sort }) } : {})} />
             : result && !error ? <div className="oq-placeholder"><EmptyState compact title={commandSummary(result)} /></div>
-              : !error && <div className="oq-placeholder"><EmptyState compact title={<Trans t={t} i18nKey="workbench.emptyHint" components={{ kbd: <kbd /> }} />} /></div>}
+              : !error && <div className="oq-placeholder oq-start">
+                {running ? <LoadingState label={t('workbench.running')} /> : <div>
+                  <strong>{t('workbench.emptyHint')}</strong>
+                  <dl>
+                    <div><dt>{t('workbench.runCurrentShortcut')}</dt><dd><Kbd>{formatChord('Mod+Enter')}</Kbd></dd></div>
+                    <div><dt>{t('workbench.runScriptShortcut')}</dt><dd><Kbd>{formatChord('Mod+Shift+Enter')}</Kbd></dd></div>
+                  </dl>
+                </div>}
+              </div>}
           {cell && <CellViewer cell={cell} onCopy={copy} onClose={() => setCell(null)} />}
           {row && !cell && <aside className="oq-row-detail" aria-label={t('workbench.rowDetails')}>
             <header><strong>{t('workbench.row', { number: selectedRow! + 1 })}</strong><IconButton size="sm" variant="ghost" label={t('workbench.closeRowDetails')} title={t('workbench.closeRowDetails')} icon={<X size={13} aria-hidden="true" />} onClick={() => setSelectedRow(null)} /></header>
-            <dl>{columns.map((name, index) => <div key={`${name}:${index}`}><dt>{name}<small>{types[index]}</small></dt><dd className={row[index] === null ? 'is-null' : undefined} onDoubleClick={() => copy(displayCell(row[index]))} title={t('workbench.doubleClickCopy')}>{displayCell(row[index])}</dd></div>)}</dl>
+            <dl>{columns.map((name, index) => {
+              const value = displayCell(row[index])
+              return <div key={`${name}:${index}`}>
+                <dt>
+                  <span>{name}<small>{types[index]}</small></span>
+                  <IconButton size="sm" variant="ghost" icon={<Copy size={13} aria-hidden="true" />}
+                    label={t('workbench.copyField', { name })} onClick={() => copy(value)} />
+                </dt>
+                <dd className={row[index] === null ? 'is-null' : undefined} onDoubleClick={() => copy(value)} title={t('workbench.doubleClickCopy')}>{value}</dd>
+              </div>
+            })}</dl>
           </aside>}
         </div>
         {!active.explain && result && columns.length > 0 && (
           <footer className="oq-pagination-footer" data-testid="oq-pagination-footer">
             <span className="oq-pagination-range">
               {(() => {
+                if (!result.rows.length) return t('pagination.emptyRange')
                 const from = active.browse ? active.browse.offset + 1 : 1
                 const to = active.browse ? active.browse.offset + result.rows.length : result.rows.length
                 return result.totalRows !== undefined
@@ -624,7 +643,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
                   : t('pagination.showing', { from: formatNumber(from), to: formatNumber(to) })
               })()}
             </span>
-            <span className="oq-pagination-sep" aria-hidden="true">·</span>
+            {!active.browse && !result.pageId && <span className="oq-pagination-sep" aria-hidden="true">·</span>}
             {active.browse ? (
               <div className="oq-pagination-actions">
                 <Button size="sm" variant="ghost" disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}>

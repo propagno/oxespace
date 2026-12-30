@@ -161,7 +161,7 @@ internal fun agentAction(
 @Composable
 private fun AgentListRow(row: AgentRow, label: Int?, online: Boolean, onOpen: () -> Unit) {
     if (label == null) {
-        AgentDetails(row, online, Modifier.padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space3))
+        AgentDetails(row, online, Modifier.padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space3))
         return
     }
     val action = stringResource(label)
@@ -186,7 +186,7 @@ private fun AgentDetails(row: AgentRow, online: Boolean, modifier: Modifier = Mo
     val c = Oxe.colors
     val provider = displaySafe(row.provider, 40)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
-        Text(displaySafe(row.title, 240), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = c.textPrimary)
+        Text(displaySafe(row.title, 240), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),

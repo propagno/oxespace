@@ -85,6 +85,20 @@ describe('Fluxo 2 · Conversas de agentes em Espaço Pessoal vivem na aba Conver
     expect(list).toHaveBeenCalledTimes(2)
   })
 
+  test('mostra a pendência do agente mesmo quando outra conversa está em andamento', async () => {
+    const agent = normalizeAgent({ id: 'id-caju', slug: 'caju', name: 'Caju' })
+    useOxeAgentsStore.setState({ loaded: true, agents: [agent] })
+    useThreadStore.setState({ threads: [
+      makeThread({ id: 'busy', customAgentId: 'personal:caju', status: 'running' }),
+      makeThread({ id: 'request', projectId: 'oxeagent:caju', status: 'approval' })
+    ] })
+    render(<AgentStudioRail />)
+    const row = await screen.findByTestId('rail-personal-agent-caju')
+    expect(within(row).getByText('Precisa de você')).toBeVisible()
+    expect(row).toHaveAccessibleName(/Caju.*Precisa de você/)
+    expect(within(row).queryByText('Trabalhando')).toBeNull()
+  })
+
   test('keeps a new profile distinct from a failed refresh', async () => {
     await changeLanguage('en')
     const list = vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('offline'))

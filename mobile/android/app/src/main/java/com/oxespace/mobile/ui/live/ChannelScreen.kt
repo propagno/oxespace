@@ -1,13 +1,13 @@
 package com.oxespace.mobile.ui.live
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,9 +37,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oxespace.mobile.R
@@ -54,6 +57,7 @@ import com.oxespace.mobile.ui.components.OxeIconButton
 import com.oxespace.mobile.ui.components.OxeListRow
 import com.oxespace.mobile.ui.components.OxeStatusPill
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeSpace
 import java.text.SimpleDateFormat
@@ -73,7 +77,7 @@ internal fun ChannelRow(channel: RemoteChannel, onOpen: () -> Unit) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
                 Icon(OxeIcons.Channel, null, Modifier.size(20.dp), tint = c.textAccent)
-                Text(displaySafe(channel.name, 80), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                ChannelTitle(channel.name, Modifier.weight(1f))
                 Icon(OxeIcons.ChevronRight, null, Modifier.size(18.dp), tint = c.textAccent)
             }
             if (members.isNotBlank()) {
@@ -124,7 +128,7 @@ fun ChannelScreen(store: ChannelLinesStore, knownName: String?, desktopName: Str
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
             ) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
+                    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
                         if (state.purpose.isNotBlank()) {
                             Text(displaySafeBlock(state.purpose, 500), style = MaterialTheme.typography.titleMedium, color = Oxe.colors.textPrimary)
                         }
@@ -148,29 +152,57 @@ fun ChannelScreen(store: ChannelLinesStore, knownName: String?, desktopName: Str
     }
 }
 
+// Android can treat a slug as one word. Only the painted label gets extra break opportunities.
+internal fun channelDisplayLabel(label: String) = buildString {
+    label.forEachIndexed { index, ch ->
+        append(ch)
+        if (ch in "-_./" && label.getOrNull(index + 1)?.isLetterOrDigit() == true) append('\u200B')
+    }
+}
+
+@Composable
+private fun ChannelTitle(name: String, modifier: Modifier, isHeading: Boolean = false) {
+    val label = displaySafe(name, 80)
+    Text(
+        remember(label) { channelDisplayLabel(label) },
+        modifier.clearAndSetSemantics {
+            text = AnnotatedString(label)
+            if (isHeading) heading()
+        },
+        style = MaterialTheme.typography.titleMedium,
+        color = Oxe.colors.textPrimary,
+    )
+}
+
 @Composable
 private fun ChannelBar(name: String?, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(end = OxeSpace.space4, top = OxeSpace.space1, bottom = OxeSpace.space1),
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OxeIconButton(icon = OxeIcons.ArrowLeft, contentDescription = stringResource(R.string.live_back), onClick = onBack)
-        if (name.isNullOrBlank()) {
-            // With no active channel, the state card already supplies the heading.
-            Spacer(Modifier.weight(1f))
-        } else {
-            Icon(OxeIcons.Channel, null, Modifier.size(20.dp), tint = Oxe.colors.textAccent)
-            Text(
-                displaySafe(name, 80),
-                modifier = Modifier.weight(1f).heightIn(max = 120.dp).verticalScroll(rememberScrollState()).semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                color = Oxe.colors.textPrimary,
-            )
+        Column(
+            Modifier.weight(1f).padding(vertical = OxeSpace.space1),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+        ) {
+            if (!name.isNullOrBlank()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(OxeIcons.Channel, null, Modifier.size(OxeSpace.space5), tint = Oxe.colors.textAccent)
+                    ChannelTitle(
+                        name,
+                        Modifier.weight(1f).heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+                        isHeading = true,
+                    )
+                }
+            }
+            OxeStatusPill(stringResource(R.string.live_read_only), OxeIcons.Lock)
         }
-        OxeStatusPill(stringResource(R.string.live_read_only), OxeIcons.Lock)
     }
 }
 
@@ -197,14 +229,23 @@ private fun ChannelEventCard(line: RemoteChannelEvent) {
     val locale = LocalConfiguration.current.locales[0]
     val time = remember(line.createdAt, locale) { SimpleDateFormat("HH:mm", locale).format(Date(line.createdAt)) }
     Column(
-        Modifier.fillMaxWidth().padding(vertical = OxeSpace.space3)
+        Modifier.fillMaxWidth()
+            .background(
+                when {
+                    line.kind == "failed" -> c.intentDangerBg
+                    line.from == "person" -> c.accentSoft
+                    else -> c.surfaceRaised
+                },
+                if (line.from == "person") MobileLayout.prompt else MobileLayout.group,
+            )
+            .padding(OxeSpace.space3)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
             Icon(icon, null, Modifier.size(18.dp), tint = tint)
             Text(who + kind, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = tint)
-            Text(time, style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            Text(time, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = c.textSecondary)
         }
         if (line.text.isNotBlank()) {
             Text(displaySafeBlock(line.text, 4_000), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)

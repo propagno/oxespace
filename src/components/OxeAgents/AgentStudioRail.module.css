@@ -61,13 +61,12 @@
 }
 
 .agentRow:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
 .agentRow[aria-current='true'] {
   background: var(--fill-selected);
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--bd-subtle));
   color: var(--tx-primary);
 }
 
@@ -80,8 +79,7 @@
   width: var(--space-6);
   height: var(--space-6);
   border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-  border: 1px solid var(--bd-subtle);
+  background: transparent;
 }
 
 .statusDot {
@@ -125,6 +123,22 @@
   color: inherit;
 }
 
+.agentMeta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1-5);
+  min-width: 0;
+  line-height: var(--leading-snug);
+}
+.stateWord {
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-medium);
+  color: var(--tx-accent);
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.stateWord[data-tone='needs-you'] { color: var(--attn-fg); }
 .rowSub {
   overflow: hidden;
   text-overflow: ellipsis;

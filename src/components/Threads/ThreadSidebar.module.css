@@ -7,8 +7,8 @@
 }
 .conversationHeader [data-sidebar-action='new-conversation']:not(:disabled) {
   border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--tx-on-accent);
+  background: var(--fill-selected-strong);
+  color: var(--tx-accent);
 }
 .conversationHeader [data-sidebar-action='new-conversation']:is(:hover, :focus-visible):not(:disabled) {
   background: var(--accent-hover);
@@ -36,7 +36,7 @@
 }
 @container chat-tabs (max-width: 11.75rem) {
   .sidebarModeSwitch [role='radio'] { --tab-inset: var(--space-0-5); }
-  .conversationHeader .sidebarModeSwitch { padding-inline-start: var(--space-1); }
+  .conversationHeader .sidebarModeSwitch { gap: var(--space-1); padding-inline-start: var(--space-1); }
 }
 @container chat-tabs (max-width: 10rem) {
   .conversationsIcon { display: block; }
@@ -117,15 +117,17 @@
 
 /* ── State chips under the filter (OXE-187): one row, shown on focus or while a chip is on ── */
 .stateChips { display: flex; align-items: center; gap: var(--space-1); height: var(--row-1); padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; }
-.stateChips > button { flex: 0 0 auto; }
+.stateChips > button { flex: none; padding-inline: var(--space-1-5); font-size: var(--fs-2xs); }
+.stateChips > button:focus-visible { outline-offset: -2px; }
+.stateChips .resetFilters { margin-inline-start: auto; padding-inline: 0; color: var(--tx-muted); }
 
 .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--space-2) var(--space-3); }
 
 /* ── Project group: crisp parent anchor + recessed tree rail for child conversations ── */
 .group { margin: 0; }
-.group + .group { margin-top: var(--space-3); }
-.groupRow { color: var(--tx-secondary); font-weight: var(--weight-medium); }
-.groupRow:hover { color: var(--tx-primary); }
+.group + .group { margin-top: var(--space-2); }
+.groupRow { color: var(--tx-secondary); font-weight: var(--weight-semibold); }
+.groupRow:is(:hover, :focus-visible) { color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .groupRow[aria-expanded='false'] .chevron { transform: rotate(-90deg); }
 .groupRow > :has(> .name) { display: flex; align-items: center; min-width: 0; }
@@ -186,6 +188,10 @@
 
 /* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
 .actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: 0; height: var(--row-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-out); }
+/* Invisible actions must never intercept the first click on a conversation. */
+.actions { pointer-events: none; }
+.row:is(:hover, :focus-within) > .actions { pointer-events: auto; }
+.actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .row:focus-within > .actions { transition: none; }
 .row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
 /* Keep the live signal beside the actions, including while navigating with the keyboard. */
@@ -198,7 +204,7 @@
 .pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
 .time:has(> .pin) { white-space: nowrap; }
 .branch, .childGroup { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-0-5); }
-@media (hover: none) { .actions { opacity: 1; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
+@media (hover: none) { .actions { opacity: 1; pointer-events: auto; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 
 /* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */
 .attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
@@ -260,9 +266,9 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .agentGroupName {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-medium);
+  color: var(--tx-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

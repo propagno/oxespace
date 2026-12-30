@@ -45,10 +45,9 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
   const borderSubtle = light ? (pure ? '#e8e8e8' : '#e6e6e6') : (pure ? '#1b1d24' : '#1e2028')
   const borderDefault = light ? (pure ? '#d8d8d8' : '#d6d6d6') : (pure ? '#262933' : '#2a2d37')
   const borderStrong = light ? (pure ? '#c2c2c2' : '#c2c2c2') : (pure ? '#383c49' : '#3b3f4c')
-  const borderControlCandidates = pure
-    ? (light ? ['#8c8c8c', '#808080', '#767676'] : ['#686d7b', '#767b8a', '#858a99'])
-    : (light ? ['#8c8c8c', '#808080', '#767676'] : ['#686d7b', '#767b8a', '#858a99'])
-  const borderControl = borderControlCandidates.find(hex => contrast(hex, surfaceCanvas) >= 3 && contrast(hex, surfaceRaised) >= 3) ?? s(n, 11)
+  const borderControlCandidates = light ? ['#8c8c8c', '#8a8a8a', '#808080', '#767676'] : ['#686d7b', '#767b8a', '#858a99']
+  const controlSurfaces = [surfaceCanvas, surfaceBase, surfaceRaised, surfaceChrome, surfaceOverlay, surfaceSunken]
+  const borderControl = borderControlCandidates.find(hex => controlSurfaces.every(bg => contrast(hex, bg) >= 3)) ?? s(n, 11)
 
   const fillHover = light ? (pure ? '#f2f2f2' : '#efefef') : (pure ? '#16181f' : '#1c1e26')
   const fillPressed = light ? (pure ? '#e6e6e6' : '#dcdcdc') : (pure ? '#1f222b' : '#242731')
@@ -86,7 +85,7 @@ export function surfaceColorRoles(mode: Mode, surface: SurfaceStyle): ColorRoles
     'text-on-identity': '#ffffff',
     'text-accent': s(accent, 11),
     'text-link': s(p.info, 11),
-    // Hairline quiet neutral borders; border-control meets >= 3:1 against canvas and raised.
+    // Hairline quiet neutral borders; border-control meets >= 3:1 against all control surfaces.
     'border-subtle': borderSubtle,
     'border-default': borderDefault,
     'border-strong': borderStrong,
