@@ -337,6 +337,25 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
 
   // ---- Delegation, work -----------------------------------------------------------
+  'factory.use': {
+    label: 'Factory plans and supervised delivery',
+    tools: {
+      'oxespace_factory#capabilities': 'read',
+      'oxespace_factory#recommendations': 'read',
+      'oxespace_factory#list': 'read',
+      'oxespace_factory#get': 'read',
+      'oxespace_factory#events': 'read',
+      'oxespace_factory_plan#validate': 'read',
+      'oxespace_factory_plan#template': 'read',
+      'oxespace_factory_plan#propose': 'write',
+      'oxespace_factory_plan#revise': 'write',
+      'oxespace_factory_control#request_decision': 'write',
+      'oxespace_factory_control#cancel': 'write',
+      ...each('oxespace_factory_control', 'write', ['start', 'pause', 'resume', 'retry', 'reconcile', 'request_correction']),
+      ...each('oxespace_factory_delivery', 'confirm', ['push', 'create_pr', 'request_merge']),
+    },
+    ipc: ['factory.*']
+  },
   'delegation.use': {
     label: 'Delegate a task and follow it',
     tools: {

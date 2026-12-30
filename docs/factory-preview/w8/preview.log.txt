@@ -1,0 +1,47 @@
+AX 1440 Gate local · 3/4 Falhou Dependências · Controle · Testes, Controle · Código, Controle · Segurança, Controle · Arquitetura Ver evidência
+{
+  width: 1440,
+  lang: 'pt-BR',
+  mode: 'light',
+  baseline: 1133,
+  open: 895,
+  single: 55,
+  burst: 116,
+  close: 22
+}
+Geometry 1
+Geometry 4
+Geometry 12
+AX 1280 Local gate · 4/4 Passed Dependencies · Control · Tests, Control · Code, Control · Security, Control · Architecture
+{
+  width: 1280,
+  lang: 'en',
+  mode: 'dark',
+  baseline: 266,
+  open: 569,
+  single: 66,
+  burst: 61,
+  close: 21
+}
+AX 390 Gate local · 3/4 Falhou Dependências · Controle · Testes, Controle · Código, Controle · Segurança, Controle · Arquitetura Ver evidência
+{
+  width: 390,
+  lang: 'pt-BR',
+  mode: 'dark',
+  baseline: 284,
+  open: 553,
+  single: 48,
+  burst: 33,
+  close: 14
+}
+AX 1440 Local gate · 4/4 Passed Dependencies · Control · Tests, Control · Code, Control · Security, Control · Architecture
+{
+  width: 1440,
+  lang: 'en',
+  mode: 'light',
+  baseline: 299,
+  open: 553,
+  single: 71,
+  burst: 67,
+  close: 10
+}

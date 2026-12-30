@@ -2,7 +2,8 @@ import { MAX_PROJECT_IMAGE_BYTES } from '../../../shared/types/filesystem'
 import { buildMediaUrl } from './media/media-url'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpath as realpathCallback, watch, type FSWatcher } from 'node:fs'
-import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path'
 import type {
   FileSystemFileChangedEvent,
@@ -56,6 +57,11 @@ interface WatchEntry {
 export type WorkspaceRootResolver = (workspaceId: string, requestedRoot: string) => string | null
 
 export class FileSystemService {
+  /** Main-only. The caller cannot supply a path or select an existing checkout. */
+  async createIntegrationDirectory(): Promise<string> {
+    return mkdtemp(join(await realpathNative(tmpdir()), 'oxe-factory-'))
+  }
+
   private readonly watchers = new Map<string, WatchEntry>()
 
   constructor(private readonly resolveWorkspaceRoot?: WorkspaceRootResolver) {}

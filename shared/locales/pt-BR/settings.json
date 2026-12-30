@@ -1165,6 +1165,10 @@
         "name": "Essenciais",
         "description": "Consultas de código, busca e memória, em toda conversa."
       },
+      "factory": {
+        "name": "Factory",
+        "description": "Planejar e acompanhar tarefas delegadas. Você aprova planos, comandos de teste e publicação separadamente."
+      },
       "orchestration": {
         "name": "Orquestração",
         "description": "Iniciar outros agentes e conversas, delegar tarefas e acompanhar o Trabalho dos agentes."

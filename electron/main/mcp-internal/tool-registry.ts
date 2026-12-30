@@ -1,3 +1,4 @@
+import { factoryTools } from './factory-tools'
 import { enabledActions, extensionRead, previewSchema } from '../services/browser-preview/preview-contract'
 import { operationReads, operationsTool } from './operation-tools'
 import { capabilityRegistry, resultSchema } from './capability-registry'
@@ -104,6 +105,7 @@ export interface ToolContext {
   executionToken?: string
   /** OXE-327: Optional session access level for this caller; effective access is min(workspaceCeiling, sessionAccess). */
   sessionAccess?: import('../../../shared/access-ceiling').WorkspaceAccessLevel
+  factory?: import('../services/factory/service').FactoryService
   delegationAgents?: () => unknown
   /** R5: AI Memory is gone. local-rpc-server.ts (outside R5's files) still forwards these two; nothing here reads them. */
   memory?: { observe(params: unknown): Promise<unknown> }
@@ -151,6 +153,7 @@ export interface ToolEntry {
 
 /** What each optional group is for, as oxespace_capabilities tells an agent. */
 const TOOL_GROUP_PURPOSES = {
+  factory: 'inspect capabilities, propose and request a decision, run approved delegations and monitor human merges',
   orchestration: 'start other agents and conversations, delegate and follow Work runs',
   data: 'databases and containers through OxeQuery; every data read and change is approved by a person',
   docs: 'documentation tools (none today; the previews are in preview)',
@@ -292,6 +295,7 @@ const projectContext: ToolEntry = {
 }
 
 export const TOOL_REGISTRY: ToolEntry[] = [
+  ...factoryTools,
   ...discoveryTools(() => TOOL_REGISTRY),
   projectContext,
   operationsTool,

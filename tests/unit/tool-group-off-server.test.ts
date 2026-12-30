@@ -40,6 +40,7 @@ describe('a tool group the project turned off is refused at tools/call, whatever
     expect(offGroupBlocking(DATA_TOOL, ['/p'], () => off('data'))).toBe('data')
     expect(offGroupBlocking(DATA_TOOL, ['/p'], () => off())).toBeUndefined()
     expect(offGroupBlocking(DATA_TOOL, ['/p'], () => off('docs', 'app'))).toBeUndefined()
+    for (const tool of MCP_TOOL_GROUPS.factory) expect(offGroupBlocking(tool, ['/p'], () => off('factory'))).toBe('factory')
     expect(offGroupBlocking(CORE_TOOL, ['/p'], () => off('orchestration', 'data', 'docs', 'preview', 'android', 'app'))).toBeUndefined()
     // OXE-108: the preview tools follow their own group; turning docs off no longer reaches them.
     expect(offGroupBlocking('oxespace_open_web_preview', ['/p'], () => off('preview'))).toBe('preview')

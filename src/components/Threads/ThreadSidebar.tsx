@@ -51,6 +51,7 @@ import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
 import { ThreadSectionDialogs } from './sections/ThreadSectionDialogs'
 import { AgentStudioRail, derivePersonalAgentLiveState } from '../OxeAgents/AgentStudioRail'
+import { FactoryEntry } from '../Factory/FactoryEntry'
 import { dispatchOpenChannels } from '../Channels/ChannelsHost'
 import { startOxeAgentChat } from '../../app/oxeAgentsLaunch'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
@@ -663,7 +664,10 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
         </>}
         collapse={<SidebarCollapseButton mode="thread" />} />
       {sidebarTab === 'agents' ? (
-        <AgentStudioRail activeRootPath={createTarget?.rootPath ?? activeCodeRoot} />
+        <>
+          <FactoryEntry sidebar workspaceId={selected?.workspaceId} rootPath={selected?.rootPath} />
+          <AgentStudioRail activeRootPath={createTarget?.rootPath ?? activeCodeRoot} />
+        </>
       ) : (
       <>
       <ThreadSidebarFilters search={search} query={query} setQuery={setQuery} stateCounts={stateCounts}

@@ -35,6 +35,7 @@ export const THREAD_TOOL_GROUPS = {
   worker: ['oxespace_execution_context', 'oxespace_delegation_context', 'oxespace_delegation_update', 'oxespace_delegation_checkpoint',
     'oxespace_delegation_message', 'oxespace_delegation_inbox', 'oxespace_delegation_acknowledge', 'oxespace_delegation_result',
     'oxespace_delegation_status', 'oxespace_work_status', 'oxespace_work_result', 'oxespace_work_message', 'oxespace_work_cancel'],
+  factory: ['oxespace_factory', 'oxespace_factory_plan', 'oxespace_factory_control', 'oxespace_factory_delivery'],
   /** Starting other agents and conversations. */
   orchestration: ['oxespace_list_agents', 'oxespace_list_workspaces', 'oxespace_delegation_targets', 'oxespace_delegation_preflight',
     'oxespace_delegation_open', 'oxespace_delegate_task', 'oxespace_delegation_status', 'oxespace_delegation_inbox', 'oxespace_delegation_result', 'oxespace_delegation_control',
@@ -82,7 +83,7 @@ export const CODE_ON_DEMAND_TOOLS: string[] = CODE_TOOL_GROUP.filter(tool => !(C
 /** Every group of OXESpace tools, the Code terminal's included (Settings › Tools lists these). */
 export const MCP_TOOL_GROUPS = { ...THREAD_TOOL_GROUPS, code: CODE_TOOL_GROUP } as const satisfies Record<string, readonly string[]>
 /** Groups a project can turn on in oxe.yaml; core is always on and roles are detected. */
-export const OPTIONAL_THREAD_TOOL_GROUPS: ThreadToolGroup[] = ['orchestration', 'data', 'docs', 'preview', 'android', 'app']
+export const OPTIONAL_THREAD_TOOL_GROUPS: ThreadToolGroup[] = ['factory', 'orchestration', 'data', 'docs', 'preview', 'android', 'app']
 
 /** Every tool a Thread can be given. */
 export const THREAD_MCP_TOOLS: string[] = [...new Set(Object.values(THREAD_TOOL_GROUPS).flat())]
