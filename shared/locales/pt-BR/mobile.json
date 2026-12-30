@@ -93,6 +93,12 @@
   },
   "live": {
     "navigation": "Abrir navegação",
+    "findChat": "Buscar conversas",
+    "endSearch": "Fechar busca",
+    "noMatches": "Nenhum resultado",
+    "searchHint": "Tente outro título, espaço de trabalho ou provedor.",
+    "inProgress": "Em andamento",
+    "recentChats": "Recentes",
     "recent": "Conversas recentes",
     "changes": "Revisar alterações",
     "patch": "Alterações desta etapa",
@@ -563,6 +569,7 @@
     },
     "cantConnect": {
       "title": "Não consegue conectar?",
+      "mobile": "Dados móveis com VPN",
       "vpnTitle": "Conectar por VPN",
       "vpnOn": "VPN detectada. Informe o IP da VPN do computador pareado para usar dados móveis.",
       "vpnOff": "Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.",

@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -387,33 +389,52 @@ internal fun CantConnectSettings(
     onVpnCheckedChange: (Boolean) -> Unit,
     vpnActive: Boolean? = null,
 ) {
-    SettingsCard {
-        SettingsRow(
-            title = stringResource(R.string.settings_about_same_wifi),
-            leading = { RowIcon(OxeIcons.Wifi) },
-        )
-        SettingsDivider()
-        SettingsRow(
-            title = stringResource(R.string.settings_cant_connect_vpn_title),
-            text = stringResource(
-                when {
-                    !connectOverVpn || vpnActive == null -> R.string.settings_cant_connect_vpn_body
-                    vpnActive -> R.string.settings_cant_connect_vpn_on
-                    else -> R.string.settings_cant_connect_vpn_off
-                },
-            ),
-            checked = connectOverVpn,
-            onCheckedChange = onVpnCheckedChange,
-            trailing = { OxeSwitch(connectOverVpn) },
-        )
-        if (onEnterAddress != null) {
-            SettingsDivider()
-            SettingsRow(
-                title = stringResource(R.string.home_enter_address),
-                modifier = Modifier.clickable(role = Role.Button, onClick = onEnterAddress),
-                leading = { RowIcon(OxeIcons.Monitor) },
-                trailing = { Chevron() },
+    val status = when {
+        !connectOverVpn || vpnActive == null -> R.string.settings_cant_connect_vpn_body
+        vpnActive -> R.string.settings_cant_connect_vpn_on
+        else -> R.string.settings_cant_connect_vpn_off
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = OxeSpace.space2),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space5),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            Text(
+                stringResource(R.string.settings_cant_connect_mobile),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
             )
+            Text(
+                stringResource(R.string.settings_about_same_wifi),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Oxe.colors.textSecondary,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            SettingsCard {
+                SettingsRow(
+                    title = stringResource(R.string.settings_cant_connect_vpn_title),
+                    checked = connectOverVpn,
+                    onCheckedChange = onVpnCheckedChange,
+                    trailing = { OxeSwitch(connectOverVpn) },
+                )
+            }
+            Text(
+                stringResource(status),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (connectOverVpn && vpnActive == false) Oxe.colors.intentWarningFg else Oxe.colors.textSecondary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (onEnterAddress != null) {
+            SettingsCard {
+                SettingsRow(
+                    title = stringResource(R.string.home_enter_address),
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onEnterAddress),
+                    leading = { RowIcon(OxeIcons.Monitor) },
+                    trailing = { Chevron() },
+                )
+            }
         }
     }
 }

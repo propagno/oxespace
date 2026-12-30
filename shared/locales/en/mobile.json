@@ -92,6 +92,12 @@
   },
   "live": {
     "navigation": "Open navigation",
+    "findChat": "Search conversations",
+    "endSearch": "Close search",
+    "noMatches": "No matches",
+    "searchHint": "Try another title, workspace or provider.",
+    "inProgress": "In progress",
+    "recentChats": "Recent",
     "recent": "Recent conversations",
     "changes": "Review changes",
     "patch": "Changes from this step",
@@ -549,6 +555,7 @@
     },
     "cantConnect": {
       "title": "Can't connect?",
+      "mobile": "Mobile data with a VPN",
       "vpnTitle": "Connect over a VPN",
       "vpnOn": "VPN detected. Enter the VPN IP of your paired computer to use mobile data.",
       "vpnOff": "No active VPN. Connect the phone to your computer’s VPN network first.",
