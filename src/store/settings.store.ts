@@ -162,6 +162,8 @@ export const useSettingsStore = create<SettingsState>()(
         return {
           ...currentState,
           ...s,
+          appearance: s.appearance === 'light' || s.appearance === 'dark' ? s.appearance : 'system',
+          motion: motionPreference(s.motion),
           approvalNotifyMode: isNotificationTriggerMode(s.approvalNotifyMode) ? s.approvalNotifyMode : APPROVAL_NOTIFY_DEFAULT,
           completionNotifyMode: isNotificationTriggerMode(s.completionNotifyMode) ? s.completionNotifyMode : COMPLETION_NOTIFY_DEFAULT,
           surfaceStyle: surfaceStylePreference(s.surfaceStyle),

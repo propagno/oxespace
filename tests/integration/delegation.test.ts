@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
+import { DELEGATION_TOOLS } from '../../electron/main/mcp-internal/delegation-tools'
+import type { ToolContext } from '../../electron/main/mcp-internal/tool-registry'
 import { openInMemoryDatabase } from '../../electron/main/db'
 import { WorkspaceService } from '../../electron/main/services/workspace.service'
 import { ExecutionRegistry } from '../../electron/main/services/execution-registry'
@@ -39,6 +41,163 @@ async function fixture() {
   return {db, root,git,workspace,ws,executions,origin,launch,createWorktree,service,input,deps}
 }
 describe('delegation lifecycle', () => {
+  test('preflights MCP graphs and schedules forward references in order while preserving the response order', async () => {
+    const f = await fixture()
+    const handler = DELEGATION_TOOLS.find(tool => tool.descriptor.name === 'oxespace_work_plan')!.handler
+    const ctx = { delegation: f.service, executions: f.executions, executionId: f.origin.id,
+      executionToken: f.origin.token, workspaceId: f.ws.id } as ToolContext
+    const run = (tasks: unknown[]) => handler({ key: 'project', title: 'Audit', tasks, surface: 'terminal' }, ctx)
+    const one = { key: 'one', title: 'Design', prompt: 'First' }
+    const two = { key: 'two', title: 'Review', prompt: 'Second', dependsOn: ['one'] }
+    await expect(run([one, { ...two, dependsOn: ['missing'] }])).rejects.toThrow(/unavailable/)
+    await expect(run([one, one])).rejects.toThrow(/duplicate/)
+    await expect(run([one, { ...two, dependsOn: ['two'] }])).rejects.toThrow(/Cyclic/)
+    await expect(run([{ ...one, dependsOn: ['two'] }, two])).rejects.toThrow(/Cyclic/)
+    expect(f.db.prepare('SELECT id FROM delegations').all()).toHaveLength(0)
+    const result = await run([two, one])
+    const [b, a] = JSON.parse((result.content[0] as { text: string }).text).tasks
+    expect(b.dependsOn).toEqual([a.id])
+    expect(b.admission.phase).toBe('waiting')
+    await vi.waitFor(() => expect(f.service.get(a.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    await run([two, one])
+    expect(f.launch).toHaveBeenCalledTimes(1)
+    await f.service.control(f.ws.id, b.id, 'cancel')
+    expect(f.service.get(b.id).admission).toBeUndefined()
+  }, 30000)
+
+  test.each(['clean', 'diverged', 'dirty'])('checks explicitly required code against the real base (%s)', async mode => {
+    const f = await fixture()
+    const a = await f.service.create(f.origin, f.input)
+    await vi.waitFor(() => expect(f.service.get(a.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    const child = f.executions.forPane(f.service.get(a.id).paneId!)!
+    const request = { ...f.input, key: 'code', codeDependencies: [a.id] }
+    await expect(f.service.create(f.origin, request)).rejects.toThrow(/code dependencies/)
+    const b = await f.service.create(f.origin, { ...request, dependsOn: [a.id] })
+    if (mode === 'dirty') await writeFile(join(a.path, 'pending.txt'), 'uncommitted')
+    if (mode === 'diverged') await f.git('-C', a.path, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      'commit', '--allow-empty', '-m', 'later')
+    await f.service.update(child, a.id, 'review', 'Ready')
+    await f.service.control(f.ws.id, a.id, 'approve')
+    const head = await f.git('-C', a.path, 'rev-parse', 'HEAD')
+    expect(f.service.get(a.id).approvedSha).toBe(mode === 'dirty' ? undefined : head)
+    if (mode === 'clean') {
+      await vi.waitFor(() => expect(f.service.get(b.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+      expect(await f.git('-C', b.path, 'rev-parse', 'HEAD')).toBe(head)
+    } else {
+      await vi.waitFor(() => expect(f.service.get(b.id).admission).toMatchObject({ phase: 'held', reason: 'revision' }), { timeout: 5000 })
+      expect(f.createWorktree).toHaveBeenCalledTimes(1)
+    }
+  }, 30000)
+
+  test('cancels a queued task and releases a single capacity slot without replaying its peers', async () => {
+    const f = await fixture()
+    const a = await f.service.create(f.origin, f.input)
+    await vi.waitFor(() => expect(f.service.get(a.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    const child = f.executions.forPane(f.service.get(a.id).paneId!)!
+    const pending = []
+    for (let index = 0; index < 6; index++) {
+      pending.push(await f.service.create(f.origin, { ...f.input, key: 'pending-' + index, dependsOn: [a.id] }))
+    }
+    await f.service.control(f.ws.id, pending[0].id, 'cancel')
+    await f.service.update(child, a.id, 'review', 'ready')
+    await f.service.control(f.ws.id, a.id, 'approve')
+    await vi.waitFor(() => expect(f.launch).toHaveBeenCalledTimes(5), { timeout: 24000 })
+    expect(f.service.get(pending[0].id).state).toBe('cancelled')
+    const states = pending.map(({ id }) => f.service.get(id))
+    expect(states.map(task => task.error).filter(Boolean)).toEqual([])
+    expect(states[5].admission?.reason).toBe('capacity')
+    expect((await f.service.capabilities(f.origin)).activeCount).toBe(4)
+    await f.service.control(f.ws.id, pending[1].id, 'cancel')
+    await vi.waitFor(() => expect(f.service.get(pending[5].id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    expect(f.launch).toHaveBeenCalledTimes(6)
+    expect((await f.service.capabilities(f.origin)).activeCount).toBe(4)
+  }, 60000)
+
+  test('rejects foreign prerequisites and holds dependents of a cancelled task', async () => {
+    const f = await fixture()
+    const a = await f.service.create(f.origin, f.input)
+    const b = await f.service.create(f.origin, { ...f.input, key: 'wait', dependsOn: [a.id] })
+    const paneId = 'other-requester'
+    f.executions.register({ paneId, workspaceId: f.ws.id, cwd: f.root })
+    await expect(f.service.create(f.executions.forPane(paneId)!, { ...f.input, key: 'foreign',
+      dependsOn: [a.id] })).rejects.toThrow(/unavailable/)
+    await f.service.control(f.ws.id, a.id, 'cancel')
+    await vi.waitFor(() => expect(f.service.get(b.id).admission).toMatchObject({ phase: 'held', reason: 'unavailable' }))
+    await expect(f.service.control(f.ws.id, b.id, 'retry')).rejects.toThrow()
+    expect(f.createWorktree.mock.calls.length).toBeLessThanOrEqual(1)
+  }, 30000)
+
+  test('does not relaunch a saved wait on restart and requires explicit recovery', async () => {
+    const f = await fixture()
+    const a = await f.service.create(f.origin, f.input)
+    await vi.waitFor(() => expect(f.service.get(a.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    const b = await f.service.create(f.origin, { ...f.input, key: 'wait', dependsOn: [a.id] })
+    expect((await f.service.capabilities(f.origin)).activeCount).toBe(1)
+    await f.service.update(f.executions.forPane(f.service.get(a.id).paneId!)!, a.id, 'review', 'ready')
+    await f.service.stop()
+    const restart = new DelegationService(f.db, f.deps)
+    try {
+      expect(restart.get(b.id).admission).toMatchObject({ phase: 'held', reason: 'authorization' })
+      await expect(restart.control(f.ws.id, b.id, 'retry')).rejects.toThrow()
+      await restart.control(f.ws.id, a.id, 'approve')
+      expect(f.createWorktree).toHaveBeenCalledTimes(1)
+      expect(restart.get(b.id).admission?.reason).toBe('authorization')
+      await restart.adopt(f.ws.id, b.id, f.origin.paneId)
+      await vi.waitFor(() => expect(restart.get(b.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+      expect(f.launch).toHaveBeenCalledTimes(2)
+    } finally { await restart.stop() }
+  }, 30000)
+
+  test('waits for both approvals before launching a Chat and ignores a duplicate approval', async () => {
+    const f = await fixture()
+    const start = vi.fn(async (task: { workspaceId: string; path: string }, persist?: (id: string) => void) => {
+      persist?.('dependent')
+      const env = f.executions.register({ owner: { kind: 'thread', id: 'dependent' }, workspaceId: task.workspaceId, cwd: task.path })
+      return { threadId: 'dependent', executionId: env.OXESPACE_EXECUTION_ID, nativeSessionId: 'native-chat', provider: 'codex' as const, generation: 1 }
+    })
+    f.deps.threadHost = { start, stop: vi.fn() } as never
+    const parents = await Promise.all(['first', 'second'].map(key => f.service.create(f.origin, { ...f.input, key })))
+    const b = await f.service.create(f.origin, { ...f.input, key: 'review', surface: 'thread', dependsOn: parents.map(p => p.id) })
+    for (const parent of parents) {
+      await vi.waitFor(() => expect(f.service.get(parent.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+      const child = f.executions.forPane(f.service.get(parent.id).paneId!)!
+      await f.service.update(child, parent.id, 'review', 'Ready')
+      expect(start).not.toHaveBeenCalled()
+      const replies = await Promise.allSettled([1, 2].map(() => f.service.control(f.ws.id, parent.id, 'approve')))
+      expect(replies.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    }
+    await vi.waitFor(() => expect(f.service.get(b.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    expect(start).toHaveBeenCalledTimes(1)
+  }, 40000)
+
+  test.each(['starting', 'blocked', 'independent'])('honours the dependency before provisioning (%s)', async mode => {
+    const f = await fixture()
+    const a = await f.service.create(f.origin, f.input)
+    await vi.waitFor(() => expect(f.service.get(a.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    const child = f.executions.forPane(f.service.get(a.id).paneId!)!
+    if (mode !== 'starting') {
+      await f.service.update(child, a.id, 'accepted', 'Working')
+      await f.service.update(child, a.id, 'blocked', 'Need a decision')
+    }
+    const b = await f.service.create(f.origin, { ...f.input, key: 'task-B', objective: 'Review A',
+      ...(mode !== 'independent' && { dependsOn: [a.id] }) })
+    if (mode !== 'independent') {
+      await vi.waitFor(() => {
+        const task = f.service.get(b.id)
+        expect(task.admission?.phase === 'waiting' || !!task.destinationExecutionId).toBe(true)
+      }, { timeout: 10000 })
+      expect(f.launch).toHaveBeenCalledTimes(1)
+      expect(f.createWorktree).toHaveBeenCalledTimes(1)
+      expect(f.service.get(b.id).admission).toMatchObject({ phase: 'waiting', reason: 'dependency', pendingCount: 1 })
+      await f.service.update(child, a.id, 'accepted', 'Ready to finish')
+      await f.service.update(child, a.id, 'review', 'Done')
+      expect(f.service.get(b.id).admission?.phase).toBe('waiting')
+      await f.service.control(f.ws.id, a.id, 'approve')
+    }
+    await vi.waitFor(() => expect(f.service.get(b.id).destinationExecutionId).toBeTruthy(), { timeout: 10000 })
+    expect(f.launch).toHaveBeenCalledTimes(2)
+  }, 30000)
+
   test('captures multiple selected public conversations and keeps their snapshot after restart', async () => {
     const f = await fixture()
     f.deps.enrich = async task => ({ memory: task.includeMemory ? 'AI_MEMORY_MARKER' : '', code: 'CODE_CONTEXT_MARKER' })

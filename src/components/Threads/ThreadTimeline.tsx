@@ -1,6 +1,6 @@
 import { threadTiming } from '../../lib/threadTiming'
 import { sameRowKeys } from '../../store/threadStreamIdentity'
-import { memo, useState, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { memo, useState, useEffectEvent, useLayoutEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import { observeElementResize } from './sharedResizeObserver'
 import { useThreadVirtualizer } from './useThreadVirtualizer'
 
@@ -22,19 +22,22 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
   renderRow: (row: T, index: number) => ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // Appending an answer rebinds the estimator and its measurement callback.
+  // Keep observing the same DOM row, routing sizes to the latest committed handler.
+  const measure = useEffectEvent(onMeasure)
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
     threadTiming?.count('rowMeasures')
-    onMeasure(rowKey, index, node.getBoundingClientRect().height, true)
+    measure(rowKey, index, node.getBoundingClientRect().height, true)
     const onResize = (entry: ResizeObserverEntry) => {
       const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize
       const height = box?.blockSize ?? entry.contentRect?.height ?? node.getBoundingClientRect().height
       threadTiming?.count('rowMeasures')
-      onMeasure(rowKey, index, height, false)
+      measure(rowKey, index, height, false)
     }
     return observeElementResize(node, onResize)
-  }, [index, rowKey, onMeasure])
+  }, [index, rowKey])
   return <div ref={ref} className="thread-virtual-row" data-thread-row={rowKey} data-row-index={index}>{renderRow(row, index)}</div>
 }) as <T>(props: {
   rowKey: string

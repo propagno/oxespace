@@ -211,6 +211,9 @@ export async function drainQueue(host: QueueHost, id: string): Promise<void> {
   const item = snapshot.thread.queue?.find(value => value.state === 'queued')
   if (!item) return
   const adapter = host.adapter(id)
+  // Legacy agy-q IDs only ever referred to this app's in-memory copy. A queued
+  // (never sending/unknown) reservation can safely use the persisted input instead.
+  if (snapshot.thread.provider === 'antigravity' && item.nativeId?.startsWith('agy-q:')) delete item.nativeId
   if (item.nativeId && (!adapter?.startQueued || adapter.closed)) {
     item.state = 'unknown'
     item.error = 'The provider queue is disconnected. Delivery could not be confirmed.'

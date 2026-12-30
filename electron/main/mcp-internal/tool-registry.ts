@@ -12,9 +12,7 @@ import type {
 } from '../../../shared/types/mcp-internal'
 import { INTERNAL_MCP_ERROR_CODES } from '../../../shared/types/mcp-internal'
 import { handlers } from './tool-handlers'
-import { requirePreviewExecution } from './preview-scope'
-import { effectiveAccess } from '../../../shared/access-ceiling'
-import { isSameRootPath } from '../../../shared/utils/path'
+import { previewAuthority } from './preview-scope'
 import type { WebPreviewBus } from './web-preview-bus'
 import type { WorktreeEventBus } from './worktree-event-bus'
 
@@ -50,15 +48,6 @@ import { createToolsSearchEntry } from './tool-search-entry'
 
 /** The default ceiling is permissive for legacy callers. Only an explicit
  * execution grant can opt a preview into Full Access. */
-function previewAuthority(ctx: ToolContext) {
-  const execution = requirePreviewExecution(ctx)
-  const workspace = execution.workspaceId.startsWith('thread:')
-    ? ctx.workspaceServ?.list?.().find(item => isSameRootPath(item.rootPath, execution.canonicalRoot, process.platform))
-    : ctx.workspaceServ.get(execution.workspaceId)
-  const access = effectiveAccess(workspace?.accessCeiling, effectiveAccess(execution.access ?? 'workspace-write', ctx.sessionAccess))
-  return { access, rootPath: workspace?.rootPath ?? execution.canonicalRoot }
-}
-
 /** Bind authority to each invocation, never to the shared automation instance or MCP arguments. */
 function previewContext(ctx: ToolContext): ToolContext {
   const load = ctx.documentation
@@ -484,9 +473,9 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   {
     descriptor: {
       name: 'oxespace_preview_interact',
-      description: 'Prefer integrated Browser. Check status, follow next, inspect for refs and expectedUrl.' +
-        (enabledActions().length ? ' Media needs targetToken, expectedUrl, operationId. mediaSeek in seconds.' : '') +
-        (enabledActions().includes('waitFor') ? ' Use inspect offset=nextOffset for more. Same IDs for verified actions. Use exact role/name, expectRole+expectName+expectCondition. Never retry uncertain effects.' : ''),
+      description: 'Browser: status then inspect. QA: expectedProfile+accountLabel, network. Never ask for tokens.' +
+        (enabledActions().length ? ' Media: targetToken,expectedUrl,operationId.' : '') +
+        (enabledActions().includes('waitFor') ? ' offset=nextOffset. Never repeat uncertain effects.' : ''),
       inputSchema: {
         type: 'object',
         properties: previewSchema(),

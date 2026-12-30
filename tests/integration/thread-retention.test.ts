@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
+import Database from 'better-sqlite3'
+import { mkdtempSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { removeTempDir } from '../helpers/removeTempDir'
+import { migrateFreshDatabase, openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ThreadManager } from '../../electron/main/services/conversation/thread-manager'
 import { ThreadHistory } from '../../electron/main/services/conversation/thread-history'
 import { CHECKPOINTS_KEPT_PER_THREAD, pruneThreadData } from '../../electron/main/services/conversation/thread-retention'
@@ -22,6 +27,61 @@ function checkpoint(db: AppDatabase, threadId: string, id: string, createdAt: nu
 }
 
 describe('Thread retention', () => {
+  it('does not wait for a WAL reader and retries truncation after its snapshot is released', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'oxe-retention-'))
+    const path = join(directory, 'shared.sqlite3')
+    const db = new Database(path, { timeout: 789 })
+    try {
+      db.pragma('journal_mode = WAL')
+      migrateFreshDatabase(db)
+      db.exec('CREATE TABLE sentinel(value INTEGER); INSERT INTO sentinel VALUES (1)')
+      const reader = new Database(path, { readonly: true })
+      try {
+        reader.exec('BEGIN')
+        const count = reader.prepare('SELECT COUNT(*) FROM sentinel').pluck()
+        expect(count.get()).toBe(1)
+        db.exec('INSERT INTO sentinel VALUES (2)')
+        const pragma = db.pragma.bind(db)
+        const waits: number[] = []
+        const spy = vi.spyOn(db, 'pragma').mockImplementation((sql, options) => {
+          if (sql === 'wal_checkpoint(TRUNCATE)' || sql === 'optimize') {
+            waits.push(pragma('busy_timeout', { simple: true }) as number)
+          }
+          return pragma(sql, options)
+        })
+        try {
+          expect(pruneThreadData(db)).toEqual({ checkpoints: 0, operations: 0 })
+          expect(waits).toEqual([0, 0])
+          expect(db.pragma('busy_timeout', { simple: true })).toBe(789)
+          expect(count.get()).toBe(1)
+          expect(statSync(path + '-wal').size).toBeGreaterThan(0)
+        } finally { spy.mockRestore() }
+      } finally { reader.close() }
+      pruneThreadData(db)
+      expect(statSync(path + '-wal').size).toBe(0)
+      expect(db.prepare('SELECT COUNT(*) FROM sentinel').pluck().get()).toBe(2)
+      expect(db.pragma('integrity_check', { simple: true })).toBe('ok')
+    } finally {
+      db.close()
+      removeTempDir(directory)
+    }
+  })
+
+  it('restores the connection timeout even if optional maintenance throws', () => {
+    const db = openInMemoryDatabase()
+    databases.push(db)
+    db.pragma('busy_timeout = 987')
+    const pragma = db.pragma.bind(db)
+    const spy = vi.spyOn(db, 'pragma').mockImplementation((sql, options) => {
+      if (sql === 'wal_checkpoint(TRUNCATE)' || sql === 'optimize') throw new Error('maintenance failed')
+      return pragma(sql, options)
+    })
+    try {
+      expect(pruneThreadData(db)).toEqual({ checkpoints: 0, operations: 0 })
+      expect(pragma('busy_timeout', { simple: true })).toBe(987)
+    } finally { spy.mockRestore() }
+  })
+
   it('drops old file checkpoints beyond the newest of each conversation, never open ones or the conversation', async () => {
     const { db, manager, id } = setup()
     const now = Date.now()

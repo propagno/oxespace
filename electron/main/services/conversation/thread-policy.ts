@@ -83,6 +83,15 @@ export class ThreadPolicy {
     // OXESpace tool also answers to `mcp__oxespace__…`, its name in Code terminals, as at tools/call (SECURITY #547 L2).
     const names = request.toolName ? [request.toolName, ...(request.toolName.startsWith(BRIDGE_PREFIX) ? [`mcp__oxespace__${request.toolName.slice(BRIDGE_PREFIX.length)}`] : [])] : []
     const store = names.length ? policyStore() : null
+    const mcpCall = mcpToolName(request.toolName)
+    if (store && mcpCall) {
+      const servers = mcpCall.server === OXESPACE_BRIDGE_KEY ? [mcpCall.server, 'oxespace'] : [mcpCall.server]
+      for (const server of servers) {
+        const integration = store.decide('integration.use', 'mcp:' + server, rootPath)
+        if (!integration.allowed) return { decision: 'deny' as const, reasons: [policyBlockedMessage(integration, server)] }
+        names.push('mcp__' + server)
+      }
+    }
     const organization = store ? names.map(name => store.decide('tool.use', name, rootPath)).find(verdict => !verdict.allowed) : undefined
     if (organization && !organization.allowed) return { decision: 'deny' as const, reasons: [policyBlockedMessage(organization, request.toolName!)] }
 
@@ -100,8 +109,12 @@ export class ThreadPolicy {
     }
 
     let policy: ThreadRequestPolicy | undefined
-    try { policy = this.permissions.evaluate(rootPath, request) } catch { policy = undefined }
-    const combined = fullAccessPolicy(request, policy, access)
+    const approval = access === 'full-access' && request.kind === 'elicitation' &&
+      request.nativeMethod === 'mcpServer/elicitation/request' && mcpCall
+      ? { ...request, kind: 'approval' as const, nativeMethod: 'codex/mcpToolApproval', schema: undefined }
+      : request
+    try { policy = this.permissions.evaluate(rootPath, approval, access === 'full-access') } catch { policy = undefined }
+    const combined = fullAccessPolicy(approval, policy, access)
     if (combined?.decision === 'deny') return combined
     if (request.artifactReview) return { ...combined, decision: 'ask' as const, reasons: combined?.reasons ?? [] }
     if (threadId && request.kind === 'approval' && combined?.decision !== 'allow' && !combined?.guarded) {
@@ -149,7 +162,7 @@ export class ThreadPolicy {
     try {
       const entry = { action: 'policy', actor: 'policy', summary: (allow ? 'Allowed ' : 'Declined ') + requestSubject(request), detail: policy.reasons.join('\n') } as const
       let confirm: (() => void) | undefined
-      const response = allow ? { decision } : { decision, reason: ('Blocked by an OXESpace permission rule. ' + policy.reasons.join(' ')).trim() }
+      const response = allow ? { decision, ...(request.kind === 'elicitation' ? { content: {} } : {}) } : { decision, reason: ('Blocked by an OXESpace permission rule. ' + policy.reasons.join(' ')).trim() }
       await this.resolve(id, request.id, request.generation, response,
         allow ? () => { confirm = this.reserveGrant(id, request, response, entry) } : undefined)
       if (allow) confirm?.()

@@ -1,12 +1,13 @@
 import { resumeConversation, resumeFromProject } from '../../app/resumeConversation'
 import { liveBackgroundCount } from '../../../shared/threadBackground'
-import { ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Settings, Shield, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Paperclip, Settings, Shield, Sparkles, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { THREAD_ACCESS_LEVELS } from '../../../shared/threadAccess'
 import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProviders'
 import { parseThreadWorktreeError, threadWorktreeFailureAdvice, type ThreadWorktreeErrorCode } from '../../../shared/threadWorktree'
-import type { ConversationThread, ThreadApi, ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
+import { validAttachment } from './composerRecovery'
+import type { ConversationThread, ThreadApi, ThreadAttachment, ThreadProvider, ThreadSnapshot } from '../../../shared/types/thread'
 import type { ThreadActiveWriter } from '../../../shared/types/thread-places'
 import { workspaceColorAttrs } from '../../../shared/workspace-color'
 import { MARK_PATH, MARK_VIEWBOX } from '../../design/brand'
@@ -51,16 +52,23 @@ const STARTER_ICONS = {
 } as const
 
 /** What new conversations start with (Settings › Access): null until read, and never guessed when the read fails. */
-function useNewConversationAccess(): Access | 'unreadable' | null {
+function useNewConversationAccess() {
+  const [attempt, setAttempt] = useState(0)
   const [access, setAccess] = useState<Access | 'unreadable' | null>(null)
   useEffect(() => {
     let live = true
-    void Promise.resolve(window.oxe?.thread?.newConversationAccess?.())
-      .then(value => { if (live) setAccess(value ?? 'unreadable') })
-      .catch(() => { if (live) setAccess('unreadable') })
+    async function readAccess() {
+      try {
+        const value = await window.oxe?.thread?.newConversationAccess?.()
+        if (live) setAccess(value ?? 'unreadable')
+      } catch {
+        if (live) setAccess('unreadable')
+      }
+    }
+    void readAccess()
     return () => { live = false }
-  }, [])
-  return access
+  }, [attempt])
+  return { access, retry: () => { setAccess(null); setAttempt(value => value + 1) } }
 }
 
 /** The agents that can be picked. Only 'missing' is not installed; until a read answers, or when it fails, all are. */
@@ -224,7 +232,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const installed = useInstalledAgents()
   const [chosenAgent, setChosenAgent] = useState<ThreadProvider | null>(() => initialHandoff?.provider ?? null)
   const provider: ThreadProvider | undefined = chosenAgent && installed.includes(chosenAgent) ? chosenAgent : installed[0]
-  const access = useNewConversationAccess()
+  const { access, retry: retryAccess } = useNewConversationAccess()
   const [chosenAccess, setChosenAccess] = useState<Access | null>(null)
   const effectiveAccess: Access | 'unreadable' | null = chosenAccess ?? access
   const accessOverride: Access | undefined = chosenAccess !== null && chosenAccess !== access ? chosenAccess : undefined
@@ -247,6 +255,24 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
   const [failure, setFailure] = useState<{ code: ThreadWorktreeErrorCode; detail: string } | null>(null)
   const [dismissedWarningKey, setDismissedWarningKey] = useState<string | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const imageInput = useRef<HTMLInputElement>(null)
+  const [images, setImages] = useState<File[]>([])
+  const [imageError, setImageError] = useState('')
+  const addImages = (files: File[]) => {
+    if (pending || !files.length) return
+    // Match the Chat composer and the main process attachment limits. The
+    // main process still validates the actual bytes when the thread exists.
+    if (images.length + files.length > 8) { setImageError(t('opening.imageLimit')); return }
+    for (const file of files) {
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+        setImageError(t('view.unsupportedImage', { name: file.name }))
+        return
+      }
+      if (!file.size || file.size > 10 * 1024 * 1024) { setImageError(t('opening.imageSize', { name: file.name })); return }
+    }
+    setImageError('')
+    setImages(current => [...current, ...files])
+  }
   const agent = threadAgentName(provider ?? THREAD_PROVIDERS[0])
   // A worktree of its own is named by its branch: its folder carries a random suffix nobody chose.
   const folder = inWorktree && branch.trim() ? branch.trim() : folderName(context?.rootPath ?? rootPath ?? '')
@@ -402,11 +428,13 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
     try { await run() } catch (cause) { setError(threadError(cause)) } finally { setPending(false) }
   }
 
+  const starting = useRef(false)
   const start = async (useWorktree: boolean, allowDirtyBase = false): Promise<void> => {
     const text = draft.trim()
-    if (!context || !api || !provider || pending || !text || (parallel && !api.createChat)) return
+    if (!context || !api || !provider || pending || starting.current || !text || (parallel && !api.createChat)) return
     const resumeMatch = !parallel ? text.match(/^\/resume(?:\s+([\s\S]+))?$/i) : null
     if (resumeMatch) {
+      if (images.length) { setImageError(t('opening.resumeImages')); return }
       const arg = resumeMatch[1]?.trim()
       if (!arg) {
         setDraft('')
@@ -417,6 +445,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       return
     }
     const dropCarried = carried()
+    starting.current = true
     setPending(true); setError(''); setFailure(null)
     const worktree = useWorktree ? { ...(branch.trim() ? { branch: branch.trim() } : {}), ...(baseRef.trim() ? { baseRef: baseRef.trim() } : {}), ...(allowDirtyBase ? { allowDirtyBase } : {}) } : undefined
     let threadId: string, revision: number
@@ -444,6 +473,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       const parsed = worktree ? parseThreadWorktreeError(cause instanceof Error ? cause.message : String(cause)) : null
       if (parsed) setFailure({ code: parsed.code, detail: parsed.message })
       else setError(worktree ? (errorText(cause) ? humanizeError(cause) : t('dialogs.worktreeFailed')) : parallel && errorText(cause) ? humanizeError(cause) : t('dialogs.createFailed'))
+      starting.current = false
       setPending(false)
       return
     }
@@ -462,7 +492,23 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         const configured = await api.configure(threadId, configurePatch, revision)
         useThreadStore.getState().adopt(configured)
       }
-      await api.send(threadId, text)
+      const ids: string[] = []
+      if (images.length) {
+        if (!api.attach) throw Error(t('view.attachFailed'))
+        for (const image of images) {
+          const attachment = await api.attach(threadId, {
+            name: image.name,
+            mimeType: image.type as ThreadAttachment['mimeType'],
+            data: await image.arrayBuffer()
+          })
+          if (!validAttachment(attachment)) throw Error(t('view.attachFailed'))
+          useThreadStore.getState().addAttachment(threadId, attachment)
+          ids.push(attachment.id)
+        }
+      }
+      const attachments: [string[]] | [] = ids.length ? [ids] : []
+      await api.send(threadId, text, ...attachments)
+      for (const id of ids) useThreadStore.getState().removeAttachment(threadId, id)
     } catch (cause) {
       const waiting = useThreadStore.getState().drafts[threadId]
       useThreadStore.getState().setDraft(threadId, waiting ? `${text}\n\n${waiting}` : text)
@@ -470,6 +516,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
       setError(reason)
       toast({ title: reason, intent: 'warning' })
     }
+    starting.current = false
     setPending(false)
     runSpatialTransition(() => onCreated?.(threadId))
   }
@@ -523,6 +570,57 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         </h2>
       </div>
       <div className={styles.cockpit} data-ui="composer-cockpit">
+        {showFolderWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
+          <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+        </>}>
+          {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
+        </Notice></div>}
+        {showParallelWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
+          <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
+        </>}>
+          {t('collision.parallelEditing')}
+        </Notice></div>}
+        <form data-ui="composer" className={styles.composer} aria-busy={pending} onSubmit={event => { event.preventDefault(); void start(inWorktree) }}>
+          {api?.attach && <input ref={imageInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif"
+            onChange={event => { addImages(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = '' }} />}
+          {images.length > 0 && <ul className={styles.images} aria-label={t('composer.attachments')}>
+            {images.map((image, index) => <li key={image.name + index}>
+              <span title={image.name}>{image.name}</span>
+              <IconButton size="sm" label={t('composer.remove', { name: image.name })} icon={<X size={12} aria-hidden="true" />}
+                disabled={pending} onClick={() => {
+                  setImages(items => items.filter((_, i) => i !== index))
+                  setImageError('')
+                  textarea.current?.focus()
+                }} />
+            </li>)}
+          </ul>}
+          {imageError && <Notice intent="warning">{imageError}</Notice>}
+          <textarea ref={textarea} data-thread-composer="true" className={styles.message} rows={3} aria-label={t('composer.message')} placeholder={t('opening.label')} value={draft} disabled={pending} autoFocus
+            onPaste={event => {
+              if (!api?.attach || !event.clipboardData.files.length) return
+              event.preventDefault()
+              addImages(Array.from(event.clipboardData.files))
+            }}
+            onChange={event => { setDraft(event.target.value); if (imageError) setImageError('') }}
+            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void start(inWorktree) } }} />
+          <div className={styles.actions}>
+            {api?.attach && <IconButton size="sm" label={t('composer.attach')} title={t('composer.attach')}
+              icon={<Paperclip size={15} aria-hidden="true" />} disabled={pending || images.length >= 8}
+              onClick={() => imageInput.current?.click()} />}
+            <span className={styles.composerHint} data-drafting={Boolean(draft) || undefined} data-ui="composer-hint">
+              <span className={styles.hintItem}><Kbd>{t('opening.keyEnter')}</Kbd><span>{t('opening.hintSend')}</span></span>
+              <span className={styles.hintSeparator} aria-hidden="true">·</span>
+              <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
+            </span>
+            <span className={styles.trailing}>
+            {!parallel && <Button variant="ghost" size="sm" data-ui="new-conversation-resume" disabled={pending || images.length > 0 || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
+            <NewConversationModelPicker provider={provider} installedProviders={installed} onProviderChange={id => { manualProviderOverrideRef.current = true; setChosenAgent(id) }} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => { manualModelOverrideRef.current = true; setModelChoice({ key: modelKey, value }) }} />
+            <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
+            </span>
+          </div>
+        </form>
         <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
           <Popover
             label={t('oxeAgents.sidebar.composerSelectLabel')}
@@ -651,7 +749,10 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
               <span>{t('dialogs.inWorktreeShort')}</span>
               <span className={styles.toggleTrack} aria-hidden="true"><span className={styles.toggleThumb} /></span>
             </Button>}
-          <Menu label={t('config.permissions')} items={[{ type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
+          <Menu label={t('config.permissions')} items={[
+            ...(effectiveAccess === 'unreadable' && api?.newConversationAccess
+              ? [{ label: t('common.tryAgain'), onSelect: retryAccess }, { type: 'separator' as const }] : []),
+            { type: 'radio' as const, value: effectiveAccess && effectiveAccess !== 'unreadable' ? effectiveAccess : '', onValueChange: value => setChosenAccess(value as Access), options: THREAD_ACCESS_LEVELS.map(level => ({ value: level, label: t(`opening.access.${level}`) })) }]}
             trigger={<Button data-ui="context-picker" data-picker-kind="select" className={cx(styles.picker, styles.selectPicker)} data-access={effectiveAccess ?? undefined} aria-busy={effectiveAccess === null} disabled={pending} icon={<Shield size={14} aria-hidden="true" />}>
               <span>{effectiveAccess === 'unreadable' ? t('opening.accessUnreadable') : effectiveAccess && t(`opening.access.${effectiveAccess}`)}</span>
               <ChevronDown size={12} className={styles.chevron} aria-hidden="true" />
@@ -678,35 +779,6 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
           </>}>
           {t(`dialogs.worktreeAdvice.${failure.code}`)}
         </Notice></div>}
-        {showFolderWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
-          <Button size="sm" variant="primary" disabled={pending} onClick={() => { setChosenWorktree(true); setFailure(null) }}>{t('collision.createWorktree')}</Button>
-          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
-        </>}>
-          {t('collision.editingFolder', { conversation: displayThreadTitle(activeWriters[0]?.title), interpolation: { escapeValue: false } })}
-        </Notice></div>}
-        {showParallelWarning && <div className={styles.cockpitNotice}><Notice intent="warning" className={styles.collisionNotice} actions={<>
-          <Button size="sm" variant="primary" disabled={pending} onClick={openIsolated}>{t('collision.openIsolated')}</Button>
-          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setDismissedWarningKey(warningKey)}>{t('collision.continueHere')}</Button>
-        </>}>
-          {t('collision.parallelEditing')}
-        </Notice></div>}
-        <form data-ui="composer" className={styles.composer} aria-busy={pending} onSubmit={event => { event.preventDefault(); void start(inWorktree) }}>
-          <textarea ref={textarea} data-thread-composer="true" className={styles.message} rows={3} aria-label={t('composer.message')} placeholder={t('opening.label')} value={draft} disabled={pending} autoFocus
-            onChange={event => setDraft(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void start(inWorktree) } }} />
-          <div className={styles.actions}>
-            <span className={styles.composerHint} data-ui="composer-hint">
-              <span className={styles.hintItem}><Kbd>{t('opening.keyEnter')}</Kbd><span>{t('opening.hintSend')}</span></span>
-              <span className={styles.hintSeparator} aria-hidden="true">·</span>
-              <span className={styles.hintItem}><Kbd>{t('opening.keyShiftEnter')}</Kbd><span>{t('opening.hintNewLine')}</span></span>
-            </span>
-            <span className={styles.trailing}>
-            {!parallel && <Button variant="secondary" size="sm" data-ui="new-conversation-resume" disabled={pending || !context || !provider} icon={<History size={14} aria-hidden="true" />} title={t('conversationActions.resume')} onClick={() => void openResumeDialog()}>{t('queue.resume')}</Button>}
-            <NewConversationModelPicker provider={provider} installedProviders={installed} onProviderChange={id => { manualProviderOverrideRef.current = true; setChosenAgent(id) }} sourceId={modelSource} rootPath={targetFolder || context?.rootPath || rootPath} value={chosenModel} disabled={pending} onChange={value => { manualModelOverrideRef.current = true; setModelChoice({ key: modelKey, value }) }} />
-            <IconButton type="submit" variant="primary" className={styles.sendButton} label={t('composer.send')} title={t('composer.sendTitle', { key: t('opening.keyEnter') })} icon={<ArrowUp size={16} aria-hidden="true" />} disabled={pending || !draft.trim() || !context || !api || !provider || (parallel && !api.createChat)} />
-            </span>
-          </div>
-        </form>
       </div>
       {resumePanel && <Suspense fallback={null}>
         <ThreadCommandDialog panel={resumePanel} snapshot={syntheticSnapshot} pending={pending} error={error} onClose={() => setResumePanel(null)} onError={setError} action={runDialogAction} runCommand={runResumeCommand} />
@@ -715,13 +787,12 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
         {threadStarters().map(starter => {
           const StarterIcon = STARTER_ICONS[starter.id]
           return (
-            <Button key={starter.id} data-ui="starter" className={styles.starter} title={starter.prompt} aria-description={starter.prompt} disabled={pending}
+            <Button key={starter.id} data-ui="starter" variant="ghost" className={styles.starter} title={starter.prompt} aria-description={starter.prompt} disabled={pending}
               onClick={() => { setDraft(starter.prompt); requestAnimationFrame(() => textarea.current?.focus()) }}>
               <span className={styles.starterIcon} aria-hidden="true"><StarterIcon size={14} /></span>
               <span className={styles.starterCopy}>
                 <strong>{starter.label}</strong>
               </span>
-              <ArrowRight size={13} className={styles.starterArrow} aria-hidden="true" />
             </Button>
           )
         })}

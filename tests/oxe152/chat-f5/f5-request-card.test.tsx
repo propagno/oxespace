@@ -16,7 +16,7 @@
 // Contract (src/components/Threads/ThreadRequestCard.tsx and ThreadRequestCard.module.css; "[css]" cases read them):
 // - A pending approval with impact is one [data-ui=request-card] with data-risk = the level: impact.risk, raised to
 //   critical when threadApprovalRisk(request, writes) is critical (policy.risk or level red); never lowered; never read
-//   from title, reason, why or any agent text. [css] border --attn-border and a 3 px rule in --attn on its left.
+//   from title, reason, why or any agent text. [css] neutral --bd-subtle frame and a 3 px rule in --attn on its left.
 // - Inside: the command, exactly impact.text, in <code> in [data-ui=request-command] (--surface-sunken, mono); a Copy
 //   icon button named f7.card.copyExact that copies exactly impact.text; the risk badge [data-ui=risk-label] reading
 //   common approvals.risk.label ("Risk: Low" … "Risco: Crítico").
@@ -329,11 +329,12 @@ afterEach(async () => {
 })
 
 describe('A10 · the active request card (row 5.2)', () => {
-  test('[css] one request-card with its level, the --attn border and a 3 px --attn rule on its left', () => {
+  test('[css] one request-card with its level, a neutral border and a 3 px --attn rule on its left', () => {
     renderCard(request('r1', impact('low', true)))
     expect(card()).toHaveAttribute('data-risk', 'low')
     const border = [css(card(), ['border', 'border-color']), css(card(), 'box-shadow')].join(' ')
-    expect(/var\(\s*--attn-border/.test(border), 'border --attn-border').toBe(true)
+    expect(border).toMatch(/var\(\s*--bd-subtle\s*\)/)
+    expect(border).not.toContain('--attn-border')
     const rule = [css(card(), ['border-left', 'border-inline-start']), css(card(), 'box-shadow'), css(card(), 'border-left-width')].filter(Boolean).join(' ')
     const pseudo = [css(card(), ['border-left', 'background', 'background-color', 'width', 'inset-inline-start'], { pseudo: '::before' })].filter(Boolean).join(' ')
     const three = /\b3px\b|--space-0-75|--rule-3/.test(rule + ' ' + pseudo) && /var\(\s*--attn\s*[,)]/.test(rule + ' ' + pseudo)

@@ -30,12 +30,13 @@ function record(value: unknown): Record<string, unknown> {
 
 /** Official persistent print+stream-json transport, explicit resume after disconnection. */
 export class ClaudeConversationAdapter implements AgentConversationAdapter {
-  readonly capabilities = { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: false, elicitation: false, queue: false, steering: true, nativeSessions: true, stopTasks: true }
+  readonly capabilities: import('../../../../shared/types/thread').ConversationCapabilities = { resume: true, approvals: true, attachments: true, modelSelection: true, questions: true, permissions: false, elicitation: false, queue: false, steering: true, nativeSessions: true, stopTasks: true }
   readonly evidence: ConversationProtocolEvidence = { transport: 'claude-print-stream-json', verified: 'fixture' }
   private context: ({ rootPath: string; nativeSessionId: string | null } & ThreadConfiguration) | null = null
   private approvals = new Map<string, { input: Record<string, unknown>; toolName: string; questions?: Map<string, string>; suggestions?: unknown[]; toolUseId?: string; taskId?: string }>()
   private emit: (event: ThreadEvent) => void = () => {}
   private transport: PrintTransport | null = null
+  private modelDiscovery: PrintTransport | null = null
   private initialized: { resolve(): void; reject(error: Error): void } | null = null
   private completed = true
   private lastTurnSucceeded = false
@@ -54,6 +55,25 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   private readonly apiRetries = createApiRetryTracker(() => `claude-retry:${randomUUID()}`)
   /** A protocol interrupt is in flight: the turn's result is an interruption, not a failure. */
   private interruptRequested = false
+  private preparing = false
+  private generation = 0
+  private observedWork = false
+  private readonly artifactTools = new Set<string>()
+  private readonly artifactLinks = new Set<string>()
+  private readonly shownArtifacts = new Set<string>()
+
+  // Only take canonical links returned by the artifact tool. Never send or open an artifact here.
+  private collectArtifactLinks(text: string, links: Set<string>): void {
+    if (!text.includes('claude.ai/')) return
+    const pattern = /(?:^|[\s"'(<])(https:\/\/claude\.ai(?::443)?\/(?:code\/artifact|public\/artifacts|artifacts?)\/[\w-]{1,128}\/?(?:[?#][^\s"'<>()\\]*)?)(?=$|[\s"')>.,!])/g
+    for (const match of text.matchAll(pattern)) {
+      if (links.size >= 32) break
+      if (match[1].length > 2048) continue
+      const link = match[1].replace(/[.,!]+$/, '')
+      if (/[\u0000-\u001f\u007f]/.test(link)) continue
+      links.add(link)
+    }
+  }
   private interruptWaiter: (() => void) | null = null
   private readonly seenMessages = new Set<string>()
   private streamMessageId = ''
@@ -76,7 +96,10 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
    * created, so the original is never written; `args` are extra launch flags. Later launches resume the copy.
    */
   constructor(private readonly createTransport: (args: string[], cwd: string) => PrintTransport,
-    private readonly fork?: { sessionId: string; args: readonly string[] }) {}
+    private readonly fork?: { sessionId: string; args: readonly string[] },
+    private readonly settingsCurrent: () => boolean = () => true) {}
+
+  canReuse(): boolean { return this.hasPendingBackground() || this.settingsCurrent() }
   async start(context: { rootPath: string; nativeSessionId: string | null } & ThreadConfiguration, emit: (event: ThreadEvent) => void): Promise<void> {
     if (this.context || this.disposed) throw new Error('Conversation adapter cannot be started twice')
     this.context = { ...context }
@@ -94,7 +117,10 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     if (!text.trim() || text.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
     const sessionId = this.context.nativeSessionId
     if (!sessionId) throw new Error('The turn has not started yet; try again in a moment')
+    const generation = this.generation
     const content = await userContent(text, attachments)
+    if (generation !== this.generation || !this.busy || this.disposed || this.interruptRequested) throw Error('Turn ended before steering')
+    this.observedWork = true
     this.transport.write(JSON.stringify({ type: 'user', session_id: sessionId, parent_tool_use_id: null, message: { role: 'user', content } }) + '\n')
   }
 
@@ -103,15 +129,30 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     if (this.busy) throw new Error('A conversation turn is already running')
     if (!text.trim() || text.length > THREAD_PROMPT_MAX_CHARS) throw new Error('Invalid conversation input')
     this.busy = true
+    const generation = ++this.generation
+    this.observedWork = false
     this.fileTools.clear()
+    this.artifactTools.clear()
+    this.artifactLinks.clear()
+    this.shownArtifacts.clear()
     this.todoTools.clear()
     if (text.trim() === '/model') {
-      const discovery = this.createTransport([...CLAUDE_THREAD_ARGS, '--no-session-persistence'], this.context.rootPath)
       try {
+        const discovery = this.modelDiscovery = this.createTransport([...CLAUDE_THREAD_ARGS, '--no-session-persistence'], this.context.rootPath)
         const catalog = await claudeRuntimeCatalog(discovery)
+        if (generation !== this.generation || this.disposed) return
         this.emit({ type: 'model-picker', id: randomUUID(), models: catalog.models, selectedModel: this.context.model })
         this.emit({ type: 'completed', status: 'completed' })
-      } finally { this.busy = false; await discovery.close() }
+      } catch (error) {
+        if (generation === this.generation && !this.disposed) throw error
+      } finally {
+        if (generation === this.generation) {
+          const discovery = this.modelDiscovery
+          this.modelDiscovery = null
+          this.busy = false
+          await discovery?.close()
+        }
+      }
       return
     }
     const sessionId = this.context.nativeSessionId ?? this.fork?.sessionId ?? randomUUID()
@@ -148,10 +189,16 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     const reusedTransport = Boolean(this.transport)
     const authRetried = this.authRetryInProgress
     this.authRetryInProgress = false
+    this.preparing = true
     this.currentTurn = { text, skill: _skill, attachments: [...attachments], reusedTransport, authRetried }
     try {
       const fresh = !this.transport
-      if (fresh) this.processCostUsd = 0
+      if (fresh) {
+        this.processCostUsd = 0
+        this.capabilities.artifacts = undefined
+        this.capabilities.sessionCommands = undefined
+        this.capabilities.commandRevision = undefined
+      }
       const transport = this.transport ??= this.createTransport(args, this.context.rootPath)
       if (fresh) {
       const decoder = new JsonLinesDecoder(value => this.receive(value, transport), MAX_PROTOCOL_LINE_BYTES)
@@ -189,9 +236,13 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       if (this.disposed || this.transport !== transport) throw Error('Agent connection ended before input could be sent')
       if (fresh) markChat('initialized')
       const content = await userContent(text, attachments)
+      if (generation !== this.generation || !this.busy || this.disposed || this.transport !== transport) return
+      this.preparing = false
       markProvider(this, 'turnRequest')
       transport.write(JSON.stringify({ type: 'user', session_id: this.context.nativeSessionId ?? sessionId, parent_tool_use_id: null, message: { role: 'user', content } }) + '\n')
     } catch (error) {
+      if (generation !== this.generation) return
+      this.preparing = false
       this.diagnostic = error instanceof Error ? error.message : this.diagnostic
       this.finish('failed')
       throw error
@@ -258,6 +309,12 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
       if (this.completed || this.disposed) return
       // The CLI reports a cooperative interrupt as an errored result; the person asked for it.
       const status = this.interruptRequested ? 'interrupted' : requested
+      this.preparing = false
+      if (status === 'completed') {
+        for (const link of this.artifactLinks) {
+          if (!this.shownArtifacts.has(link)) this.emit({ type: 'message', id: randomUUID(), role: 'assistant', text: link })
+        }
+      }
       this.lastTurnSucceeded = status === 'completed'
       this.interruptRequested = false
       this.completed = true
@@ -289,7 +346,15 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         if (event.type === 'control_response' && record(event.response).request_id === 'initialize') {
           const response = record(event.response)
           if (response.subtype === 'error') this.initialized?.reject(Error(typeof response.error === 'string' ? response.error : 'Agent initialization failed'))
-          else this.initialized?.resolve()
+          else {
+            const init = record(response.response)
+            if (Array.isArray(init.commands)) {
+              this.capabilities.sessionCommands = init.commands.slice(0, 512)
+                .map(command => record(command).name).filter((name): name is string => typeof name === 'string' && /^[a-z0-9][a-z0-9_:-]{0,99}$/i.test(name))
+              this.capabilities.commandRevision = randomUUID()
+            }
+            this.initialized?.resolve()
+          }
           return
         }
         if (event.type === 'control_response') {
@@ -302,7 +367,12 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           this.seenMessages.add(event.uuid)
           if (this.seenMessages.size > 4096) this.seenMessages.delete(this.seenMessages.values().next().value!)
         }
-        // A provider retry is not a failure; it is one line revised per attempt.
+        // A tool, a permission or even a partial reply proves that this request may have had effects.
+    if (this.busy && (['user', 'stream_event', 'control_request'].includes(String(event.type)) ||
+      (event.type === 'assistant' && event.error !== 'authentication_failed' &&
+        Array.isArray(record(event.message).content) && (record(event.message).content as unknown[]).some(block => record(block).type !== 'text')) ||
+      (event.type === 'system' && String(event.subtype).startsWith('task_')))) this.observedWork = true
+    // A provider retry is not a failure; it is one line revised per attempt.
         const retry = this.apiRetries.observe(event)
         if (retry) {
           this.emit({ type: 'activity', id: retry.id, phase: 'connecting', at: Date.now(), summary: retry.summary })
@@ -356,6 +426,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         }
         if (this.completed && (event.type === 'assistant' || event.type === 'stream_event')) {
           // Native task notifications can trigger a provider-owned follow-up.
+          this.artifactTools.clear()
+          this.artifactLinks.clear()
+          this.shownArtifacts.clear()
           this.completed = false
           this.busy = true
           this.answerShown = false
@@ -396,6 +469,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
         } else if (event.type === 'system' && event.subtype === 'init' && typeof event.session_id === 'string') {
           const providerVersion = typeof event.claude_code_version === 'string' ? event.claude_code_version : typeof event.version === 'string' ? event.version : ''
           if (providerVersion) this.evidence.providerVersion = providerVersion.slice(0, 120)
+          if (Array.isArray(event.tools)) this.capabilities.artifacts = event.tools.some(name => typeof name === 'string' && /^(?:Artifact$|mcp__claude-artifacts__)/i.test(name))
           this.evidence.protocolVersion = 'stream-json'
           this.evidence.verified = 'native'
           this.context!.nativeSessionId = event.session_id
@@ -448,10 +522,12 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           if (messageId && !this.streamedThinking.has(messageId)) content.map(record).forEach((block, position) => {
             if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) this.reasoning.complete(`thinking:${messageId}:${position}`, block.thinking)
           })
+          if (answer) this.collectArtifactLinks(answer, this.shownArtifacts)
           if (answer) { this.answerShown = true; this.emit({ type: 'message', id: typeof record(event.message).id === 'string' ? record(event.message).id as string : randomUUID(), role: 'assistant', text: answer }) }
           for (const block of content.map(record)) {
             if (block.type === 'tool_use' && typeof block.id === 'string') {
               const input = record(block.input), path = typeof input.file_path === 'string' ? input.file_path : ''
+              if (typeof block.name === 'string' && /^(?:Artifact$|mcp__claude-artifacts__)/i.test(block.name)) this.artifactTools.add(block.id)
               if (block.name === 'TodoWrite' && Array.isArray(input.todos)) this.todoTools.set(block.id, input.todos.slice(0, 100).map(value => {
                 const todo = record(value)
                 return { ...(typeof todo.id === 'string' && todo.id ? { id: todo.id } : {}), label: typeof todo.content === 'string' ? todo.content.slice(0, 2000) : '', status: todo.status === 'failed' || todo.status === 'blocked' || todo.status === 'skipped' ? todo.status as 'failed' | 'blocked' | 'skipped' : todo.status === 'completed' ? 'completed' as const : todo.status === 'in_progress' ? 'inProgress' as const : 'pending' as const }
@@ -493,6 +569,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
             if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
               const files = this.fileTools.get(block.tool_use_id)?.map(file => ({ ...file, state: block.is_error ? 'failed' as const : 'completed' as const }))
               const result = toolResultOutput(block.content)
+              if (this.artifactTools.delete(block.tool_use_id) && !block.is_error) this.collectArtifactLinks(result.text, this.artifactLinks)
               this.emit({ type: 'tool', id: block.tool_use_id, name: 'Tool result', state: block.is_error ? 'failed' : 'completed', detail: '', output: result.text, ...(result.truncated ? { outputTruncated: true } : {}), completedAt: Date.now(), ...(files ? { files } : {}) })
               this.fileTools.delete(block.tool_use_id)
               const toolTask = this.toolTasks.get(block.tool_use_id)
@@ -532,7 +609,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
           // A long-lived Claude CLI process holds its in-memory OAuth token and can fail with
           // "OAuth session expired and could not be refreshed" after another process rotated the
           // single-use refresh token on disk. Recycle once onto a fresh `--resume` process before failing.
-          if (this.authenticationFailed && this.currentTurn?.reusedTransport && !this.currentTurn.authRetried && !this.answerShown && !this.interruptRequested && !this.disposed) {
+          if (this.authenticationFailed && this.currentTurn?.reusedTransport && !this.currentTurn.authRetried && !this.observedWork && !this.answerShown && !this.interruptRequested && !this.disposed) {
             const turn = this.currentTurn
             this.currentTurn = null
             this.transport = null
@@ -546,6 +623,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
             return
           }
           if (!this.answerShown && !this.authenticationFailed && !event.is_error && typeof event.result === 'string' && event.result) {
+            this.collectArtifactLinks(event.result.slice(0, 65536), this.shownArtifacts)
             this.emit({ type: 'message', id: randomUUID(), role: 'assistant', text: event.result.slice(0, 65536) })
           }
           const turnCost = readClaudeResultCost(event)
@@ -577,8 +655,27 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
   }
 
   async interrupt(): Promise<void> {
+    if (this.modelDiscovery) {
+      const discovery = this.modelDiscovery
+      this.modelDiscovery = null
+      this.generation++
+      this.busy = false
+      this.emit({ type: 'completed', status: 'interrupted' })
+      await discovery.close()
+      return
+    }
     if (!this.transport) return
     const transport = this.transport
+    this.generation++
+    if (this.preparing) {
+      this.preparing = false
+      const starting = this.initialized
+      starting?.reject(Error('Agent initialization cancelled'))
+      if (starting) this.transport = null
+      this.finish('interrupted')
+      if (starting) await transport.close()
+      return
+    }
     if (this.busy && !this.completed && !this.disposed) {
       if (await this.requestProtocolInterrupt(transport)) return
       this.interruptRequested = false
@@ -664,6 +761,9 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
 
   async dispose(): Promise<void> {
     this.disposed = true
+    this.generation++
+    const discovery = this.modelDiscovery
+    this.modelDiscovery = null
     this.initialized?.reject(Error('Agent connection disposed'))
     for (const requestId of [...this.pendingContext.keys()]) this.settleContext(requestId, null)
     for (const requestId of [...this.pendingControl.keys()]) this.settleControl(requestId, DISPOSED)
@@ -671,7 +771,7 @@ export class ClaudeConversationAdapter implements AgentConversationAdapter {
     this.currentTurn = null
     this.authRetryInProgress = false
     this.approvals.clear()
-    await this.transport?.close()
+    await Promise.all([discovery?.close(), this.transport?.close()])
     this.transport = null
   }
 

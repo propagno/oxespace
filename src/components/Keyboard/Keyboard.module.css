@@ -31,7 +31,8 @@
 @media (hover: none) { .rowAction { opacity: 1; } }
 .settingsLabel { display: grid; gap: var(--space-1); min-width: 0; }
 .warning { font-size: var(--fs-xs); color: var(--intent-warning-fg); }
-.capturing { font-size: var(--fs-xs); color: var(--tx-secondary); }
+.resetScope { align-self: center; }
+.capturing, .resetScope { font-size: var(--fs-xs); color: var(--tx-secondary); }
 /* F6 and Shift+F6, the way out of any region: shown, never changed (WCAG 2.1.2). Spans the three button columns. */
 .fixed { grid-column: span 3; font-size: var(--fs-xs); color: var(--tx-secondary); }
 /* Same columns on every row: chord, Change, Reset, Turn off. */

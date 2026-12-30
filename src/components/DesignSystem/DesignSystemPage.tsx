@@ -129,6 +129,11 @@ function TypeSection(): ReactElement {
       <div className={styles.typeRow}><code>--font-ui</code><span style={{ fontFamily: 'var(--font-ui)', fontSize: 'var(--fs-lg)' }}>Inter · The agent finished and changed 3 files.</span></div>
       <div className={styles.typeRow}><code>--font-mono</code><span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-md)' }}>IBM Plex Mono · git commit -m "fix: redirect"</span></div>
     </div>
+    <h2 className={styles.sectionTitle}>Chat</h2>
+    <div className={styles.chatSample}>
+      <p>How did the review go?</p>
+      <p>I reviewed the changes in <code>src/App.tsx</code>. See the conversation for details.</p>
+    </div>
     <h2 className={styles.sectionTitle}>Scale</h2>
     <div className={styles.stack}>{sizes.map(([name, px]) => <div key={name} className={styles.typeRow}><code>--fs-{name} · {px}px</code><span style={{ fontSize: `var(--fs-${name})`, fontFamily: name === 'display' ? 'var(--font-display)' : undefined, fontWeight: name === 'display' || name === 'xl' ? 600 : undefined }}>Review the changes before you commit</span></div>)}</div>
   </>
@@ -197,13 +202,13 @@ function StatesGallery(): ReactElement {
 function Gallery(): ReactElement {
   const [on, setOn] = useState(true)
   const [fontSize, setFontSize] = useState(14)
-  const [view, setView] = useState<'all' | 'mine' | 'done'>('all')
+  const [view, setView] = useState<'all' | 'mine' | 'done' | 'archived'>('all')
   const [tab, setTab] = useState<'changes' | 'files'>('changes')
   return <div className={styles.stack}>
     <div className={styles.row}>
       <Button variant="primary" icon={<Plus size={14} />}>New conversation</Button>
       <Button>Secondary</Button><Button variant="ghost">Ghost</Button><Button variant="danger" icon={<Trash2 size={14} />}>Delete</Button>
-      <Button loading>Saving</Button><Button variant="link">Open log</Button>
+      <Button loading>Saving</Button><Button disabled>Unavailable</Button><Button variant="link">Open log</Button>
     </div>
     <div className={styles.row}>
       <Button size="sm">Small</Button><Button size="lg">Large</Button>
@@ -211,7 +216,7 @@ function Gallery(): ReactElement {
       <IconButton label="Copy" icon={<Copy size={16} />} variant="secondary" />
       <ButtonGroup label="Commit"><Button>Commit</Button><Menu label="Commit options" trigger={<IconButton label="More commit options" icon={<MoreHorizontal size={16} />} variant="secondary" />} items={[{ label: 'Commit and push', onSelect: () => {} }, { label: 'Amend last commit', onSelect: () => {} }, { type: 'separator' }, { label: 'Discard changes', danger: true, onSelect: () => {} }]} /></ButtonGroup>
     </div>
-    <Toolbar label="Example toolbar"><SegmentedControl label="Filter" value={view} onChange={setView} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }, { value: 'done', label: 'Done' }]} /><ToolbarSpacer /><Kbd>Ctrl</Kbd><Kbd>K</Kbd></Toolbar>
+    <Toolbar label="Example toolbar"><SegmentedControl label="Filter" value={view} onChange={setView} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }, { value: 'done', label: 'Done' }, { value: 'archived', label: 'Archived', disabled: true }]} /><ToolbarSpacer /><Kbd>Ctrl</Kbd><Kbd>K</Kbd></Toolbar>
     <TextField label="Branch name" placeholder="feat/login-redirect" hint="Created from main" mono />
     <TextField label="Commit message" defaultValue="wip" error="Describe what changed in a sentence." />
     <Select label="Model" options={[{ value: 'opus', label: 'Opus' }, { value: 'sonnet', label: 'Sonnet' }]} defaultValue="opus" />
@@ -239,6 +244,12 @@ function Primitives152Gallery(): ReactElement {
   const [tags, setTags] = useState(['minimal', 'wcag-2.5.8'])
   const [query, setQuery] = useState('')
   const [sidebarQuery, setSidebarQuery] = useState('')
+  const sessions = [
+    { title: 'feat/oxe-460', state: 'working', label: 'Working', meta: '2m' },
+    { title: 'review-pr', state: 'needs-you', label: 'Waiting for approval', meta: '5m' }
+  ] as const
+  const [session, setSession] = useState<string>(sessions[0].title)
+  const visible = sessions.filter(item => item.title.includes(sidebarQuery.toLowerCase().trim()))
   const [selectedCard, setSelectedCard] = useState<'raised' | 'sunken' | 'base'>('raised')
 
   return <div className={styles.stack}>
@@ -307,8 +318,11 @@ function Primitives152Gallery(): ReactElement {
         <SidebarFilter aria-label="Filter preview sidebar" placeholder="Filter…" value={sidebarQuery} onChange={event => setSidebarQuery(event.target.value)} onClear={() => setSidebarQuery('')} clearLabel="Clear filter" />
         <SidebarSection label="Active" />
         <SidebarGroup title="oxespace" meta="2" />
-        <SidebarRow lead={<StatusSignal state="working" label="Working" size={14} />} title="feat/oxe-460" meta="2m" selected />
-        <SidebarRow lead={<StatusSignal state="needs-you" label="Needs you" size={14} />} title="review-pr" detail="Waiting for approval" meta="5m" />
+        {visible.map(item => <SidebarRow key={item.title}
+          lead={<StatusSignal state={item.state} label={item.label} size={14} />}
+          title={item.title} detail={item.state === 'needs-you' ? item.label : undefined}
+          meta={item.meta} selected={session === item.title} onSelect={() => setSession(item.title)} />)}
+        {!visible.length && <EmptyState compact title="No matching conversations" />}
       </DockPanel>
     </div>
   </div>

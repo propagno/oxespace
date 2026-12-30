@@ -21,25 +21,31 @@ class NetworkMonitor(context: Context, private val vpnAllowed: () -> Boolean = {
     private val vpn = MutableStateFlow(hasVpn(connectivity.getNetworkCapabilities(connectivity.activeNetwork)))
     val onVpn: StateFlow<Boolean> = vpn.asStateFlow()
 
+    @Volatile private var local = reachableTransport(transports(connectivity.getNetworkCapabilities(connectivity.activeNetwork)), false)
+    val preferVpn: Boolean get() = !local && vpn.value && vpnAllowed()
+
+    // Publish path information before waking a session waiting for connectivity.
+    private fun update(capabilities: NetworkCapabilities?) {
+        local = reachableTransport(transports(capabilities), false)
+        vpn.value = hasVpn(capabilities)
+        lan.value = isLan(capabilities)
+    }
+
     init {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                lan.value = isLan(capabilities)
-                vpn.value = hasVpn(capabilities)
+                update(capabilities)
             }
 
             override fun onLost(network: Network) {
-                lan.value = false
-                vpn.value = false
+                update(null)
             }
         })
     }
 
     /** Re-reads the active network's transports after [vpnAllowed] changes, so toggling the VPN switch applies at once. */
     fun refresh() {
-        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        lan.value = isLan(capabilities)
-        vpn.value = hasVpn(capabilities)
+        update(connectivity.getNetworkCapabilities(connectivity.activeNetwork))
     }
 
     private fun transports(capabilities: NetworkCapabilities?): Set<Int> =

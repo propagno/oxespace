@@ -16,6 +16,57 @@ function fixture() {
 }
 
 describe('Claude print conversation', () => {
+  it.each(['dispose', 'interrupt'] as const)('ignores a model catalog racing with %s', async operation => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, e => f.events.push(e))
+    const read = f.adapter.send('/model')
+    f.emit(0, { type: 'control_response', response: { request_id: 'commands', subtype: 'success', response: { commands: [], models: [] } } })
+    await f.adapter[operation]()
+    await read
+    expect(f.events).toEqual(operation === 'interrupt' ? [{ type: 'completed', status: 'interrupted' }] : [])
+    if (operation === 'interrupt') {
+      await f.adapter.send('next')
+      expect(f.turns[1].input).toBe('next')
+      await f.adapter.dispose()
+    }
+  })
+
+  it('never replays a tool-only turn when authentication expires after the tool result', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: 'session', access: 'workspace-write' }, e => f.events.push(e))
+    await f.adapter.send('warm up')
+    f.emit(0, { type: 'result', subtype: 'success' })
+    await f.adapter.send('edit once')
+    f.emit(0, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'edit', name: 'Edit', input: { file_path: 'file' } }] } })
+    f.emit(0, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'edit', content: 'ok' }] } })
+    f.emit(0, { type: 'result', subtype: 'error_during_execution', is_error: true, result: 'OAuth token has expired' })
+    expect(f.turns).toHaveLength(1)
+    expect(f.events.at(-1)).toMatchObject({ type: 'completed', status: 'failed', errorCode: 'authentication' })
+    await f.adapter.dispose()
+  })
+
+  it('cancels before the first user frame even if initialize is already answered', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, e => f.events.push(e))
+    const sending = f.adapter.send('cancel this')
+    await f.adapter.interrupt()
+    await sending
+    expect(f.turns[0].writes).toHaveLength(1)
+    expect(f.events.filter(e => e.type === 'completed')).toEqual([{ type: 'completed', status: 'interrupted' }])
+    await f.adapter.dispose()
+  })
+
+  it('uses the native tool list for artifact availability, including after a reconnect', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null, access: 'workspace-write' }, e => f.events.push(e))
+    await f.adapter.send('test')
+    f.emit(0, { type: 'system', subtype: 'init', session_id: 'abc', tools: ['Artifact'] })
+    expect(f.adapter.capabilities.artifacts).toBe(true)
+    f.emit(0, { type: 'system', subtype: 'init', session_id: 'abc', tools: ['Read'] })
+    expect(f.adapter.capabilities.artifacts).toBe(false)
+    await f.adapter.dispose()
+  })
+
   it('keeps one handshake per conversation when the same settings are reapplied', async () => {
     const settings = { model: 'sonnet', access: 'workspace-write', mode: 'default', hooksEnabled: false } as const
     const a = fixture(), b = fixture()
@@ -735,4 +786,28 @@ describe('Claude steering', () => {
     expect(f.events.some(e => e.type === 'message' && e.text === 'Back online')).toBe(true)
     await f.adapter.dispose()
   })
+})
+
+it('keeps native artifact links once, including tool-only results, without leaking them across turns', async () => {
+  const f = fixture()
+  await f.adapter.start({ rootPath: '/project', nativeSessionId: 'session', access: 'workspace-write' }, e => f.events.push(e))
+  const url = 'https://claude.ai/code/artifact/1abc-def?v=2&revision=12#chart'
+  const tool = (id: string, name: string, content: string, error = false) => {
+    f.emit(0, { type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input: {} }] } })
+    f.emit(0, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error: error }] } })
+  }
+  await f.adapter.send('first')
+  tool('one', 'Artifact', JSON.stringify({ url }))
+  tool('two', 'Artifact', url)
+  tool('bad', 'Artifact', url + '-error', true)
+  tool('other', 'Bash', url + '-other')
+  f.emit(0, { type: 'result', subtype: 'success', result: 'done' })
+  f.emit(0, { type: 'assistant', message: { content: [] } })
+  f.emit(0, { type: 'result', subtype: 'success', result: 'follow-up' })
+  await f.adapter.send('second')
+  tool('three', 'Artifact', url)
+  f.emit(0, { type: 'result', subtype: 'success', result: '[view](' + url + ')' })
+  await f.adapter.send('third')
+  f.emit(0, { type: 'result', subtype: 'success', result: 'done' })
+  expect(f.events.flatMap(e => e.type === 'message' ? [e.text] : [])).toEqual(['done', url, 'follow-up', '[view](' + url + ')', 'done'])
 })

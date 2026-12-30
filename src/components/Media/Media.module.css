@@ -325,6 +325,15 @@ button.mentionLink:focus-visible {
   user-select: none;
 }
 
+.previewError {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--tx-secondary);
+  text-align: center;
+}
+
 .lightboxImage {
   max-width: 100%;
   max-height: 100%;

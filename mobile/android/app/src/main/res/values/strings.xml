@@ -31,8 +31,8 @@
     <string name="composer_steer_finished_before">The agent finished before your instruction arrived. Nothing was sent.</string>
     <string name="composer_steer_placeholder">Steer: read after the current step</string>
     <string name="composer_waiting">Waiting for the agent…</string>
-    <string name="home_address_hint">The computer\'s address on your Wi-Fi, for example 192.168.0.12. OXESpace shows it in Settings › Devices.</string>
-    <string name="home_address_invalid">Use the computer\'s address on your local network, like 192.168.0.12.</string>
+    <string name="home_address_hint">Enter the local IP or the VPN IP from Settings › Devices on the computer.</string>
+    <string name="home_address_invalid">Use a local IP or enable the VPN on both devices before entering its IP.</string>
     <string name="home_address_title">Computer\'s address</string>
     <string name="home_body">Pair this phone with OXESpace on your computer, on the same Wi-Fi, to follow and answer your sessions.</string>
     <string name="home_cancel">Cancel</string>
@@ -56,13 +56,13 @@
     <string name="home_status_connecting">Connecting to %1$s…</string>
     <string name="home_status_incompatible">%1$s uses a different version of OXESpace. Update the app or OXESpace on your computer.</string>
     <string name="home_status_not_accepted">%1$s no longer accepts this phone. Unpair, then pair again.</string>
-    <string name="home_status_off_network">This phone isn\'t on Wi-Fi. %1$s can only be reached on the same Wi-Fi network; it reconnects when you\'re back.</string>
+    <string name="home_status_off_network">Offline · %1$s. Use local Wi-Fi or a VPN.</string>
     <string name="home_status_reconnecting">Connection to %1$s lost. Reconnecting…</string>
     <plurals name="home_status_retry_in">
         <item quantity="one">Trying again in %1$d second.</item>
         <item quantity="other">Trying again in %1$d seconds.</item>
     </plurals>
-    <string name="home_status_unreachable">Can\'t reach %1$s. Check that it\'s on, on the same Wi-Fi, and that the phone connection is on in Settings › Devices.</string>
+    <string name="home_status_unreachable">No response from %1$s. Check the computer and network.</string>
     <string name="home_title">Your desktop, in your pocket</string>
     <string name="home_unknown_desktop">your computer</string>
     <string name="home_unpair">Unpair</string>
@@ -116,7 +116,8 @@
     <string name="live_channel_system">OXESpace</string>
     <string name="live_channel_truncated">(cut)</string>
     <string name="live_channels">Channels (beta)</string>
-    <string name="live_connected_hint">Connected · same Wi-Fi</string>
+    <string name="live_connected_hint">Connected · local network</string>
+    <string name="live_connected_vpn">Connected · VPN</string>
     <string name="live_delegations">Delegations</string>
     <string name="live_delegation_state_accepted">Accepted</string>
     <string name="live_delegation_state_approved">Approved</string>
@@ -155,6 +156,7 @@
         <item quantity="other">%1$d requests waiting</item>
     </plurals>
     <string name="live_session_details">Conversation details</string>
+    <string name="live_setup">Set up</string>
     <string name="live_status_approval">Needs you</string>
     <string name="live_status_failed">Failed</string>
     <string name="live_status_idle">Idle</string>
@@ -194,7 +196,7 @@
     <string name="notify_failed">Failed: %1$s</string>
     <string name="notify_needs_you">Needs you: %1$s</string>
     <string name="notify_session_connected">Connected to %1$s</string>
-    <string name="notify_session_off_network">Waiting for Wi-Fi to reach %1$s</string>
+    <string name="notify_session_off_network">Waiting for a local network or VPN to reach %1$s</string>
     <string name="notify_session_reconnecting">Reconnecting to %1$s…</string>
     <string name="notify_session_stopped">Can\'t stay connected to %1$s. Open the app.</string>
     <string name="pairing_allow_camera">Allow camera</string>
@@ -223,7 +225,7 @@
     <string name="pairing_failed_reserved_name">This phone\'s name uses a name reserved for OXESpace itself, so your computer won\'t accept it. Rename the phone in Android Settings › About phone, then scan again.</string>
     <string name="pairing_failed_timed_out">Your computer didn\'t answer, so it never got the request. On Windows, the firewall blocks the phone when the Wi-Fi is set to Public: set the network to Private, or allow OXESpace through the firewall. Also check that both are on the same Wi-Fi.</string>
     <string name="pairing_failed_too_many_devices">Your computer already has 5 paired devices. Remove one in Settings › Devices first.</string>
-    <string name="pairing_failed_unreachable">This phone has no route to your computer. Check that it\'s on the same Wi-Fi as the computer, not on mobile data, and that no VPN is on.</string>
+    <string name="pairing_failed_unreachable">No route to the computer. Check the local network or the VPN on both devices.</string>
     <string name="pairing_failed_wrong_certificate">Another device answered at that address, not your computer. Nothing was sent. Check that you\'re on your own Wi-Fi.</string>
     <string name="pairing_instructions">Point the camera at the QR code in Settings › Devices on your computer.</string>
     <string name="pairing_open_settings">Open settings</string>
@@ -293,7 +295,7 @@
     <string name="settings_about_app">OXESpace for Android</string>
     <string name="settings_about_colophon_origin">Crafted in Sergipe, Brazil</string>
     <string name="settings_about_colophon_tap">Tap for a Sergipe verse</string>
-    <string name="settings_about_same_wifi">Works while this phone and your computer are on the same Wi-Fi.</string>
+    <string name="settings_about_same_wifi">For 4G or 5G, connect both devices to the same private VPN. Enable VPN access in Settings › Devices on the computer.</string>
     <string name="settings_about_title">About</string>
     <string name="settings_about_version">Version %1$s</string>
     <string name="settings_alerts_blocked">Notifications are blocked</string>
@@ -311,7 +313,7 @@
     <string name="settings_answers_title">Answers</string>
     <string name="settings_back">Back</string>
     <string name="settings_cant_connect_title">Can\'t connect?</string>
-    <string name="settings_cant_connect_vpn_body">Allow Tailscale or WireGuard (100.64.0.0/10) when a VPN is active on this phone. Off by default.</string>
+    <string name="settings_cant_connect_vpn_body">Allow VPN addresses (100.64.0.0/10) only while the VPN is active. Then enter the computer’s VPN IP. No need to unpair.</string>
     <string name="settings_cant_connect_vpn_title">Connect over a VPN</string>
     <string name="settings_computer_paired">paired %1$s</string>
     <string name="settings_computer_title">Computer</string>

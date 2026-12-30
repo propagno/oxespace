@@ -26,6 +26,12 @@ export class ThreadCommandService {
   private readonly probes: CatalogProbes
   private readonly catalogs = new Map<string, { promise: Promise<NativeCatalog>; expiresAt: number; read: boolean }>()
   private stopping = false
+  private readonly live = new Map<string, () => readonly string[] | undefined>()
+
+  bindSession(id: string, commands: () => readonly string[] | undefined): () => void {
+    this.live.set(id, commands)
+    return () => { if (this.live.get(id) === commands) this.live.delete(id) }
+  }
   constructor(private readonly command: (thread: ConversationThread) => string, private readonly options: {
     home?: string
     probes?: CatalogProbes
@@ -88,6 +94,13 @@ export class ThreadCommandService {
     const home = this.options.home ?? homedir()
     const { commands, warning } = await this.nativeCatalog(thread, forceRefresh)
     for (const entry of commands) entries.set(entry.name, { ...entry, execution: 'conversation' })
+    const live = this.live.get(thread.id)?.()
+    for (const name of live ?? []) {
+      if (!/^[a-z0-9][a-z0-9_:-]{0,127}$/i.test(name)) continue
+      if (!entries.has(name) && !hasDesktopCommand(thread.provider, name) && !integrationBlocked(`skill:${name}`, `The skill "${name}"`, thread.rootPath)) {
+        entries.set(name, { name, description: 'Command offered by the current session', source: thread.provider, execution: 'conversation' })
+      }
+    }
     for (const command of NATIVE_CLI_COMMANDS[thread.provider]) {
       const native = entries.get(command.name)
       entries.set(command.name, { ...command, ...native, execution: thread.provider === 'claude' && native ? 'conversation' : 'cli' })
@@ -128,8 +141,8 @@ export class ThreadCommandService {
       if (hasDesktopCommand(thread.provider, name)) entries.set(name, { ...entry, execution: 'desktop', ...(thread.provider === 'codex' && name === 'mcp' ? { argumentHint: '[reload | login <server>]' } : {}), ...(thread.provider === 'codex' && name === 'plugins' ? { argumentHint: '[install <name> | uninstall <id> | reconcile]' } : {}), ...(thread.provider === 'codex' && name === 'apps' ? { argumentHint: '[app id]' } : {}) })
       else if (entry.execution === 'cli') entries.set(name, { ...entry, execution: 'unavailable', unavailableReason: 'This provider operation is not exposed by the integrated Thread adapter yet.' })
     }
-    // Sent as text, `/compact` would reach the model as a message: Antigravity's own command is not verified over ACP.
-    if (thread.provider === 'antigravity') entries.set('compact', { ...entries.get('compact')!, execution: 'unavailable', unavailableReason: 'Compacting from Chat is not verified for Antigravity yet.' })
+    // Only send commands explicitly advertised by this ACP session.
+    if (thread.provider === 'antigravity' && !thread.capabilities?.features.compact?.enabled) entries.set('compact', { ...entries.get('compact')!, execution: 'unavailable', unavailableReason: 'Antigravity has not offered /compact in this session.' })
     if (!entries.has('rules')) entries.set('rules', { name: 'rules', description: 'Permission rules that answer approvals, and the decisions recorded', source: thread.provider, execution: 'desktop' })
     if (!entries.has('work')) entries.set('work', { name: 'work', description: 'Agent Work: tasks this conversation runs in worker conversations', source: thread.provider, execution: 'desktop' })
     if (!entries.has('events')) entries.set('events', { name: 'events', description: 'Inspect the saved events of this conversation: tools, requests, turns and their timing', source: thread.provider, execution: 'desktop' })
@@ -140,13 +153,15 @@ export class ThreadCommandService {
       ['usage', 'Inspect subscription limits and usage'], ['cost', 'Inspect tokens and estimated cost'], ['stats', 'Inspect tokens and estimated cost'],
       ['tasks', 'Open Background activity'], ['agents', 'Open Agent Work'], ['worktree', 'Inspect worktree and directory details'],
       ['hooks', 'Inspect or toggle native lifecycle hooks (/hooks on|off)'], ['memory', 'Show project instruction and memory files'],
-      ['doctor', 'Run session and environment diagnostics'], ['fast', 'Toggle fast reasoning effort (/fast on|off)'],
+      ['doctor', 'Run session and environment diagnostics'], ['fast', 'Select fast service (/fast on|off)'],
       ['recap', 'Request a concise conversation recap'], ['init', 'Create or update project instruction file'],
       ['side', 'Open a temporary read-only Side Chat'], ['mention', 'Mention a workspace file (@)'],
       ['theme', 'Open Appearance settings'], ['keybindings', 'Open Keyboard shortcut settings'],
       ['privacy-settings', 'Open Privacy settings']
     ]
     for (const [name, description] of sharedDesktop) if (!entries.has(name)) entries.set(name, { name, description, source: thread.provider, execution: 'desktop' })
+    if (thread.provider !== 'codex') entries.set('fast', { ...entries.get('fast')!, execution: 'unavailable',
+      description: 'Fast service', unavailableReason: 'Use the provider CLI for speed options. Reasoning effort is separate.' })
     return { entries, warning }
   }
 
@@ -186,7 +201,7 @@ export class ThreadCommandService {
     if (entry?.blocked) throw Error(entry.blocked)
     if (entry?.body !== undefined) return { text: entry.body.includes('{{argument}}') ? entry.body.replace(/\{\{argument\}\}/g, argument) : entry.body + (argument ? `\n\n${argument}` : '') }
     if (entry?.source === 'codex' && entry.path) return { text: `$${entry.name}${argument ? ` ${argument}` : ''}`, skill: { name: entry.name, path: entry.path } }
-    if (thread.provider === 'claude' && entry?.execution === 'conversation') return { text: text.trim() }
+    if ((thread.provider === 'claude' || thread.provider === 'antigravity') && entry?.execution === 'conversation') return { text: text.trim() }
     // A TUI-only command is offered as an explicit auxiliary action in Thread.
     if (entry?.execution === 'unavailable' || entry?.execution === 'cli') throw Error(`/${match[1]} is not available in Chat yet. ${entry.unavailableReason ?? ''}`)
     if (match[1] === 'compact') {
@@ -198,5 +213,5 @@ export class ThreadCommandService {
     throw Error(`Unknown command: /${match[1]}. Open /help to see available commands.`)
   }
 
-  async stop(): Promise<void> { this.stopping = true; this.catalogs.clear(); await this.probes.stop() }
+  async stop(): Promise<void> { this.stopping = true; this.catalogs.clear(); this.live.clear(); await this.probes.stop() }
 }

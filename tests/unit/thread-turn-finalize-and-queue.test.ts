@@ -7,10 +7,10 @@ import type { AgentConversationAdapter, ThreadSnapshot } from '../../shared/type
 import { enqueueThreadInput } from '../../electron/main/services/conversation/thread-orchestrator-helpers'
 
 describe('bounded turn finalization and queued follow-up draining', () => {
-  it('keeps a new Codex follow-up in the desktop queue without submitting it to the active native turn', async () => {
+  it.each(['codex', 'antigravity'] as const)('keeps a new %s follow-up in the desktop queue without submitting it to the active native turn', async provider => {
     const snapshot: ThreadSnapshot = {
       thread: {
-        id: 'codex-thread', workspaceId: 'ws', projectId: 'p', rootPath: '/repo', provider: 'codex',
+        id: 'chat-thread', workspaceId: 'ws', projectId: 'p', rootPath: '/repo', provider,
         nativeSessionId: 'native', title: 'Test', pinned: false, status: 'running', createdAt: 1, updatedAt: 1
       },
       events: []
@@ -18,7 +18,7 @@ describe('bounded turn finalization and queued follow-up draining', () => {
     const enqueue = vi.fn(async () => 'native-queue-id')
     await enqueueThreadInput({
       id: snapshot.thread.id, text: 'Follow up', attachmentIds: ['attachment'], attachments: [],
-      snapshot, adapter: { enqueue } as unknown as AgentConversationAdapter, isBusy: true,
+      snapshot, adapter: { enqueue, capabilities: { localQueueOnly: provider === 'antigravity' } } as unknown as AgentConversationAdapter, isBusy: true,
       history: { beginOperation: () => ({ id: 'operation' }) } as Parameters<typeof enqueueThreadInput>[0]['history'],
       save: vi.fn()
     })
@@ -57,7 +57,7 @@ describe('bounded turn finalization and queued follow-up draining', () => {
     await finalizeTask
   })
 
-  it('sendQueuedNow awaits idle post-turn finalization before draining the queued message', async () => {
+  it.each([undefined, 'agy-q:old'])('awaits finalization before draining a saved Antigravity input with reservation %s', async nativeId => {
     let finalizing = true
     let releaseFinalization!: () => void
     const finalizationDone = new Promise<void>(resolve => {
@@ -67,7 +67,7 @@ describe('bounded turn finalization and queued follow-up draining', () => {
       thread: {
         id: 't-queue', workspaceId: 'ws', projectId: 'p', rootPath: '/repo', provider: 'antigravity',
         nativeSessionId: 's-1', title: 'Test', pinned: false, status: 'idle', createdAt: 1, updatedAt: 1,
-        queue: [{ id: 'q-1', operationId: 'op-1', text: 'ambos', attachmentIds: [], createdAt: 1, state: 'queued' }]
+        queue: [{ id: 'q-1', operationId: 'op-1', nativeId, text: 'ambos', attachmentIds: [], createdAt: 1, state: 'queued' }]
       },
       events: []
     }

@@ -1,5 +1,4 @@
-import { useTerminalStore } from '../store/terminal.store'
-import { useUIStore } from '../store/ui.store'
+import { choosePasteTarget } from './agentPastePicker'
 import { useWorkspaceStore } from '../store/workspace.store'
 import { i18n } from '../i18n'
 
@@ -12,27 +11,51 @@ export function asBracketedPaste(text: string): string {
   return `\u001b[200~${text}\u001b[201~`
 }
 
-/**
- * Pastes a prompt into the workspace's agent terminal: the focused pane if it is
- * a terminal, else a running one, else the first. Starts the pane when stopped.
- * Deliberately does NOT press Enter — the user submits.
- */
-export async function pasteIntoAgentTerminal(workspaceId: string, prompt: string): Promise<{ ok: boolean; message: string }> {
-  const workspace = useWorkspaceStore.getState().workspaces.find((candidate) => candidate.id === workspaceId)
-  const terminalPanes = workspace?.panes.filter((pane) => pane.type === 'terminal') ?? []
-  const getStatus = useTerminalStore.getState().getStatus
-  const activePaneId = useUIStore.getState().activePaneId
-  const active = terminalPanes.find((pane) => pane.id === activePaneId) ?? null
-  const running = terminalPanes.find((pane) => getStatus(pane.id).status === 'running') ?? null
-  const target = active ?? running ?? terminalPanes[0] ?? null
+export type TerminalPasteResult = {
+  ok: boolean
+  message: string
+  outcome?: 'cancelled' | 'uncertain' | 'pasted' | 'unavailable'
+}
 
-  if (!target) return { ok: false, message: i18n.t('agentPaste.noTerminal', { ns: 'code' }) }
-
-  const status = getStatus(target.id).status
-  if (status !== 'running' && status !== 'starting') {
-    await window.oxe.terminal.start({ paneId: target.id, workspaceId: target.workspaceId })
-  }
-  await window.oxe.terminal.write({ paneId: target.id, data: asBracketedPaste(prompt) })
-
-  return { ok: true, message: i18n.t('agentPaste.pasted', { ns: 'code' }) }
+// Pin the PTY incarnation before the user chooses. Never start a spare shell,
+// switch to a different pane on focus change, or submit Enter.
+export async function pasteIntoAgentTerminal(workspaceId: string, prompt: string, stillCurrent?: () => boolean): Promise<TerminalPasteResult> {
+  const unavailable = (): TerminalPasteResult => ({ ok: false, outcome: 'unavailable', message: i18n.t('agentPaste.changed', { ns: 'code' }) })
+  try {
+    const text = prompt.replace(/\r\n?/g, '\n')
+    if (!text.trim() || text.length > 65536 || /[\p{Cc}]/u.test(text.replace(/[\t\n]/g, ''))) return unavailable()
+    const workspace = () => useWorkspaceStore.getState().workspaces.find(ws => ws.id === workspaceId)
+    const panes = () => workspace()?.panes
+      .filter(pane => pane.type === 'terminal' && pane.workspaceId === workspaceId) ?? []
+    const candidates = panes()
+    const project = workspace()
+    const active = useWorkspaceStore.getState().activeWorkspaceId
+    const identity = (pane: typeof candidates[number]) => JSON.stringify([pane.agentProfileId, pane.agentName, pane.displayName, pane.rootPath])
+    if (!candidates.length) return { ok: false, outcome: 'unavailable', message: i18n.t('agentPaste.noTerminal', { ns: 'code' }) }
+    const targets = (await Promise.all(candidates.map(async pane => {
+      const signature = identity(pane)
+      const status = await window.oxe.terminal.status(pane.id)
+      if (!status.running || !status.sessionId) return null
+      return { paneId: pane.id, sessionId: status.sessionId, signature,
+        label: [project?.name, pane.displayName || pane.agentName || 'Terminal', pane.rootPath || project?.rootPath].filter(Boolean).join(' · ') }
+    }))).filter(target => target !== null)
+    if (!targets.length) return unavailable()
+    const id = await choosePasteTarget(text, targets.map(({ paneId, label }) => ({ paneId, label })))
+    if (!id) return { ok: false, outcome: 'cancelled', message: i18n.t('agentPaste.cancelled', { ns: 'code' }) }
+    const target = targets.find(item => item.paneId === id)
+    if (!target) return unavailable()
+    const status = await window.oxe.terminal.status(id)
+    const current = panes().find(pane => pane.id === id)
+    if (!current || identity(current) !== target.signature || workspace()?.rootPath !== project?.rootPath ||
+      active !== useWorkspaceStore.getState().activeWorkspaceId || !status.running || status.sessionId !== target.sessionId ||
+      (stillCurrent && !stillCurrent())) return unavailable()
+    try {
+      await window.oxe.terminal.write({ paneId: id, data: asBracketedPaste(text),
+        pasteTarget: { workspaceId, sessionId: target.sessionId } })
+    } catch {
+      // A lost write acknowledgement cannot prove that the terminal is empty.
+      return { ok: false, outcome: 'uncertain', message: i18n.t('agentPaste.uncertain', { ns: 'code' }) }
+    }
+    return { ok: true, outcome: 'pasted', message: i18n.t('agentPaste.pasted', { ns: 'code' }) }
+  } catch { return unavailable() }
 }

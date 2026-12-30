@@ -45,6 +45,10 @@ function originMatchesTask(origin: { kind: 'pane' | 'thread'; id: string }, task
 }
 
 function cardRecoveryActions(task: DelegationTask): DelegationRecoveryAction[] {
+  if (task.state === 'approved' || task.state === 'cancelled') return []
+  if (task.state === 'preparing' && task.admission) {
+    return task.recoveryActions?.includes('cancel') ? ['cancel'] : []
+  }
   const base = (task.recoveryActions ?? []).filter(action => !['open', 'continue'].includes(action))
   if (CANCELABLE_STATES.has(task.state as string) && !base.includes('cancel')) {
     return [...base, 'cancel']
@@ -52,21 +56,70 @@ function cardRecoveryActions(task: DelegationTask): DelegationRecoveryAction[] {
   return base
 }
 
-function renderDependencyLine(task: DelegationTask, t: TFunction<'code'>) {
-  const deps = task.dependencies ?? []
-  if (!deps.length) return null
-  const failed = deps.find(d => ['failed', 'cancelled', 'interrupted'].includes(d.state))
-  if (failed) {
-    const obj = failed.objective.length > 60 ? failed.objective.slice(0, 59) + '…' : failed.objective
-    return <p className="delegated-work-dependency text-danger">{t('delegated.blocked', { objective: obj })}</p>
+function DependencyLine({ task }: { task: DelegationTask }) {
+  const { t } = useTranslation('code')
+  const [expanded, setExpanded] = useState(false)
+  const deps = [...new Map((task.dependencies ?? []).map(item => [item.id, item])).values()]
+  // A missing reference can be outside the viewer's scope. Never enumerate its id.
+  const partial = task.dependsOn?.some(id => !deps.some(dep => dep.id === id))
+  if (!deps.length) return partial ? <p>{t('delegated.dependencies.unavailable')}</p> : null
+  const approved = deps.filter(dep => dep.state === 'approved').length
+  const issue = deps.find(dep => ['failed', 'blocked', 'cancelled', 'interrupted'].includes(dep.state))
+  const summary = deps.length === 1
+    ? t('delegated.dependencies.one', { objective: deps[0].objective, state: t(`delegated.states.${normalizeDelegationState(deps[0].state)}`) })
+    : t('delegated.dependencies.progress', { approved, total: deps.length })
+  const pending = deps.filter(dep => dep.state !== 'approved')
+  const failed = pending.find(dep => dep.state === 'failed')
+  // Legacy descriptions are requirements, never evidence of scheduling.
+  const legacy = !task.admission && pending.length > 0 && (
+    failed || !pending.some(dep => ['cancelled', 'interrupted'].includes(dep.state))
+  )
+  return <div className="delegated-dependencies">
+    {legacy && <div role="group" aria-label={t('delegated.dependencies.legacy')}>
+      <p>{t('delegated.dependencies.legacy')}</p>
+      <p>{failed
+        ? t('delegated.blocked', { objective: failed.objective })
+        : pending.length === 1
+          ? t('delegated.waitsForOne', { objective: pending[0].objective })
+          : t('delegated.waitsForMany', { first: pending[0].objective, count: pending.length - 1 })}</p>
+    </div>}
+    <Button variant="ghost" size="sm" className="delegated-work-summary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        <ChevronRight size={14} className="delegated-work-chevron" aria-hidden="true" />
+        <span>{summary}</span>
+        {issue && deps.length > 1 && <Badge intent={delegationStateIntent(issue.state)}>{t(`delegated.states.${issue.state}`)}</Badge>}
+    </Button>
+    {expanded && <>
+      <ul>
+        {deps.map(dep => <li key={dep.id}><span>{dep.objective}</span>
+          <Badge intent={delegationStateIntent(dep.state)}>{t(`delegated.states.${normalizeDelegationState(dep.state)}`)}</Badge>
+        </li>)}
+      </ul>
+      {partial && <p>{t('delegated.dependencies.unavailable')}</p>}
+    </>}
+  </div>
+}
+
+function admissionLabel(task: DelegationTask, t: TFunction<'code'>): string | undefined {
+  const info = task.admission
+  if (task.state !== 'preparing' || info?.version !== 1) return
+  const { phase, reason } = info
+  if (phase === 'eligible' || phase === 'claimed') return t(`delegated.admission.${phase}`)
+  if (phase !== 'waiting' && phase !== 'held') return
+  if (reason === 'dependency' && phase === 'waiting') {
+    const pending = task.dependencies?.filter(dep => dep.state !== 'approved') ?? []
+    if (info.pendingCount === 1 && pending.length === 1 && pending[0].state === 'review') {
+      return t('delegated.admission.approval', { objective: pending[0].objective })
+    }
+    return t('delegated.admission.dependency')
   }
-  const waiting = deps.filter(d => d.state !== 'approved')
-  if (!waiting.length) return null
-  const firstObj = waiting[0].objective.length > 60 ? waiting[0].objective.slice(0, 59) + '…' : waiting[0].objective
-  if (waiting.length === 1) {
-    return <p className="delegated-work-dependency text-secondary">{t('delegated.waitsForOne', { objective: firstObj })}</p>
+  switch (reason) {
+    case 'capacity':
+    case 'authorization':
+    case 'revision':
+    case 'unavailable':
+    case 'outcome_unknown': return t(`delegated.admission.${reason}`)
+    default: return t(`delegated.admission.${phase}`)
   }
-  return <p className="delegated-work-dependency text-secondary" title={waiting.map(d => d.objective).join(', ')}>{t('delegated.waitsForMany', { first: firstObj, count: waiting.length - 1 })}</p>
 }
 
 export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, origin, onClose, onOpen }: {
@@ -141,6 +194,8 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({})
   const [refreshVersion, setRefreshVersion] = useState(0)
   const request = useRef(0)
+  const adopting = useRef(false)
+  const [reconnected, setReconnected] = useState<Record<string, number>>({})
 
   useEffect(() => { if (focusTaskId) setQuery(focusTaskId) }, [focusTaskId])
   useEffect(() => {
@@ -155,34 +210,63 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
     ? selectedWorkspace
     : (scopeOptions[0]?.id ?? selectedWorkspace)
 
+  const pages = useRef(1)
   useEffect(() => {
-    if (!effectiveWorkspace) { setTasks([]); setCursor(null); setBusy(false); return }
-    let active = true
+    pages.current = 1
+    setTasks([])
+    setCursor(null)
+    setConfirming(null)
+  }, [effectiveWorkspace])
+
+  useEffect(() => {
+    if (!effectiveWorkspace) { setBusy(false); return }
     const refresh = async () => {
       const version = ++request.current
       setBusy(true)
       try {
-        const page = await window.oxe.delegation.status(effectiveWorkspace, undefined, 50)
-        if (active && version === request.current) { setTasks(page.tasks); setCursor(page.nextCursor ?? null); setError('') }
-      } catch (cause) { if (active) setError(humanizeError(cause)) }
-      finally { if (active && version === request.current) setBusy(false) }
+        const next = new Map<string, DelegationTask>()
+        let after: string | undefined
+        let loaded = 0
+        do {
+          const page = await window.oxe.delegation.status(effectiveWorkspace, after, 50)
+          if (version !== request.current) return
+          for (const task of page.tasks) next.set(task.id, task)
+          after = page.nextCursor ?? undefined
+          loaded++
+        } while (after && loaded < pages.current)
+        pages.current = loaded
+        setTasks(current => {
+          const previous = new Map(current.map(task => [task.id, task]))
+          return Array.from(next.values(), task => {
+            const last = previous.get(task.id)
+            if (!last || !task.admission) return task
+            if ((last.state !== 'preparing' && last.updatedAt >= task.updatedAt) || last.state === 'approved' || last.state === 'cancelled') return last
+            if (last.admission && last.admission.revision > task.admission.revision) return last
+            return task
+          })
+        })
+        setCursor(after ?? null)
+        setError('')
+      } catch (cause) { if (version === request.current) setError(humanizeError(cause)) }
+      finally { if (version === request.current) setBusy(false) }
     }
-    setTasks([]); setCursor(null)
     void refresh()
     const off = window.oxe.delegation.onChanged(event => { if (event.workspaceId === effectiveWorkspace) void refresh() })
-    return () => { active = false; request.current++; off() }
+    return () => { request.current++; off() }
   }, [effectiveWorkspace, refreshVersion])
 
   const act = async (task: DelegationTask, action: DelegationRecoveryAction) => {
     setBusy(true); setError('')
     try {
       await window.oxe.delegation.control(effectiveWorkspace || task.originWorkspaceId || task.workspaceId, task.id, action)
-      const page = await window.oxe.delegation.status(effectiveWorkspace, undefined, 50)
-      setTasks(page.tasks); setCursor(page.nextCursor ?? null)
+      setRefreshVersion(v => v + 1)
     } catch (cause) { setError(humanizeError(cause)) }
     finally { setBusy(false) }
   }
 
+  const confirmationTask = confirming && tasks.find(task =>
+    task.id === confirming.task.id && cardRecoveryActions(task).includes(confirming.action)
+  )
   const filtered = tasks.filter(task => `${task.id} ${task.objective} ${task.branch} ${task.state} ${task.nativeSession?.nativeSessionId ?? ''}`.toLowerCase().includes(query.toLowerCase()))
   if (creating && origin) return <DelegationCreateDialog workspaceId={effectiveWorkspace || workspaceId} origin={origin} onClose={() => setCreating(false)} />
 
@@ -220,8 +304,18 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
           || workspaceId === (task.originWorkspaceId ?? task.workspaceId)
           || !isCrossProjectTarget
         )
-        const canReconnect = Boolean(origin) && !isTerminal && canControl && !originMatchesTask(origin!, task)
-        const actions = canControl ? cardRecoveryActions(task) : []
+        const admitting = task.state === 'preparing' && Boolean(task.admission)
+        const label = admissionLabel(task, t)
+        const ownerWorkspace = task.originWorkspaceId ?? task.workspaceId
+        const needsOwner = task.admission?.version === 1 && task.admission.phase === 'held'
+          && task.admission.reason === 'authorization' && task.admission.revision !== reconnected[task.id]
+        const canReconnect = origin && Boolean(origin.id.trim()) && !isTerminal && canControl && (
+          admitting
+            ? needsOwner && effectiveWorkspace === ownerWorkspace && workspaceId === ownerWorkspace
+              && (origin.kind === 'thread' ? origin.id !== task.destinationThreadId : origin.id !== task.paneId)
+            : !originMatchesTask(origin, task)
+        )
+        const actions = canControl && !isTerminal ? cardRecoveryActions(task) : []
         const isOpen = Boolean(openDetails[task.id])
         return (
           <article key={task.id} className="delegated-work-card">
@@ -229,21 +323,32 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
               <strong>{task.objective}</strong>
               <Badge intent={delegationStateIntent(task.state)} data-state={task.state}>{t(`delegated.states.${stateKey}`)}</Badge>
             </header>
-            <DelegationStepper state={task.state} hasWorktree={Boolean(task.path || task.checkout)} />
-            <p className="delegated-work-branch"><GitBranch size={13} aria-hidden="true" /><code>{task.branch}</code></p>
-            {renderDependencyLine(task, t)}
+            {label ? <p role="status">
+              {label}
+              {task.admission?.attempt != null && <> · {t('delegated.admission.attempt', { attempt: task.admission.attempt })}</>}
+            </p> : <DelegationStepper state={task.state} hasWorktree={Boolean(task.path || task.checkout)} />}
+            {task.branch && <p className="delegated-work-branch"><GitBranch size={13} aria-hidden="true" /><code>{task.branch}</code></p>}
+            <DependencyLine task={task} />
             <p className="delegated-work-meta">{formatDelegationAgent(task)} · {isThreadSurface ? t('delegated.surfaceThread') : t('delegated.surfaceTerminal')} · {formatDateTime(task.updatedAt)}</p>
             {task.lastReport && <p className="delegated-work-report">{task.lastReport}</p>}
             {task.error && <Notice intent="danger">{humanizeError(task.error)}</Notice>}
             <div className="delegated-work-actions">
-              <Button size="sm" variant="secondary" disabled={!task.destinationThreadId && !task.paneId} onClick={() => {
+              {(!admitting || Boolean(task.destinationThreadId || task.paneId)) && <Button size="sm" variant="secondary" disabled={!task.destinationThreadId && !task.paneId} onClick={() => {
                 void onOpen(task).then(opened => { if (!opened) setError(isThreadSurface ? t('delegated.openConversationFailed') : t('delegated.terminalGone')) })
-              }}>{isThreadSurface ? t('delegated.openConversation') : t('delegated.openTerminal')}</Button>
+              }}>{isThreadSurface ? t('delegated.openConversation') : t('delegated.openTerminal')}</Button>}
               {canReconnect && origin && (
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
+                  if (adopting.current) return
+                  adopting.current = true
                   setBusy(true); setError('')
                   void window.oxe.delegation.adopt(effectiveWorkspace || workspaceId, task.id, origin.kind === 'thread' ? `thread:${origin.id}` : origin.id)
-                    .catch(cause => setError(humanizeError(cause))).finally(() => setBusy(false))
+                    .then(() => {
+                      const revision = task.admission?.revision
+                      if (revision != null) setReconnected(current => ({ ...current, [task.id]: revision }))
+                      setRefreshVersion(value => value + 1)
+                    })
+                    .catch(cause => setError(humanizeError(cause)))
+                    .finally(() => { adopting.current = false; setBusy(false) })
                 }}>{origin.kind === 'thread' ? t('delegated.reconnectConversation') : t('delegated.reconnectTerminal')}</Button>
               )}
               {actions.map(action => (
@@ -297,14 +402,20 @@ export function DelegatedWorkDialog({ workspaces, workspaceId, focusTaskId, orig
       setBusy(true)
       void window.oxe.delegation.status(effectiveWorkspace, cursor, 50).then(page => {
         if (version !== request.current) return
-        setTasks(current => [...new Map([...current, ...page.tasks].map(task => [task.id, task])).values()]); setCursor(page.nextCursor ?? null)
-      }).catch(cause => setError(humanizeError(cause))).finally(() => { if (version === request.current) setBusy(false) })
+        pages.current++
+        setTasks(current => {
+          const next = new Map(current.map(item => [item.id, item]))
+          for (const item of page.tasks) if (!next.has(item.id)) next.set(item.id, item)
+          return [...next.values()]
+        })
+        setCursor(page.nextCursor ?? null)
+      }).catch(cause => { if (version === request.current) setError(humanizeError(cause)) }).finally(() => { if (version === request.current) setBusy(false) })
     }}>{t('delegated.loadMore')}</Button>}
   </Dialog>
-  {confirming && <ConfirmDialog busy={busy}
+  {confirming && confirmationTask && <ConfirmDialog busy={busy}
     {...(confirming.action === 'new-session'
       ? { title: t('delegated.confirmNew.title'), confirmLabel: t('delegated.confirmNew.confirm'), description: t('delegated.confirmNew.description') }
-      : { title: t('delegated.confirmCancel.title'), confirmLabel: t('delegated.actions.cancel'), cancelLabel: t('delegated.confirmCancel.keep'), danger: true, description: t('delegated.confirmCancel.description') })}
-    onCancel={() => setConfirming(null)} onConfirm={() => { const { task, action } = confirming; setConfirming(null); void act(task, action) }} />}
+      : { title: t('delegated.confirmCancel.title'), confirmLabel: t('delegated.actions.cancel'), cancelLabel: t('delegated.confirmCancel.keep'), danger: true, description: confirmationTask.admission ? t('delegated.confirmCancel.queued') : t('delegated.confirmCancel.description') })}
+    onCancel={() => setConfirming(null)} onConfirm={() => { setConfirming(null); void act(confirmationTask, confirming.action) }} />}
   </>
 }

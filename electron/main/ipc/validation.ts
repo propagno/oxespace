@@ -134,7 +134,8 @@ export function parseTerminalStartInput(value: unknown): TerminalStartInput {
     workspaceId: expectNonEmptyString(input.workspaceId, 'workspaceId'),
     agentCommand: input.agentCommand === undefined ? undefined : expectNonEmptyString(input.agentCommand, 'agentCommand'),
     agentArgs: Array.isArray(input.agentArgs) ? (input.agentArgs as unknown[]).filter((a): a is string => typeof a === 'string') : undefined,
-    initialPrompt: input.initialPrompt === undefined ? undefined : expectNonEmptyString(input.initialPrompt, 'initialPrompt'),    resumeAgent: input.resumeAgent === true ? true : undefined,
+    initialPrompt: input.initialPrompt === undefined ? undefined : expectNonEmptyString(input.initialPrompt, 'initialPrompt'),
+    resumeAgent: input.resumeAgent === true ? true : undefined,
     cols: parseOptionalDimension(input.cols),
     rows: parseOptionalDimension(input.rows)
   }
@@ -157,6 +158,18 @@ export function parseTerminalAttachInput(value: unknown): TerminalAttachInput {
 
 export function parseTerminalWriteInput(value: unknown): TerminalWriteInput {
   const input = expectRecord(value, 'terminal:write input')
+  if (input.pasteTarget !== undefined) {
+    const target = expectRecord(input.pasteTarget, 'pasteTarget')
+    const data = expectString(input.data, 'data')
+    if (data.length > 65548 || !data.startsWith('\x1b[200~') || !data.endsWith('\x1b[201~') ||
+      data.length <= 12 || /[\p{Cc}]/u.test(data.slice(6, -6).replace(/[\n\t]/g, ''))) {
+      throw Error('Invalid terminal paste')
+    }
+    return { paneId: expectNonEmptyString(input.paneId, 'paneId'), data, pasteTarget: {
+      workspaceId: expectNonEmptyString(target.workspaceId, 'workspaceId'),
+      sessionId: expectNonEmptyString(target.sessionId, 'sessionId')
+    } }
+  }
   return {
     paneId: expectNonEmptyString(input.paneId, 'paneId'),
     data: expectString(input.data, 'data')

@@ -51,7 +51,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const accessTrigger = useRef<HTMLButtonElement>(null)
   const identity = useRef(thread.id); identity.current = thread.id
   const pickerOpen = opened === 'model' || opened === 'turn-settings' || opened === 'effort'
-  const refreshCodexCatalog = thread.provider === 'codex' && (opened === 'model' || opened === 'turn-settings')
+  const refreshCodexCatalog = thread.provider === 'codex' && pickerOpen
   useEffect(() => { if (openControl) setOpened(narrow ? 'turn-settings' : openControl) }, [openControl, narrow])
   useEffect(() => {
     let active = true
@@ -103,7 +103,7 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const accessText = desired.access === 'full-access' ? t('config.fullAccess') : desired.access === 'workspace-write' ? t('config.chip.canEdit') : t('config.readOnly')
   const effortText = effort ? effortLabel(t, effort) : t('config.automatic')
   const selector = (kind: 'model' | 'effort' | 'permissions', label: string, text: string, children: React.ReactNode, disabled = false, badge?: string, Icon?: LucideIcon, fullText = text, rawBody = false) => <Popover open={opened === kind} onOpenChange={open => { if (open) setOpened(kind); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
-    side="top" align="end" sideOffset={6} label={label} className={`thread-config-popover is-${kind}`}
+    side="top" align="end" sideOffset={6} label={label} className={`thread-config-popover is-${kind === 'effort' ? 'model' : kind}`}
     trigger={<Button ref={kind === 'permissions' ? accessTrigger : undefined} type="button" variant="ghost" size="sm" className={`thread-config-trigger thread-chip is-${kind}`} data-access={kind === 'permissions' ? desired.access ?? 'read-only' : undefined} data-pending={pendingChange || undefined}
       aria-label={`${t(`config.chip.${kind}`)}: ${fullText}`} disabled={saving || disabled} title={pendingChange ? `${t(`config.chip.${kind}`)}: ${fullText} · ${t('config.chip.pending')}` : `${t(`config.chip.${kind}`)}: ${fullText}`}>
       {kind === 'model' ? <i className="thread-chip-dot" data-provider={thread.provider} aria-hidden="true" /> : Icon && <Icon size={14} aria-hidden="true" />}<SwapLabel className="thread-chip-text" text={text} />{badge && <i className="thread-config-badge">{badge}</i>}{saving ? <Spinner size="sm" label={t('config.saving')} /> : <ChevronDown size={12} aria-hidden="true" />}</Button>}>
@@ -218,9 +218,11 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       <header>{t('config.turnSettings')}<IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} /></header>
       <div className="thread-config-scroll"><p className="thread-config-section-label">{t('config.chip.model')}</p>{modelContent}{effortOptions.length > 0 && <><p className="thread-config-section-label">{t('config.chip.effort')}</p>{effortContent}</>}{permissionsContent}</div>
     </Popover><FailoverChip thread={thread} /></> : <>
-      {selector('model', t('config.selectModel'), visibleModelText, unifiedModelPopover, false, undefined, undefined, modelText, true)}
+      <div className="thread-model-group" role="group" aria-label={t('config.selectModel')}>
+        {selector('model', t('config.selectModel'), visibleModelText, unifiedModelPopover, false, undefined, undefined, modelText, true)}
+        {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, unifiedModelPopover, false, undefined, undefined, effortText, true)}
+      </div>
       <FailoverChip thread={thread} />
-      {effortOptions.length > 0 && selector('effort', t('config.selectEffort'), effortText, effortContent)}
       {selector('permissions', t('config.permissions'), accessText, <div className="thread-config-scroll">{permissionsContent}</div>, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon, accessText, true)}
     </>}
     {proposedAccess && <ConfirmDialog cancelLabel={t('common.cancel')} returnFocusTo={() => accessTrigger.current} busy={saving} danger={proposedAccess === 'full-access'}

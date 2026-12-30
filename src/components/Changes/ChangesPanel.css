@@ -3,15 +3,16 @@
 .changes-panel { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface-canvas); color: var(--tx-primary); font-size: var(--fs-xs); }
 .changes-toolbar { display: flex; align-items: center; gap: var(--space-2); flex: none; min-width: 0; padding: var(--space-2) var(--space-3); }
 .changes-toolbar-spacer { flex: 1; }
+.changes-actions { display: contents; }
 .changes-panel button { font: inherit; }
-.changes-pill { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); min-width: 0; padding: 0 var(--space-3); border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: transparent; color: var(--tx-primary); cursor: pointer; }
+.changes-pill { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-md); min-width: 0; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--tx-primary); cursor: pointer; }
 .changes-pill:hover:not(:disabled) { background: var(--fill-hover); }
 .changes-pill:disabled { opacity: .55; cursor: default; }
-.changes-pill:focus-visible, .changes-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.changes-pill:focus-visible, .changes-icon:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .changes-ref span:not([aria-hidden]) { min-width: 4ch; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.changes-sides { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+.changes-sides { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5); min-width: 0; max-width: 100%; }
 /* In a narrow side panel the two sides move to their own line instead of shrinking to one letter each. */
-.changes-toolbar { flex-wrap: wrap; row-gap: 6px; }
+.changes-toolbar { flex-wrap: wrap; row-gap: var(--space-1-5); }
 .changes-ref-menu { width: min(340px, 86vw); color: var(--tx-primary); font-size: var(--fs-xs); }
 .changes-ref-menu ul { max-height: 300px; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .changes-menu-separator { height: 1px; margin: 6px 4px; background: var(--bd-default); }
@@ -36,8 +37,8 @@
 .changes-diff { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .changes-file-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); flex: none; min-width: 0; min-height: var(--bar-lg); padding: 0 var(--space-3); border-bottom: 1px solid var(--bd-subtle); }
 .changes-file-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-secondary); }
-.changes-file-path strong { color: var(--tx-primary); font-weight: 600; }
-.changes-file-header small { color: var(--tx-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.changes-file-path strong { color: var(--tx-primary); font-weight: var(--weight-semibold); }
+.changes-file-header small { color: var(--tx-muted); white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
 .changes-file-header { background: var(--surface-chrome); }
 .changes-editor { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 /* Centers an EmptyState or LoadingState in the diff area. */
@@ -115,9 +116,31 @@
 .changes-review-agent-body { display: grid; gap: 12px; }
 .changes-review-agent-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--bd-default); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
 
-/* In a narrow side panel the file list stacks above the diff instead of squeezing it to a sliver. */
+/* Compact review is a two-row toolbar. Keep comparison and actions in tab
+   order, and leave room for a file row between the filter and viewed count. */
 @container (max-width: 560px) {
+  .changes-toolbar { gap: var(--space-1); padding: var(--space-1) var(--space-1-5); }
+  .changes-toolbar .changes-pill { gap: var(--space-1); padding-inline: var(--space-1-5); border-radius: var(--radius-sm); }
+  .changes-toolbar .changes-pill svg { flex: none; }
+  .changes-toolbar > .changes-pill span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .changes-sides { flex: 1 1 60%; }
+  .changes-ref { flex: 1 1 0; min-width: 6ch; justify-content: center; }
+  .changes-ref span:not([aria-hidden]) { min-width: 0; max-width: none; }
+  .changes-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
+  .changes-sides + .changes-actions { flex-basis: 100%; }
   .changes-body { flex-direction: column-reverse; }
-  .changes-files { flex: 0 0 auto; width: auto; max-height: 28%; border-left: 0; border-bottom: 1px solid var(--bd-default); }
+  .changes-files { flex: 0 0 auto; width: auto; max-height: 32%; border-left: 0; border-bottom: 1px solid var(--bd-default); }
+  .changes-filter { margin: var(--space-1) var(--space-1-5); }
+  .changes-files-footer { padding: var(--space-0-5) var(--space-2); }
+  .changes-file-header { gap: var(--space-1); padding: var(--space-1) var(--space-1-5); }
+}
+@container (max-width: 380px) {
+  .changes-agent span { display: none; }
+  .changes-toolbar .changes-pill { gap: var(--space-0-5); padding-inline: var(--space-1); }
+  .changes-ref > svg:first-child { display: none; }
+  /* Give HEAD and short ref names room beside the comparison selector. */
+  .changes-toolbar .changes-ref { flex-basis: auto; padding-inline: var(--space-0-5); }
+  .changes-file-header .changes-viewed { padding-inline: var(--space-1-5); }
+  .changes-file-path { flex: 1 1 8ch; }
 }
 }

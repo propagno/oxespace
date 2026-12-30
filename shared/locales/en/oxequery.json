@@ -845,7 +845,7 @@
       "delete": "Delete row where {{key}}",
       "update": "Update {{columns}} where {{key}}"
     },
-    "readOnly": "This connection is read-only. Turn that off in the connection settings to edit.",
+    "readOnly": "This connection is read-only. Change access in its settings.",
     "notEditable": "This table cannot be edited.",
     "nothingChanged": "Nothing changed in this row.",
     "applied_one": "{{count}} change applied",
@@ -877,6 +877,8 @@
     "confirmApply": "Apply changes",
     "confirmDescription": "Check these before the changes are applied.",
     "viewSql": "View SQL",
+    "finishEdits": "Apply or discard the changes in this tab first.",
+    "unsaved": "Unsaved changes",
     "discardAll": "Discard all",
     "applyCount_one": "Apply {{count}}",
     "applyCount_other": "Apply {{count}}"

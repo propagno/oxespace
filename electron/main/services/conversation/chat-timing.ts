@@ -19,7 +19,8 @@ export function markChat(stage: ChatStage): void {
 
 type LaunchStage = Extract<ChatStage, 'prepared' | 'persisted' | 'checked' | 'briefed' | 'baseline' | 'ready' | 'connected'>
 type Outcome = 'acknowledged' | 'failed' | 'cancelled'
-type ConnectionStage = 'factoryStart' | 'factoryEnd' | 'spawnStart' | 'spawnReturn' |
+type ConnectionStage = 'mcpPrepareStart' | 'mcpPrepareEnd' | 'managedStart' | 'managedEnd' | 'adapterStart' | 'adapterReady' |
+  'factoryStart' | 'factoryEnd' | 'spawnStart' | 'spawnReturn' |
   'initializing' | 'initialized' | 'session' | 'reused' | 'sessionRequest' | 'catalogRequest' | 'catalogReply' |
   'accountStart' | 'accountResolved' | 'accountCached' | 'accountJoined' | 'accountProbe' |
   'accountSpawnStart' | 'accountSpawnReturn' | 'accountInitialized' | 'accountReply'

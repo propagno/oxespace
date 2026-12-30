@@ -14,8 +14,9 @@ import Database from 'better-sqlite3'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { LATEST_DB_VERSION, MIGRATIONS_OUTSIDE_FRESH_TRANSACTION, migrateFreshDatabase, openDatabase, runMigrations } from '../../electron/main/db'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { LATEST_DB_VERSION, MIGRATIONS_OUTSIDE_FRESH_TRANSACTION, migrateFreshDatabase, openDatabase, openDatabaseWithMetadata, openInMemoryDatabase, runMigrations } from '../../electron/main/db'
+import { initialSchemaSql } from '../helpers/initial-schema'
 import { removeTempDir } from '../helpers/removeTempDir'
 
 vi.mock('electron', () => ({ app: { getPath: () => tmpdir() } }))
@@ -69,6 +70,91 @@ function errorOf(run: () => unknown): string {
 }
 
 describe('a brand-new database', () => {
+  // better-sqlite3 chooses its native binary on first open, before we simulate other OS defaults.
+  beforeAll(() => { new Database(':memory:').close() })
+
+  function onHost<T>(platform: NodeJS.Platform, run: () => T): T {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }))
+    try { return run() } finally { vi.unstubAllGlobals() }
+  }
+
+  test.each(['win32', 'linux', 'darwin'] as const)('preserves the %s shell defaults and ordering', platform => {
+    onHost(platform, () => {
+      const bootstrap = openDatabase(join(directory, 'host.sqlite3'))
+      const reference = openInMemoryDatabase()
+      try {
+        const shells = (db: Database.Database) =>
+          db.prepare('SELECT rowid, id, name, executable, args_json, is_builtin FROM shell_profiles ORDER BY rowid').all()
+        expect(shells(bootstrap)).toEqual(shells(reference))
+        expect(bootstrap.prepare('SELECT executable FROM shell_profiles WHERE id = ?').pluck().get('builtin-copilot'))
+          .toBe(platform === 'win32' ? 'powershell.exe' : '/bin/bash')
+        expect(dump(bootstrap)).toEqual(dump(reference))
+      } finally { bootstrap.close(); reference.close() }
+    })
+  })
+
+  // A future migration can build on 123. The equivalence test below compares
+  // the resulting database with a full replay on every schema version.
+  test.runIf(LATEST_DB_VERSION === 123)('generates the initial SQL from the canonical migrations', async () => {
+    const db = onHost('win32', () => openInMemoryDatabase())
+    try {
+      await expect(initialSchemaSql(db)).toMatchFileSnapshot(join(MIGRATIONS, 'fresh', '123.sql'))
+    } finally { db.close() }
+  })
+
+  test('rolls back a partial installation and retries from an empty file', () => {
+    const path = join(directory, 'interrupted.sqlite3')
+    const exec = Database.prototype.exec
+    const fault = vi.spyOn(Database.prototype, 'exec').mockImplementation(function (this: Database.Database, sql) {
+      if (sql.startsWith('-- Generated from an empty database')) {
+        exec.call(this, 'CREATE TABLE partial(id INTEGER); PRAGMA user_version = 123')
+        throw new Error('interrupted schema install')
+      }
+      return exec.call(this, sql)
+    })
+    try {
+      expect(() => openDatabase(path)).toThrow('interrupted schema install')
+    } finally { fault.mockRestore() }
+    expect(userVersion(path)).toBe(0)
+    expect(hasTable(path, 'partial')).toBe(false)
+    const { db, previousVersion } = openDatabaseWithMetadata(path)
+    try {
+      expect(previousVersion).toBe(0)
+      expect(db.pragma('user_version', { simple: true })).toBe(LATEST_DB_VERSION)
+      expect(db.prepare('SELECT typeof(seq) FROM sqlite_sequence WHERE name = ?').pluck().get('person_action_audit')).toBe('integer')
+    } finally { db.close() }
+  })
+
+  test('rejects an incomplete schema before the POSIX migration can set its version', () => {
+    const path = join(directory, 'truncated.sqlite3')
+    const exec = Database.prototype.exec
+    const fault = vi.spyOn(Database.prototype, 'exec').mockImplementation(function (this: Database.Database, sql) {
+      return exec.call(this, sql.startsWith('-- Generated from an empty database') ? 'CREATE TABLE partial(id INTEGER)' : sql)
+    })
+    try {
+      expect(() => onHost('linux', () => openDatabase(path))).toThrow('Incomplete initial database schema')
+    } finally { fault.mockRestore() }
+    expect(userVersion(path)).toBe(0)
+    expect(hasTable(path, 'partial')).toBe(false)
+  })
+
+  test('reports a fresh profile only once and keeps its data on reopen', () => {
+    const file = join(directory, 'restart.sqlite3')
+    const first = openDatabaseWithMetadata(file)
+    try {
+      expect(first.previousVersion).toBe(0)
+      expect(first.db.pragma('foreign_key_check')).toEqual([])
+      expect(first.db.pragma('integrity_check', { simple: true })).toBe('ok')
+      expect(first.db.pragma('foreign_keys', { simple: true })).toBe(1)
+      first.db.exec("UPDATE shell_profiles SET name='custom' WHERE id='builtin-claude'")
+    } finally { first.db.close() }
+    const again = openDatabaseWithMetadata(file)
+    try {
+      expect(again.previousVersion).toBe(LATEST_DB_VERSION)
+      expect(again.db.prepare("SELECT name FROM shell_profiles WHERE id='builtin-claude'").pluck().get()).toBe('custom')
+    } finally { again.db.close() }
+  })
+
   test('built in transactions, it holds the same schema, version and seeded rows as one built migration by migration', () => {
     const viaOpen = openDatabase(join(directory, 'open.sqlite3'))
     const viaFresh = build('fresh.sqlite3', migrateFreshDatabase)

@@ -33,7 +33,7 @@ describe('OXE-353 · the browserbar fits a 271px Browser panel', () => {
     expect(hides(narrow, '.web-preview-go-button')).toBe(true)
     expect(hides(narrow, '.web-preview-overflow-menu')).toBe(false)
     // Already true from the wider breakpoints, and needed here.
-    expect(hides(containerBlock(560), '.web-preview-secondary-controls')).toBe(true)
+    expect(hides(containerBlock(860), '.web-preview-secondary-controls')).toBe(true)
     expect(hides(containerBlock(355), '.web-preview-design-toggle')).toBe(true)
   })
 

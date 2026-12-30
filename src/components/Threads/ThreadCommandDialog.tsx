@@ -10,7 +10,8 @@ import { ThreadUsageDetails } from './ThreadFailureCard'
 import ThreadEventsPanel from './ThreadEventsPanel'
 import ThreadPermissionsPanel from './ThreadPermissionsPanel'
 import ThreadUsagePanel from './ThreadUsagePanel'
-import { nativeResumeSessions, type ThreadPanelState } from './threadCommandPanels'
+import { CodexCommandDialog, CodexMenu } from './ThreadCommandDialogCodex'
+import { codexSection, nativeResumeSessions, type ThreadPanelState } from './threadCommandPanels'
 import { threadNavigationStatus } from './threadNavigationStatus'
 import { ThreadSidebarRow } from './ThreadSidebarRow'
 import { PanelRow, ResumeSessionRow, ResumeTaskRow } from './ThreadResumeRows'
@@ -93,6 +94,12 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
     onClose()
   }
 
+  const section = panel.codex?.section ?? codexSection(panel)
+  const run = (command: string) => { if (!pending) void action(() => runCommand(command)) }
+  if (section && provider === 'codex') {
+    return <CodexCommandDialog panel={panel} section={section} pending={pending} error={error} run={run} onClose={onClose} />
+  }
+
   // Archive and delete: one question, Cancel and one action.
   if (panel.kind === 'confirm' && panel.confirm) {
     const confirm = localizeConfirmation(panel.confirm)
@@ -162,6 +169,7 @@ export default function ThreadCommandDialog({ panel, snapshot, pending, error, o
     : panel.surface === 'delegations' ? <div className="thread-panel-list">{panel.rows?.length ? panel.rows.map((row, index) => <PanelRow key={index} label={row.label} detail={row.detail} disabled={pending || !row.id} onClick={() => { if (row.id) { onClose(); void useThreadStore.getState().select(row.id) } }} />) : <EmptyState compact title={t('commandDialog.noDelegations')} />}</div>
     : <>{panel.text !== undefined && (explanation ? <p className="thread-command-explanation">{panel.text}</p> : <pre>{panel.text || t('commandDialog.noContent')}</pre>)}
       {panel.usage ? <ThreadUsageDetails usage={panel.usage} /> : panel.title === 'Conversation status' && panel.rows ? <div className="thread-status-summary">
+        {provider === 'codex' && <CodexMenu pending={pending} run={run} />}
         <p className="terminal-session-identity-note">{t('commandDialog.statusNote')}</p>
         <DetailList rows={Object.entries(STATUS_ROWS).flatMap(([label, key]) => panel.rows!.filter(row => row.label === label).map(row => ({ ...row, label: t(`commandDialog.statusRow.${key as 'provider'}`) })))} />
         <details className="terminal-technical-details"><summary>{t('commandDialog.internal')}</summary><DetailList rows={Object.entries(INTERNAL_ROWS).flatMap(([label, key]) => panel.rows!.filter(row => row.label === label).map(row => ({ ...row, label: t(`commandDialog.statusRow.${key as 'provider'}`) })))} /></details>

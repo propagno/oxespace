@@ -198,3 +198,17 @@ describe('Thread command catalog and dispatch', () => {
     await service.stop()
   })
 })
+
+it('isolates advertised commands and ignores stale cleanup after reconnect', async () => {
+  const f = await fixture()
+  const service = new ThreadCommandService(() => 'claude', { home: f.home, claudeTransport: claudeFixture().factory })
+  const release = service.bindSession('thread', () => ['oldcommand'])
+  const disconnect = service.bindSession('thread', () => ['newcommand', '../bad'])
+  release()
+  const names = async (id: string) => (await service.list({ ...f.thread, id })).commands.map(c => c.name)
+  expect(await names('thread')).toContain('newcommand')
+  expect(await names('thread')).not.toContain('oldcommand')
+  expect(await names('other')).not.toContain('newcommand')
+  disconnect()
+  expect(await names('thread')).not.toContain('newcommand')
+})

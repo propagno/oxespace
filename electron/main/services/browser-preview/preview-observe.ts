@@ -236,7 +236,6 @@ export class NetworkLog {
       const entry = requestId ? this.inFlight.get(requestId) : undefined
       if (!entry) return null
       const ts = typeof params.timestamp === 'number' ? params.timestamp : null
-      entry.row.status = null
       if (entry.startTs !== null && ts !== null) {
         entry.row.ms = Math.max(0, Math.round((ts - entry.startTs) * 1000))
       }
@@ -245,6 +244,11 @@ export class NetworkLog {
         params.canceled === true ||
         errorText === 'net::ERR_ABORTED' ||
         errorText === 'net::ERR_BLOCKED_BY_CLIENT'
+      // Chromium ends a bodyless 204 fetch with ERR_ABORTED even after delivering the HTTP response.
+      if (entry.row.status === 204 && params.canceled === true && errorText === 'net::ERR_ABORTED') {
+        this.inFlight.delete(requestId)
+        return { ...entry.row }
+      }
       if (isCanceled) {
         entry.row.failed = 'canceled'
       } else {

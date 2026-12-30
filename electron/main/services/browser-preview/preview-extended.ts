@@ -49,6 +49,7 @@ interface Context {
   counters?: () => { consoleErrors: number; networkFailures: number }
   assisted?: boolean
   full: boolean
+  preferred?: boolean
   policy: 'ask' | 'allow'
   safeUrl: string
   recheck: () => void
@@ -141,7 +142,8 @@ export async function runExtended(input: PreviewRequest, ctx: Context): Promise<
           principal: ops.principal(execution) + '/' + window.id + '/' + (read ? 'read' : 'control'),
           action,
           url,
-          routineFullAccess: ctx.full,
+          fullAccess: ctx.full && !ctx.assisted && ctx.policy === 'allow',
+          routineFullAccess: ctx.preferred,
           confirmOnce,
           ask: async (request) => {
             const requestedAt = performance.now()

@@ -16,7 +16,7 @@ export function ResourcePanel({ onClose }: { onClose?: () => void } = {}): React
   const [query, setQuery] = useState('')
   const content = <ResourceContent query={query} setQuery={setQuery} />
   if (!onClose) return content
-  return <Dialog title={t('resources.title')} size="lg" onClose={onClose} testId="resource-monitor"
+  return <Dialog title={t('resources.title')} size="xl" expandable onClose={onClose} testId="resource-monitor"
     onEscapeKeyDown={event => {
       // Radix handles Escape in capture, before the search input sees it.
       if (query && event.target instanceof HTMLInputElement && event.target.type === 'search') {
@@ -24,7 +24,7 @@ export function ResourcePanel({ onClose }: { onClose?: () => void } = {}): React
         setQuery('')
       }
     }}>
-    {content}
+    <div className={styles.monitor}>{content}</div>
   </Dialog>
 }
 
@@ -41,30 +41,48 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
   const jobs = useBackgroundStore(s => s.jobsByWorkspace)
   const threadById = useMemo(() => new Map(threads.map(thread => [thread.id, thread])), [threads])
   const providers = useMemo(() => providerTotals(sample?.groups ?? []), [sample])
-  if (!sample) return <p role="status">{t(failed ? 'resources.failed' : 'resources.loading')}</p>
-  const primary = primaryMemory(sample, window.oxe.app?.platform)
-  // Compare like with like, even with older daemons that omit counters on individual groups.
-  const metric = primary.metric === 'privateRam' && sample.groups.every(g => g.privateResidentBytes !== undefined)
-    ? 'privateRam' : primary.metric === 'pss' && sample.groups.every(g => g.pssBytes !== undefined) ? 'pss' : 'ram'
-  const total = metric === 'ram' ? sample.memoryBytes : primary.bytes
-  const rows = sample.groups.map(group => {
-    const thread = group.threadId ? threadById.get(group.threadId) : undefined
-    const workspace = workspaces.find(item => item.id === (group.workspaceId ?? thread?.workspaceId)
-      || (group.paneId && item.panes.some(pane => pane.id === group.paneId)))
-    const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : undefined
-    const kind = t(`resources.kinds.${group.kind}`)
-    const label = [group.provider || kind, group.detachedTerminal && 'PID ' + group.rootPid, workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
-    const bytes = metric === 'privateRam' ? group.privateResidentBytes! : metric === 'pss' ? group.pssBytes! : group.memoryBytes
-    return { group, workspace, label, kind, local, bytes }
-  })
-  const projects = new Map<string, { name: string; memory: number; cpu: number }>()
-  for (const { group, workspace } of rows) {
-    if (!workspace) continue
-    const entry = projects.get(workspace.id) ?? { name: workspace.name, memory: 0, cpu: 0 }
-    entry.cpu += group.cpuPercent
-    entry.memory += group.memoryBytes
-    projects.set(workspace.id, entry)
-  }
+  // The first matching workspace wins, including when a pane moves during a sample.
+  const lookup = useMemo(() => {
+    const byId = new Map<string, number>()
+    const panes = new Map<string, number>()
+    workspaces.forEach((workspace, index) => {
+      if (!byId.has(workspace.id)) byId.set(workspace.id, index)
+      for (const pane of workspace.panes ?? []) if (!panes.has(pane.id)) panes.set(pane.id, index)
+    })
+    return { workspaces: byId, panes }
+  }, [workspaces])
+  const model = useMemo(() => {
+    if (!sample) return null
+    const primary = primaryMemory(sample, window.oxe.app?.platform)
+    // Compare like with like, even with older daemons that omit counters on individual groups.
+    const metric = primary.metric === 'privateRam' && sample.groups.every(g => g.privateResidentBytes !== undefined)
+      ? 'privateRam' : primary.metric === 'pss' && sample.groups.every(g => g.pssBytes !== undefined) ? 'pss' : 'ram'
+    const total = metric === 'ram' ? sample.memoryBytes : primary.bytes
+    const rows = sample.groups.map(group => {
+      const thread = group.threadId ? threadById.get(group.threadId) : undefined
+      const id = group.workspaceId ?? thread?.workspaceId
+      const byId = id ? lookup.workspaces.get(id) : undefined
+      const byPane = group.paneId ? lookup.panes.get(group.paneId) : undefined
+      const index = byId === undefined ? byPane : byPane === undefined ? byId : Math.min(byId, byPane)
+      const workspace = index === undefined ? undefined : workspaces[index]
+      const local = group.workspaceId && group.jobId ? jobs[group.workspaceId]?.find(item => item.id === group.jobId) : undefined
+      const kind = t(`resources.kinds.${group.kind}`)
+      const label = [group.provider || kind, group.detachedTerminal && 'PID ' + group.rootPid, workspace?.name, thread?.title, local?.label].filter(Boolean).join(' · ')
+      const bytes = metric === 'privateRam' ? group.privateResidentBytes! : metric === 'pss' ? group.pssBytes! : group.memoryBytes
+      return { group, workspace, label, search: (label + '\n' + kind).toLowerCase(), local, bytes }
+    })
+    const projects = new Map<string, { name: string; memory: number; cpu: number }>()
+    for (const { group, workspace } of rows) {
+      if (!workspace) continue
+      const entry = projects.get(workspace.id) ?? { name: workspace.name, memory: 0, cpu: 0 }
+      entry.cpu += group.cpuPercent
+      entry.memory += group.memoryBytes
+      projects.set(workspace.id, entry)
+    }
+    return { primary, metric, total, rows, projects } as const
+  }, [sample, threadById, lookup, workspaces, jobs, t])
+  if (!sample || !model) return <p role="status">{t(failed ? 'resources.failed' : 'resources.loading')}</p>
+  const { primary, metric, total, rows, projects } = model
   const span = minutes * 60000
   const recent = history.filter(p => p.at >= sample.at - span && p.partial === sample.partial)
   const peaks = recent.reduce((max, p) => ({
@@ -74,8 +92,7 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
   const alert = resourceAlert(state)
   const ready = !sample.warming
   const filter = query.trim().toLowerCase()
-  const visible = rows.filter(({ label, kind, group }) => !filter || label.toLowerCase().includes(filter)
-    || kind.toLowerCase().includes(filter) || group.pids.some(pid => String(pid) === filter))
+  const visible = rows.filter(({ search, group }) => !filter || search.includes(filter) || group.pids.some(pid => String(pid) === filter))
   const value = (row: typeof rows[number]) => order === 'cpu' ? row.group.cpuPercent
     : order === 'processes' ? row.group.processes : row.bytes
   visible.sort((a, b) => value(b) - value(a) || a.group.rootPid - b.group.rootPid)
@@ -84,7 +101,8 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
     return <details key={group.rootPid} className={styles.row}>
       <summary className={styles.group}>
         <strong>{label}</strong>
-        <span className={styles.usage}>{group.processes} {group.detachedTerminal ? t(group.processes === 1 ? 'resources.process' : 'resources.processes') : 'PID'} · {ready ? cpu(group) : '…'}</span>
+        <span className={styles.usage}>{group.processes} {group.detachedTerminal ? t(group.processes === 1 ? 'resources.process' : 'resources.processes') : 'PID'}</span>
+        <span className={styles.percentage}>{ready ? <>{group.cpuPercent.toFixed(1)}<span>%</span></> : '…'}</span>
         <span className={styles.amount}>
           {memory(bytes)} {t(`resources.short.${metric}`)}
           <svg width="100%" height="3" aria-hidden="true">
@@ -109,10 +127,10 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
   return <section className={styles.panel} aria-label={t('resources.title')}>
     <header className={styles.line}>
       <strong>{sample.processes} {t('resources.processes')}</strong>
+      {alert && <p className={styles.warning} role="status">{t(alert === 'low' ? 'resources.low' : 'resources.high')}</p>}
       <span>{new Date(sample.at).toLocaleTimeString()}</span>
     </header>
     {sample.partial && <p role="status">{t('resources.partial')}</p>}
-    {alert && <p className={styles.warning} role="status">{t(alert === 'low' ? 'resources.low' : 'resources.high')}</p>}
     <div className={styles.metrics}>
       <span className={styles.primary}><MemoryStick size={15} aria-hidden="true" />{t(`resources.${primary.metric}`)} <b>{memory(primary.bytes)}</b></span>
       <span><Cpu size={15} aria-hidden="true" />{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
@@ -140,38 +158,44 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
         {[5, 15, 60].map(n => <option key={n} value={n}>{n} min</option>)}
       </select>
     </div>
-    <svg viewBox="0 0 360 54" preserveAspectRatio="none" className={styles.chart} role="img" aria-label={t('resources.history')}>
-      <path stroke="currentColor" strokeWidth={Math.max(0.5, 1500 / (minutes * 60))}
-        d={recent.map(p => 'M' + (359 - (sample.at - p.at) * 358 / span) + ' 54 v-' + Math.min(53, p.cpu * 0.52 + 1)).join(' ')} />
-    </svg>
-    {peak && <details className={styles.row} data-testid="resource-memory-peak">
-      <summary>
-        <strong>{t('resources.rssPeak')} · {HISTORY_MS / 60_000} min</strong>
-        <span>{new Date(peak.at).toLocaleTimeString()} · {peak.partial && '≈ '}{memory(peak.bytes)} RSS</span>
-      </summary>
-      <p>{t('resources.available')} · {memory(peak.available)}</p>
-      {peak.partial && <p>{t('resources.partialPeak')}</p>}
-      {peak.top.map((row, i) => <p className={styles.line} key={i}>
-        <strong>{[t(`resources.kinds.${row.kind}`), row.provider, row.job && t(`resources.jobType.${row.job}`)].filter(Boolean).join(' · ')}</strong>
-        <span>{row.processes} PID · {memory(row.bytes)} RSS</span>
-      </p>)}
-      {peak.remaining > 0 && <p className={styles.line}><strong>{t('resources.remaining')}</strong><span>{memory(peak.remaining)} RSS</span></p>}
-      {gap && <p>{t('resources.gap')}</p>}
-      <p>{t('resources.sampledPeak')}</p>
-    </details>}
-    {providers.length > 0 && <details className={styles.row}>
-      <summary><strong>{t('resources.providers')}</strong></summary>
-      {providers.map(provider => <div key={provider.name}>
-        <p className={styles.line}><strong>{provider.name}</strong>
-          <span>{provider.processes} PID · {ready ? provider.cpu.toFixed(1) + '%' : '…'} · {memory(provider.memory)} RSS</span></p>
-        {provider.privateRam !== undefined && <p>{t('resources.privateRam')} · {memory(provider.privateRam)}</p>}
-      </div>)}
-    </details>}
-    {projects.size > 0 && <details className={styles.row}>
-      <summary><strong>{t('resources.projects')}</strong></summary>
-      {[...projects].map(([id, project]) => <p className={styles.line} key={id}><strong>{project.name}</strong>
-        <span>{ready ? project.cpu.toFixed(1) + '%' : '…'} · {memory(project.memory)} RSS</span></p>)}
-    </details>}
+    <div className={styles.plot}>
+      <svg viewBox="0 0 360 54" preserveAspectRatio="none" className={styles.chart} role="img" aria-label={t('resources.history')}>
+        <path className={styles.gridLines} d="M0 13.5H360 M0 27H360 M0 40.5H360" vectorEffect="non-scaling-stroke" />
+        <path stroke="currentColor" strokeWidth={Math.max(0.5, 1500 / (minutes * 60))}
+          d={recent.map(p => 'M' + (359 - (sample.at - p.at) * 358 / span) + ' 54 v-' + Math.min(53, p.cpu * 0.52 + 1)).join(' ')} />
+      </svg>
+      <div className={styles.axis} aria-hidden="true"><span>{t('resources.rangeStart', { minutes })}</span><span>{t('resources.now')}</span></div>
+    </div>
+    <div className={styles.breakdowns}>
+      {peak && <details className={styles.row} data-testid="resource-memory-peak">
+        <summary>
+          <strong>{t('resources.rssPeak')} · {HISTORY_MS / 60_000} min</strong>
+          <span>{new Date(peak.at).toLocaleTimeString()} · {peak.partial && '≈ '}{memory(peak.bytes)} RSS</span>
+        </summary>
+        <p>{t('resources.available')} · {memory(peak.available)}</p>
+        {peak.partial && <p>{t('resources.partialPeak')}</p>}
+        {peak.top.map((row, i) => <p className={styles.line} key={i}>
+          <strong>{[t(`resources.kinds.${row.kind}`), row.provider, row.job && t(`resources.jobType.${row.job}`)].filter(Boolean).join(' · ')}</strong>
+          <span>{row.processes} PID · {memory(row.bytes)} RSS</span>
+        </p>)}
+        {peak.remaining > 0 && <p className={styles.line}><strong>{t('resources.remaining')}</strong><span>{memory(peak.remaining)} RSS</span></p>}
+        {gap && <p>{t('resources.gap')}</p>}
+        <p>{t('resources.sampledPeak')}</p>
+      </details>}
+      {providers.length > 0 && <details className={styles.row}>
+        <summary><strong>{t('resources.providers')}</strong></summary>
+        {providers.map(provider => <div key={provider.name}>
+          <p className={styles.line}><strong>{provider.name}</strong>
+            <span>{provider.processes} PID · {ready ? provider.cpu.toFixed(1) + '%' : '…'} · {memory(provider.memory)} RSS</span></p>
+          {provider.privateRam !== undefined && <p>{t('resources.privateRam')} · {memory(provider.privateRam)}</p>}
+        </div>)}
+      </details>}
+      {projects.size > 0 && <details className={styles.row}>
+        <summary><strong>{t('resources.projects')}</strong></summary>
+        {[...projects].map(([id, project]) => <p className={styles.line} key={id}><strong>{project.name}</strong>
+          <span>{ready ? project.cpu.toFixed(1) + '%' : '…'} · {memory(project.memory)} RSS</span></p>)}
+      </details>}
+    </div>
     <div className={styles.tools}>
       <SearchInput size="sm" aria-label={t('resources.filter')} placeholder={t('resources.filter')} value={query} onChange={setQuery} />
       <label>{t('resources.sort')}
@@ -191,6 +215,9 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
       <p>{t('resources.detachedHint')}</p>
       <div className={styles.detached}>{unattached.map(renderGroup)}</div>
     </details>}
+    {visible.some(row => !row.group.detachedTerminal) && <div className={styles.columns} aria-hidden="true">
+      <span>{t('resources.groupName')}</span><span>{t('resources.count')}</span><span>{t('resources.cpu')}</span><span>{t('resources.memory')}</span>
+    </div>}
     {visible.filter(row => !row.group.detachedTerminal).map(renderGroup)}
     <p>{t('resources.note')}</p>
     {stopFailed && <ErrorState compact title={t('resources.stopFailed')} />}

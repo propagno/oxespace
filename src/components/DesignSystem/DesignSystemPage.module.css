@@ -111,3 +111,20 @@
   .row > *, .bar { max-width: 100%; }
   .tokenTable { table-layout: fixed; width: 100%; }
 }
+
+.chatSample {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  color: var(--tx-primary);
+  background: var(--surface-canvas);
+  font-size: var(--chat-body-size);
+  line-height: var(--chat-body-leading);
+}
+.chatSample p { margin: 0; }
+.chatSample p:first-child {
+  justify-self: end;
+  background: var(--chat-prompt-fill);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+}

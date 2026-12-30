@@ -363,4 +363,104 @@ mod tests {
             .unwrap();
         assert!(!ran.load(Ordering::Relaxed));
     }
+
+    #[derive(Clone, Copy, Debug)]
+    enum ShutdownLoad {
+        Idle,
+        PendingRead,
+        BlockedRead,
+    }
+
+    // Keep the client half-open so it can read replies even after shutdown.
+    // An accepted job owns an Outbound clone until it finishes or is cancelled.
+    // Observe the server signal separately from the authenticated reply. This
+    // is not process exit time and does not measure the Windows pipe or ConPTY.
+    async fn post_reply_delay(load: ShutdownLoad) -> Duration {
+        use crate::protocol::PTY_DAEMON_PROTOCOL_VERSION;
+        use crate::server::{handle_connection, DaemonState, ServerConfig};
+        use tokio::io::{duplex, AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let state = Arc::new(DaemonState::new(&ServerConfig {
+            endpoint: String::new(),
+            token: "a".repeat(32),
+            idle_shutdown_ms: 0,
+        }));
+        let held = state
+            .interactive
+            .running
+            .acquire_many(state.interactive.parallelism)
+            .await
+            .unwrap();
+        let (client, server) = duplex(4096);
+        let task = tokio::spawn(handle_connection(server, state.clone()));
+        let mut client = BufReader::new(client);
+        let hello = serde_json::json!({
+            "type": "hello", "id": 1, "protocolVersion": PTY_DAEMON_PROTOCOL_VERSION,
+            "token": state.token,
+        });
+        client
+            .write_all(format!("{hello}\n").as_bytes())
+            .await
+            .unwrap();
+        if !matches!(load, ShutdownLoad::Idle) {
+            client
+                .write_all(b"{\"type\":\"gitBranch\",\"id\":2,\"cwd\":\"\"}\n")
+                .await
+                .unwrap();
+        }
+        client
+            .write_all(b"{\"type\":\"shutdown\",\"id\":3}\n")
+            .await
+            .unwrap();
+        client.shutdown().await.unwrap();
+        let mut lines = client.lines();
+        for id in [1, 3] {
+            let line = lines.next_line().await.unwrap().unwrap();
+            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(reply["id"], id);
+            assert_eq!(reply["ok"], true);
+        }
+        let start = std::time::Instant::now();
+        if matches!(load, ShutdownLoad::PendingRead) {
+            drop(held);
+            let line = lines.next_line().await.unwrap().unwrap();
+            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(reply["id"], 2);
+            assert_eq!(reply["ok"], true);
+        }
+        state.shutdown_notify.notified().await;
+        let delay = start.elapsed();
+        task.await.unwrap();
+        assert!(lines.next_line().await.unwrap().is_none());
+        assert!(!state.has_active_clients());
+        delay
+    }
+
+    #[tokio::test]
+    async fn shutdown_preserves_an_admitted_read_after_the_ack_and_bounds_a_stuck_sender() {
+        for load in [ShutdownLoad::PendingRead, ShutdownLoad::BlockedRead] {
+            timeout(Duration::from_secs(3), post_reply_delay(load))
+                .await
+                .expect("a retained sender blocked daemon shutdown");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "manual shutdown timing with synthetic held read permits"]
+    async fn measure_post_reply_delay() {
+        for load in [
+            ShutdownLoad::Idle,
+            ShutdownLoad::PendingRead,
+            ShutdownLoad::BlockedRead,
+        ] {
+            let mut samples = Vec::new();
+            for _ in 0..5 {
+                let delay = timeout(Duration::from_secs(3), post_reply_delay(load))
+                    .await
+                    .unwrap();
+                samples.push(delay.as_micros());
+            }
+            eprintln!("shutdown ACK to server signal {load:?}, us: {samples:?}");
+        }
+    }
 }

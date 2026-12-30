@@ -62,6 +62,32 @@ export function measureStartup<T>(phase: StartupPhase, run: () => T): T {
 }
 
 let interactiveReported = false
+let releaseMaintenance: (() => void) | undefined
+
+/** One queue for the first window. A hidden or crashed renderer must not
+ * prevent maintenance forever. A quit between steps cancels the rest. */
+export function afterFirstInteraction(steps: Array<() => void>, stopping: () => boolean, failed: () => void): void {
+  let index = 0
+  function run(): void {
+    if (stopping() || index >= steps.length) return
+    try { steps[index++]() } catch { failed() }
+    if (index < steps.length) setImmediate(run)
+  }
+  if (interactiveReported) {
+    setImmediate(run)
+    return
+  }
+  const release = () => {
+    if (releaseMaintenance !== release) return
+    releaseMaintenance = undefined
+    clearTimeout(deadline)
+    setImmediate(run)
+  }
+  const deadline = setTimeout(release, 3000)
+  deadline.unref()
+  releaseMaintenance = release
+}
+
 let windowTracked = false
 
 /**
@@ -69,13 +95,26 @@ let windowTracked = false
  * the renderer reports its first painted screen on. Call it before any other IPC registration: the E2E mock
  * claims every remaining channel with a catch-all handler.
  */
-export function markAppReady(): void {
-  publish('app-ready', 0)
+export function markAppReady(early?: {
+  mainEntry: number; beforeLock: number; lockAcquired: number; waitingForReady: number
+}): void {
+  const now = performance.now()
+  publish('app-ready', 0, now)
+  // Disjoint spans. The first includes Chromium startup as well as static
+  // imports. Capture all timestamps before publishing any diagnostic events.
+  if (early) {
+    publish('main-entry', 0, early.mainEntry)
+    publish('main-setup', early.mainEntry, early.beforeLock)
+    publish('instance-lock', early.beforeLock, early.lockAcquired)
+    publish('diagnostics-setup', early.lockAcquired, early.waitingForReady)
+    publish('ready-wait', early.waitingForReady, now)
+  }
   ipcMain.handle(IPC_CHANNELS.diagnostics.reportInteractive, (event) => {
     // A renderer reload (recovery, dev refresh) would report again; only the cold start counts.
     if (interactiveReported) return
     interactiveReported = true
     publish('interactive', 0)
+    releaseMaintenance?.()
   })
 }
 

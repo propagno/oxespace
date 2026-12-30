@@ -223,6 +223,7 @@ function commandTexts(command: string, depth = 0): string[] {
  * source is a folder (the caller looks; this module never touches the file system).
  */
 export interface CopyContext {
+  fullAccess?: boolean
   root?: string
   /** Whether `path`, absolute, is an existing folder. */
   isDirectory?: (path: string) => boolean
@@ -337,6 +338,13 @@ function rewriterIn(tokens: string[], context: CopyContext = {}): string | null 
     let index = 1
     while (index < tokens.length && tokens[index].startsWith('-')) index += GIT_VALUE_OPTIONS.has(tokens[index]) ? 2 : 1
     const sub = (tokens[index] ?? '').toLowerCase()
+    // A dry run or an index-only patch cannot replace instructions in the
+    // checkout. Match the leading flag, never a filename or an option value.
+    // Keep unknown options (including --apply and --no-cached) guarded.
+    if (context.fullAccess && sub === 'apply' && ['--check', '--cached'].includes(tokens[index + 1])) {
+      const args = tokens.slice(index + 1)
+      if (args.every(arg => !arg.startsWith('-') || ['--check', '--cached', '--reverse', '-R'].includes(arg))) return null
+    }
     if (sub === 'stash') return ['pop', 'apply'].includes((tokens[index + 1] ?? '').toLowerCase()) ? `git stash ${tokens[index + 1].toLowerCase()}` : null
     return GIT_REWRITERS.has(sub) ? `git ${sub}` : null
   }

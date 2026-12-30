@@ -1,16 +1,16 @@
+import { PreviewAddress } from './PreviewAddress'
 import { RoutineSiteOptions } from './RoutineSiteOptions'
 import { SavedSites } from './SavedSites'
 import { useBrowserActivity } from '../../store/browser-activity.store'
 import { AlertCircle, ArrowLeft, ArrowRight, Camera, ExternalLink, ImagePlus, MousePointerClick, Minus, MonitorPlay, MoreHorizontal, Plus, RotateCw, X } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactElement } from 'react'
-import { ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
+import { ConfirmDialog, ToolPanel, Button, IconButton, Menu, EmptyState, ErrorState, Spinner, type MenuEntry, type MenuRadioOption } from '../../ui'
 import { formatDesignGrab, formatDesignGrabs, previewElementLabel, type DesignGrabContext, type PreviewElementRef } from '../../../shared/types/design-mode'
 import type { DesignGrabSource } from '../../../shared/design-source'
-import type { BrowserPreviewEvent, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
+import type { BrowserProfileSlot, BrowserPreviewEvent, BrowserPreviewSessionState } from '../../../shared/types/browser-preview'
 import type { Workspace } from '../../../shared/types/workspace'
-import { pasteIntoAgentTerminal } from '../../lib/sendToAgent'
+import { usePreviewPaste } from './usePreviewPaste'
 import { openExternalLink } from '../../lib/externalLinks'
-import { ConfirmDialog } from '../../ui'
 import { useUIStore } from '../../store/ui.store'
 import { useEditorStore } from '../../store/editor.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
@@ -18,7 +18,7 @@ import { DesignGrabSheet, type DesignGrabItem } from './DesignGrabSheet'
 import { NO_TAB, reconcileTabs, updatePreviewTab, type PreviewTab } from './previewTabs'
 import { locateDesignSource } from './designSource'
 import { buildDevServerMenuItems, DevServerMenu, useDevServers } from './DevServerMenu'
-import { readKeptSettings, writeKeptSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
+import { agentOptOut, rememberAgentChoice, readKeptSettings, writeKeptSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
 export { resetKeptPreviewSettings, type PreviewDeviceChoice, type PreviewOwnerSettings } from './previewOwnerSettings'
 import { useSessionRevision } from './useSessionRevision'
 import type { DevServerConfig } from '../../../shared/dev-server'
@@ -33,9 +33,7 @@ import { humanizeError } from '../../utils/humanizeError'
 import { useTranslation } from 'react-i18next'
 import { useKeybindings } from '../../keyboard/keybindings'
 import { i18n } from '../../i18n'
-
 const tc = i18n.getFixedT(null, 'code')
-
 interface WebPreviewPanelProps {
   workspace: Workspace
   threadId?: string
@@ -98,6 +96,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [network,setNetwork] = useState<'normal'|'slow'|'offline'>('normal')
   const [sites,setSites] = useState<NonNullable<BrowserPreviewSessionState['routineSites']>>([])
   const [savedOrigins,setSavedOrigins] = useState<string[]>([])
+  const [profileSlot,setProfileSlot] = useState<BrowserProfileSlot>('default')
   const [savedProfile,setSavedProfile] = useState(false)
   const [clearRequested,setClearRequested] = useState(false)
   const [observeBackground,setObserveBackground] = useState(false)
@@ -107,9 +106,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   // here or by `autoVerify: false` in the project's launch file); and what broke since the page loaded is counted here.
   const [autoVerifyChoice, setAutoVerifyChoiceState] = useState<boolean | null>(() => readKeptSettings(previewKey).autoVerifyChoice)
   const [problems, setProblems] = useState<PreviewProblems>(NO_PREVIEW_PROBLEMS)
-  // #3 Design Mode: pick an element in the previewed page and hand it to an agent.
   const [designMode, setDesignMode] = useState(false)
-  // Escape first leaves Design Mode (the hint says so), then closes the panel.
   // Every element picked since the sheet opened: one click each, or several in a row with Shift or "Select another".
   const [grabTick, setGrabTick] = useState(0)
   // keptGrabs outlives the panel; grabTick says it changed.
@@ -142,6 +139,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setPopup(undefined)
     setQaProfile(false)
     setNetwork('normal')
+    setProfileSlot('default')
     setSavedProfile(false)
     setSavedOrigins([])
     setSites([])
@@ -191,6 +189,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setAutomationNotice(undefined)
     setQaProfile(session.qaProfile===true)
     setNetwork(session.networkMode ?? 'normal')
+    setProfileSlot(session.profileSlot ?? 'default')
     setSavedProfile(session.savedProfile === true)
     const origins = session.savedOrigins ?? []
     const sites = session.routineSites ?? []
@@ -243,9 +242,9 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       if (current()) applySession(session)
     }
   }, [applySession, advanceSession])
-  const changeProfile = (choice:'temporary'|'saved'|'clear'|'qa') => {
+  const changeProfile = (choice:'temporary'|'saved'|'clear'|'qa',slot?:BrowserProfileSlot) => {
     setClearRequested(false)
-    void window.oxe.browserPreview.session({ownerKey:previewKey,workspaceId:workspace.id,tabId:activeTabId,action:'profile',choice})
+    void window.oxe.browserPreview.session({ownerKey:previewKey,workspaceId:workspace.id,tabId:activeTabId,action:'profile',choice,...(slot ? {slot} : {})})
       .then(state=>{if(activeOwnerRef.current===previewKey) applySession(state,true)})
       .catch(()=>{if(activeOwnerRef.current===previewKey) setPauseError(true)})
   }
@@ -258,7 +257,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     lastDesignMode.current = null
     const syncSession = (): void => {
       const current = advanceSession()
-      void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open'}).then(session => {
+      void window.oxe.browserPreview.session({ownerKey:previewKey,action:'open',...(agentOptOut(previewKey) ? {agentDisabled:true} : {})}).then(session => {
         if (!current()) return
         activeUrlRef.current = session.tabs.find(tab => tab.id === session.activeTabId)?.url ?? null
         const initial = hydratedRef.current !== previewKey
@@ -313,13 +312,15 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     return () => window.clearTimeout(timer)
   }, [settle, showPage, starting])
   const firstServer = dev.servers.find(config => config.command && !dev.isRunning(config)) ?? null
+  const pasteProblems = usePreviewPaste(workspace.id, activeTabId, url, problems)
+  const pasteGrabs = usePreviewPaste(workspace.id, activeTabId, url, grabs)
   const sendProblemsToAgent = useCallback(async (): Promise<void> => {
     if (!url || previewProblemCount(problems) === 0) return
     const prompt = formatPreviewProblems(url, problems)
     if (onSendToAgent) { await onSendToAgent(prompt); setCaptureNotice(tc('preview.addedToDraft')) }
-    else setCaptureNotice((await pasteIntoAgentTerminal(workspace.id, prompt)).message)
-    setProblems(NO_PREVIEW_PROBLEMS)
-  }, [onSendToAgent, problems, url, workspace.id])
+    else return pasteProblems(prompt, setCaptureNotice, () => setProblems(NO_PREVIEW_PROBLEMS))
+    setProblems(current => current === problems ? NO_PREVIEW_PROBLEMS : current)
+  }, [onSendToAgent, pasteProblems, problems, url])
 
   const goBack = (): void => {
     if (!canGoBack) return
@@ -514,11 +515,9 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         return
       }
       const prompt = formatDesignGrabs(grabs.map(item => ({ payload: item.payload, context: item.context })), note)
-      const result = await pasteIntoAgentTerminal(workspace.id, prompt)
-      closeGrabs()
-      setCaptureNotice(result.message)
+      await pasteGrabs(prompt, setCaptureNotice, closeGrabs)
     },
-    [closeGrabs, grabs, onSendToAgent, workspace.id]
+    [closeGrabs, grabs, onSendToAgent, pasteGrabs]
   )
   const openSource = useCallback((source: DesignGrabSource): void => {
     if (onOpenFile) { void useEditorStore.getState().openFile({ workspaceId: workspace.id, rootPath: workspace.rootPath, relativePath: source.file, line: source.line ?? undefined }); onOpenFile(source.file, source.line ?? undefined); return }
@@ -696,19 +695,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
         <IconButton size="sm" label={t('preview.back')} title={t('preview.back')} icon={<ArrowLeft size={14} aria-hidden="true" />} disabled={!canGoBack} onClick={goBack} />
         <IconButton size="sm" label={t('preview.forward')} title={t('preview.forward')} icon={<ArrowRight size={14} aria-hidden="true" />} disabled={!canGoForward} onClick={goForward} />
         <IconButton size="sm" label={t('preview.reload')} title={t('preview.reload')} icon={<RotateCw size={14} aria-hidden="true" />} disabled={!url} onClick={reload} />
-        <input
-          className="web-preview-address-input"
-          aria-label={t('preview.address')}
-          disabled={!activeTabId || changingTab}
-          value={draftUrl}
-          onChange={(event) => setDraftUrl(event.currentTarget.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') open() }}
-          placeholder="http://localhost:3000"
-          spellCheck={false}
-        />
-        <Button size="sm" variant="primary" className="web-preview-go-button" disabled={!canOpen || !activeTabId || changingTab} onClick={open}>
-          {t('preview.go')}
-        </Button>
+        <PreviewAddress tabId={activeTabId} url={url} draft={draftUrl} changingTab={changingTab}
+          canOpen={canOpen} onChange={setDraftUrl} onOpen={open} />
         <IconButton
           size="sm"
           className="web-preview-design-toggle"
@@ -760,6 +748,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           void Promise.resolve(window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,grant:true,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})}))
             .then(result => {
               const granted = result ? result.agentAccess !== false : true
+              if (granted) rememberAgentChoice(previewKey,true)
               setAgentAutomation(granted)
             })
             .catch(() => { setAgentAutomation(false) })
@@ -795,16 +784,17 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           </Button>
           <Button variant="ghost" size="sm" onClick={()=>{
             void window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:false,allowExternal})
-              .then(()=>{setAgentAutomation(false);setAutomationPaused(false)}).catch(()=>setPauseError(true))
+              .then(()=>{rememberAgentChoice(previewKey,false);setAgentAutomation(false);setAutomationPaused(false)}).catch(()=>setPauseError(true))
           }}>{tc('agentBrowser.stop')}</Button>
         </div>
       )}
-      <div className="web-preview-agent-access">
+      <div className="web-preview-agent-access" data-tooltip-side="top">
         <label className="web-preview-external-toggle" title={t('preview.access.toggleTitle')}>
           <input type="checkbox" aria-label={t('preview.access.toggleLabel')} checked={agentAutomation} onChange={event => {
             if (!event.currentTarget.checked) {
+              rememberAgentChoice(previewKey,false)
               setAgentAutomation(false)
-              if (!tabs.some(tab => Boolean(tab.url)) && activeTabId) {
+              if (activeTabId) {
                 void Promise.resolve(window.oxe?.browserPreview?.setAccess?.({ownerKey:previewKey,tabId:activeTabId,agentAccess:false,allowExternal,...(autoVerifyChoice !== null ? { autoVerify: autoVerifyChoice } : {})})).catch(() => {})
               }
               return
@@ -847,6 +837,13 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           <input type="checkbox" disabled={qaProfile || tabs.length!==1 || Boolean(activeTab.url)} checked={savedProfile}
             onChange={event=>changeProfile(event.currentTarget.checked?'saved':'temporary')} />{tc('agentBrowser.saved')}
         </label>
+        {savedProfile && <label className="web-preview-external-toggle" title={tc('agentBrowser.profileHint')}>
+          {tc('agentBrowser.profileSlot')}
+          <select className="browser-mode" disabled={tabs.length!==1 || Boolean(activeTab.url)} value={profileSlot}
+            onChange={e=>changeProfile('saved',e.currentTarget.value as BrowserProfileSlot)}>
+            {(['default','admin','reseller','customer'] as const).map(slot=><option key={slot} value={slot}>{tc(`agentBrowser.profiles.${slot}`)}</option>)}
+          </select>
+        </label>}
         {savedProfile && <SavedSites key={previewKey} origins={savedOrigins} url={activeTab.loading ? null : activeTab.url}
           canOpen={origin => Boolean(normalizePreviewUrl(origin, allowExternal))}
           change={async (operation,origin) => {

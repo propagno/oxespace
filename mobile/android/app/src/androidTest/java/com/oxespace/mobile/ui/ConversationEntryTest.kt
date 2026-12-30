@@ -23,6 +23,27 @@ class ConversationEntryTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun aDropKeepsTheConversationAndOffersConnectionHelp() {
+        val live = LiveRepository()
+        val activity = compose.activity
+        live.threads.onSnapshot(listOf(RemoteFrames.json.parseToJsonElement(
+            """{"threads":[{"id":"t","workspaceId":"w","title":"Example","provider":"codex","status":"running","pendingRequests":0,"updatedAt":5}]}""",
+        )))
+        var opened = false
+        val notice = activity.getString(R.string.home_status_off_network, "Studio")
+        compose.setContent {
+            OxeTheme {
+                LiveHome("Studio", notice, live, {}, {}, {}, {}, {}, conversationFirst = true, onConnectionHelp = { opened = true })
+            }
+        }
+        compose.onNodeWithText("Example").assertIsDisplayed()
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.live_agent_state_working)).assertDoesNotExist()
+        compose.onNodeWithText(activity.getString(R.string.live_setup)).performClick()
+        compose.runOnIdle { org.junit.Assert.assertTrue(opened) }
+    }
+
+    @Test
     fun requestsAndDrawerReturnToConversations() {
         val live = LiveRepository()
         val activity = compose.activity

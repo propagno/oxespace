@@ -168,6 +168,7 @@ async function probeCodex() {
 async function probeAntigravity() {
   const results = []
   const cwd = mkdtempSync(join(tmpdir(), 'oxe-probe-agy-'))
+  let version, resume = false, sessionId
   const rpc = lineProcess('agy', ['acp'], cwd)
   const request = async (id, method, params) => {
     rpc.send({ jsonrpc: '2.0', id, method, params })
@@ -180,23 +181,33 @@ async function probeAntigravity() {
       const init = await request(1, 'initialize', { protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } })
       if (init.protocolVersion !== 1) throw Error('Unexpected protocol')
+      if (typeof init.agentInfo?.version === 'string') version = init.agentInfo.version.match(/^\d+\.\d+\.\d+/)?.[0]
+      resume = !!init.agentCapabilities?.sessionCapabilities?.resume
     })
     if (results[0].ok) await check(results, 'session/new (no MCP, no prompt)', true, async () => {
       const result = await request(2, 'session/new', { cwd, mcpServers: [] })
       if (typeof result.sessionId !== 'string' || !result.sessionId.trim()) throw Error('Missing session')
+      sessionId = result.sessionId
+    })
+    if (resume && sessionId) await check(results, 'session/resume (empty session)', true, async () => {
+      const resumed = await request(3, 'session/resume', { cwd, mcpServers: [], sessionId })
+      if (resumed.sessionId && resumed.sessionId !== sessionId) throw Error('Session changed')
     })
   } finally {
     await rpc.stop()
     removeFolder(cwd)
   }
   for (const entry of results) if (!entry.ok) entry.detail = 'ACP contract unavailable'
-  return { provider: 'antigravity', results }
+  return { provider: 'antigravity', version, results }
 }
 
 ;(async () => {
   if (only && !['claude', 'codex', 'antigravity'].includes(only)) throw Error('Unsupported provider')
   const reports = []
-  if (only === 'antigravity') reports.push(await probeAntigravity())
+  const agy = (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean).some(dir =>
+    (process.platform === 'win32' ? ['agy.exe', 'agy.cmd'] : ['agy']).some(name => existsSync(join(dir, name))))
+  if (only === 'antigravity' || (!only && agy)) reports.push(await probeAntigravity())
+  else if (!only) console.log('antigravity: SKIPPED (agy unavailable)')
   if (!only || only === 'claude') reports.push(await probeClaude())
   if (!only || only === 'codex') reports.push(await probeCodex())
   let failed = false

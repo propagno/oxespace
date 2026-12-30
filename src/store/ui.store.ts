@@ -17,9 +17,13 @@ function restoredCollapsedSidebars(): Record<SidebarMode, boolean> {
       return { code: savedCode === 'true', thread: savedThread === 'true' }
     }
     const saved = localStorage.getItem('oxe.sidebar.collapsed')
+    // No defaults to persist on a new profile. Migrate an existing profile
+    // once so subsequent launches skip parsing the full navigation history.
+    const previous = saved === null ? localStorage.getItem('oxe.thread-navigation') : null
+    if (saved === null && previous === null) return { code: false, thread: false }
     const legacy = saved !== null
       ? saved === 'true'
-      : JSON.parse(localStorage.getItem('oxe.thread-navigation') ?? 'null')?.state?.collapsed === true
+      : JSON.parse(previous ?? 'null')?.state?.collapsed === true
     if (saved === null) localStorage.setItem('oxe.sidebar.collapsed', String(legacy))
     localStorage.setItem('oxe.sidebar.collapsed.code', String(legacy))
     localStorage.setItem('oxe.sidebar.collapsed.thread', String(legacy))
@@ -27,7 +31,10 @@ function restoredCollapsedSidebars(): Record<SidebarMode, boolean> {
   } catch { return { code: false, thread: false } }
 }
 
+// Include the first synchronous storage access in the renderer timeline.
+const restoreStart = performance.now()
 const initialCollapsedSidebars = restoredCollapsedSidebars()
+try { performance.measure('oxe:restore-sidebar', { start: restoreStart }) } catch { /* optional diagnostic */ }
 
 function restoredOxeQuerySidebarCollapsed(): boolean {
   try {

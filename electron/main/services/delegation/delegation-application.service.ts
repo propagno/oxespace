@@ -19,6 +19,7 @@ import type { AgentExecution, ExecutionRegistry } from '../execution-registry'
 import { projectIdentity } from '../project-identity'
 import { TaskCoordinator } from '../coordination/coordinator'
 import { collectEvidence } from '../coordination/evidence-bundle'
+import { DelegationAdmission, prerequisites } from './delegation-admission'
 import { DelegationRepository } from './delegation.repository'
 import { DelegationGitPlanner } from './delegation-git-planner'
 import { DelegationGitProvisioner } from './delegation-git-provisioner'
@@ -99,11 +100,16 @@ export class DelegationApplicationService {
   private recoveries = new Map<string, Promise<void>>()
   private locks = new Map<string, Promise<void>>()
   private closing = false
+  private readonly admission: DelegationAdmission
   /** B6.2: refused takeovers already recorded, one event per task and intruding session (a loop cannot flood the timeline). */
   private readonly takeoverRefusals = new Set<string>()
   private previews = new Map<string, DelegationPreviewEntry>()
   constructor(private db: AppDatabase, private deps: DelegationDependencies) {
     this.repository = new DelegationRepository(db)
+    this.admission = new DelegationAdmission(db, this.repository,
+      task => this.reserveWaiting(task), id => this.schedule(id),
+      task => this.event(task, 'admission', task.admission?.reason ?? 'released'),
+      task => this.gitProvisioner.includesApprovedCode(task))
     this.gitPlanner = new DelegationGitPlanner(deps.git, (cwd, args) => this.git(cwd, args))
     this.gitProvisioner = new DelegationGitProvisioner(deps.git, this.repository, (cwd, args) => this.git(cwd, args), (task, remote) => this.fetchForPerson(task, remote))
     this.coordinator = new TaskCoordinator(db, deps.workspace, deps.executions)
@@ -112,6 +118,11 @@ export class DelegationApplicationService {
     )
     // A fresh application has no surviving managed PTYs. Never replay work on boot.
     for (const task of this.all()) if (isRestartInterruptibleState(task.state)) {
+      if (task.admission && task.state === 'preparing') {
+        task.admission = { ...task.admission, phase: 'held', reason: 'authorization', revision: task.admission.revision + 1 }
+        this.save(task)
+        continue
+      }
       task.state = 'interrupted'
       task.error = new MainMessageError(mainMessage('delegation.appRestarted', {}), 'Application restarted. Inspect the preserved worktree before retrying.').message
       this.save(task)
@@ -130,7 +141,23 @@ export class DelegationApplicationService {
     if (!task) throw new Error('Delegation not found')
     return task
   }
-  private save(task: DelegationTask): void { this.repository.save(task) }
+  private save(task: DelegationTask): void {
+    this.repository.save(task)
+    this.admission.changed()
+  }
+
+  private reserveWaiting(task: DelegationTask): void {
+    const requester = this.deps.executions.forPane(task.originPaneId)
+    const origin = task.originWorkspaceId ?? task.workspaceId
+    if (this.closing || requester?.id !== task.originExecutionId || requester.workspaceId !== origin ||
+      !this.surfaceProject(origin) || !this.surfaceProject(task.workspaceId)) throw Error('Requester unavailable')
+    this.active(task.id)
+    this.deps.validateAgent(task.agentProfileId)
+    const ceilingFor = (id: string) => id.startsWith('thread:') ? undefined : this.deps.workspace.get(id)?.accessCeiling
+    const ceiling = effectiveAccess(ceilingFor(origin), ceilingFor(task.workspaceId))
+    if (requester.access === 'read-only' || ceiling === 'read-only') throw Error('Read-only requester')
+    this.deps.executions.budget?.reserve(requester, 'delegation:' + task.id, ceiling)
+  }
   observeThread(thread: ConversationThread): void {
     const row = this.db.prepare("SELECT id FROM delegations WHERE json_extract(payload, '$.destinationThreadId') = ? LIMIT 1").get(thread.id) as { id: string } | undefined
     if (!row) return
@@ -187,7 +214,13 @@ export class DelegationApplicationService {
     this.previews.set(previewId, createPreviewEntry(workspaceId, trimmedObjective, branchIntent, checkout))
     return buildPreviewResult(previewId, workspaceId, target.name, checkout, this.enabled(project))
   }
-  /** `fromPerson`: the delegation dialog (createFromSurface), whose "Fetch remote" may reach the network. */
+  validatePlanEntry(origin: AgentExecution, project: string, profile: string, dependencies: string[]): void {
+    this.deps.executions.authenticate(origin.id, origin.token, origin.workspaceId)
+    this.deps.validateAgent(profile)
+    for (const id of dependencies) this.repository.prerequisite(id, origin.id, origin.workspaceId, project)
+  }
+
+  /** Only a person in the delegation dialog can request a remote fetch. */
   async create(origin: AgentExecution, input: DelegationInput, fromPerson = false): Promise<DelegationTask> {
     origin = this.deps.executions.authenticate(origin.id, origin.token, origin.workspaceId)
     validateDelegationInput(input)
@@ -197,7 +230,7 @@ export class DelegationApplicationService {
     const target = this.surfaceProject(targetId)
     if (!target) throw new Error('Target workspace not found')
     const cwd = targetId === origin.workspaceId ? origin.cwd : target.rootPath
-    const project = await projectIdentity(cwd)
+    const project = cwd === origin.cwd ? originProject : await projectIdentity(cwd)
     this.coordinator.requireRoute(originProject, targetId, project, !!input.evidenceFiles?.length)
     if (!this.enabled(originProject) || !this.enabled(project)) {
       const originWs = this.surfaceProject(origin.workspaceId)
@@ -227,8 +260,10 @@ export class DelegationApplicationService {
     }
     this.deps.executions.authenticate(origin.id, origin.token, origin.workspaceId)
     this.coordinator.requireRoute(originProject, targetId, project, !!evidence.length)
-    if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT) throw new Error('Global delegation limit reached (12)')
-    if (this.repository.activeCount(project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('This project already has four active delegations')
+    if (!normalized.dependsOn?.length) {
+      if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT) throw new Error('Global delegation limit reached (12)')
+      if (this.repository.activeCount(project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('This project already has four active delegations')
+    }
     let id = randomUUID()
     if (input.previewId !== undefined) {
       const preview = typeof input.previewId === 'string' ? this.previews.get(input.previewId) : undefined
@@ -248,8 +283,10 @@ export class DelegationApplicationService {
       if (afterPlan.hash !== payloadHash) throw new Error('Idempotency key already used with different input')
       return this.get(afterPlan.id)
     }
-    if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT) throw new Error('Global delegation limit reached (12)')
-    if (this.repository.activeCount(project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('This project already has four active delegations')
+    if (!normalized.dependsOn?.length) {
+      if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT) throw new Error('Global delegation limit reached (12)')
+      if (this.repository.activeCount(project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('This project already has four active delegations')
+    }
     if (this.db.prepare("SELECT task_id FROM delegation_task_index WHERE project = ? AND branch = ? AND state NOT IN ('approved', 'cancelled') LIMIT 1").get(project, checkout.branch)) {
       throw new MainMessageError(
         mainMessage('delegation.branchOwnedByDelegation', { branch: checkout.branch }),
@@ -265,7 +302,12 @@ export class DelegationApplicationService {
       const ceilingFor = (workspace: string) => workspace.startsWith('thread:') ? undefined : this.deps.workspace.get(workspace)?.accessCeiling
       const ceiling = effectiveAccess(ceilingFor(origin.workspaceId), ceilingFor(targetId))
       if (!fromPerson && (requester.access === 'read-only' || ceiling === 'read-only')) throw new Error('Read-only executions cannot launch delegated work.')
-      this.deps.executions.budget?.reserve(requester, 'delegation:' + id, ceiling)
+      if (task.dependsOn?.length) {
+        if (this.repository.waitingCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT) throw Error('Delegation waiting queue full')
+        const states = task.dependsOn.map(dep => this.repository.prerequisite(dep, origin.id, targetId, project))
+        task.admission = { version: 1, phase: 'waiting', reason: 'dependency', revision: 1,
+          pendingCount: states.filter(state => state !== 'approved').length }
+      } else this.deps.executions.budget?.reserve(requester, 'delegation:' + id, ceiling)
       this.save(task); this.coordinator.initialize(task)
       this.db.prepare('INSERT INTO coordination_requests VALUES (?, ?, ?, ?)').run(origin.paneId, input.key, payloadHash, id)
       this.coordinator.receipt(id, 'queued')
@@ -273,12 +315,14 @@ export class DelegationApplicationService {
     try { await this.coordinator.bind(task, 'requester', origin) }
     catch (error) {
       this.deps.executions.budget?.release('delegation:' + id)
+      if (this.get(id).state === 'cancelled') throw error
       task.state = 'failed'; task.error = 'Origin authorization expired before launch. Reconnect the task from settings.'
       this.save(task); this.event(task, 'failed', task.error); throw error
     }
     this.event(task, 'created', 'Delegation queued')
     if (fromPerson && task.checkout?.fetchBase) this.personFetches.add(task.id)
-    this.schedule(task.id)
+    if (task.admission) this.admission.wait(task.id)
+    else this.schedule(task.id)
     return this.get(task.id)
   }
   async createFromSurface(workspaceId: string, owner: DelegationSurfaceOwner, input: DelegationInput): Promise<DelegationTask> {
@@ -313,6 +357,10 @@ export class DelegationApplicationService {
   private active(id: string): DelegationTask {
     const t = this.get(id)
     if (this.closing || TERMINAL_DELEGATION_STATES.has(t.state)) throw new Error('Delegation cancelled')
+    if (prerequisites(t)) throw Error('Delegation prerequisites have not been approved')
+    if (t.dependsOn?.length && this.deps.executions.forPane(t.originPaneId)?.id !== t.originExecutionId) {
+      throw Error('Requester changed before dependent launch')
+    }
     if (!this.enabled(t.project)) throw new Error('Agent delegation has been disabled')
     if (t.originProjectId && !this.enabled(t.originProjectId)) throw new Error('Origin delegation has been disabled')
     this.coordinator.checkTask(t)
@@ -368,13 +416,18 @@ export class DelegationApplicationService {
     let launchGeneration: number | undefined
     try {
       let t = this.active(id)
-      if (await projectIdentity(t.cwd) !== t.project) throw new Error('Origin checkout identity changed')
-      if (t.originCwd && await projectIdentity(t.originCwd) !== t.originProjectId) throw new Error('Source checkout identity changed')
+      // Revalidate at launch. Identical paths share only this probe, never a previous admission.
+      const destination = await projectIdentity(t.cwd)
+      if (destination !== t.project) throw new Error('Origin checkout identity changed')
+      if (t.originCwd && (t.originCwd === t.cwd ? destination : await projectIdentity(t.originCwd)) !== t.originProjectId) {
+        throw new Error('Source checkout identity changed')
+      }
       if (!t.checkout) {
         // Lazy upgrade for v1 tasks persisted before migration 57.
         t.checkout = buildFallbackCheckout(t)
         this.save(t)
       }
+      this.active(id)
       const provisionReport = await this.gitProvisioner.apply(t, () => { this.active(id) })
       t = this.active(id)
       const provisionSummary = formatProvisionReportEvent(provisionReport)
@@ -478,7 +531,7 @@ export class DelegationApplicationService {
     // B6.2: reconnecting by itself is only for the requester's own owner (the same pane, or the same conversation),
     // whose session ended (its CLI quit, an app restart). While the requester runs, nobody takes its control; another
     // owner of the same checkout never does by itself, even once it ended: that is the person's `adopt` (SECURITY #196).
-    if (execution.paneId !== task.originPaneId || this.deps.executions.isLive(task.originExecutionId)) {
+    if (task.admission || execution.paneId !== task.originPaneId || this.deps.executions.isLive(task.originExecutionId)) {
       this.refuseTakeover(task, execution)
     }
     this.coordinator.checkTask(task)
@@ -607,6 +660,7 @@ export class DelegationApplicationService {
     let t = this.get(id)
     if (!(await this.isOriginWorkspace(workspaceId, t))) throw new Error('Only the origin workspace can control this task')
     t = this.get(id)
+    if (['retry', 'new-session', 'resume'].includes(action) && prerequisites(t)) throw Error('Delegation prerequisites have not been approved')
     if (action === 'cancel') {
       if (t.state === 'cancelled') return
       if (t.state === 'approved') throw new Error('Task already approved')
@@ -615,6 +669,12 @@ export class DelegationApplicationService {
       this.deps.executions.revokeBranch?.('delegation:' + id)
     } else if (action === 'approve') {
       if (t.state !== 'review') throw new Error('Task has no result awaiting review')
+      const sha = await this.gitProvisioner.approvedRevision(t)
+      const current = this.get(id)
+      if (current.state !== 'review' || current.updatedAt !== t.updatedAt || current.lastReport !== t.lastReport ||
+        current.destinationExecutionId !== t.destinationExecutionId) throw Error('Review changed during approval')
+      t = current
+      t.approvedSha = sha
       t.state = 'approved'; this.save(t)
     } else if (action === 'retry') {
       if (!isRecoverableDelegationState(t.state) || this.pending.has(id)) throw new Error('Task is not ready for retry')
@@ -749,7 +809,7 @@ export class DelegationApplicationService {
     const target = this.surfaceProject(id)
     if (!target) throw new Error('Target workspace not found')
     const cwd = id === origin.workspaceId ? origin.cwd : target.rootPath
-    const project = await projectIdentity(cwd)
+    const project = cwd === origin.cwd ? originProject : await projectIdentity(cwd)
     this.coordinator.requireRoute(originProject, id, project, false)
     const checkout = await this.gitPlanner.plan({ rootPath: cwd, objective: typeof options === 'object' ? options.objective?.trim() || 'delegated-task' : 'delegated-task',
       taskId: 'preview0', branchIntent: typeof options === 'object' ? options.branchIntent : undefined })
@@ -787,12 +847,14 @@ export class DelegationApplicationService {
     await this.coordinator.bind(task, 'requester', execution)
     task = this.get(taskId)
     task.originExecutionId = execution.id
+    task.originPaneId = execution.paneId
     this.db.transaction(() => {
       checkRequestAliases()
       for (const request of requests) this.db.prepare('INSERT OR IGNORE INTO coordination_requests VALUES (?, ?, ?, ?)')
         .run(paneId, request.request_key, request.payload_hash, taskId)
       this.save(task); this.event(task, 'adopted', 'Origin reconnected with explicit user consent')
     })()
+    if (task.admission) this.admission.wait(task.id)
   }
   async details(execution: AgentExecution, id: string) {
     const task = await this.authorize(execution, id)
@@ -807,5 +869,5 @@ export class DelegationApplicationService {
       t.state = 'interrupted'; this.save(t); this.event(t,'interrupted','Agent process exited without a submitted result.')
     }
   }
-  async stop(): Promise<void> { this.closing = true; await Promise.allSettled([...this.pending.values(), ...this.recoveries.values()]) }
+  async stop(): Promise<void> { this.closing = true; this.admission.stop(); await Promise.allSettled([...this.pending.values(), ...this.recoveries.values()]) }
 }

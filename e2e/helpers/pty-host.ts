@@ -73,8 +73,15 @@ export async function ptyHost(app: ElectronApplication): Promise<{ pid: number |
 export function processEnd(child: ChildProcess, ms: number): Promise<{ code: number | null; signal: string | null; hung: boolean }> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve({ code: child.exitCode, signal: child.signalCode, hung: false })
   return new Promise(resolve => {
-    const timer = setTimeout(() => resolve({ code: null, signal: null, hung: true }), ms)
-    child.once('exit', (code, signal) => { clearTimeout(timer); resolve({ code, signal, hung: false }) })
+    const exited = (code: number | null, signal: NodeJS.Signals | null) => {
+      clearTimeout(timer)
+      resolve({ code, signal, hung: false })
+    }
+    const timer = setTimeout(() => {
+      child.off('exit', exited)
+      resolve({ code: null, signal: null, hung: true })
+    }, ms)
+    child.once('exit', exited)
   })
 }
 

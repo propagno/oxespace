@@ -30,6 +30,8 @@ export const interactionActions = [
 export type ExtendedAction = (typeof mediaActions)[number] | (typeof interactionActions)[number]
 export type PreviewAction = (typeof legacyActions)[number] | ExtendedAction
 export interface ExtensionInput {
+  expectedProfile?: import('../../../../shared/types/browser-preview').BrowserProfileSlot
+  accountLabel?: string
   offset?: number
   expectRole?: string
   expectName?: string
@@ -75,7 +77,7 @@ const extensionFields = {
 export const previewStatusNext = {
   loading: 'Wait for the Browser to finish opening the page, then check status again.',
   closed: 'Use oxespace_open_web_preview with the requested URL, then check status.',
-  access_required: 'Wait for the user to enable Agent access in the Browser.',
+  access_required: 'Ask the user to sign in with the intended account in Browser, then enable Agent access. Never ask for a token or password.',
   paused: 'The user has control. Wait until they resume automation, then inspect again.',
   covered: 'Wait for the current dialog to close, then check status.',
   ambiguous: 'Ask the user to select a single Browser window for this task.'
@@ -85,6 +87,8 @@ export function previewSchema() {
   const enabled = enabledActions()
   return {
     action: { enum: [...legacyActions, ...enabled] },
+    expectedProfile: { enum: ['default','admin','reseller','customer'] },
+    accountLabel: { type: 'string', minLength:1, maxLength:80 },
     expectedUrl: { type: 'string' },
     selector: { type: 'string' },
     ref: { type: 'string' },
@@ -135,6 +139,12 @@ export function validatePreview(input: Record<string, unknown>): void {
   if (typeof action !== 'string' || !props.action.enum.some((key) => key === action))
     throw Error('Invalid preview action')
   if (Object.keys(input).some((key) => !Object.hasOwn(props, key))) throw Error('Invalid preview arguments')
+  if ('expectedProfile' in input || 'accountLabel' in input) {
+    if (action !== 'inspect' || typeof input.expectedProfile !== 'string' ||
+        !props.expectedProfile.enum.includes(input.expectedProfile) || typeof input.accountLabel !== 'string' ||
+        !input.accountLabel.trim() || input.accountLabel.length > 80 || /[\u0000-\u001f]/.test(input.accountLabel))
+      throw Error('Invalid preview account check')
+  }
   const expectFields = ['expectRole','expectName','expectCondition']
   const post = expectFields.some(k => Object.hasOwn(input,k))
   if (post && (!enabledActions().includes('waitFor') || typeof input.expectRole !== 'string' ||

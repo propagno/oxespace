@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3'
+import { bootstrapEmptyDatabase } from './initial-schema'
 import type { Database as DatabaseHandle } from 'better-sqlite3'
 import { app } from 'electron'
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
@@ -100,9 +101,9 @@ function openAndMigrate(databasePath: string): OpenedDatabase {
     if (fromVersion > 0 && fromVersion < LATEST_DB_VERSION) {
       backupBeforeMigration(db, databasePath, fromVersion)
     }
-    // OXE-505: a brand-new database is built in transactions instead of one commit per statement; an existing one
-    // upgrades exactly as before, one migration at a time.
-    if (fromVersion === 0) migrateFreshDatabase(db)
+    // Non-empty unversioned files require the original recovery path.
+    // After bootstrapping, run any migrations newer than the generated schema.
+    if (fromVersion === 0 && !bootstrapEmptyDatabase(db, readMigration)) migrateFreshDatabase(db)
     else runMigrations(db)
     return { db, previousVersion: fromVersion }
   } catch (err) {
@@ -693,7 +694,9 @@ function migrateThreadProjects(db: AppDatabase): void {
 }
 
 function readMigration(name: string): string {
-  return readFileSync(join(__dirname, 'migrations', name), 'utf8')
+  // SQLite stores DDL text verbatim. Keep generated and replayed definitions
+  // identical across LF and CRLF checkouts.
+  return readFileSync(join(__dirname, 'migrations', name), 'utf8').replace(/\r\n/g, '\n')
 }
 
 /** SQLite has no ADD COLUMN IF NOT EXISTS. A migration made only of ADD COLUMN statements must survive a replay

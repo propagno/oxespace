@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { channel } from 'node:diagnostics_channel'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -417,7 +418,21 @@ describe('Onda 2B — accountEnv propagation in thread-runtime & thread-side-run
 
     const thread = manager.create({ workspaceId: 'thread:p1', projectId: 'p1', rootPath: temp, provider: 'claude' })
     await manager.switchAccount(thread.thread.id, workClaude.id)
-    await manager.send(thread.thread.id, 'Hello isolated account')
+    const telemetry = channel('oxespace.chat.launch')
+    const records: unknown[] = []
+    const capture = (record: unknown) => { records.push(record) }
+    telemetry.subscribe(capture)
+    try {
+      await manager.send(thread.thread.id, 'Hello isolated account')
+    } finally {
+      telemetry.unsubscribe(capture)
+    }
+    const marks = records as { stage: string }[]
+    const stages = ['mcpPrepareStart', 'mcpPrepareEnd', 'managedStart', 'managedEnd', 'adapterStart', 'adapterReady']
+    expect(marks.map(mark => mark.stage).filter(stage => stages.includes(stage))).toEqual(stages)
+    for (const mark of marks) {
+      expect(Object.keys(mark).sort()).toEqual(['elapsedMs', 'id', 'provider', 'sequence', 'stage'])
+    }
 
     // requireSubscription received the thread's accountId.
     expect(accountsMock.requireSubscription).toHaveBeenCalledWith({

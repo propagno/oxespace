@@ -41,7 +41,9 @@ export const CONTROL = { compact: { sm: 24, md: 28, lg: 32 }, comfortable: { sm:
 export const TARGET_MIN = 24
 
 /** Fixed chrome sizes other surfaces keep clear of: the toast stack sits above the status bar. */
-export const CHROME = { 'statusbar-height': '24px', 'measure-chat': '1080px', 'measure-prose': '44rem' } as const
+export const CHROME = { 'statusbar-height': '24px', 'measure-chat': '1080px', 'measure-prose': '44rem',
+  'chat-body-size': '15px', 'chat-body-leading': '1.55',
+  'chat-prompt-fill': 'color-mix(in srgb, var(--tx-primary) 5%, var(--surface-canvas))' } as const
 
 /** Named layers; nothing else sets a z-index. */
 export const LAYER = { raised: 1, sticky: 10, dropdown: 100, overlay: 200, modal: 300, toast: 400, tooltip: 500 } as const

@@ -3,10 +3,11 @@ import { AgentsFullAccessSetting, NewConversationAccessSetting } from './AccessS
 import { useTranslation } from 'react-i18next'
 import { RichText } from '../../i18n/RichText'
 import { AppearanceSettings } from './AppearanceSettings'
-import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { AgentProfile, AgentProvider, AgentReadiness } from '../../../shared/types/agent'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { AgentCliOnboarding, openInstallDocs } from '../Onboarding/AgentCliOnboarding'
+import { CapabilityCenter } from './CapabilityCenter'
 import { AgentActivitySettings } from './AgentActivitySettings'
 import { useAgentStore } from '../../store/agent.store'
 import { TERMINAL_PREFS_DEFAULTS, useTerminalPrefsStore, type TerminalCursorStyle, type TerminalPrefs } from '../../store/terminal-prefs.store'
@@ -117,6 +118,9 @@ function ProvidersSettingsSection({
   onUseProviderInPane?: (profile: AgentProfile) => void | Promise<void>
 }): ReactElement {
   const { t } = useTranslation('settings')
+  // Show provider status, health checks and actions first. Mount the remaining
+  // controls together in a lower-priority render, without a timer or a second IPC probe.
+  const showDetails = useDeferredValue(true, false)
   const [showMissing, setShowMissing] = useState(false)
   const [usingId, setUsingId] = useState<string | null>(null)
   const [compatibility, setCompatibility] = useState<ProviderCompatibility | null>(null) // the nightly contract check, cached by main
@@ -387,22 +391,26 @@ function ProvidersSettingsSection({
           </>
         )}
 
-        {/* BRD-23: Custom agent is a Button in a section header, not a field or a row. With no agent yet the empty
-            state's health check is the one main action. */}
-        <SettingsCard title={t('providers.customAgents')} description={t('providers.customAgentsHint')} actions={
-          <Button
-            variant="secondary"
-            size="md"
-            className="settings-new-agent-btn"
-            onClick={onNewCustomAgent}
-            data-testid="btn-new-custom-agent"
-            icon={<Plus size={14} aria-hidden="true" />}
-          >
-            {t('providers.newCustomAgent')}
-          </Button>
-        }>{null}</SettingsCard>
+        {showDetails && <>
+          <CapabilityCenter readiness={agentReadiness} lastHealthCheckAt={lastHealthCheckAt} />
 
-        <ConversationPreferences />
+          {/* BRD-23: Custom agent is a Button in a section header, not a field or a row. With no agent yet the empty
+              state's health check is the one main action. */}
+          <SettingsCard title={t('providers.customAgents')} description={t('providers.customAgentsHint')} actions={
+            <Button
+              variant="secondary"
+              size="md"
+              className="settings-new-agent-btn"
+              onClick={onNewCustomAgent}
+              data-testid="btn-new-custom-agent"
+              icon={<Plus size={14} aria-hidden="true" />}
+            >
+              {t('providers.newCustomAgent')}
+            </Button>
+          }>{null}</SettingsCard>
+
+          <ConversationPreferences />
+        </>}
       </div>
     </section>
   )

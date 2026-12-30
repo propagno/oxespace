@@ -103,7 +103,7 @@
     {
       "id": "BRD-04.user-message.radius",
       "scene": "chat-conversation",
-      "select": "[data-ui=user-message]",
+      "select": "[data-ui=prompt-card]",
       "prop": "border-radius",
       "expect": {
         "token": "--radius-lg"
@@ -123,7 +123,7 @@
     {
       "id": "BRD-04.user-message.font-size",
       "scene": "chat-conversation",
-      "select": "[data-ui=user-message]",
+      "select": "[data-ui=prompt-card]",
       "prop": "font-size",
       "expect": {
         "token": "--fs-sm"

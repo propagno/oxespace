@@ -20,6 +20,8 @@ export interface TerminalStartInput {
 export interface TerminalWriteInput {
   paneId: string
   data: string
+  /** Guard a reviewed paste against a PTY restart or workspace switch. */
+  pasteTarget?: { workspaceId: string; sessionId: string }
 }
 
 export interface TerminalResizeInput {

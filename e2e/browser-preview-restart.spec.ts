@@ -9,7 +9,7 @@ import { togglePanel } from './helpers/panels'
 // from a reproducible failure of the restart/persistence assertion.
 test.describe.configure({ retries: 1 })
 
-test('browser restart discards tabs and opens a fresh panel with default access', async () => {
+test('browser restart discards tabs and opens a fresh panel with the explicit opt-out intact', async () => {
   test.setTimeout(60_000)
   const root = mkdtempSync(join(tmpdir(), 'oxe-preview-restart-'))
   const repo = join(root, 'repo')
@@ -48,10 +48,10 @@ test('browser restart discards tabs and opens a fresh panel with default access'
     await expect(page.locator('.web-preview-address-input')).toHaveValue('http://localhost:3000')
     await expect(page.getByTestId('browser-preview-native')).toHaveCount(0)
     await expect(page.locator('.web-preview-panel')).toHaveAttribute('data-browser-owner', ownerKey)
-    await expect(page.getByLabel('Agent documentation access')).toBeChecked()
+    await expect(page.getByLabel('Agent documentation access')).not.toBeChecked()
     const second = await session()
     expect(second.sessionId).not.toBe(first.sessionId)
-    expect(second.agentAccess).toBe(true)
+    expect(second.agentAccess).toBe(false)
     expect(second.tabs).toHaveLength(1)
     expect(second.tabs[0].url).toBeNull()
   } finally {

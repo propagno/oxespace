@@ -143,3 +143,14 @@ describe('Codex model fallback (OXE-519)', () => {
     expect(Date.now() - startedAt).toBeLessThan(1_000)
   })
 })
+
+it('keeps the configured model from a late page and never falls back on a partial catalog', async () => {
+  let page = 0
+  const catalog = await readCodexCatalog({ request: async () => ({
+    data: [{ model: 'm' + ++page }], nextCursor: page < 6 ? String(page) : null
+  }) })
+  expect(catalog).toHaveLength(6)
+  expect(fallbackModel('m6', catalog)).toBeNull()
+  const incomplete = await readCodexCatalog({ request: async () => ({ data: [{ model: 'other' }], nextCursor: 'repeat' }) })
+  expect(incomplete).toBeNull()
+})

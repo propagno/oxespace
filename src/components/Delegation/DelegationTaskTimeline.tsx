@@ -195,13 +195,13 @@ export function DelegationTaskTimeline({ scopeId, task, open, onUpdated }: {
     return entry.text
   }
 
-  const canFollowUp = FOLLOW_UP_STATES.has(task.state as string)
+  const canFollowUp = !(task.state === 'preparing' && task.admission) && FOLLOW_UP_STATES.has(task.state as string)
   const diff = details?.diffSummary
 
   const handleSend = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     const trimmed = draft.trim()
-    if (!trimmed || sending || !window.oxe?.delegation?.message) return
+    if (!canFollowUp || !trimmed || sending || !window.oxe?.delegation?.message) return
     setSending(true)
     setSendError('')
     try {

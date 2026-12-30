@@ -10,6 +10,7 @@
  * Build first: npm run build   ·   Run: npx playwright test e2e/perf-benchmark.spec.ts
  * Budgets: 1 frame @60fps = 16.7ms · 100ms = perceptible.
  */
+import { daemonTiming, quitLines } from './helpers/quit-lines'
 import { installStreamProbe, traceStream } from './helpers/stream-profile'
 import { modeButton } from './helpers/modes'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -26,6 +27,7 @@ import {
   ENFORCE_BUDGETS,
   formatLinuxRssSplit,
   installLongThreadReadPath,
+  syntheticGuardTiming,
   instrumentKeystrokeLatency,
   killApp,
   launchApp,
@@ -37,6 +39,7 @@ import {
   measureThreadScrollFrames,
   PERF_BUDGETS_MS,
   pressShellShortcut,
+  processFootprints,
   readKeystrokeDiagnostics,
   REPEATS,
   sampleMainProcessMemory,
@@ -442,7 +445,7 @@ test('boot: window interactive', async () => {
           const entry = window.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
           const fcp = performance.getEntriesByName('first-contentful-paint')[0].startTime
           return {
-            navigation, response: navigation + entry.responseEnd,
+            navigation, responseStart: navigation + entry.responseStart, response: navigation + entry.responseEnd,
             parsed: navigation + entry.domInteractive,
             dom: navigation + entry.domContentLoadedEventEnd, fcp: navigation + fcp
           }
@@ -454,8 +457,17 @@ test('boot: window interactive', async () => {
       await killApp(app, pid)
     }
   }
-  report('boot: process→ready-to-show', readyToShow)
-  report('boot: process→interactive', interactive)
+  // Both samples already exist. A missed first-frame budget must not hide
+  // the interactive result, including when both budgets fail.
+  const failures: unknown[] = []
+  for (const [metric, samples] of [
+    ['boot: process→ready-to-show', readyToShow],
+    ['boot: process→interactive', interactive]
+  ] as const) {
+    try { report(metric, samples) } catch (error) { failures.push(error) }
+  }
+  if (failures.length === 1) throw failures[0]
+  if (failures.length) throw new AggregateError(failures, failures.map(String).join('\n'))
 })
 
 /**
@@ -650,11 +662,28 @@ async function closeSyntheticStream(
     expect.soft(child.exitCode ?? child.signalCode, 'synthetic stream exited before teardown').toBeNull()
     return
   }
-  const closing = killApp(app, pid)
-  const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 }).catch(error => {
-    if (!page.isClosed()) throw error
-  })
-  try { await confirm } finally { await closing }
+  const timing = daemonTiming()
+  const guard = syntheticGuardTiming()
+  const observe = quitLines(line => { timing.observe(line); guard.observe(line) })
+  child.stdout?.on('data', observe)
+  const start = performance.now()
+  let clickedMs: number | null = null
+  try {
+    const closing = killApp(app, pid)
+    const confirm = page.getByTestId('running-turns-proceed').click({ timeout: 3_000 })
+      .then(() => { clickedMs = Math.round(performance.now() - start) })
+      .catch(error => { if (!page.isClosed()) throw error })
+    // Observe both failures. A forced exit must not hide a missing confirmation.
+    const results = await Promise.allSettled([confirm, closing])
+    const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+    if (errors.length) throw new AggregateError(errors, 'Synthetic close failed: ' + errors.map(String).join(' / '))
+  } finally {
+    child.stdout?.off('data', observe)
+    console.log('[stream-close]', JSON.stringify({
+      clickedMs, elapsedMs: Math.round(performance.now() - start), code: child.exitCode,
+      ...timing.result(), guard: guard.result(), internal: timing.windowSpans()
+    }))
+  }
   expect(child.exitCode, 'synthetic stream exited cleanly').toBe(0)
 }
 
@@ -732,11 +761,20 @@ async function createMemoryThreads(page: Page, projectId: string): Promise<void>
 }
 
 async function visitMemoryThreads(page: Page): Promise<void> {
-  for (let index = 0; index < THREAD_COUNT; index++) {
-    // The sidebar lists eight per project until "Show more"; opening a Thread through the API-backed list is
-    // what a click does, so select by position and wait for the conversation.
-    if (await page.locator('.thread-show-more').count()) await page.locator('.thread-show-more').click()
-    await page.locator('.thread-navigation-item').nth(index).click()
+  // Freeze identities before clicks can reorder the sidebar. An arbitrary
+  // aria-current row could otherwise count the same conversation twice.
+  const more = page.locator('.thread-show-more')
+  if (await more.count()) await more.click()
+  const rows = page.locator('.thread-navigation-row[data-thread-row]')
+  await expect(rows).toHaveCount(THREAD_COUNT)
+  const ids = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-thread-row')))
+  expect(new Set(ids).size).toBe(THREAD_COUNT)
+  for (const id of ids) {
+    if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw Error('Missing or invalid synthetic thread identifier')
+    if (await more.count()) await more.click()
+    const item = page.locator(`.thread-navigation-row[data-thread-row="${id}"] .thread-navigation-item`)
+    await item.click()
+    await expect(item).toHaveAttribute('aria-current', /^(page|true)$/)
     await page.locator('.thread-timeline').waitFor()
     await expect(page.locator('.thread-navigation-item[aria-current]')).toHaveCount(1)
   }
@@ -771,12 +809,21 @@ test('memory: main process with 10 Threads open', async () => {
     await modeButton(page, 'thread').click()
     await page.locator('.thread-host').waitFor({ state: 'visible' })
     await page.waitForTimeout(1_500)
-    const before = await waitForSettledMainMemory(app, page)
+    // Keep diagnostics out of the uninstrumented gate. A change in physical
+    // nursery size can magnify adjusted RSS without matching private growth.
+    const snapshot = async (stage: 'before' | 'opened' | 'again') => {
+      const sample = await waitForSettledMainMemory(app, page)
+      if (process.env.OXE_MAIN_MEMORY_TRACE === '1') {
+        console.log('[thread-memory]', JSON.stringify({ stage, ...sample, processes: await processFootprints(app) }))
+      }
+      return sample
+    }
+    const before = await snapshot('before')
 
     await createMemoryThreads(page, project.projectId)
     await visitMemoryThreads(page)
     await page.waitForTimeout(1_500)
-    const after = await waitForSettledMainMemory(app, page)
+    const after = await snapshot('opened')
     const total = after.rss - before.rss
     const youngGrowth = after.young - before.young
     const growth = total - youngGrowth
@@ -799,7 +846,7 @@ test('memory: main process with 10 Threads open', async () => {
         await page.locator('.thread-timeline').waitFor()
       }
       await page.waitForTimeout(1_500)
-      const again = await waitForSettledMainMemory(app, page)
+      const again = await snapshot('again')
       console.log(`[RESULT] memory main process, ${THREAD_COUNT} more Threads   rss=${again.rss.toFixed(1)}MB heap=${again.heap.toFixed(1)}MB${formatLinuxRssSplit(again)} rssGrowth=${(again.rss - after.rss).toFixed(1)}MB (young generation ${(again.young - after.young).toFixed(1)}MB, outside it ${(again.rss - after.rss - (again.young - after.young)).toFixed(1)}MB)`)
       console.log(`[RESULT] memory main process, where: again  ${again.detail}`)
     } catch (error) {
@@ -841,8 +888,7 @@ test('memory: sustained conversation switching', async () => {
     const record = async (stage: string, sample: Awaited<ReturnType<typeof sampleMainProcessMemory>>) => {
       // A shrinking V8 nursery can inflate the adjusted RSS delta. Record private
       // bytes independently where available, without changing the RSS assertion.
-      const processes = await app.evaluate(({ app }) => app.getAppMetrics().map(({ type, memory }) =>
-        ({ type, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null })))
+      const processes = await processFootprints(app)
       console.log('[thread-soak]', JSON.stringify({ at: Date.now(), stage, visits, ...sample, processes }))
       if (profile && (stage !== 'switching' || performance.now() >= nextDump)) {
         nextDump = performance.now() + 60_000
@@ -894,6 +940,55 @@ test('memory: sustained conversation switching', async () => {
       expect(last.heap).toBeLessThanOrEqual(budget.heap)
       expect(last.rss).toBeLessThanOrEqual(budget.rss)
       expect(last.rss - first.rss - (last.young - first.young)).toBeLessThanOrEqual(budget.growth)
+    }
+  } finally {
+    await killApp(app, pid)
+  }
+})
+
+// Diagnostic only. Forcing renderer GC changes the workload, so keep this
+// outside the main-process and latency budgets. Never capture document text.
+test('memory: renderer retention across a fixed set of conversations', async () => {
+  test.skip(process.env.OXE_RENDERER_RETENTION !== '1', 'Opt in with OXE_RENDERER_RETENTION')
+  test.setTimeout(180_000)
+  const { app, page, pid } = await launchApp({ mockNative: false })
+  try {
+    const root = join(tmpdir(), `oxe-renderer-${Date.now()}`, 'repo')
+    mkdirSync(root, { recursive: true })
+    await page.getByTestId('btn-new-workspace').waitFor({ state: 'visible' })
+    const project = await page.evaluate(path => window.oxe.thread!.addProject(path), root)
+    await modeButton(page, 'thread').click()
+    await page.locator('.thread-host').waitFor({ state: 'visible' })
+    const session = await page.context().newCDPSession(page)
+    try {
+      const sample = async (stage: string, visits: number) => {
+        await page.waitForTimeout(500)
+        const before = await session.send('Runtime.getHeapUsage')
+        await session.send('HeapProfiler.collectGarbage')
+        const retained = await session.send('Runtime.getHeapUsage')
+        const dom = await session.send('Memory.getDOMCounters')
+        const processes = await processFootprints(app)
+        console.log('[renderer-retention]', JSON.stringify({
+          stage, visits, beforeBytes: before.usedSize, retainedBytes: retained.usedSize,
+          capacityBytes: retained.totalSize, unusedCapacityBytes: retained.totalSize - retained.usedSize,
+          embedderBytes: retained.embedderHeapUsedSize ?? null, backingStorageBytes: retained.backingStorageSize ?? null,
+          dom, processes
+        }))
+      }
+      await sample('empty', 0)
+      await createMemoryThreads(page, project.projectId)
+      await sample('created', 0)
+      await page.locator('.thread-navigation-item').first().click()
+      await page.locator('.thread-timeline').waitFor()
+      await sample('first', 1)
+      for (let run = 1; run <= 6; run++) {
+        await visitMemoryThreads(page)
+        if (run === 1 || run === 3 || run === 6) await sample('visited', 1 + run * THREAD_COUNT)
+      }
+      await page.waitForTimeout(15_000)
+      await sample('idle', 1 + 6 * THREAD_COUNT)
+    } finally {
+      await session.detach()
     }
   } finally {
     await killApp(app, pid)

@@ -245,8 +245,12 @@ export class BrowserPreviewService {
     this.simulations.delete(state)
     delete state.networkMode
   }
-  /** Panel only. A profile never restores a URL or an agent grant. Switching requires one empty tab. */
-  async profile(window:BrowserWindow,input:{ownerKey:string;workspaceId:string;tabId:string;choice:'saved'|'temporary'|'clear'|'qa'}):Promise<BrowserPreviewSessionState> {
+  /** Keep the panel toggle, never carry origin consent or outstanding operations between profiles. */
+  private resetSiteConsent(window: BrowserWindow, ownerKey: string): void {
+    for (const tab of this.tabs.values()) if (tab.window === window && tab.ownerKey === ownerKey) ops.invalidate(tab.view.webContents)
+    previewGrants.endSession(this.sessionId(ownerKey))
+  }
+  async profile(window:BrowserWindow,input:{ownerKey:string;workspaceId:string;tabId:string;choice:'saved'|'temporary'|'clear'|'qa';slot?:BrowserPreviewSessionState['profileSlot']}):Promise<BrowserPreviewSessionState> {
     const {ownerKey,workspaceId,tabId,choice}=input
     const state=this.tabSessions.get(this.ownerKey(window,ownerKey))
     if (!state || state.tabs.length!==1 || state.activeTabId!==tabId || state.tabs[0].url ||
@@ -254,8 +258,8 @@ export class BrowserPreviewService {
         !['temporary','saved','clear','qa'].includes(choice) || this.profiles.busy.has(ownerKey)) throw Error('Profile requires one empty tab')
     if ([...this.tabSessions.values()].some(other=>other!==state && other.ownerKey===ownerKey && other.savedProfile))
       throw Error('Profile already in use')
-    this.applyAgentAccess(window,ownerKey,false,false,workspaceId)
-    await this.profiles.change(state, workspaceId, choice)
+    this.resetSiteConsent(window,ownerKey)
+    await this.profiles.change(state, workspaceId, choice, input.slot)
     return this.snapshot(window,state)
   }
   async savedSite(window: BrowserWindow, input: SavedSiteInput) {
@@ -267,7 +271,7 @@ export class BrowserPreviewService {
     if (operation === 'reopen') {
       const { allowExternal } = this.settingsFor(window,ownerKey)
       const url = checkedUrl(origin, allowExternal)
-      this.applyAgentAccess(window,ownerKey,false,false,workspaceId)
+      this.resetSiteConsent(window,ownerKey)
       const target = state.tabs.find(tab => tab.id === tabId)?.url
         ? this.session(window, {ownerKey,action:'new'}, 'panel').activeTabId : tabId
       return this.session(window, {ownerKey,action:'navigate',tabId:target,url,allowExternal}, 'panel')
@@ -277,7 +281,7 @@ export class BrowserPreviewService {
     finally { this.profiles.busy.delete(ownerKey) }
     return this.snapshot(window,state)
   }
-  session(window: BrowserWindow, input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';tabId?:string;url?:string;fromDevServer?:boolean;allowExternal?:boolean}, source: 'panel' | 'internal' = 'internal'): BrowserPreviewSessionState {
+  session(window: BrowserWindow, input: {ownerKey:string;action:'open'|'new'|'select'|'close'|'navigate';agentDisabled?:boolean;tabId?:string;url?:string;fromDevServer?:boolean;allowExternal?:boolean}, source: 'panel' | 'internal' = 'internal'): BrowserPreviewSessionState {
     if (!input || typeof input.ownerKey !== 'string' || !input.ownerKey || !['open','new','select','close','navigate'].includes(input.action)) throw new Error('Invalid browser session action')
     const key = this.ownerKey(window,input.ownerKey)
     let state = this.tabSessions.get(key)
@@ -290,7 +294,7 @@ export class BrowserPreviewService {
         if (!this.ownerSettings.has(key)) this.settingsFor(window, input.ownerKey).allowExternal = true
         if (!this.agentGrants.has(key)) {
           this.agentGrants.set(key, {
-            ownerKey: input.ownerKey, granted: true,
+            ownerKey: input.ownerKey, granted: input.agentDisabled !== true,
             workspaceId: input.ownerKey.startsWith('thread:') ? undefined : input.ownerKey
           })
         }
@@ -398,7 +402,7 @@ export class BrowserPreviewService {
     settings.allowExternal = input.allowExternal === true
     let tab = this.tabs.get(key)
     if (!tab) {
-      const view = new WebContentsView({webPreferences:{session:state.qaProfile ? previewSessionFor('qa:'+randomUUID()) : previewSessionFor(input.ownerKey,this.profiles.get(state)?.workspaceId),preload:join(app.getAppPath(),'out','preload','design-guest.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,defaultEncoding:'UTF-8',...guestProbeWebPreferences()}})
+      const view = new WebContentsView({webPreferences:{session:state.qaProfile ? previewSessionFor('qa:'+randomUUID()) : previewSessionFor(this.profiles.get(state)?.partitionOwner ?? input.ownerKey,this.profiles.get(state)?.workspaceId),preload:join(app.getAppPath(),'out','preload','design-guest.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,defaultEncoding:'UTF-8',...guestProbeWebPreferences()}})
       this.watchSessionNetwork(view.webContents.session)
       view.setBackgroundColor('#07080e')
       if (settings.zoom !== undefined && typeof view.webContents.setZoomFactor === 'function') view.webContents.setZoomFactor(settings.zoom / 100)
@@ -537,7 +541,8 @@ export class BrowserPreviewService {
     }
     tab.allowExternal = input.allowExternal === true
     tab.autoVerify = settings.autoVerify ?? tab.autoVerify
-    this.applyAgentAccess(window,input.ownerKey,input.agentAccess === true,false,input.workspaceId)
+    const reuse = state.savedProfile && settings.mode !== 'assisted' && !state.paused && this.hasAgentAccess(window,input.ownerKey)
+    this.applyAgentAccess(window,input.ownerKey,reuse || input.agentAccess === true,false,input.workspaceId)
     const lease = randomUUID()
     tab.lease = lease
     tab.requestedUrl = undefined
@@ -631,12 +636,7 @@ export class BrowserPreviewService {
     if (!state) return []
     return this.snapshot(window,state).tabs.map(tab => ({id:tab.id,active:tab.id === state.activeTabId,url:tab.url ?? '',title:tab.title,loading:tab.loading}))
   }
-  /**
-   * T43 · Main decides agent access, per preview owner (a Code workspace or a conversation, in one window). Turning it
-   * off always applies. Turning it on applies only with `grant`, which the window sends once, when the person confirms
-   * the consent dialog; the window's re-sends on every tab change carry no grant, so they can keep access or lower it
-   * but never give back what main revoked. Returns what applies.
-   */
+  // Only a deliberate panel grant may re-enable access after revocation.
   setAccess(window: BrowserWindow, input: {observeBackground?:boolean;mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): {agentAccess:boolean} {
     if (!input || typeof input.ownerKey !== 'string' || typeof input.tabId !== 'string') throw new Error('Invalid browser access')
     const ownerSession = this.tabSessions.get(this.ownerKey(window, input.ownerKey))
@@ -712,6 +712,7 @@ export class BrowserPreviewService {
   allowsBackground(window: BrowserWindow, ownerKey:string): boolean {
     return this.tabSessions.get(this.ownerKey(window,ownerKey))?.observeBackground === true && this.hasAgentAccess(window,ownerKey)
   }
+  profileSlot(window: BrowserWindow, ownerKey: string) { return this.tabSessions.get(this.ownerKey(window,ownerKey))?.profileSlot }
   isPaused(window: BrowserWindow,ownerKey:string):boolean { return this.tabSessions.get(this.ownerKey(window,ownerKey))?.paused === true }
   isAssisted(window: BrowserWindow, ownerKey: string): boolean {
     return this.ownerSettings.get(this.ownerKey(window,ownerKey))?.mode === 'assisted'

@@ -52,6 +52,7 @@ export function browserPanelWidth(available: number, preferred?: number): number
 }
 
 export function ToolPanelSplitter(props: {
+  left?: boolean
   defaultWidth?: number
   width: number
   available: number
@@ -70,7 +71,7 @@ export function ToolPanelSplitter(props: {
       min={REVIEW_MIN_WIDTH}
       max={max}
       defaultValue={props.defaultWidth ?? REVIEW_DEFAULT_WIDTH}
-      after
+      after={!props.left}
       step={24}
       onChange={value => onChange(clampToolPanelWidth(value, available))}
     />

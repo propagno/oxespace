@@ -407,7 +407,7 @@ export function evaluatePermission(
   rootPath: string,
   rules: ThreadPermissionRule[],
   options: PathSafetyOptions = {},
-  settings: { readOnlyList?: boolean } = {}
+  settings: { readOnlyList?: boolean; fullAccess?: boolean } = {}
 ): ThreadRequestPolicy | undefined {
   if (request.kind !== 'approval') return undefined
   const command = request.command?.trim()
@@ -459,7 +459,7 @@ export function evaluatePermission(
     const target = commandWritesProtected(command) ?? commandMentionsProtected(command)
     // The root reads an absolute copy destination (`rsync -a tmp/ C:\repo`) as the project's own folder; the caller's
     // folder check tells a moved folder (`mv dist .`) from a moved file.
-    const copy = { root: rootPath, isDirectory: options.isDirectory }
+    const copy = { root: rootPath, isDirectory: options.isDirectory, fullAccess: settings.fullAccess }
     const rewriter = commandRewritesTracked(command, copy)
     const plainRead = part.decision === 'allow' && outside.length === 0 && isPlainSafeRead(command, copy)
     if (part.decision !== 'deny' && !part.guarded && ((target && !plainRead) || rewriter)) {
@@ -506,10 +506,12 @@ export function fullAccessPolicy(request: ApprovalShape, policy: ThreadRequestPo
   }
   if (/^(?:mcp__|oxespace_)/i.test(request.toolName ?? '')) {
     const mcp = mcpToolName(request.toolName)
-    // An existing explicit allow remains valid. Never turn another server's
-    // prompt, an unknown tool or a disabled automatic read into a grant.
-    if (!mcp || !isBridgeTool(mcp.server, mcp.tool) || isOxespaceReadOnlyTool(mcp.server, mcp.tool) ||
-        request.command || request.paths?.length || !policy) return policy
+    if (!mcp || request.command || request.paths?.length || !policy) return policy
+    const native = request.nativeMethod === 'can_use_tool:' + request.toolName ||
+      request.nativeMethod === 'codex/mcpToolApproval' || request.nativeMethod === 'session/request_permission'
+    if (mcp.server === OXESPACE_BRIDGE_KEY) {
+      if (!isBridgeTool(mcp.server, mcp.tool) || isOxespaceReadOnlyTool(mcp.server, mcp.tool)) return policy
+    } else if (!native || !/^[\w.-]+$/.test(mcp.server) || !/^[\w.-]+$/.test(mcp.tool) || mcp.tool.includes('__')) return policy
   }
   return { ...(policy ?? { reasons: [] }), decision: 'allow', reasons: ['Full access: run without asking.', ...(policy?.reasons ?? [])] }
 }

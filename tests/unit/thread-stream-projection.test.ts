@@ -1,3 +1,4 @@
+import { threadPromptIndex } from '../../src/components/Threads/threadPromptIndex'
 import { applyTails } from '../../src/store/threadLiveStream'
 import { sameRowKeys, tailRun } from '../../src/store/threadStreamIdentity'
 import type { ThreadSnapshot } from '../../shared/types/thread'
@@ -12,6 +13,17 @@ import {
 const message = (id: string, role: 'user' | 'assistant', text: string): ThreadEvent => ({ type: 'message', id, role, text })
 
 describe('Incremental conversation projections', () => {
+  it('keeps the first prompt per turn and falls back to the last prompt for unprompted turns', () => {
+    const [base] = flattenThreadTimeline(buildThreadTimeline([message('q', 'user', 'question')], 'normal', false))
+    const rows = ['intro', 't1', 't1', 't1', 't2', 't3'].map((turnId, index) => ({
+      ...base, turnId, key: String(index), event: message(String(index), [2, 3, 5].includes(index) ? 'user' : 'assistant', 'text')
+    }))
+    const navigation = threadPromptIndex(rows)
+    expect(navigation.indexes).toEqual([2, 3, 5])
+    expect([...navigation.position]).toEqual([['intro', -1], ['t1', 0], ['t2', 1], ['t3', 2]])
+    expect(navigation.turnsKey).toBe('intro\nt1\nt2\nt3')
+  })
+
   it('matches a full parse across partial list boundaries, CRLF, code, math, replacement and late references', () => {
     const split = createStreamingMarkdownSplitter()
     for (const text of [
@@ -99,6 +111,17 @@ it.runIf(process.env.OXE_STREAM_PROJECTION_BENCH === '1')('reports warm componen
     summarizeThreadEvents(live[i])
     proven(live[i], 'normal', expanded, '', true)
   })
+  // Measure the navigation lookup alone. Prepare copies outside the timer so
+  // both paths receive identical rows and only one benefits from index reuse.
+  const navigate = createThreadTimelineProjection()
+  const inherited = live.map(events => {
+    const { timelineRows } = navigate(events, 'normal', expanded, '', true)
+    threadPromptIndex(timelineRows)
+    return timelineRows
+  })
+  const uncached = inherited.map(rows => rows.slice())
+  measure('prompt index rebuild', i => threadPromptIndex(uncached[i]))
+  measure('prompt index lookup', i => threadPromptIndex(inherited[i]))
   measure('split before', i => splitStreamingMarkdownBlocks(chunks[i]))
   measure('split after', i => split(chunks[i]))
 })
@@ -111,6 +134,7 @@ it('uses stream identity only for a proven text extension and keeps full project
   ] } as ThreadSnapshot
   let current = state
   let prior = project(current.events, 'normal', null, '', true)
+  const navigation = threadPromptIndex(prior.timelineRows)
   for (let index = 1; index <= 32; index++) {
     const next = applyTails(current, new Map([['a', { start: index, text: 'x' }]])).snapshot!
     expect(tailRun(next.events)).toBeDefined()
@@ -119,12 +143,15 @@ it('uses stream identity only for a proven text extension and keeps full project
     const full = buildThreadTimeline(next.events, 'normal', true)
     expect(projected.timelineRows).toEqual(flattenThreadTimeline(full))
     expect(sameRowKeys(prior.timelineRows, projected.timelineRows)).toBe(true)
+    expect(threadPromptIndex(projected.timelineRows)).toBe(navigation)
+    expect(threadPromptIndex(projected.timelineRows)).toEqual(threadPromptIndex(flattenThreadTimeline(full)))
     expect(summarizeThreadEvents(next.events)).toEqual(summarizeThreadEvents(next.events.slice()))
     current = next
     prior = projected
   }
   const replacement = [message('q', 'user', 'another thread'), ...current.events.slice(1)]
   expect(tailRun(replacement)).toBeUndefined()
+  expect(threadPromptIndex(project(replacement, 'normal', null, '', true).timelineRows)).not.toBe(navigation)
   expect(project(replacement, 'normal', null, '', true).turns).toEqual(buildThreadTimeline(replacement, 'normal', true))
   const middle = applyTails({ ...state, events: [...state.events, message('b', 'assistant', 'y')] },
     new Map([['a', { start: 1, text: 'after' }]])).snapshot!
@@ -137,7 +164,7 @@ it('matches a fresh projection across assistant appends, collisions and changed 
     const project = createThreadTimelineProjection()
     let history: ThreadEvent[] = [message('a', 'user', 'one'), message('dup', 'assistant', 'first'),
       { type: 'completed', status: 'completed' }, message('b', 'user', 'two'),
-      { type: 'tool', id: 'cmd', name: 'Bash', state: 'completed' },
+      { type: 'tool', id: 'cmd', name: 'Bash', state: 'completed', detail: 'npm test' },
       message('answer', 'assistant', 'text'), { type: 'completed', status: 'completed' }]
     const original = project(history, mode, expanded, '')
     for (const id of ['append', 'dup', 'dup', 'dup#2']) {
@@ -149,4 +176,50 @@ it('matches a fresh projection across assistant appends, collisions and changed 
     history = [message('new', 'user', 'changed'), ...history.slice(1), message('end', 'assistant', 'end')]
     expect(project(history, mode, expanded, '')).toEqual(createThreadTimelineProjection()(history, mode, expanded, ''))
   }
+})
+
+it('reuses navigation for new assistant rows only while the same prompts and turn boundaries survive', () => {
+  const project = createThreadTimelineProjection()
+  const history = [message('first', 'user', 'one'), message('q', 'user', 'two')]
+  const before = project(history.slice(), 'normal', null, '', true)
+  const nav = threadPromptIndex(before.timelineRows)
+  for (let i = 0; i < 24; i++) {
+    history.push(message('a' + i, 'assistant', 'fragment ' + i))
+    const rows = project(history.slice(), 'normal', null, '', true).timelineRows
+    expect(threadPromptIndex(rows)).toBe(nav)
+    expect(threadPromptIndex(rows)).toEqual(threadPromptIndex(flattenThreadTimeline(buildThreadTimeline(history, 'normal', true))))
+  }
+  for (const phase of ['steer', undefined] as const) {
+    const updated: ThreadEvent[] = [...history, { type: 'message', id: 'next', role: 'user', text: 'three', phase }]
+    const rows = project(updated, 'normal', null, '', true).timelineRows
+    expect(threadPromptIndex(rows)).not.toBe(nav)
+    expect(threadPromptIndex(rows)).toEqual(threadPromptIndex(flattenThreadTimeline(buildThreadTimeline(updated, 'normal', true))))
+  }
+})
+
+it.runIf(process.env.OXE_STREAM_PROJECTION_BENCH === '1')('measures navigation while appending to 5,000 events', () => {
+  const base: ThreadEvent[] = Array.from({ length: 1250 }, (_, turn) => [
+    message('u-' + turn, 'user', 'Review message ' + turn),
+    { type: 'tool', id: 't-' + turn, name: 'commandExecution', state: 'completed', detail: 'npm test', output: 'ok', exitCode: 0 } as const,
+    message('a-' + turn, 'assistant', 'A detailed response to verify the conversation history. '.repeat(5)),
+    { type: 'completed', status: 'completed' } as const
+  ]).flat()
+  const samples: number[] = []
+  for (let run = 0; run < 5; run++) {
+    const project = createThreadTimelineProjection()
+    const folds = new Set<string>()
+    let events = base
+    const initial = threadPromptIndex(project(events, 'normal', folds, '', true).timelineRows)
+    expect(initial.indexes).toHaveLength(1250)
+    for (let n = 0; n < 25; n++) {
+      events = [...events, message('chunk' + n, 'assistant', ('Streaming output ' + n + '. ').repeat(20))]
+      const start = performance.now()
+      const current = threadPromptIndex(project(events, 'normal', folds, '', true).timelineRows)
+      const elapsed = performance.now() - start
+      expect(current).toBe(initial)
+      if (n >= 5) samples.push(elapsed)
+    }
+  }
+  samples.sort((a, b) => a - b)
+  console.info('projection and navigation ms', { p50: (samples[49] + samples[50]) / 2, p95: samples[94], p99: samples[98] })
 })

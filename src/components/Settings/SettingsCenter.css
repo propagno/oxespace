@@ -284,3 +284,30 @@
   background: var(--fill-selected);
   box-shadow: inset 2px 0 var(--accent);
 }
+
+/* Use the page surface for preference lists. Alerts and policy exceptions
+   retain their semantic treatments. */
+.settings-center .settings-form-group {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  padding-top: var(--space-3);
+}
+.settings-center .settings-form-group > :is(.settings-toggle-row, .settings-field, .settings-callout) {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.settings-center .settings-form-group > .settings-form-group-title {
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-semibold);
+}
+.settings-center .settings-toggle-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.settings-center .settings-toggle-row > :last-child { flex-shrink: 0; }
+.settings-center .settings-center-content { container-type: inline-size; }
+.settings-center .settings-center-content :is(summary, input, button, select, textarea) { scroll-margin-block: var(--space-4); }
+@container (max-width: 420px) {
+  .settings-center .settings-toggle-row { flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+  .settings-center .settings-toggle-row > :first-child { flex: 1 1 14rem; }
+  .settings-center .settings-field :is(input,select) { max-inline-size: 100%; }
+}

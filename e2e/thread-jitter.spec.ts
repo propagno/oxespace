@@ -172,9 +172,23 @@ for (const [locale, appearance, width] of [['en', 'dark', 1280], ['pt-BR', 'ligh
         })
       })
       await composer.press('Enter')
-      await expect(page.locator('.thread-message-user').filter({ hasText: text })).toHaveCount(1)
+      const bubble = page.locator('.thread-message-user').filter({ hasText: text })
+      await expect(bubble).toHaveCount(1)
+      const delivery = bubble.locator('.thread-delivery-note.is-sending')
+      const expectAnchoredStatus = async () => {
+        await expect(delivery).toBeVisible()
+        const offset = await delivery.evaluate(note => {
+          const prompt = note.closest('.thread-message-user')!.getBoundingClientRect()
+          const status = note.getBoundingClientRect()
+          return Math.max(Math.abs(status.right - prompt.right), Math.abs(status.top - prompt.bottom))
+        })
+        expect(offset).toBeLessThanOrEqual(2)
+      }
       // IPC success can precede the updated history. Hold the stale read for several frames.
       await page.waitForTimeout(600)
+      await expectAnchoredStatus()
+      await expect(page.locator('.thread-live-activity[role="status"]')).toHaveCount(0)
+      await page.screenshot({ path: test.info().outputPath('sending.png') })
       const prompt = { type: 'message', role: 'user', id: 'u-test', text }
       const startedAt = Date.now()
       const send = async (state: string) => app.evaluate((_ctx, payload) => {
@@ -183,8 +197,8 @@ for (const [locale, appearance, width] of [['en', 'dark', 1280], ['pt-BR', 'ligh
         deliveries: { 'u-test': { state, updatedAt: Date.now() } },
         turns: [{ id: 'u-test', sequence: 31, startedAt, status: 'running', configuration: {} }] })
       await send('sending')
-      const delivery = page.locator('.thread-delivery-note.is-sending')
-      await expect(delivery).toBeVisible()
+      await expect(page.locator('[data-ui="live-activity"]')).toBeVisible()
+      await expectAnchoredStatus()
       await page.waitForTimeout(320)
       await send('delivered')
       await expect(delivery).toHaveCount(0)
@@ -209,25 +223,48 @@ for (const [locale, appearance, width] of [['en', 'dark', 1280], ['pt-BR', 'ligh
 
       await page.screenshot({ path: test.info().outputPath('sent.png') })
 
-      // Sending while reading an older answer must not forcibly resume tail-follow.
-      await apply(app, { status: 'idle', events: [...base, prompt, { type: 'completed', status: 'completed' }] })
+      // Only a local submission should interrupt reading. Cover both the middle and top.
+      const completed = [...base, prompt, { type: 'completed', status: 'completed' }]
+      await apply(app, { status: 'idle', events: completed })
       await expect(page.locator('.thread-live-activity')).toHaveCount(0)
       const timeline = page.locator('.thread-timeline')
+      const distance = () => timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
+      await timeline.hover()
+      const range = await timeline.evaluate(el => el.scrollHeight - el.clientHeight)
+      await page.mouse.wheel(0, -Math.ceil(range * (locale === 'en' ? 0.5 : 1)))
+      await expect.poll(distance).toBeGreaterThan(400)
+      await expect(page.locator('.thread-scroll-end')).toBeVisible()
+      await page.waitForTimeout(300)
+      const second = { ...prompt, id: 'u-next', text: 'Return to the latest message.' }
+      await composer.fill(second.text)
+      await expect.poll(distance).toBeGreaterThan(400)
+      console.log('before-submit', { locale, distance: await distance() })
+      await composer.press('Enter')
+      await expect(composer).toHaveValue('')
+      const latest = page.locator('.thread-message-user').filter({ hasText: second.text })
+      // The optimistic row must be in view even before the provider sends a snapshot.
+      await expect.poll(distance, { timeout: 2500 }).toBeLessThanOrEqual(2)
+      await expect(latest).toBeInViewport()
+      await expect(page.locator('.thread-scroll-end')).toHaveCount(0)
+      await apply(app, { status: 'running', events: [...completed, second] })
+      await expect(page.locator('.thread-live-activity')).toBeVisible()
+      await expect.poll(distance).toBeLessThanOrEqual(2)
+      await expect(latest).toBeInViewport()
+      console.log('after-submit', { locale, distance: await distance() })
+      await page.screenshot({ path: test.info().outputPath('after-submit.png') })
+
+      // Scrolling up again during the reply must override follow mode.
       await timeline.hover()
       await page.mouse.wheel(0, -720)
-      const distance = () => timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
       await expect.poll(distance).toBeGreaterThan(400)
-      await composer.fill('Keep my reading position.')
+      await page.waitForTimeout(300)
       const anchor = await timeline.evaluate(el => {
         const top = el.getBoundingClientRect().top
         const row = [...el.querySelectorAll<HTMLElement>('[data-thread-row]')].find(item => item.getBoundingClientRect().bottom > top + 50)!
         return { key: row.dataset.threadRow, y: row.getBoundingClientRect().top }
       })
-      await composer.press('Enter')
-      await expect(composer).toHaveValue('')
-      const second = { ...prompt, id: 'u-next', text: 'Keep my reading position.' }
-      await apply(app, { status: 'running', events: [...base, prompt, { type: 'completed', status: 'completed' }, second] })
-      await expect(page.locator('.thread-live-activity')).toBeVisible()
+      const reply = { type: 'message', role: 'assistant', id: 'a-next', text: 'An incoming reply.' }
+      await apply(app, { status: 'running', events: [...completed, second, reply] })
       await page.waitForTimeout(600)
       const y = await timeline.evaluate((el, key) => [...el.querySelectorAll<HTMLElement>('[data-thread-row]')]
         .find(item => item.dataset.threadRow === key)?.getBoundingClientRect().top, anchor.key)

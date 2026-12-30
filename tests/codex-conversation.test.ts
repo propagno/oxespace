@@ -18,6 +18,7 @@ function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unkno
           : message.method === 'thread/queue/add' ? { queuedSubmission: { id: 'queued-A', clientUserMessageId: message.params.clientUserMessageId, input: message.params.input } }
           : message.method === 'thread/read' ? typeof observation.thread === 'function' ? observation.thread() : observation.thread ?? {}
           : message.method === 'thread/turns/list' ? typeof observation.turns === 'function' ? observation.turns(message.params) : observation.turns ?? {}
+          : message.method === 'plugin/list' ? { marketplaces: [{ name: 'market', plugins: [{ id: 'reviewer@market', name: 'reviewer' }] }] }
           : message.method === 'mcpServerStatus/list' ? mcpResult
           : message.method === 'mcpServer/oauth/login' ? { authorizationUrl: 'https://provider.example/authorize?state=test' }
           : message.method === 'app/read' ? { data: [{ id: message.params.appIds[0], name: 'Example app', tools: [{ name: 'search' }] }] }
@@ -38,6 +39,17 @@ function fixture(usageResult: unknown = {}, usageError = false, mcpResult: unkno
 }
 
 describe('Codex conversation adapter', () => {
+  it('stops a pending send before turn/start without waiting for an ID', async () => {
+    const f = fixture()
+    await f.adapter.start({ rootPath: '/project', nativeSessionId: null }, e => f.events.push(e))
+    const sending = f.adapter.send('cancel')
+    await f.adapter.interrupt()
+    await sending
+    expect(f.requests.some(r => r.method === 'turn/start')).toBe(false)
+    expect(f.events.at(-1)).toMatchObject({ type: 'completed', status: 'interrupted' })
+    await f.adapter.dispose()
+  })
+
   it('replaces an updated executable only after the active turn ends', async () => {
     let current = true
     const f = fixture({}, false, {}, { isRuntimeCurrent: () => current })
@@ -381,7 +393,7 @@ describe('Codex conversation adapter', () => {
     f.emit({ method: 'mcpServer/oauthLogin/completed', params: { name: 'github', success: true, threadId: 'native-A' } })
     expect(f.events.at(-1)).toMatchObject({ type: 'tool', name: 'mcpOAuth', state: 'completed', output: 'Connected' })
     await f.adapter.command('plugins', 'install reviewer')
-    expect(f.requests.at(-1)).toMatchObject({ method: 'plugin/install', params: { pluginName: 'reviewer', installAttemptId: expect.any(String) } })
+    expect(f.requests.at(-1)).toMatchObject({ method: 'plugin/install', params: { pluginName: 'reviewer', remoteMarketplaceName: 'market', installAttemptId: expect.any(String) } })
     await f.adapter.command('plugins', 'uninstall reviewer@market')
     expect(f.requests.at(-1)).toMatchObject({ method: 'plugin/uninstall', params: { pluginId: 'reviewer@market' } })
     await expect(f.adapter.command('apps', 'github')).resolves.toMatchObject({ rows: [{ label: 'Example app', detail: '1 tools' }] })

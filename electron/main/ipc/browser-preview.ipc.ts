@@ -27,6 +27,8 @@ function listTabsInput(value: unknown): Input<'listTabs'> {
 
 function sessionInput(value: unknown): Input<'session'> {
   const input = owned(value)
+  if (input.agentDisabled !== undefined && (input.action !== 'open' || typeof input.agentDisabled !== 'boolean'))
+    throw Error('Invalid Browser opt-out')
   if (input.fromDevServer !== undefined) {
     expectBoolean(input.fromDevServer, 'fromDevServer')
     if (input.action !== 'navigate') throw Error('Expected dev server navigation')
@@ -52,6 +54,8 @@ function sessionInput(value: unknown): Input<'session'> {
   if (input.action === 'profile') {
     parseBoundedId(input.workspaceId, 'workspaceId')
     parseBoundedId(input.tabId, 'tabId')
+    if (input.slot !== undefined && (input.choice !== 'saved' || typeof input.slot !== 'string' ||
+        !['default','admin','reseller','customer'].includes(input.slot))) throw Error('Invalid Browser profile')
     if (!['saved','temporary','clear','qa'].includes(String(input.choice)) || typeof input.choice !== 'string') throw Error('Invalid profile')
     return value as Input<'session'>
   }

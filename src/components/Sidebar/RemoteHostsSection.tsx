@@ -1,5 +1,5 @@
 import { Download, Plus, RefreshCw, ShieldAlert, Terminal, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RemoteHostActivePane, RemoteSshHost } from '../../../shared/types/remote-hosts'
 import { useTerminalStore } from '../../store/terminal.store'
@@ -16,6 +16,8 @@ export interface RemoteHostsSectionProps {
 }
 
 interface PendingHostPin {
+  workspaceId: string
+  version: number
   host: RemoteSshHost
   fingerprint: string
   changedFrom?: string
@@ -46,18 +48,39 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
   const [activePanes, setActivePanes] = useState<RemoteHostActivePane[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [pendingPin, setPendingPin] = useState<PendingHostPin | null>(null)
+  const [workspace, setWorkspace] = useState(activeWorkspaceId)
+  if (workspace !== activeWorkspaceId) {
+    setWorkspace(activeWorkspaceId)
+    setPendingPin(null)
+  }
   const [busyHostId, setBusyHostId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string>('')
 
+  // Keep asynchronous connection prompts tied to the workspace and SSH endpoint that requested them.
+  const connection = useRef(0)
+  const opening = useRef(false)
+  useLayoutEffect(() => () => { connection.current++ }, [activeWorkspaceId])
+  const refreshVersion = useRef(0)
+  const nextRefresh = useCallback(() => ++refreshVersion.current, [])
+  const reconnecting = useRef(new Set<string>())
+  const [pendingPanes, setPendingPanes] = useState<ReadonlySet<string>>(() => new Set())
+
   const refresh = useCallback(async () => {
     if (!api) return
+    const version = nextRefresh()
     const [listRes, panesRes] = await Promise.all([
       api.call<RemoteSshHost[]>('hosts.list'),
       api.call<RemoteHostActivePane[]>('hosts.panes')
     ])
-    if (listRes.ok) setHosts(listRes.data)
+    if (version !== refreshVersion.current) return
+    if (listRes.ok) {
+      setHosts(listRes.data)
+      setPendingPin(pin => pin && listRes.data.some(host =>
+        host.id === pin.host.id && host.updatedAt === pin.host.updatedAt && host.host === pin.host.host &&
+        host.port === pin.host.port && host.username === pin.host.username) ? pin : null)
+    }
     if (panesRes.ok) setActivePanes(panesRes.data)
-  }, [api])
+  }, [api, nextRefresh])
 
   useEffect(() => {
     if (!api) return
@@ -65,8 +88,8 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
     // remote-hosts controller and its keychain cipher while the window was still starting.
     const cancel = scheduleIdle(() => { void refresh() }, 1_500)
     const off = api.onChanged(() => { void refresh() })
-    return () => { cancel(); off() }
-  }, [api, refresh])
+    return () => { nextRefresh(); cancel(); off() }
+  }, [api, refresh, nextRefresh])
 
   if (!api) return null
 
@@ -75,6 +98,9 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
       setFeedback(t('remoteHosts.selectWorkspaceFirst'))
       return
     }
+    if (opening.current) return
+    opening.current = true
+    const version = connection.current
     setFeedback('')
     setBusyHostId(host.id)
     try {
@@ -82,44 +108,81 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
         hostId: host.id,
         workspaceId: activeWorkspaceId
       })
+      if (connection.current !== version) return
       if (!res.ok) {
         if (res.error.code === 'host-key-unknown' && res.error.reasons?.[0]) {
-          setPendingPin({ host, fingerprint: res.error.reasons[0] })
+          setPendingPin({ host, version, workspaceId: activeWorkspaceId, fingerprint: res.error.reasons[0] })
         } else if (res.error.code === 'host-key-changed' && res.error.reasons?.[1]) {
-          setPendingPin({ host, changedFrom: res.error.reasons[0], fingerprint: res.error.reasons[1] })
+          setPendingPin({ host, version, workspaceId: activeWorkspaceId, changedFrom: res.error.reasons[0], fingerprint: res.error.reasons[1] })
         } else {
           setFeedback(res.error.message)
         }
         return
       }
+      if (res.data.hostId !== host.id || res.data.workspaceId !== activeWorkspaceId || !res.data.paneId) {
+        setFeedback(t('remoteHosts.destinationChanged'))
+        return
+      }
       await useWorkspaceStore.getState().bootstrap()
+      if (connection.current !== version) return
       await onActivatePane(res.data.workspaceId, res.data.paneId)
       await refresh()
+    } catch {
+      if (version === connection.current) setFeedback(t('remoteHosts.reconnectFailed'))
     } finally {
+      opening.current = false
       setBusyHostId(null)
     }
   }
 
   const trustAndConnect = async (): Promise<void> => {
-    if (!pendingPin) return
+    if (!pendingPin || pendingPin.workspaceId !== activeWorkspaceId || pendingPin.version !== connection.current || opening.current) return
+    const version = connection.current
     const target = pendingPin
     setPendingPin(null)
-    const pinRes = await api.call<RemoteSshHost>('hosts.pinFingerprint', {
-      id: target.host.id,
-      fingerprint: target.fingerprint
-    })
-    if (!pinRes.ok) {
-      setFeedback(pinRes.error.message)
+    opening.current = true
+    let pinned: RemoteSshHost
+    try {
+      const pinRes = await api.call<RemoteSshHost>('hosts.pinFingerprint', {
+        id: target.host.id,
+        fingerprint: target.fingerprint
+      })
+      if (connection.current !== version) return
+      if (!pinRes.ok) {
+        setFeedback(pinRes.error.message)
+        return
+      }
+      pinned = pinRes.data
+      if (pinned.id !== target.host.id || pinned.host !== target.host.host ||
+          pinned.port !== target.host.port || pinned.username !== target.host.username ||
+          pinned.pinnedFingerprint !== target.fingerprint) {
+        setFeedback(t('remoteHosts.destinationChanged'))
+        return
+      }
+    } catch {
+      if (version === connection.current) setFeedback(t('remoteHosts.reconnectFailed'))
       return
+    } finally {
+      opening.current = false
     }
-    await openHostPane(pinRes.data)
+    await openHostPane(pinned)
   }
 
   const reconnectPane = async (paneId: string): Promise<void> => {
+    if (reconnecting.current.has(paneId)) return
+    reconnecting.current.add(paneId)
+    setPendingPanes(new Set(reconnecting.current))
     setFeedback('')
-    const res = await api.call('hosts.reconnectPane', { paneId })
-    if (!res.ok) setFeedback(res.error.message)
-    await refresh()
+    try {
+      const res = await api.call('hosts.reconnectPane', { paneId })
+      if (!res.ok) setFeedback(res.error.message)
+      await refresh()
+    } catch {
+      setFeedback(t('remoteHosts.reconnectFailed'))
+    } finally {
+      reconnecting.current.delete(paneId)
+      setPendingPanes(new Set(reconnecting.current))
+    }
   }
 
   const importFromSshConfig = async (): Promise<void> => {
@@ -168,13 +231,15 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
         }
       />
 
-      {feedback ? <div className={styles.hintRow}>{feedback}</div> : null}
+      {feedback ? <div className={styles.hintRow} role="status">{feedback}</div> : null}
 
       {hosts.length > 0 ? (
         hosts.map(host => {
-          const pane = activePanes.find(entry => entry.hostId === host.id)
+          const pane = activePanes.find(entry => entry.hostId === host.id && entry.workspaceId === activeWorkspaceId)
+            ?? (!activeWorkspaceId ? activePanes.find(entry => entry.hostId === host.id) : undefined)
+          const destination = host.username + '@' + host.host + ':' + host.port
           const signal = signalForHost(pane, terminalPanes)
-          const statusLabel = pane
+          const statusLabel = pane && pendingPanes.has(pane.paneId) ? t('remoteHosts.status.connecting') : pane
             ? t(`remoteHosts.status.${pane.status}`)
             : host.pinnedFingerprint
               ? t('remoteHosts.status.idle')
@@ -187,7 +252,8 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
               lead={<StatusSignal state={signal} label={statusLabel} size={12} />}
               title={
                 <span className={styles.rowTitle}>
-                  <span className={styles.hostName} title={`${host.username}@${host.host}:${host.port}`}>{host.name}</span>
+                  <span className={styles.hostName} title={destination}>{host.name}</span>
+                  {pane && <span className={styles.endpoint} title={destination}>{destination}</span>}
                   {!host.pinnedFingerprint ? <ShieldAlert size={12} aria-hidden="true" /> : null}
                 </span>
               }
@@ -210,7 +276,8 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
                     <IconButton
                       size="sm"
                       variant="ghost"
-                      label={t('remoteHosts.reconnect')}
+                      disabled={pendingPanes.has(pane.paneId)}
+                      label={t('remoteHosts.reconnect') + ' · ' + host.name}
                       icon={<RefreshCw size={12} aria-hidden="true" />}
                       onClick={() => { void reconnectPane(pane.paneId) }}
                     />
@@ -245,7 +312,7 @@ export function RemoteHostsSection({ activeWorkspaceId, onActivatePane }: Remote
         />
       ) : null}
 
-      {pendingPin ? (
+      {pendingPin && pendingPin.workspaceId === activeWorkspaceId ? (
         <Dialog
           size="sm"
           title={pendingPin.changedFrom ? t('remoteHosts.pin.changedTitle') : t('remoteHosts.pin.unknownTitle')}

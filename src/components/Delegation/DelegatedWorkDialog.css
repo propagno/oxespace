@@ -24,6 +24,7 @@
 }
 
 .delegated-work-card {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--space-2-5, 10px);
   padding: var(--space-4);
@@ -134,6 +135,53 @@
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
+
+.delegated-dependencies {
+  min-width: 0;
+}
+
+.delegated-dependencies [role="group"] p:first-child {
+  font-weight: var(--weight-medium);
+}
+
+.delegated-dependencies .delegated-work-summary {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+
+.delegated-dependencies .delegated-work-summary > span:first-of-type {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.delegated-dependencies ul {
+  list-style: none;
+  padding: 0 0 0 var(--space-4);
+  margin: 0;
+}
+
+.delegated-dependencies li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  font-size: var(--fs-xs);
+  color: var(--tx-primary);
+}
+
+.delegated-dependencies li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.delegated-work-actions:empty {
+  display: none;
+}
+
+.delegated-dependencies [aria-expanded="true"] .delegated-work-chevron,
 .delegated-work-details[open] .delegated-work-chevron {
   transform: rotate(90deg);
 }

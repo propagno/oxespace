@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { preparePerfProfile } from '../../e2e/helpers/perf-profile'
+import { createPerfProfile, preparePerfProfile } from '../../e2e/helpers/perf-profile'
 
 it('prevents packaged performance runs from using the live updater or rewriting existing preferences', () => {
   expect(() => preparePerfProfile(undefined)).toThrow()
@@ -23,5 +23,28 @@ it('prevents packaged performance runs from using the live updater or rewriting 
   } finally {
     unlinkSync(file)
     rmdirSync(root)
+  }
+})
+
+it('disposes its own temporary profile and nested cache after use', async () => {
+  const { root, dispose } = createPerfProfile()
+  mkdirSync(join(root, 'Cache'))
+  writeFileSync(join(root, 'Cache', 'example'), 'fixture')
+  await dispose()
+  expect(existsSync(root)).toBe(false)
+  await dispose()
+})
+
+it('refuses to delete a different directory at the original path', async () => {
+  const { root, dispose } = createPerfProfile()
+  const moved = root + '-moved'
+  renameSync(root, moved)
+  try {
+    mkdirSync(root)
+    await expect(dispose()).rejects.toThrow(/identity changed/)
+    expect(existsSync(root)).toBe(true)
+  } finally {
+    rmdirSync(root)
+    rmdirSync(moved)
   }
 })

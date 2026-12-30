@@ -197,6 +197,36 @@ function SettingsSearch({ query, setQuery }: { query: string; setQuery: (value: 
   return <SearchField className="settings-search" ref={searchRef} label={t('center.searchLabel')} placeholder={shortSearch ? t('center.searchPlaceholderShort') : t('center.searchPlaceholder')} value={query} onChange={setQuery} shortcut="Ctrl F" />
 }
 
+// Search labels only, never field values. Lazy sections may mount after the
+// navigation click, so stop waiting as soon as focus moves elsewhere.
+export function revealPreference(page: HTMLElement, query: string): () => void {
+  const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+  const needle = normalize(query)
+  const origin = document.activeElement
+  const watcher = new MutationObserver(find)
+  const stop = () => { watcher.disconnect(); window.clearTimeout(timer) }
+  const timer = window.setTimeout(stop, 1500)
+  function find() {
+    if (document.activeElement !== origin && document.activeElement !== document.body) { stop(); return }
+    const labels = page.querySelectorAll<HTMLElement>('summary, label, [role="switch"], [aria-label], .settings-toggle-row strong, .settings-form-group-title')
+    const label = Array.from(labels).find(item => !item.closest('[hidden], [aria-hidden="true"]') &&
+      normalize(item.getAttribute('aria-label') || item.textContent || '').includes(needle))
+    if (!label) return
+    stop()
+    for (let element: HTMLElement | null = label; element && element !== page; element = element.parentElement) {
+      if (element instanceof HTMLDetailsElement) element.open = true
+    }
+    const row = label.closest<HTMLElement>('.settings-toggle-row,.settings-field,.settings-form-group') ?? label
+    const target = (label instanceof HTMLLabelElement && label.control) ||
+      (label.matches('summary,button,input,select,textarea,[tabindex]') ? label : row.querySelector<HTMLElement>('button,input,select,textarea'))
+    row.scrollIntoView?.({ block: 'nearest' })
+    target?.focus({ preventScroll: true })
+  }
+  watcher.observe(page, { childList: true, subtree: true })
+  find()
+  return stop
+}
+
 export function SettingsCenter(props: SettingsModalProps & {
   workspaces: Workspace[]; initialWorkspaceId?: string; initialPage?: AppPage; shellProfiles: ShellProfile[]; allowWorkspaceScope?: boolean
   onSave: (input: UpdateWorkspaceSettingsInput) => Promise<void>
@@ -235,6 +265,12 @@ export function SettingsCenter(props: SettingsModalProps & {
           : null
     : null
   const content = useRef<HTMLDivElement>(null)
+  const [jump, setJump] = useState<{ query: string } | null>(null)
+  useEffect(() => {
+    const page = content.current
+    if (!jump || !page || jump.query !== query.trim() || !jump.query) return
+    return revealPreference(page, jump.query)
+  }, [jump, query])
   // The application page to return to when the scope goes back to App.
   const lastAppPage = useRef<AppPage>(destination.scope === 'application' ? destination.page : 'general')
   useEffect(() => { if (content.current) content.current.scrollTop = 0 }, [destination])
@@ -316,7 +352,7 @@ export function SettingsCenter(props: SettingsModalProps & {
       title={[page.label, page.hint].filter(Boolean).join(' · ')}
       aria-label={`${page.label}${badge > 0 ? ` (${badge})` : ''} ${page.hint ?? ''}`}
       aria-current={current ? 'page' : undefined}
-      onClick={onSelect}
+      onClick={() => { onSelect(); if (query.trim()) setJump({ query: query.trim() }) }}
     >
       <Icon size={16} aria-hidden="true" /><span>{page.label}</span>
       {/* Drawn from the attribute, so the button's text is its name: as text, "MCP servers and skills3" was not in

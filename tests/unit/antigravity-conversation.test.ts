@@ -58,6 +58,69 @@ const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0
 const context = (extra: Partial<{ nativeSessionId: string | null } & ThreadConfiguration> = {}) => ({ rootPath: '/repo', nativeSessionId: null, access: 'workspace-write' as const, ...extra })
 
 describe('Antigravity conversation adapter', () => {
+  it('does not dispatch a prepared image after Stop or emit a second completion', async () => {
+    const f = fixture()
+    await f.adapter.start(context(), f.emit)
+    const sending = f.adapter.send('image', undefined, [{ id: 'a', name: 'a.png', path: '/a.png', bytes: 1, mimeType: 'image/png' }])
+    await Promise.resolve()
+    await f.adapter.interrupt()
+    await sending
+    expect(f.sent('session/prompt')).toHaveLength(0)
+    expect(f.of('completed')).toEqual([{ type: 'completed', status: 'interrupted' }])
+    await f.adapter.dispose()
+  })
+
+  it('retains only the confirmed session commands offered during session/new', async () => {
+    const f = fixture({ 'session/new': () => {
+      f.update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact' }, { name: '../bad' }] })
+      f.update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'other' }] }, 'other-session')
+      return SESSION
+    } })
+    await f.adapter.start(context(), f.emit)
+    expect(f.adapter.capabilities.sessionCommands).toEqual(['compact'])
+    expect(f.adapter.capabilities.compact).toBe(true)
+    await f.adapter.dispose()
+  })
+
+  it('uses the announced ACP commands and distinguishes redirection from native steer', async () => {
+    const f = fixture()
+    await f.adapter.start(context(), f.emit)
+    expect(f.adapter.capabilities).toMatchObject({ localQueueOnly: true, redirectsTurn: true, compact: false })
+    f.update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact' }] })
+    expect(f.adapter.capabilities.compact).toBe(true)
+    const previous = f.adapter.capabilities.commandRevision
+    f.update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact' }, { name: 'extra' }] })
+    const latest = f.adapter.capabilities.commandRevision
+    expect(latest).not.toBe(previous)
+    f.update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact' }, { name: 'extra' }] })
+    expect(f.adapter.capabilities.commandRevision).toBe(latest)
+    await f.adapter.send('/compact')
+    expect(f.sent('session/prompt')).toHaveLength(1)
+    await f.adapter.dispose()
+  })
+
+  it('rechecks the effort options returned by a model switch and closes on mismatch', async () => {
+    const f = fixture({ 'session/set_config_option': () => ({
+      configOptions: [{ id: 'thought_level', options: [{ value: 'low' }] }]
+    }) })
+    await f.adapter.start(context(), f.emit)
+    await expect(f.adapter.send('/model gemini-4-carbon high')).rejects.toThrow()
+    expect(f.sent('session/set_config_option')).toHaveLength(1)
+    expect(f.of('configuration')).toHaveLength(1)
+    expect(f.adapter.closed).toBe(true)
+  })
+
+  it('rejects a partially applied change and discards the stale connection', async () => {
+    const f = fixture({ 'session/set_config_option': p => {
+      if (p.configId === 'thought_level') throw Error('Unsupported effort')
+      return {}
+    } })
+    await f.adapter.start(context(), f.emit)
+    await expect(f.adapter.configure({ model: 'custom', reasoningEffort: 'high' })).rejects.toThrow()
+    expect(f.adapter.closed).toBe(true)
+    expect(f.of('configuration')).toHaveLength(1)
+  })
+
   it('passes the gate every provider passes before OxeChat offers it', () => {
     assertAdapterConformance('antigravity', fixture().adapter)
     // What ACP does not give is reported as unavailable, never as a Claude or Codex feature.

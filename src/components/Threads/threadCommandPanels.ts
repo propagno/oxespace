@@ -1,7 +1,8 @@
-import type { ConversationThread, ThreadCommandResult } from '../../../shared/types/thread'
+import type { ConversationThread, ThreadApi, ThreadCommandResult } from '../../../shared/types/thread'
 import type { DelegationTask } from '../../../shared/types/delegation'
 import type { SessionSummary } from '../../../shared/types/session'
 import { i18n } from '../../i18n'
+import { threadError } from './threadError'
 
 /** What the "Resume work" dialog lists, loaded when /resume opens it. */
 export interface ThreadResumeData {
@@ -16,7 +17,49 @@ export interface ThreadResumeData {
 }
 
 /** A command result shown in the conversation dialog, with resume data when it is the resume surface. */
-export type ThreadPanelState = ThreadCommandResult & { resume?: ThreadResumeData }
+export type ThreadPanelState = ThreadCommandResult & { resume?: ThreadResumeData; codex?: CodexPanel }
+
+export type CodexSection = 'goal' | 'plugins' | 'fast'
+interface CodexPanel {
+  owner: string
+  section: CodexSection
+  warning?: ThreadCommandResult
+  updated?: boolean
+  refreshError?: string
+}
+
+export function codexSection(result: ThreadCommandResult): CodexSection | undefined {
+  if (result.codexGoal !== undefined) return 'goal'
+  if (result.codexPlugins) return 'plugins'
+  if (result.codexFast) return 'fast'
+}
+
+/** A mutation can succeed with a warning. A failed read must never invite replaying that mutation. */
+export async function codexCommandPanel(command: NonNullable<ThreadApi['command']>, owner: string, text: string, result: ThreadCommandResult, previous: ThreadPanelState | null): Promise<ThreadPanelState> {
+  const match = /^\/(goal|plugins?|fast)(\s+.+)?$/is.exec(text.trim())
+  if (!match || (result.kind !== 'panel' && result.kind !== 'applied')) return result
+  const name = match[1].toLowerCase()
+  const section = (name === 'plugin' ? 'plugins' : name) as CodexSection
+  const same = previous?.codex?.owner === owner && previous.codex.section === section
+  const codex: CodexPanel = { owner, section }
+  if (!match[2]) {
+    if (codexSection(result) !== section && !same) return result // Older main process with text-only output.
+    if (same) codex.warning = previous.codex?.warning
+  } else {
+    if (result.kind === 'panel') codex.warning = result
+    else codex.updated = true
+    try {
+      result = await command(owner, `/${section}`)
+    } catch (cause) {
+      return { kind: 'panel', codex: { ...codex, refreshError: threadError(cause) } }
+    }
+  }
+  if (codexSection(result) !== section) {
+    codex.refreshError = result.text || result.title || i18n.t('thread:errors.action')
+    return { kind: 'panel', codex }
+  }
+  return { ...result, codex }
+}
 
 export const NATIVE_SESSION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 

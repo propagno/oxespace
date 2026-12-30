@@ -11,7 +11,7 @@ describe('Thread command approval', () => {
   it('explains MCP confirmation separately from file access and waits for a response', () => {
     const respond = vi.fn(async () => {})
     render(<ThreadRequestCard request={{ id: 'mcp', nativeId: 'mcp', nativeMethod: 'mcpServer/elicitation/request', kind: 'elicitation', title: 'oxespace-memory', detail: 'Allow memory tool?', generation: 1, createdAt: 1, state: 'pending' }} disabled={false} onRespond={respond} />)
-    expect(screen.getByText(/Full access controls filesystem and command access/)).toBeVisible()
+    expect(screen.getByText(/Full access still asks for forms/)).toBeVisible()
     expect(respond).not.toHaveBeenCalled()
     // Nothing to fill in: a yes or no, with the words of an approval.
     fireEvent.click(screen.getByRole('button', { name: 'Approve', exact: true }))

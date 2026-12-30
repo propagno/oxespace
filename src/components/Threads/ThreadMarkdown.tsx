@@ -4,10 +4,11 @@ import { Children, Suspense, cloneElement, createContext, isValidElement, memo, 
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime, type Jsx } from 'hast-util-to-jsx-runtime'
 import { defaultUrlTransform, type Components } from 'react-markdown'
-import { Check, Copy, FileCode2, Globe, Info, Lightbulb, MessageSquareWarning, OctagonAlert, Terminal, TriangleAlert, WrapText } from 'lucide-react'
+import { Check, Copy, Eye, FileCode2, Globe, Info, Lightbulb, MessageSquareWarning, OctagonAlert, Terminal, TriangleAlert, WrapText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorState } from '../../ui'
 import { ExternalAnchor } from '../ExternalLinks/ExternalAnchor'
+import { ClaudeArtifactCard, claudeArtifactUrl } from './ClaudeArtifactCard'
 import { parseExternalUrl } from '../../lib/externalLinks'
 import { MarkdownCell, MarkdownTable } from './ThreadMarkdownTable'
 import './ThreadMarkdown.css'
@@ -20,7 +21,7 @@ import { useThreadStore } from '../../store/thread.store'
 import type { CodeToken } from './codeHighlight'
 import { ThreadCodePages } from './ThreadCodePages'
 import type { MediaResolveResult } from '../../../shared/types/media'
-import { MEDIA_MENTION_RE, sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
+import { MEDIA_MENTION_RE, richFenceLanguage, sanitizeThreadHast, type ThreadHastElement, type ThreadHastRoot, type ThreadNodeData } from './threadMarkdownParse'
 import { deferRichParse, deferTableParse, getCachedThreadTree, hasRenderWorker, parseThreadMarkdownSync, parseWhileWarming, requestThreadTree } from './threadRenderClient'
 import { createStreamingMarkdownSplitter } from './streamingMarkdownBlocks'
 import { chunk, lazyFrom } from '../../lib/chunk'
@@ -53,6 +54,7 @@ export const THREAD_MATH_CHUNK = chunk(() => import('./ThreadMath'))
 export const THREAD_MERMAID_CHUNK = chunk(() => import('./ThreadMermaid'))
 const MathView = lazyFrom(THREAD_MATH_CHUNK, module => module.MathView)
 const MermaidDiagram = lazyFrom(THREAD_MERMAID_CHUNK, module => module.MermaidDiagram)
+const HtmlPreview = lazyFrom(chunk(() => import('./ThreadHtmlPreview')), module => module.ThreadHtmlPreview)
 
 type Highlighter = typeof import('./codeHighlight')
 let highlighter: Highlighter | null = null
@@ -203,6 +205,10 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
   const langId = extractLanguageId(language)
   const isShell = isShellLanguage(langId)
   const isDiff = isDiffLanguage(langId)
+  const streaming = useContext(StreamingContext)
+  const [previewHtml, setPreviewHtml] = useState(false)
+  const html = !streaming && (langId === 'html' || langId === 'htm') && rawText && rawText.length <= 100_000 ? rawText : null
+  const previewLabel = t('markdown.htmlPreview')
   const lib = useHighlighter(Boolean(language) && precomputedName === undefined)
   const name = precomputedName !== undefined ? precomputedName : (lib ? lib.languageName(lib.languageId(language)) : null)
   const localPreviewUrl = useMemo(() => extractLocalPreviewUrl(rawText), [rawText])
@@ -241,6 +247,10 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
         {filename ? <span className="thread-code-filename" data-testid="thread-code-filename" title={filename}>{filename}</span> : null}
       </span> : null}
       <div className="thread-code-actions" role="group" aria-label={t('markdown.codeActions')}>
+        {html && <Button size="sm" variant="ghost" className="thread-code-action" aria-pressed={previewHtml}
+          icon={<Eye size={12} aria-hidden="true" />} onClick={() => setPreviewHtml(value => !value)}>
+          {previewLabel}
+        </Button>}
         {localPreviewUrl ? <Button
           variant="ghost"
           size="sm"
@@ -276,7 +286,7 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
             void actions?.onOpenInEditor?.({ code, language: langId, languageName: name ?? null, filename: filename ?? null })
           }}
         ><FileCode2 size={12} aria-hidden="true" /><span>{t('markdown.openInEditorShort')}</span></Button> : null}
-        <Button
+        {!(html && previewHtml) && <Button
           variant="ghost"
           size="sm"
           className="thread-code-action thread-code-action-secondary"
@@ -284,7 +294,7 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
           aria-label={t('markdown.wrapCode')}
           title={t('markdown.wrapCode')}
           onClick={() => setWrapped(value => !value)}
-        ><WrapText size={12} aria-hidden="true" /><span>{t('markdown.wrap')}</span></Button>
+        ><WrapText size={12} aria-hidden="true" /><span>{t('markdown.wrap')}</span></Button>}
         <Button
           variant="ghost"
           size="sm"
@@ -298,7 +308,9 @@ function CodeBlock({ children, language, languageName: precomputedName, filename
         >{copied ? <Check size={12} className="oxe-confirm" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}<span role="status" aria-live="polite">{copied ? t('markdown.copied') : t('markdown.copy')}</span></Button>
       </div>
     </div>
-    <pre {...props}>{children}</pre>
+    {html && previewHtml
+      ? <Suspense fallback={<pre {...props}>{children}</pre>}><HtmlPreview code={html} label={previewLabel} /></Suspense>
+      : <pre {...props}>{children}</pre>}
     {error && <ErrorState compact title={t('markdown.copyFailed')} />}
   </div>
 }
@@ -351,7 +363,7 @@ function fenceText(children: ReactNode): string | null {
 function Fence({ children, node, threadId }: { children?: ReactNode; node?: unknown; threadId?: string }): ReactElement {
   const streaming = useContext(StreamingContext)
   const language = fenceLanguage(children) ?? fencedCodeClassNameOf(node)
-  const kind = /(?:^|\s)language-(math|mermaid)(?:\s|$)/.exec(language ?? '')?.[1]
+  const kind = richFenceLanguage(language)
   const text = fenceText(children)
   const data = fencedCodeDataOf(node)
   const code = <InCodeBlockContext.Provider value><FencedContext.Provider value><CodeBlock language={language} languageName={data?.threadLanguageName} filename={data?.threadFilename} rawText={text} threadId={threadId}>{children}</CodeBlock></FencedContext.Provider></InCodeBlockContext.Provider>
@@ -372,6 +384,8 @@ function MarkdownCode({ children, className, node, threadId, turnId }: { childre
   const tex = !inBlock && !className && text ? mathOf(text) : null
   if (tex !== null) return <Suspense fallback={<span className="thread-math thread-math-loading" aria-busy="true" />}><MathView tex={tex} html={data?.threadMathHtml} /></Suspense>
   const trimmed = !inBlock && !className && text ? text.trim() : ''
+  const artifact = trimmed && claudeArtifactUrl(trimmed)
+  if (artifact) return <ClaudeArtifactCard url={artifact} threadId={threadId} />
   if (trimmed && isLocalPreviewUrl(trimmed)) {
     return <span className="thread-local-url-group"><InlineCode className={className}>{children}</InlineCode><LocalPreviewChip url={trimmed} threadId={threadId} /></span>
   }
@@ -728,6 +742,8 @@ export const ThreadMarkdown = memo(function ThreadMarkdown({ text, threadId, tur
     code: ({ children, className, node }) => <MarkdownCode className={className} node={node} threadId={threadId} turnId={turnId}>{children}</MarkdownCode>,
     // Code inside a link stays plain: a path button inside an anchor would be nested interactive content (FRONTEND #470).
     a: ({ href, children }) => {
+      const artifact = href && claudeArtifactUrl(href)
+      if (artifact) return <ClaudeArtifactCard url={artifact} label={cellPlain(children)} threadId={threadId} />
       if (href && parseExternalUrl(href)) {
         return (
           <InCodeBlockContext.Provider value>

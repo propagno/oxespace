@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { csvParseRows, tsvParseRows, dsvFormat } from 'd3-dsv'
 import DOMPurify from 'dompurify'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Columns3 } from 'lucide-react'
 import { ErrorState, IconButton, LoadingState, SearchInput } from '../../ui'
 import { MarkdownPreview } from '../Preview/MarkdownPreview'
 import { BinaryPreview } from '../Preview/BinaryPreview'
@@ -23,29 +23,117 @@ function parseRows(content: string, tsv: boolean): string[][] | null {
   return rows.some(row => row.length > 80) ? null : rows
 }
 
+const MIN_COLUMN = 88
+const MAX_COLUMN = 720
+
+// Bound the sample independently of pagination and filtering so the layout does not jump.
+function columnWidths(rows: string[][]): number[] {
+  const count = rows.reduce((max, row) => Math.max(max, row.length), 0)
+  const widths = Array.from({ length: count }, (_, i) => Math.max(MIN_COLUMN, Math.min(320, 40 + (rows[0]?.[i]?.length ?? 0) * 8)))
+  for (const row of rows.slice(1, 101)) {
+    row.forEach((value, i) => { widths[i] = Math.max(widths[i], Math.min(296, 32 + value.length * 7)) })
+  }
+  return widths
+}
+
+function ColumnGrip({ label, width, onResize, onFit }: {
+  label: string; width: number; onResize: (px: number) => void; onFit: () => void
+}): ReactElement {
+  const drag = useRef<{ x: number; width: number } | null>(null)
+  return <span className="thread-sheet-grip" role="separator" tabIndex={0} aria-orientation="vertical"
+    aria-label={label} aria-valuenow={width} aria-valuemin={MIN_COLUMN} aria-valuemax={MAX_COLUMN}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return
+      event.preventDefault()
+      event.currentTarget.focus({ preventScroll: true })
+      event.currentTarget.setPointerCapture(event.pointerId)
+      drag.current = { x: event.clientX, width }
+    }}
+    onPointerMove={event => {
+      if (drag.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
+        onResize(drag.current.width + event.clientX - drag.current.x)
+      }
+    }}
+    onLostPointerCapture={() => { drag.current = null }}
+    onDoubleClick={onFit}
+    onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      const step = event.shiftKey ? 32 : 8
+      if (event.key === 'ArrowLeft') onResize(width - step)
+      else if (event.key === 'ArrowRight') onResize(width + step)
+      else if (event.key === 'Home') onResize(MIN_COLUMN)
+      else if (event.key === 'End') onResize(MAX_COLUMN)
+      else if (event.key === 'Enter') onFit()
+      else return
+      event.preventDefault()
+      event.stopPropagation()
+    }} />
+}
+
 function Spreadsheet({ rows }: { rows: string[][] }): ReactElement {
   const { t } = useTranslation('thread')
   const [query, setQuery] = useState('')
   const [start, setStart] = useState(0)
+  const [overrides, setOverrides] = useState<Record<number, number>>({})
+  const grid = useRef<HTMLDivElement>(null)
+  const natural = useMemo(() => columnWidths(rows), [rows])
+  const [available, setAvailable] = useState(0)
+  useEffect(() => {
+    const el = grid.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setAvailable(el.clientWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Only absorb a small deficit. On narrower screens preserve readable measures and scroll the grid.
+  const preferred = natural.reduce((sum, width) => sum + width, 0)
+  const flexible = preferred - natural.length * MIN_COLUMN
+  const ratio = flexible > 0 ? (available - natural.length * MIN_COLUMN) / flexible : 0
+  const defaults = natural.map(width => ratio >= 0.8 && ratio < 1
+    ? MIN_COLUMN + Math.floor((width - MIN_COLUMN) * ratio) : width)
+  const widths = defaults.map((width, i) => overrides[i] ?? width)
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return rows.slice(1).filter(row => !needle || row.some(cell => cell.toLowerCase().includes(needle)))
   }, [rows, query])
   const total = matches.length
   const label = t('pathLink.searchRows')
+  const page = (offset: number): void => {
+    setStart(offset)
+    if (grid.current) grid.current.scrollTop = 0
+  }
+  const resize = (i: number, width: number): void => {
+    const next = Math.max(MIN_COLUMN, Math.min(MAX_COLUMN, Math.round(width)))
+    setOverrides(old => old[i] === next ? old : { ...old, [i]: next })
+  }
   return <div className="thread-sheet">
     <div className="thread-sheet-tools">
       <SearchInput size="sm" value={query} aria-label={label} placeholder={label} clearLabel={t('pathLink.clearSearch')}
-        onChange={value => { setQuery(value); setStart(0) }} />
+        onKeyDown={event => {
+          // The dialog consumes the first Escape in capture phase to preserve the sheet.
+          if (event.defaultPrevented && event.key === 'Escape' && query) { setQuery(''); page(0) }
+        }}
+        onChange={value => { setQuery(value); page(0) }} />
+      <IconButton size="sm" label={t('pathLink.fitColumns')} icon={<Columns3 size={15} />}
+        onClick={() => { setOverrides({}); if (grid.current) grid.current.scrollLeft = 0 }} />
       <span role="status">{total ? t('pathLink.rows', { start: start + 1, end: Math.min(total, start + PAGE_SIZE), total }) : t('pathLink.noRows')}</span>
-      <IconButton size="sm" label={t('pathLink.previousPage')} icon={<ChevronLeft size={14} />} disabled={!start} onClick={() => setStart(start - PAGE_SIZE)} />
-      <IconButton size="sm" label={t('pathLink.nextPage')} icon={<ChevronRight size={14} />} disabled={start + PAGE_SIZE >= total} onClick={() => setStart(start + PAGE_SIZE)} />
+      <IconButton size="sm" label={t('pathLink.previousPage')} icon={<ChevronLeft size={14} />} disabled={!start} onClick={() => page(start - PAGE_SIZE)} />
+      <IconButton size="sm" label={t('pathLink.nextPage')} icon={<ChevronRight size={14} />} disabled={start + PAGE_SIZE >= total} onClick={() => page(start + PAGE_SIZE)} />
     </div>
-    <div className="thread-sheet-grid scrollbar-sleek" tabIndex={0}>
-      <table>
-        <thead><tr>{rows[0]?.map((name, col) => <th key={col} scope="col">{name}</th>)}</tr></thead>
+    <div ref={grid} className="thread-sheet-grid scrollbar-sleek" tabIndex={0}>
+      <table style={{ width: widths.reduce((total, width) => total + width, 0) }}>
+        <colgroup>{widths.map((width, col) => <col key={col} style={{ width }} />)}</colgroup>
+        <thead><tr>{widths.map((width, col) => {
+          const name = rows[0]?.[col] || t('pathLink.column', { number: col + 1 })
+          return <th key={col} scope="col">
+            <span title={name}>{name}</span>
+            <ColumnGrip label={t('pathLink.resizeColumn', { name })} width={width}
+              onResize={px => resize(col, px)} onFit={() => resize(col, defaults[col])} />
+          </th>
+        })}</tr></thead>
         <tbody>{matches.slice(start, start + PAGE_SIZE).map((row, index) =>
-          <tr key={index}>{row.map((cell, col) => <td key={col}>{cell}</td>)}</tr>)}</tbody>
+          <tr key={index}>{widths.map((_, col) => <td key={col}>{row[col]}</td>)}</tr>)}</tbody>
       </table>
     </div>
   </div>

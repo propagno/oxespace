@@ -29,6 +29,15 @@
   font-size: var(--fs-sm);
 }
 
+.endpoint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx-secondary);
+  font-size: var(--fs-2xs);
+}
+
 .hostMeta {
   color: var(--tx-muted);
   font-size: var(--fs-2xs);

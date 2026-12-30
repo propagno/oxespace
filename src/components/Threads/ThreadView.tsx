@@ -1,6 +1,7 @@
 import { resumeConversation } from '../../app/resumeConversation'
 import { useThreadFolds } from './useThreadFolds'
 import { RequestNavigation, focusRequest } from './ThreadRequestSlot'
+import { useSingleApprovalVisible } from './useInlineApproval'
 import { Button, cx, ErrorState, Skeleton, Spinner, toast } from '../../ui'
 import type { PreviewAttachment } from '../WebPreview/WebPreviewPanel'
 import { attachmentFile } from '../WebPreview/previewAttachment'
@@ -84,7 +85,7 @@ import { isAccountUnavailable, threadError } from './threadError'
 import { startLiveText } from './threadLiveText'
 import { quoteMarkdown } from './threadComposerState'
 import { ThreadContextMenu } from './ThreadContextMenu'
-import { NATIVE_SESSION_ID, loadDelegationPanel, loadResumeData, type ThreadPanelState } from './threadCommandPanels'
+import { codexCommandPanel, NATIVE_SESSION_ID, loadDelegationPanel, loadResumeData, type ThreadPanelState } from './threadCommandPanels'
 
 import { chunk, lazyFrom } from '../../lib/chunk'
 
@@ -146,6 +147,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
   const threadFontSize = useThreadPrefs(state => state.fontSize)
   const foldCompletedTurns = useThreadPrefs(state => state.foldCompletedTurns)
   const workbench = useRef<HTMLDivElement>(null)
+  const threadContainer = useRef<HTMLElement>(null)
   const [availableWidth, setAvailableWidth] = useState(0)
   const review = useThreadWorkbenchStore(state => shownId ? state.views[shownId] : undefined)
   // The panel sits beside the conversation, as OxeCode's do, whenever both keep their minimum width; only a workbench
@@ -156,7 +158,8 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
   const [errorDetail, setErrorDetail] = useState('')
   // Standalone views (including Agent Studio) have no grid to own the stream.
   useEffect(() => gridStream ? undefined : startLiveText(undefined, undefined, workbench.current?.closest('.thread-host')), [gridStream])
-  const [panel, setPanel] = useState<ThreadPanelState | null>(null)
+  const [commandPanel, setPanel] = useState<ThreadPanelState | null>(null)
+  const panel = commandPanel?.codex && commandPanel.codex.owner !== shownId ? null : commandPanel
   const panelOpener = useRef<HTMLElement | null>(null)
   const [openControl, setOpenControl] = useState<'model' | 'effort' | 'permissions' | null>(null)
   const viewMode = useThreadViewModeStore(state => state.mode)
@@ -175,7 +178,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
   const {
     timeline,
     content: timelineContent,
-    following: timelineFollowing,
+    following: timelineFollowing, pauseFollowing,
     updateTimelineViewport,
     timelineProps,
     showEnd,
@@ -294,8 +297,9 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     const root = timeline.current
     if (!root || !id) return
     const ticket = ++requestFocus.current
+    pauseFollowing()
     if (focusRequest(id, root)) return
-    const index = timelineRows.findIndex(row => row.event.type === 'request' && row.event.id === id)
+    const index = timelineRows.findIndex(row => row.event.type === 'request' && row.event.request.id === id)
     if (index < 0) return
     scrollTo(index)
     let tries = 0
@@ -303,7 +307,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
       if (requestFocus.current === ticket && timeline.current === root && !focusRequest(id, root) && ++tries < 30) requestAnimationFrame(focus)
     }
     requestAnimationFrame(focus)
-  }, [scrollTo, timeline, timelineRows])
+  }, [pauseFollowing, scrollTo, timeline, timelineRows])
   useEffect(() => () => { requestFocus.current++ }, [shownThreadId])
   // Precompute effective turn durations (combining trailing continuation turns) once per structural change, not per 60fps text delta.
   const eventsRef = useRef(events)
@@ -425,7 +429,8 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
       if (useThreadStore.getState().drafts[id] === text) useThreadStore.getState().setDraft(id, '')
       return
     }
-    const result = await api.command(id, text)
+    const response = await api.command(id, text)
+    const result: ThreadPanelState = snapshot.thread.provider === 'codex' ? await codexCommandPanel(api.command, id, text, response, panel) : response
     if (result.kind === 'navigate') {
       if (result.threadId) useThreadStore.getState().adopt(await api.read(result.threadId))
       else await useThreadStore.getState().load()
@@ -439,6 +444,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     else if (result.surface === 'background') { togglePanel('background', true); return }
     else if (result.surface === 'sessions') setPanel({ ...result, title: t('commandDialog.resume'), resume: await loadResumeData(snapshot.thread) })
     else if (result.surface === 'delegations') setPanel(await loadDelegationPanel(snapshot.thread, result))
+    else if (result.codex && panel) setPanel(current => current === panel ? result : current)
     else if (result.kind === 'panel' || result.kind === 'confirm') setPanel(result)
     if (useThreadStore.getState().drafts[id] === text) useThreadStore.getState().setDraft(id, '')
     await useThreadStore.getState().refresh(id)
@@ -489,8 +495,8 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     const mcpResources: readonly McpResourceAttachment[] = useMcpPickerStore.getState().mcpResourcesByThread[id] ?? []
     if (!draft.trim() && !attachments.length && !previewElements.length && !contextItems.length && !mcpResources.length) return
     const command = draft.trim().match(/^\/([\w:-]+)/)?.[1]
-    if (command && hasDesktopCommand(snapshot.thread.provider, command) && api?.command) { void action(() => runCommand(draft)); return }
     if (commandsRef.current?.executeLocal(draft)) return
+    if (command && hasDesktopCommand(snapshot.thread.provider, command) && api?.command) { void action(() => runCommand(draft)); return }
     if (snapshot.thread.cliActive) { setError(t('view.cliOwns')); return }
     const text = draft
     const keptElements = previewElements
@@ -513,6 +519,9 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
         await deliver(id, message, allIds)
       })()
     }
+    // A local submission resumes following immediately. A later acknowledgement
+    // must not pull the reader back down if they have already scrolled up again.
+    if (!timelineFollowing.current) scrollEnd()
     if (/^\s*\//.test(text)) {
       void action(async () => {
         await dispatchSend()
@@ -521,7 +530,6 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
         useThreadStore.getState().clearPreviewElements(id)
         useThreadStore.getState().clearContextItems(id)
         useMcpPickerStore.getState().clearMcpResources(id)
-        scrollEnd()
       })
       return
     }
@@ -582,7 +590,9 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     () => (snapshot ? pendingRequests.filter(req => !snapshot.events.some(ev => ev.type === 'request' && ev.request.id === req.id && ev.request.generation === req.generation && ev.request.state === 'pending')) : NO_REQUESTS),
     [snapshot, pendingRequests]
   )
+  const compactRequests = pendingRequests.length - orphanPendingRequests.length > 3
   const actionsThreadId = snapshot?.thread.id ?? null
+  const singleApprovalVisible = useSingleApprovalVisible(shownThreadId, pendingRequests, orphanPendingRequests, jumpToRequest)
   const actionsWorkspaceId = snapshot?.thread.workspaceId ?? null
   const actionsWorkingRoot = snapshot ? threadWorkingRoot(snapshot.thread) : null
   const customAgents = useCustomAgents(isPersonalAgentThread ? undefined : (actionsWorkingRoot ?? undefined))
@@ -778,7 +788,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     if (active && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !(event.target instanceof Element && event.target.closest('.monaco-editor'))) { event.preventDefault(); event.stopPropagation(); openFind(); return } if (event.key === 'Escape' && review?.panel && !panel && !commandsRef.current?.isOpen() && !openControl && event.target instanceof Element && event.target.closest('.thread-review-host')) { event.preventDefault(); if (reviewMaximized) useThreadWorkbenchStore.getState().setMaximized(null); else { closeReview(); returnFocusFromPanel() } } }}>
     <ThreadCodeBlockActionsContext.Provider value={codeBlockActions}>
     <ThreadMediaGalleryProvider threadId={snapshot?.thread.id ?? ''} eventCount={events.length} events={events} running={snapshot?.thread.status === 'running'} sync={snapshot?.sync} workspaceId={snapshot?.thread.workspaceId} rootPath={snapshot?.thread.rootPath}>
-    <section className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
+    <section ref={threadContainer} className="thread-view" aria-label={t('view.region')} data-agent-tinted={agentTint ? 'true' : undefined} style={{ '--thread-reader-font-size': `${threadFontSize}px`, ...(agentTint ? { '--agent-tint': agentTint } : {}) } as React.CSSProperties}>
     <ThreadContextMenu onQuote={handleQuote} />
     {!hideHeader && <ThreadHeader agentSnapshot={snapshot ?? undefined} thread={snapshot?.thread} workspace={workspace} branch={branch?.branch ?? undefined} pending={pending} running={running} activePanel={review?.panel} changesCount={changesCount} toolPanels={toolPanels} cell={cell}
       hasExecution={events.length > 0} hasPullRequest={hasPullRequest} personalSpace={isPersonalAgentThread} onNowAction={stableNowAction}
@@ -792,7 +802,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
     <RequestNavigation.Provider value={jumpToRequest}>
     <div ref={timeline} className="thread-timeline" role="region" tabIndex={0} aria-label={t('view.history')} {...timelineProps}>
       {!snapshot && !selectedId && <SergipeModeStage modeLabel="Chat" hideBadge />}
-      {snapshot && <ThreadTurnMinimap rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
+      {snapshot && <ThreadTurnMinimap containerRef={threadContainer} rows={timelineRows} activeTurnId={activeTurnId} scrollTo={scrollTo} />}
       <div ref={timelineContent} className="thread-reading-column" data-ui="chat-column">
         {/* Zero-height sticky anchor: the strip overlays the top edge without shifting the rows below. */}
         {snapshot && <div className="thread-sticky-prompt-anchor"><ThreadPromptNavigator rows={timelineRows} scrollRef={timeline} scrollTo={scrollTo} onActiveTurnChange={setActiveTurnId} /></div>}
@@ -842,17 +852,19 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
             <ThreadEmptyState thread={snapshot.thread} branch={branch?.branch} onStarter={prompt => { useThreadStore.getState().setDraft(snapshot.thread.id, prompt); requestAnimationFrame(() => textarea.current?.focus()) }} />
           ))}
         {handoffBar && <ThreadHandoffBar sourceLabel={handoffBar.sourceLabel} handoffs={handoffBar.handoffs} disabled={pending || handoffBusy} onSelect={handoff => void handleHandoff(handoff)} />}
+        {/* Reserve the agent's line to avoid shifting the prompt when the turn starts. */}
         {pendingMessage && !running
-          ? <section className="thread-live-activity" role="status">{t('view.sending')}</section>
+          ? <div className="thread-live-activity" aria-hidden="true" />
           : snapshot && <ThreadLiveActivity snapshot={snapshot} />}
       </div>
     </div>
     </RequestNavigation.Provider>
     {(Boolean(snapshot) || Boolean(error) || !api) && <div className="thread-composer-dock"><div className="thread-composer-column">
       {snapshot && <ThreadAnnouncer requestKey={JSON.stringify(pendingRequests.map(item => [item.generation, item.id]))} thread={snapshot.thread} pendingRequests={pendingRequests.length} />}
-      {pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" aria-label={t('requests.positionLabel')} aria-keyshortcuts="Alt+Shift+J">
+      {!singleApprovalVisible && pendingRequests.length > orphanPendingRequests.length && <nav className="thread-request-links" data-compact={compactRequests || undefined} aria-label={t('requests.positionLabel')} aria-keyshortcuts="Alt+Shift+J">
+        {compactRequests && <span aria-hidden="true">{t('panels.requests')}</span>}
         {pendingRequests.map((request, index) => orphanPendingRequests.includes(request) ? null :
-          <Button key={request.id} size="sm" variant="secondary" aria-label={[t('requests.jumpTo', { position: index + 1 }), request.title].filter(Boolean).join(' · ')} title={request.title} onClick={() => jumpToRequest(request.id)}>{t('requests.jumpTo', { position: index + 1 })}</Button>)}
+          <Button key={request.id} size="sm" variant={compactRequests ? "ghost" : "secondary"} aria-label={[t('requests.jumpTo', { position: index + 1 }), request.title].filter(Boolean).join(' · ')} title={request.title} onClick={() => jumpToRequest(request.id)}>{compactRequests ? index + 1 : t('requests.jumpTo', { position: index + 1 })}</Button>)}
       </nav>}
       {snapshot && <ThreadDockRequests key={`requests:${snapshot.thread.id}`} jumpRef={jumpToDockRequest} snapshot={snapshot} pendingRequests={orphanPendingRequests} waiting={pendingRequests.length} pending={pending} action={action} />}
       {showEnd && <Button size="sm" variant="secondary" className="thread-scroll-end" icon={<ArrowDown size={12} aria-hidden="true" />} onClick={scrollEnd}>{newMessages > 0 ? t('view.latestCount', { count: newMessages }) : newActivity ? t('view.newActivity') : t('view.latest')}</Button>}
@@ -871,7 +883,7 @@ export function ThreadView({ workspace, threadId, active = true, gridStream = fa
         onUpload={stableUpload} onRemoveAttachment={stableRemoveAttachment} onRemovePreviewElement={stableRemovePreviewElement} stopping={stopping} onInterrupt={stableStopTurn} />
     </div></div>}
     {runRequest && <Suspense fallback={null}><CodeBlockRunConfirm request={runRequest} onClose={() => setRunRequest(null)} onFailed={() => toast({ title: i18n.t('thread:markdown.runFailed'), intent: 'danger' })} /></Suspense>}
-    {panel && <Suspense fallback={null}><ThreadCommandDialog key={`${panel.surface ?? panel.kind}:${panel.title ?? ''}`} panel={panel} snapshot={snapshot} pending={pending} error={error} onError={setError} action={action} runCommand={runCommand} onDelegations={onDelegations}
+    {panel && <Suspense fallback={null}><ThreadCommandDialog key={panel.codex ? `${panel.codex.owner}:${panel.codex.section}` : `${panel.surface ?? panel.kind}:${panel.title ?? ''}`} panel={panel} snapshot={snapshot} pending={pending} error={error} onError={setError} action={action} runCommand={runCommand} onDelegations={onDelegations}
       onClose={() => { setPanel(null); requestAnimationFrame(() => textarea.current?.focus()) }} /></Suspense>}
     {delegationOpen && snapshot && <Suspense fallback={null}><DelegationCreateDialog thread={snapshot.thread} onClose={() => setDelegationOpen(false)} /></Suspense>}
   </section>

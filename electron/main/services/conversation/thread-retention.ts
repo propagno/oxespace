@@ -29,9 +29,16 @@ export function pruneThreadData(db: AppDatabase, now = Date.now()): RetentionRes
       WHERE state IN ('completed', 'failed', 'cancelled') AND updated_at < ?`).run(operationCutoff).changes
     return { checkpoints, operations }
   })()
-  // Give the space back to the file system's view of the WAL and refresh the planner's statistics.
-  // Neither blocks for long, unlike a full VACUUM.
-  try { db.pragma('wal_checkpoint(TRUNCATE)') } catch { /* Another connection may hold the WAL; next start retries. */ }
-  try { db.pragma('optimize') } catch { /* Statistics refresh is optional. */ }
+  // TRUNCATE can wait out the entire SQLite busy timeout for an active reader.
+  // Only maintenance is best effort. Keep the normal timeout for the transaction
+  // above and restore it before this synchronous call returns to other writers.
+  const timeout = db.pragma('busy_timeout', { simple: true }) as number
+  try {
+    db.pragma('busy_timeout = 0')
+    try { db.pragma('wal_checkpoint(TRUNCATE)') } catch { /* Retry on the next sweep. */ }
+    try { db.pragma('optimize') } catch { /* Statistics refresh is optional. */ }
+  } finally {
+    db.pragma(`busy_timeout = ${timeout}`)
+  }
   return result
 }

@@ -263,7 +263,8 @@
   min-height: 100%;
 }
 
-@container web-preview (max-width: 560px) {
+/* Allow room for a local origin, port and path before expanding the secondary tools. */
+@container web-preview (max-width: 860px) {
   .web-preview-secondary-controls {
     display: none;
   }
@@ -329,16 +330,16 @@
   overflow-x: auto;
   padding: var(--space-1) var(--space-2) 0;
   scrollbar-width: thin;
-  border-bottom: 1px solid var(--bd-default);
-  background: var(--surface-raised);
+  border-bottom: 1px solid transparent;
+  background: var(--surface-chrome);
 }
 
 .web-preview-tab {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  max-width: 180px;
-  min-width: 86px;
+  max-width: min(32ch, 100%);
+  min-width: min(10ch, 100%);
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
@@ -349,14 +350,15 @@
 .web-preview-tab-select > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .web-preview-tab[data-active="true"] {
-  box-shadow: inset 0 -2px var(--accent);
-  border-color: var(--bd-default);
+  box-shadow: none;
+  font-weight: var(--weight-semibold);
+  border-color: transparent;
   color: var(--tx-primary);
-  background: var(--surface-base);
+  background: var(--surface-canvas);
 }
 
 .web-preview-tab[data-error="true"] > svg { color: var(--intent-danger-fg); }
-.web-preview-tab > svg, .web-preview-tab > [role="status"] { flex: 0 0 auto; align-self: center; margin-left: 7px; }
+.web-preview-tab > svg, .web-preview-tab > [role="status"] { flex: 0 0 auto; align-self: center; margin-inline-start: var(--space-2); }
 
 /* OXE-305: the tab, its close and the new-tab control are src/ui Button/IconButton (their height, focus and hover are the
    primitives'); here only how they sit in the tab strip. */

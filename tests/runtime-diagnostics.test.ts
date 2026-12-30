@@ -81,10 +81,14 @@ it('fails closed when storage becomes unavailable instead of breaking execution 
 
 it('keeps startup phases with their duration and drops unknown phase names', () => {
   const recorder = new RuntimeDiagnostics(fixture())
-  recorder.record('startup-phase', { phase: 'interactive', durationMs: 812.7 })
+  for (const phase of ['interactive', 'thread-runtime-import', 'thread-manager-create']) {
+    recorder.record('startup-phase', { phase, durationMs: 812.7 })
+  }
   recorder.record('startup-phase', { phase: 'C:/Users/person/secret', durationMs: 3 })
   const rows = recorder.export().trim().split('\n').map(line => JSON.parse(line))
-  expect(rows).toContainEqual(expect.objectContaining({ event: 'startup-phase', phase: 'interactive', durationMs: 812 }))
+  for (const phase of ['interactive', 'thread-runtime-import', 'thread-manager-create']) {
+    expect(rows).toContainEqual(expect.objectContaining({ event: 'startup-phase', phase, durationMs: 812 }))
+  }
   expect(JSON.stringify(rows)).not.toContain('secret')
 })
 

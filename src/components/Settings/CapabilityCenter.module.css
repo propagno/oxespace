@@ -1,0 +1,52 @@
+.center {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  color: var(--tx-primary);
+  font-size: var(--fs-xs);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+
+.facts dd, .center p { margin: 0; }
+.facts dt, .note, .toolbar span, .result small, .fold p { color: var(--tx-muted); }
+.facts dd:not(.note), .fold > button { font-weight: var(--weight-semibold); }
+.facts dd:not(.note) { font-size: var(--fs-sm); margin-block: var(--space-1); }
+.facts time, .toolbar time, .fold > button { font-variant-numeric: tabular-nums; }
+.note, .result small { font-size: var(--fs-2xs); }
+.toolbar, .fold li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.toolbar { padding-block-start: var(--space-2); border-block-start: 1px solid var(--bd-subtle); }
+.fold { border-block-start: 1px solid var(--bd-subtle); }
+.fold > button { width: 100%; height: auto; min-height: var(--control-md); justify-content: flex-start; text-align: start; white-space: normal; line-height: var(--leading-normal); padding-block: var(--space-2); }
+.fold p { padding-block-end: var(--space-2); }
+.fold ul { list-style: none; margin: 0; padding: 0; }
+.fold li { padding: var(--space-1-5) var(--space-2); }
+.fold li:nth-child(odd) { background: var(--surface-sunken); }
+.fold code { font-family: var(--font-mono); white-space: normal; }
+.result { display: grid; text-align: end; }
+.result strong { font-weight: var(--weight-medium); }
+.result [data-state="verified"] { color: var(--intent-success-fg); }
+.result [data-state="app"] { color: var(--tx-accent); }
+.result [data-state="experimental"], .result [data-state="configure"] { color: var(--intent-warning-fg); }
+
+@container settings-rows (max-width: 24rem) {
+  .fold li { flex-direction: column; align-items: start; }
+  .result { text-align: start; }
+}

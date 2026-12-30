@@ -31,6 +31,11 @@ async function fixture() {
   const events: string[] = []
   const server = createServer((req, res) => {
     if (req.url?.startsWith('/log/')) {
+      if (!req.headers.cookie?.includes('qa-session=fixture-only')) {
+        res.writeHead(403)
+        res.end()
+        return
+      }
       events.push(req.url)
       res.writeHead(204)
       res.end()
@@ -54,6 +59,7 @@ async function fixture() {
       res.end(media.subarray(start, end + 1))
       return
     }
+    res.setHeader('Set-Cookie','qa-session=fixture-only; HttpOnly; SameSite=Strict; Path=/')
     res.setHeader('Content-Type', 'text/html')
     res.end(player)
   })
@@ -129,6 +135,19 @@ for (const surface of ['Code', 'Chat'])
         } else await togglePanel(page, 'Browser')
         const panel = page.locator('.web-preview-panel:visible')
         const ownerKey = (await panel.getAttribute('data-browser-owner'))!
+        const qaProfile = process.env.OXE_BROWSER_AUTH_QA === '1'
+        if (qaProfile) {
+          const options = panel.locator('.browser-options summary')
+          await options.click()
+          const keep = panel.getByLabel(pt ? 'Manter login' : 'Keep login')
+          await keep.click()
+          await expect(keep).toBeChecked()
+          const slot = panel.getByRole('combobox',{name:pt ? 'Perfil de login' : 'Login profile'})
+          await slot.selectOption('reseller')
+          await expect(slot).toHaveValue('reseller')
+          await panel.screenshot({path:info.outputPath('profile.png')})
+          await options.click()
+        }
         const address = page.locator('.web-preview-address-input')
         await address.fill(url)
         await address.press('Enter')
@@ -171,6 +190,20 @@ for (const surface of ['Code', 'Chat'])
             },
             { args, workspaceId, repo, capture, ownerKey }
           )
+        if (qaProfile) {
+          await expect(panel.getByLabel(pt ? 'Acesso de documentação dos agentes' : 'Agent documentation access')).toBeChecked()
+          await expect.poll(async () => (await drive({action:'status'})).profile).toBe('reseller')
+          const check = {action:'inspect',expectedProfile:'reseller',accountLabel:'Revisão de montagem'}
+          const wrong = await drive({...check,expectedProfile:'admin'})
+          expect(wrong.accountCheck).toBe('profile_mismatch')
+          expect(wrong.snapshot).toBeUndefined()
+          const absent = await drive({...check,accountLabel:'Cliente RN-42'})
+          expect(absent.accountCheck).toBe('not_confirmed')
+          expect(absent.targetToken).toBeUndefined()
+          const blocked = await drive({action:'click',selector:'#details',expectedUrl:url})
+          expect(blocked.code).toBe('PREVIEW_ACTION_FAILED')
+          expect((await drive(check)).accountCheck).toBe('label_visible')
+        }
         await expect.poll(async () => (await drive({ action: 'status' })).capabilities).toContain('mediaSeek')
         await expect.poll(async () => (await drive({ action: 'status' })).loading).toBe(false)
         expect((await drive({ action: 'status' })).capabilities).toHaveLength(16)
@@ -185,6 +218,17 @@ for (const surface of ['Code', 'Chat'])
           (await invoke('locate', { role: 'button', name: 'Revisar', operationId: 'labelledby' })).observed.matched
         ).toBe(true)
         expect((await invoke('mediaState', { ref })).observed.duration).toBeCloseTo(30, 1)
+        // The access hint must stay clear of the native guest while the agent works.
+        const mode = page.getByRole('combobox', { name: pt ? 'Controle do agente' : 'Agent control' })
+        if (surface === 'Chat') {
+          await panel.getByLabel(pt ? 'Acesso de documentação dos agentes' : 'Agent documentation access').press('Tab')
+          await expect(mode).toBeFocused()
+        } else {
+          await page.mouse.move(1, 1)
+          await mode.hover()
+        }
+        await expect(page.getByRole('tooltip')).toHaveAttribute('data-side', 'top')
+        expect((await drive({action:'status'})).availability).toBe('ready')
         expect((await invoke('mediaPlay', { ref })).state).toBe('verified')
         expect((await invoke('mediaPause', { ref })).state).toBe('verified')
         const report = []
@@ -201,6 +245,13 @@ for (const surface of ['Code', 'Chat'])
         }
         await expect.poll(() => events.filter((e) => e === '/log/main/seeked').length).toBe(3)
         expect(events.some((e) => e.includes('other'))).toBe(false)
+        await expect.poll(async () => (await drive({action:'network'})).requests).toEqual(
+          expect.arrayContaining([expect.objectContaining({method:'GET',status:204,outcome:'response'})]))
+        const network = await drive({action:'network'})
+        expect(network.report.captures.length).toBeGreaterThanOrEqual(3)
+        expect(JSON.stringify(network)).not.toMatch(/fixture-only|qa-session|\/log\/main/)
+        if (qaProfile) expect(network.report.lastAccountCheck).toBe('label_visible')
+        writeFileSync(info.outputPath('network.json'),JSON.stringify(network,null,2))
         await expect(page.getByTestId('approval-dialog')).toHaveCount(0)
         await page.screenshot({ path: info.outputPath('controls.png') })
         const windowPng = await app.evaluate(async ({ BrowserWindow }) =>
@@ -248,13 +299,9 @@ for (const surface of ['Code', 'Chat'])
         }
         await expect(page.getByTestId('approval-dialog')).toHaveCount(0)
         const select = snapshot.elements.find((el: { label: string }) => el.label === 'Idioma').ref
-        const pending = invoke('selectOption', { ref: select, option: 'pt' })
         const dialog = page.getByTestId('approval-dialog')
-        await dialog.locator('[data-intent="allow"]').click({ timeout: 8000 })
-        expect((await pending).state).toBe('verified')
-        await expect(dialog).toHaveCount(0)
-        // Even in autonomous mode with full access, a familiar label cannot grant
-        // a form submission or a destructive action. Nothing should reach the page.
+        const selected = await withoutBrowserApproval(page,'select option',()=>invoke('selectOption',{ref:select,option:'pt'}))
+        expect(selected).toMatchObject({state:'verified',approvalMs:0})
         const fixtureScript = (script: string) => app.evaluate(({ webContents }, { target, script }) =>
           webContents.getAllWebContents().find(item => item.getURL() === target)!.executeJavaScript(script),
           { target: url, script })
@@ -289,16 +336,31 @@ for (const surface of ['Code', 'Chat'])
         // Exercise the covered-target guard while routine clicks are still enabled.
         const hidden = await invoke('click', { selector: '#invisible', operationId: 'hidden-control' })
         expect(hidden.state).not.toBe('verified')
+        // Verify the synthetic submission is dispatched exactly once without a permission dialog.
+        const submit = await withoutBrowserApproval(page,'form submission',()=>invoke('click',{selector:'#queryBtn',operationId:'full-submit'}))
+        expect(submit.dispatched).toBe(true)
+        await expect.poll(()=>fixtureScript("document.getElementById('guard-fixtures').dataset.called")).toBe('yes')
+        await fixtureScript("delete document.getElementById('guard-fixtures').dataset.called;true")
+        await expect(mode).toHaveValue('autonomous')
+        await mode.selectOption('assisted')
+        await expect(mode).toHaveValue('assisted')
+        // The 100 routine actions and autonomous form checks nearly fill the 128 receipts.
+        // Use a new execution for assisted denials, login interruption, pagination and pause.
+        await app.evaluate(() => {
+          const state = globalThis as unknown as { identity: { kind: string; id: string } }
+          state.identity = { ...state.identity }
+        })
+        const assisted = await drive({action:'inspect'})
         for (const id of ['queryBtn', 'actionBtn']) {
           await expect.poll(async () => (await drive({ action: 'status' })).availability).toBe('ready')
-          const attempt = invoke('click', { selector: '#' + id, operationId: 'guard-' + id })
+          const attempt = invoke('click', { targetToken:assisted.targetToken, selector: '#' + id, operationId: 'guard-' + id })
           await dialog.locator('[data-intent="deny"]').first().click({ timeout: 8000 })
           expect(await attempt).toMatchObject({ code: 'PREVIEW_ACTION_FAILED', message: 'User declined browser action' })
           await expect(dialog).toHaveCount(0)
         }
         // A login challenge cancels an already visible request without recording a user denial.
         await expect.poll(async () => (await drive({ action: 'status' })).availability).toBe('ready')
-        const interrupted = invoke('click', { selector: '#queryBtn', operationId: 'login-interrupt' })
+        const interrupted = invoke('click', { targetToken:assisted.targetToken, selector: '#queryBtn', operationId: 'login-interrupt' })
         await expect(dialog).toBeVisible()
         await fixtureScript("document.querySelector('#guard-fixtures input[type=password]').hidden = false; true")
         await expect(dialog).toHaveCount(0)
@@ -311,23 +373,23 @@ for (const surface of ['Code', 'Chat'])
         await restoreAccess.click()
         await page.getByRole('button', { name: pt ? 'Permitir acesso' : 'Allow access', exact: true }).click()
         await expect(restoreAccess).toBeChecked()
+        await mode.selectOption('autonomous')
+        await expect(mode).toHaveValue('autonomous')
+        await fixtureScript(`
+          document.body.insertAdjacentHTML('beforeend','<section id="sparse">' + '<button hidden></button>'.repeat(600) + '<button>Final item</button></section>')
+          true`)
+        const sparse = await drive({action:'inspect'})
+        expect(sparse.snapshot.elements).toContainEqual(expect.objectContaining({label:'Final item'}))
+        await fixtureScript("document.getElementById('sparse').remove();true")
         writeFileSync(info.outputPath('review.json'), JSON.stringify({ events, report }, null, 2))
         await app.evaluate(({webContents},target)=>webContents.getAllWebContents().find(item=>item.getURL()===target)!.executeJavaScript(
           `document.body.insertAdjacentHTML('beforeend','<section role="grid">'+Array.from({length:10000},(_,i)=>'<div role="row">Row '+i+'</div>').join('')+'</section>');true`),url)
-        // Start a separate simulated execution for pagination and pause. The 100
-        // routine actions and the guard cases share a bounded 128-receipt budget.
-        await app.evaluate(() => {
-          const state = globalThis as unknown as { identity: { kind: string; id: string } }
-          state.identity = { ...state.identity }
-        })
         const firstPage=await drive({action:'inspect'})
         expect(firstPage.snapshot.elements.length).toBeLessThanOrEqual(100)
         expect(Buffer.byteLength(JSON.stringify(firstPage.snapshot))).toBeLessThanOrEqual(30000)
         expect(firstPage.snapshot.nextOffset).toBeGreaterThan(0)
         const more=await drive({action:'inspect',offset:firstPage.snapshot.nextOffset})
         expect(more.snapshot.elements[0].index).toBeGreaterThanOrEqual(firstPage.snapshot.nextOffset)
-        const mode = page.getByRole('combobox', { name: pt ? 'Controle do agente' : 'Agent control' })
-        await expect(mode).toHaveValue('autonomous')
         await mode.selectOption('assisted')
         await expect(mode).toHaveValue('assisted')
         const fresh = await drive({ action: 'inspect' })
