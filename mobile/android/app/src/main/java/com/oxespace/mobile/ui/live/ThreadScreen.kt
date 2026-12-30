@@ -334,7 +334,7 @@ fun ThreadScreen(
                             Text(
                                 title.orEmpty(),
                                 style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
+                                maxLines = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                             )
@@ -453,7 +453,7 @@ fun ThreadScreen(
                     is TimelineRow.Prompt -> PromptBlock(row.text, row.truncated)
                     // OXE-385: the agent's prose is selectable, as on the desktop.
                     is TimelineRow.Prose -> AgentReply(header?.provider) { SelectionContainer { MarkdownText(displaySafeBlock(row.text, RemoteTextLimits.ITEM_TEXT), truncated = row.truncated) } }
-                    is TimelineRow.Answer -> AgentReply(header?.provider) { AnswerCard(row.text, row.truncated) }
+                    is TimelineRow.Answer -> AnswerCard(header?.provider, row.text, row.truncated)
                     is TimelineRow.Step -> StepRow(row.tool)
                     is TimelineRow.StepGroup -> StepGroupRow(row.tools)
                     is TimelineRow.Plan -> PlanBlock(row.plan)
@@ -637,12 +637,24 @@ private fun PromptBlock(text: String, truncated: Boolean) {
 
 /** 1.5.2 A9 v3 (CR-F3-6): each agent reply under its author line, the provider's 18 dp avatar and its name. */
 @Composable
-private fun AgentReply(provider: String?, content: @Composable () -> Unit) {
+private fun AgentReply(provider: String?, action: @Composable (() -> Unit)? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
-        if (provider != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                ProviderAvatar(provider)
-                Text(providerName(displaySafe(provider, PROVIDER_MAX)), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (provider != null || action != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+            ) {
+                if (provider != null) {
+                    ProviderAvatar(provider)
+                    Text(
+                        providerName(displaySafe(provider, PROVIDER_MAX)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Oxe.colors.textSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else Spacer(Modifier.weight(1f))
+                action?.invoke()
             }
         }
         content()
@@ -651,7 +663,7 @@ private fun AgentReply(provider: String?, content: @Composable () -> Unit) {
 
 /** Editorial assistant prose: rendered directly on the canvas, selectable Markdown with a quiet Copy action row. */
 @Composable
-private fun AnswerCard(text: String, truncated: Boolean) {
+private fun AnswerCard(provider: String?, text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
     val clipboard = LocalClipboard.current
     val haptic = LocalHapticFeedback.current
@@ -659,14 +671,11 @@ private fun AnswerCard(text: String, truncated: Boolean) {
     var copied by remember(shown) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
     val copyLabel = stringResource(if (copied) R.string.thread_copied else R.string.thread_copy)
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = OxeSpace.space1),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-    ) {
-        SelectionContainer { MarkdownText(shown, truncated = truncated) }
+    AgentReply(provider, action = {
         OxeIconButton(
             icon = if (copied) OxeIcons.Check else OxeIcons.Copy,
             contentDescription = copyLabel,
+            subtle = true,
             variant = if (copied) OxeIconButtonVariant.Accent else OxeIconButtonVariant.Default,
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -674,6 +683,8 @@ private fun AnswerCard(text: String, truncated: Boolean) {
                 copied = true
             },
         )
+    }) {
+        SelectionContainer { MarkdownText(shown, truncated = truncated) }
     }
 }
 
@@ -949,6 +960,7 @@ private fun Composer(
         )
         OxeComposerField(
             value = draft,
+            inlineStop = stops && typed,
             onValueChange = ::updateComposerText,
             enabled = enabled,
             maxLines = if (landscape) 2 else if (enlarged) 3 else 5,
@@ -962,7 +974,6 @@ private fun Composer(
             leading = {
                 OxeIconButton(
                     icon = OxeIcons.Plus,
-                    modifier = Modifier.background(Oxe.colors.fillHover, CircleShape),
                     contentDescription = stringResource(R.string.composer_quick_actions),
                     enabled = enabled && !busy,
                     onClick = {

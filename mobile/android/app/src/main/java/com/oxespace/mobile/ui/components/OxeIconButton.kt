@@ -31,6 +31,7 @@ fun OxeIconButton(
     variant: OxeIconButtonVariant = OxeIconButtonVariant.Default,
     enabled: Boolean = true,
     insetFill: Boolean = false,
+    subtle: Boolean = false,
 ) {
     val c = Oxe.colors
     val contentColor = when (variant) {
@@ -63,7 +64,12 @@ fun OxeIconButton(
             if (inset) Modifier.size(OxeSpace.space10).background(background, CircleShape) else Modifier,
             contentAlignment = Alignment.Center,
         ) {
-            Icon(imageVector = icon, contentDescription = contentDescription)
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = if (subtle) Modifier.size(OxeSpace.space5) else Modifier,
+                tint = if (subtle && enabled && variant == OxeIconButtonVariant.Default) c.textSecondary else androidx.compose.material3.LocalContentColor.current,
+            )
         }
     }
 }

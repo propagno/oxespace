@@ -129,7 +129,11 @@ enum class LiveTab { REQUESTS, THREADS, TERMINALS, TASKS, AGENTS }
 class LiveHomeState internal constructor(
     internal val selected: MutableState<LiveTab>,
     internal val conversations: LazyListState,
-)
+) {
+    // Navigation only. Never persist a search term in the OS saved-state bundle.
+    internal val filter = mutableStateOf<String?>(null)
+    internal val filtered = LazyListState()
+}
 
 @Composable
 fun rememberLiveHomeState(initialTab: LiveTab = LiveTab.REQUESTS): LiveHomeState {
@@ -431,7 +435,7 @@ fun LiveHome(
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                if (conversationFirst) Text(
+                if (conversationFirst && tab != LiveTab.THREADS) Text(
                     stringResource(tab.label),
                     modifier = Modifier.padding(horizontal = OxeSpace.space5, vertical = OxeSpace.space1).semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
@@ -439,10 +443,15 @@ fun LiveHome(
                 )
                 val content = Modifier.fillMaxSize()
                 when (tab) {
-                    LiveTab.THREADS -> ListOrEmpty(
+                    LiveTab.THREADS -> if (conversationFirst) {
+                        ConversationInbox(
+                            threads, workspaces, requests, homeState, desktopName, banner == null || !showWarning,
+                            drawerVisible, onOpenThread,
+                        )
+                    } else ListOrEmpty(
                         threads, stringResource(R.string.live_empty_threads, desktopName), content,
                         listState = homeState.conversations, itemKey = { it.id },
-                    ) { ThreadRow(it, workspaces, requests, conversationFirst, banner == null || !showWarning, onOpenThread) }
+                    ) { ThreadRow(it, workspaces, requests, banner == null || !showWarning, onOpenThread) }
                     LiveTab.REQUESTS -> {
                         // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
                         SecureScreen()
@@ -749,7 +758,7 @@ private fun <T> ListOrEmpty(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, conversationFirst: Boolean, online: Boolean, onOpen: (String) -> Unit) {
+private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, online: Boolean, onOpen: (String) -> Unit) {
     val workspace = workspaces.firstOrNull { it.id == thread.workspaceId }
     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
     // 1.5.2 A8 (OXE-102 CA-2): floor 3 says what the conversation asks, only when it needs you.
@@ -759,7 +768,7 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
         onClick = { onOpen(thread.id) },
         modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
-        if (conversationFirst || !online) {
+        if (!online) {
             if (!enlarged) ProviderAvatar(thread.provider, Modifier.padding(top = OxeSpace.space0_5), size = OxeSpace.space5)
         } else {
             StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
@@ -769,12 +778,12 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
                 Text(
                     displaySafe(thread.title, 200),
-                    style = (if (conversationFirst) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = if (enlarged) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (!conversationFirst && !enlarged) Text(
+                if (!enlarged) Text(
                     shortAgeLabel(thread.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
                     color = Oxe.colors.textMuted,
@@ -786,9 +795,8 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!conversationFirst && online) ProviderAvatar(thread.provider, size = 14.dp)
-                val showActivity = online && (!conversationFirst || (state != AgentState.IDLE && state != AgentState.FINISHED))
-                if (conversationFirst && showActivity) StatusGlyph(state)
+                if (online) ProviderAvatar(thread.provider, size = 14.dp)
+                val showActivity = online
                 if (workspace != null) {
                     Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
@@ -797,7 +805,7 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 } else if (showActivity) {
                     Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
                 }
-                if (conversationFirst || enlarged) Text(
+                if (enlarged) Text(
                     shortAgeLabel(thread.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
                     color = Oxe.colors.textSecondary,
