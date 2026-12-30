@@ -550,6 +550,8 @@
     "cantConnect": {
       "title": "Can't connect?",
       "vpnTitle": "Connect over a VPN",
+      "vpnOn": "VPN detected. Enter the VPN IP of your paired computer to use mobile data.",
+      "vpnOff": "No active VPN. Connect the phone to your computer’s VPN network first.",
       "vpnBody": "Allow VPN addresses (100.64.0.0/10) only while the VPN is active. Then enter the computer’s VPN IP. No need to unpair."
     },
     "typing": {

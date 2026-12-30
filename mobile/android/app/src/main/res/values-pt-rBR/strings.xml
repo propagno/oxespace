@@ -318,6 +318,8 @@
     <string name="settings_back">Voltar</string>
     <string name="settings_cant_connect_title">Não consegue conectar?</string>
     <string name="settings_cant_connect_vpn_body">Permitir endereços da VPN (100.64.0.0/10) só enquanto ela estiver ativa. Depois, informe o IP da VPN do computador. Não precisa desparear.</string>
+    <string name="settings_cant_connect_vpn_off">Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.</string>
+    <string name="settings_cant_connect_vpn_on">VPN detectada. Informe o IP da VPN do computador pareado para usar dados móveis.</string>
     <string name="settings_cant_connect_vpn_title">Conectar por VPN</string>
     <string name="settings_computer_paired">pareado em %1$s</string>
     <string name="settings_computer_title">Computador</string>

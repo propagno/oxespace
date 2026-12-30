@@ -144,7 +144,12 @@ class DesktopSessionController(
         val address = host.trim()
         if (!hostAllowed(address)) return false
         val desktop = store.load() ?: return false
-        store.save(desktop.copy(manualHost = address))
+        // Editing the current path must not erase the saved path for the other network.
+        val other = desktop.manualHost
+        val replaceSamePath = other != null &&
+            LanAddress.isCgnat(other) != LanAddress.isCgnat(desktop.host) &&
+            LanAddress.isCgnat(address) == LanAddress.isCgnat(desktop.host)
+        store.save(if (replaceSamePath) desktop.copy(host = address) else desktop.copy(manualHost = address))
         retry()
         return true
     }

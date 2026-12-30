@@ -346,17 +346,16 @@ fun LiveHome(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             StatusDot(color = Oxe.colors.intentWarningSolid)
-                            Text(
-                                banner,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Oxe.colors.intentWarningFg,
-                                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                            )
-                            if (onConnectionHelp != null) Text(
-                                stringResource(R.string.live_setup),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Oxe.colors.intentWarningFg,
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    banner,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Oxe.colors.intentWarningFg,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                                if (enlarged && onConnectionHelp != null) SetupLabel()
+                            }
+                            if (!enlarged && onConnectionHelp != null) SetupLabel()
                         }
                     }
                 }
@@ -685,6 +684,15 @@ private fun LiveDrawerContent(
             }
         }
     }
+}
+
+@Composable
+private fun SetupLabel() {
+    Text(
+        stringResource(R.string.live_setup),
+        style = MaterialTheme.typography.labelLarge,
+        color = Oxe.colors.intentWarningFg,
+    )
 }
 
 @Composable

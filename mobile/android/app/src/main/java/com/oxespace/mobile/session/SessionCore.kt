@@ -52,6 +52,7 @@ class SessionCore(context: Context) {
         onForget = { live.forgetSaved() },
     )
 
+    internal val onVpn = network.onVpn
     val status: StateFlow<DesktopStatus> = controller.status
     internal val continuity = controller.continuity
 

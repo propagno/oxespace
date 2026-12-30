@@ -564,6 +564,8 @@
     "cantConnect": {
       "title": "Não consegue conectar?",
       "vpnTitle": "Conectar por VPN",
+      "vpnOn": "VPN detectada. Informe o IP da VPN do computador pareado para usar dados móveis.",
+      "vpnOff": "Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.",
       "vpnBody": "Permitir endereços da VPN (100.64.0.0/10) só enquanto ela estiver ativa. Depois, informe o IP da VPN do computador. Não precisa desparear."
     },
     "typing": {

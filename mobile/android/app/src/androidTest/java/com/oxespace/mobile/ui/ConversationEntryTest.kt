@@ -23,6 +23,27 @@ class ConversationEntryTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun vpnPermissionAndAnActiveVpnAreDifferentStates() {
+        val active = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            OxeTheme {
+                com.oxespace.mobile.ui.settings.CantConnectSettings(
+                    connectOverVpn = true,
+                    onEnterAddress = {},
+                    onVpnCheckedChange = {},
+                    vpnActive = active.value,
+                )
+            }
+        }
+        val missing = compose.activity.getString(R.string.settings_cant_connect_vpn_off)
+        val detected = compose.activity.getString(R.string.settings_cant_connect_vpn_on)
+        compose.onNodeWithText(missing).assertIsDisplayed()
+        compose.runOnIdle { active.value = true }
+        compose.onNodeWithText(missing).assertDoesNotExist()
+        compose.onNodeWithText(detected).assertIsDisplayed()
+    }
+
+    @Test
     fun aDropKeepsTheConversationAndOffersConnectionHelp() {
         val live = LiveRepository()
         val activity = compose.activity
