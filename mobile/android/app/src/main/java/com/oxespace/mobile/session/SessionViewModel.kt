@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 class SessionViewModel(application: Application) : AndroidViewModel(application) {
     private val core = (application as OxeApplication).core
     val live: LiveRepository = core.live
+    internal val onVpn = core.onVpn
     val status: StateFlow<DesktopStatus> = core.status
     internal val continuity = core.continuity
 

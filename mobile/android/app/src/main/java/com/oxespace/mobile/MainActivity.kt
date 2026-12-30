@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
                             preferences,
                             version = BuildConfig.VERSION_NAME,
                             onVpnChange = { session.onVpnPreferenceChanged() },
+                            vpnActive = session.onVpn.collectAsStateWithLifecycle().value,
                             notificationsAllowed = { Notifications(this@MainActivity).allowed() },
                             onBack = { settingsOpen = false },
                         )
@@ -244,6 +245,7 @@ class MainActivity : ComponentActivity() {
                     onEnterAddress = { settingsOpen = false; askingAddress = true },
                     onUnpair = { settingsOpen = false; session.unpair() },
                     onVpnChange = { session.onVpnPreferenceChanged() },
+                    vpnActive = session.onVpn.collectAsStateWithLifecycle().value,
                     notificationsAllowed = { Notifications(this@MainActivity).allowed() },
                     onBack = { settingsOpen = false },
                 )
