@@ -49,84 +49,73 @@ jobs:
           dir-only: 'true'
           prepare-inspect-copy: 'true'
 
-      - name: Trace event loop and IPC in a disposable benchmark
+
+      - name: Compare glyph layout strategies on the same artifact
         run: |
           python - <<'PY'
           from pathlib import Path
           p=Path('e2e/quit-many-shells.spec.ts')
           s=p.read_text()
-          needle='    const start = performance.now()\n    const mark = (event: string)'
+          needle='    const started = performance.now()\n    for (const [index, panes]'
           assert s.count(needle)==1
-          s=s.replace(needle, '''    const now = Date.now()
-              const record = (s) => console.info('[quit] diag '+(Date.now()-now)+' '+s)
-              let last = now
-              const heartbeat = setInterval(() => {
-                if (Date.now()-last>100) record('main gap '+(Date.now()-last))
-                last=Date.now()
-              },20)
-              heartbeat.unref()
-              const sum = (which, p) => {
-                if(!p)return
-                const nodes=new Map(p.nodes.map(n=>[n.id,n]))
-                for(const n of p.nodes) for(const c of n.children||[]) nodes.get(c).parent=n
-                for(const n of p.nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,6)){
-                  let stack=[]
-                  for(let c=n;c&&stack.length<8;c=c.parent) stack.push((c.callFrame.url.split('/').pop()||'native').slice(-38)+':'+(c.callFrame.functionName||'?').slice(0,36))
-                  record(which+' '+n.hitCount+' '+stack.join(' < '))
-                }
-              }
-              try {
-                const sess=new (process.getBuiltinModule('inspector').Session)()
-                sess.connect()
-                sess.post('Profiler.enable')
-                sess.post('Profiler.start')
-                setTimeout(()=>sess.post('Profiler.stop',(e,r)=>{sum('main',r?.profile);sess.disconnect()}),700)
-              } catch {record('main unavailable')}
-              let sampled=false
-              const stopRender = () => {
-                if(sampled)return
-                sampled=true
-                const d=BrowserWindow.getAllWindows().find(w=>w.isVisible())?.webContents.debugger
-                d?.sendCommand('Profiler.stop').then(r=>{
-                  const p=r.profile
-                  const nodes=new Map(p.nodes.map(n=>[n.id,n]))
-                  for(const n of p.nodes)n.hitCount=0
-                  let us=0
-                  for(let i=p.samples.length-1;i>=0 && us<1400000;i--){
-                    nodes.get(p.samples[i]).hitCount++
-                    us+=p.timeDeltas[i]
+          s=s.replace(needle, '''    await launched.page.evaluate(async mode => {
+                const base=document.createElement("div")
+                base.className="terminal-view"
+                base.style.position="absolute"
+                base.style.visibility="hidden"
+                base.innerHTML='<div class="xterm"><div class="xterm-helpers"><div class="xterm-width-cache-measure-container" style="white-space:pre;font-kerning:none"><span class="xterm-char-measure-element"></span></div></div></div>'
+                document.body.appendChild(base)
+                const glyph=base.querySelector("span")
+                const widths=()=>{
+                  const values=[]
+                  for(const family of ['Consolas','IBM Plex Mono','monospace']){
+                    glyph.style.fontFamily=family
+                    for(const c of ['a',' ','É','ç','→','한','🧮','我','W','é']){
+                      glyph.textContent=c.repeat(32)
+                      values.push(glyph.offsetWidth)
+                    }
                   }
-                  sum('renderer',p)
-                }).catch(()=>{})
-              }
-              const ipc=electronIPC
-              for(const [k,fn] of ipc._invokeHandlers) {
-                if(!/running-for-close|background:list|close-answer|runningForClose/i.test(k))continue
-                ipc._invokeHandlers.set(k,function(...args){
-                  record(k+' start');stopRender()
-                  const out=fn.apply(this,args)
-                  Promise.resolve(out).then(()=>record(k+' end'),()=>record(k+' err'))
-                  return out
-                })
-              }
-          '''+needle).replace('app: electronApp, webContents, BrowserWindow }, action','app: electronApp, webContents, BrowserWindow, ipcMain: electronIPC }, action')
-          s=s.replace("    const started = performance.now()\n    for (const [index, panes]", '''    await launched.app.evaluate(async ({BrowserWindow}) => {
-                const d=BrowserWindow.getAllWindows().find(w=>w.isVisible()).webContents.debugger
-                d.attach('1.3')
-                await d.sendCommand('Profiler.enable')
-                await d.sendCommand('Profiler.start')
-              })
+                  return values
+                }
+                await document.fonts.ready
+                const before=widths()
+                const rule=document.createElement('style')
+                if(mode!=='reference'){
+                  rule.textContent='.terminal-view .xterm-width-cache-measure-container{contain:strict;position:absolute;width:0;height:0}.terminal-view .xterm-width-cache-measure-container .xterm-char-measure-element{width:max-content;left:0}'
+                  document.head.appendChild(rule)
+                }
+                const after=widths()
+                if(before.some((x,i)=>x!==after[i]||!x))throw Error('glyph discrepancy')
+                const start=performance.now()
+                for(let i=0;i<400;i++){glyph.textContent=String.fromCharCode(33+i%90).repeat(32);void glyph.offsetWidth}
+                base.remove()
+                return performance.now()-start
+              },process.env.QA_MODE).then(t=>console.log("glyph-ms",process.env.QA_MODE,t))
               const started = performance.now()
               for (const [index, panes]''')
           p.write_text(s)
           PY
-      - name: Real shell teardown on a fresh host
+      - name: Real shell teardown with contain
+        if: "!cancelled() && steps.pkg.outcome == 'success'"
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          QA_MODE: contain
           OXE_QUIT_LADDER: '1'
           OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
           OXE_QUIT_ROLES: '1'
           OXESPACE_PTY_HOST: rust-daemon
         run: |
           node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
-          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=4
+          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=3
+      - name: Real shell teardown with reference
+        if: "!cancelled() && steps.pkg.outcome == 'success'"
+        env:
+          OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
+          QA_MODE: reference
+          OXE_QUIT_LADDER: '1'
+          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
+          OXE_QUIT_ROLES: '1'
+          OXESPACE_PTY_HOST: rust-daemon
+        run: |
+          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
+          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=3
