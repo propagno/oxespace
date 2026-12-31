@@ -23,8 +23,8 @@ jobs:
       run:
         shell: bash
     env:
-      STABLE_SHA: 5a8cd428bda0ccdbab4a80bdc02c35fcd924242a
-      PRODUCT_SHA: 4cb0adf563d339447c6cc635224d3308235b82f7
+      STABLE_SHA: 4cb0adf563d339447c6cc635224d3308235b82f7
+      PRODUCT_SHA: 87e330997a3e25b103220ec7291d890678ab5f2c
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       CARGO_BUILD_JOBS: '2'
     steps:
@@ -33,33 +33,6 @@ jobs:
           ref: ${{ env.STABLE_SHA }}
           persist-credentials: false
       - run: test "$(git rev-parse HEAD)" = "$STABLE_SHA" && git rev-parse HEAD
-      - uses: ./.github/actions/setup-oxespace
-        with:
-          electron: 'true'
-          native: electron
-          npm-cache: 'false'
-          scrub-live-env: 'true'
-      - uses: ./.github/actions/build-oxespace
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        with:
-          mode: build
-          platform-label: ${{ matrix.platform }}
-          upload-build: 'false'
-          rebuild-native-node: 'false'
-      - name: Cold chat B
-        id: probeB
-        continue-on-error: true
-        run: |
-          echo "CHAT B"
-          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 PERF-cold-chat.spec.ts)
-          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
-          grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.PRODUCT_SHA }}
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           run-id: '52967211859'
@@ -79,13 +52,112 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/propagno/oxespace/actions/runs/52967211859 --jq '.display_title' | grep -F "$PRODUCT_SHA"
+          gh api repos/propagno/oxespace/actions/runs/52967211859 --jq '.display_title' | grep -F "$STABLE_SHA"
+      - name: Measure hidden xterm glyph reads in a separate diagnostic spec
+        run: |
+          node <<'JS'
+          const fs = require('node:fs')
+          const path = 'e2e/acceptance/PERF-cold-chat.spec.ts'
+          let text = fs.readFileSync(path,'utf8')
+          const start = 'await armColdTimer(page)'
+          const end = 'await page.waitForTimeout(cdp ? 3_000 : 6_000)'
+          if ([start,end].some(m => text.split(m).length !== 2)) throw Error('Probe contract changed')
+          text = text.replace(start, start + `
+            await page.evaluate(() => {
+              const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
+              const stats = { count: 0, ms: 0, zero: 0 }
+              Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...descriptor, get() {
+                if (!this.parentElement?.classList.contains('xterm-width-cache-measure-container')) return descriptor.get!.call(this)
+                const t = performance.now()
+                const w = descriptor.get!.call(this)
+                stats.count++
+                if (!w) stats.zero++
+                stats.ms += performance.now() - t
+                return w
+              } })
+              window.finishGlyphStats = () => {
+                Object.defineProperty(HTMLElement.prototype, 'offsetWidth', descriptor)
+                return stats
+              }
+            })
+          `).replace(end, end + `
+            const glyphs = await page.evaluate(() => window.finishGlyphStats())
+            console.log('GLYPH', JSON.stringify({ section, ...glyphs }))
+          `)
+          fs.writeFileSync('e2e/acceptance/QA-glyphs.spec.ts', text)
+          JS
+      - name: Cold chat B
+        id: probeB
+        continue-on-error: true
+        run: |
+          echo "CHAT B"
+          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 QA-glyphs.spec.ts)
+          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+          grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: '52978420019'
+          name: app-build-${{ matrix.platform }}
+          github-token: ${{ github.token }}
+          path: out
+      - uses: ./.github/actions/setup-oxespace
+        with:
+          electron: 'true'
+          native: electron
+          npm-cache: 'false'
+          scrub-live-env: 'true'
+      - name: Restore Linux native binary mode
+        if: runner.os == 'Linux'
+        run: chmod +x out/native/oxe-pty-daemon
+      - name: Confirm candidate artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/propagno/oxespace/actions/runs/52978420019 --jq '.display_title' | grep -F "$PRODUCT_SHA"
+      - name: Measure hidden xterm glyph reads in a separate diagnostic spec
+        run: |
+          node <<'JS'
+          const fs = require('node:fs')
+          const path = 'e2e/acceptance/PERF-cold-chat.spec.ts'
+          let text = fs.readFileSync(path,'utf8')
+          const start = 'await armColdTimer(page)'
+          const end = 'await page.waitForTimeout(cdp ? 3_000 : 6_000)'
+          if ([start,end].some(m => text.split(m).length !== 2)) throw Error('Probe contract changed')
+          text = text.replace(start, start + `
+            await page.evaluate(() => {
+              const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
+              const stats = { count: 0, ms: 0, zero: 0 }
+              Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...descriptor, get() {
+                if (!this.parentElement?.classList.contains('xterm-width-cache-measure-container')) return descriptor.get!.call(this)
+                const t = performance.now()
+                const w = descriptor.get!.call(this)
+                stats.count++
+                if (!w) stats.zero++
+                stats.ms += performance.now() - t
+                return w
+              } })
+              window.finishGlyphStats = () => {
+                Object.defineProperty(HTMLElement.prototype, 'offsetWidth', descriptor)
+                return stats
+              }
+            })
+          `).replace(end, end + `
+            const glyphs = await page.evaluate(() => window.finishGlyphStats())
+            console.log('GLYPH', JSON.stringify({ section, ...glyphs }))
+          `)
+          fs.writeFileSync('e2e/acceptance/QA-glyphs.spec.ts', text)
+          JS
       - name: Cold chat C
         id: probeC
         continue-on-error: true
         run: |
           echo "CHAT C"
-          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 PERF-cold-chat.spec.ts)
+          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 QA-glyphs.spec.ts)
           if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
           grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
       - name: Verify both probes
