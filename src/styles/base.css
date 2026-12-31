@@ -61,10 +61,15 @@ body {
   background: var(--surface-base);
   border-radius: var(--radius-panel);
   margin-inline-end: var(--space-2);
-  margin-block-end: var(--space-2);
   height: auto;
 }
+/* Fixed notices are siblings of the shell. Match the frame under the
+   status bar without measuring the footer or moving the dialog stack. */
 @media (width > 960px) and (height > 620px) {
+  .app-shell > .workspace-surface,
+  .app-shell:not(.first-run-shell, .agents-shell) ~ :is([data-ui='approval-toast'], [data-ui='toast-deck']) {
+    margin-block-end: var(--space-2);
+  }
   .app-shell:not(.first-run-shell, .agents-shell) > .workspace-surface:not(:focus-visible) {
     outline: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent);
     outline-offset: -1px;
@@ -73,6 +78,11 @@ body {
 @media (max-width: 1279px) {
   .app-shell > .workspace-surface {
     margin-inline-end: var(--space-1);
+  }
+}
+@media (960px < width <= 1279px) and (height > 620px) {
+  .app-shell > .workspace-surface,
+  .app-shell:not(.first-run-shell, .agents-shell) ~ :is([data-ui='approval-toast'], [data-ui='toast-deck']) {
     margin-block-end: var(--space-1);
   }
 }
