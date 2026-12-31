@@ -63,8 +63,12 @@ body {
   margin-inline-end: var(--space-2);
   margin-block-end: var(--space-2);
   height: auto;
-  outline: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent);
-  outline-offset: -1px;
+}
+@media (width > 960px) and (height > 620px) {
+  .app-shell:not(.first-run-shell, .agents-shell) > .workspace-surface:not(:focus-visible) {
+    outline: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent);
+    outline-offset: -1px;
+  }
 }
 @media (max-width: 1279px) {
   .app-shell > .workspace-surface {
@@ -77,14 +81,12 @@ body {
     margin: 0;
     border-radius: 0;
     border-inline-start: 1px solid var(--bd-subtle);
-    outline: none;
   }
 }
 .app-shell:is(.first-run-shell, .agents-shell) > .workspace-surface {
   border-left: 0;
   border-radius: 0;
   margin: 0;
-  outline: none;
 }
 /* Reduced motion: data-motion='reduce' comes from Settings › Appearance (System follows the operating system).
    Busy indicators (any *spin* class) are left out: a frozen spinner reads as a hang. The one spin slows down through --duration-spin.
