@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowUp, ChevronDown, Plus, Settings, X } from 'lucide-react
 import type { AgentFaceConfig, MascotState, OxePersonalAgent } from '../../../shared/types/oxe-agents'
 import type { ConversationThread, ThreadProvider } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
-import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView } from '../../store/oxe-agents.store'
+import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { useThreadStore } from '../../store/thread.store'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadView } from '../Threads/ThreadView'
@@ -12,6 +12,7 @@ import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
 import { AgentIdentityCard } from './AgentIdentityCard'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { OxeAgentConfigTabs, type OxeAgentConfigTab } from './OxeAgentConfigTabs'
+import { DEFAULT_STARTER_PROMPTS, deriveAgentStarterPrompts, formatRelativeTimePt } from './agentPresentation'
 import styles from './OxeAgentsStudio.module.css'
 
 export interface OxeAgentsStudioProps {
@@ -51,12 +52,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   antigravity: 'Antigravity'
 }
 
-const DEFAULT_STARTER_PROMPTS: readonly string[] = [
-  'Planejar a próxima entrega',
-  'Resumir prioridades do dia',
-  'Escrever um rascunho'
-]
-
 function normalizeProvider(value?: string): ThreadProvider {
   if (value === 'codex' || value === 'antigravity') return value
   return 'claude'
@@ -95,56 +90,6 @@ function dotToneClass(state: MascotState): string {
   if (state === 'needs-you') return styles.dotNeedsYou
   if (state === 'working' || state === 'thinking' || state === 'done') return styles.dotWorking
   return styles.dotIdle
-}
-
-export function formatRelativeTimePt(timestampMs: number, nowMs = Date.now()): string {
-  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000))
-  if (diffSec < 60) return 'agora'
-  const mins = Math.floor(diffSec / 60)
-  if (mins < 60) return `${mins}m`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  return `${days}d`
-}
-
-export function deriveAgentStarterPrompts(
-  agent: Pick<OxePersonalAgentView, 'brief'>,
-  skills: readonly OxeAgentSkillDetail[]
-): string[] {
-  const prompts: string[] = []
-  const seen = new Set<string>()
-  const pushUnique = (value: string): void => {
-    const trimmed = value.trim()
-    if (!trimmed || seen.has(trimmed.toLowerCase()) || prompts.length >= 3) return
-    seen.add(trimmed.toLowerCase())
-    prompts.push(trimmed)
-  }
-
-  for (const skill of skills) {
-    if (!skill.enabled) continue
-    const name = skill.name.trim()
-    if (name) pushUnique(`Executar ${name}`)
-    if (prompts.length >= 3) break
-  }
-
-  const briefLower = agent.brief.trim().toLowerCase()
-  if (prompts.length < 3 && briefLower) {
-    if (/\b(pr|pull request|revis[aã]o|c[oó]digo|review|qa|teste)\b/.test(briefLower)) {
-      pushUnique('Revisar prioridades técnicas do dia')
-    } else if (/\b(manh[aã]|briefing|resumo|agenda|rotina)\b/.test(briefLower)) {
-      pushUnique('Preparar o briefing de hoje')
-    } else if (/\b(texto|escrever|documento|relat[oó]rio|rascunho|email)\b/.test(briefLower)) {
-      pushUnique('Redigir um primeiro rascunho')
-    }
-  }
-
-  for (const fallback of DEFAULT_STARTER_PROMPTS) {
-    pushUnique(fallback)
-    if (prompts.length >= 3) break
-  }
-
-  return prompts
 }
 
 function latestUpdatedThread(list: readonly ConversationThread[]): ConversationThread | null {

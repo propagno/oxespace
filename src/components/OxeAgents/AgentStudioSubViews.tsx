@@ -9,7 +9,7 @@ import { Badge, Button, EmptyState, InfoHint, SectionLabel, SegmentedControl, Te
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { displayThreadTitle } from '../Threads/threadTitle'
 import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
-import { formatRelativeTimePt } from './OxeAgentsStudio'
+import { formatRelativeTimePt } from './agentPresentation'
 import styles from './AgentStudioCanvas.module.css'
 
 const PROVIDER_OPTIONS: Array<{ value: ThreadProvider; label: string }> = [

@@ -9,7 +9,7 @@ import { INACTIVE_SNAPSHOT_BYTES, retainThreadSnapshots } from '../../store/thre
 import { useThreadStore } from '../../store/thread.store'
 import { ViewSkeleton } from '../Navigation/ModeViews'
 import { Splitter } from '../../ui'
-import { deriveAgentStarterPrompts } from '../OxeAgents/OxeAgentsStudio'
+import { deriveAgentStarterPrompts } from '../OxeAgents/agentPresentation'
 import { startLiveText } from './threadLiveText'
 import { ThreadView, type ThreadStandaloneAgent } from './ThreadView'
 import { ErrorBoundary } from '../common/ErrorBoundary'
