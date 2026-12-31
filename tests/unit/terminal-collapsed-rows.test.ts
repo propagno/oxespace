@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { suspendCollapsedRows } from '../../src/components/Terminal/webglContextGuard'
+import { suspendHiddenRows } from '../../src/components/Terminal/webglContextGuard'
 
 function fixture() {
   const draw = vi.fn()
@@ -10,7 +10,7 @@ function fixture() {
 
 it('defers a late DOM redraw and requests a full repaint on resume', () => {
   const { draw, dom, service, terminal } = fixture()
-  const restore = suspendCollapsedRows(terminal)
+  const restore = suspendHiddenRows(terminal)
   dom.renderRows(0, 20)
   expect(draw).not.toHaveBeenCalled()
   expect(service._needsFullRefresh).toBe(true)
@@ -20,13 +20,13 @@ it('defers a late DOM redraw and requests a full repaint on resume', () => {
 })
 
 it('leaves unsupported, read-only and replaced renderers alone', () => {
-  expect(suspendCollapsedRows({})).toBeUndefined()
+  expect(suspendHiddenRows({})).toBeUndefined()
   const { dom, terminal } = fixture()
-  const restore = suspendCollapsedRows(terminal)
+  const restore = suspendHiddenRows(terminal)
   const replacement = vi.fn()
   dom.renderRows = replacement
   restore?.()
   expect(dom.renderRows).toBe(replacement)
   Object.freeze(dom)
-  expect(suspendCollapsedRows(terminal)).toBeUndefined()
+  expect(suspendHiddenRows(terminal)).toBeUndefined()
 })

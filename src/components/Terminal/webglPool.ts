@@ -3,7 +3,7 @@ import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
 import { trackWebglTerminal } from './webglAtlasSync'
-import { suspendCollapsedRows, loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
+import { suspendHiddenRows, loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
 
 export { clearSharedTextureAtlas } from './webglAtlasSync'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
@@ -389,7 +389,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   let rendererPaused = false
   let restoreRows: (() => void) | undefined
   const guardHiddenRows = (): void => {
-    if (expand && rendererPaused && !restoreRows) restoreRows = suspendCollapsedRows(options.terminal)
+    if (rendererPaused && !restoreRows) restoreRows = suspendHiddenRows(options.terminal)
   }
   // OXE-P2 · The live addon's GL context (to give it back on release) and its loss watcher.
   let webglContext: WebGL2RenderingContext | null = null
@@ -415,16 +415,19 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
    * is the only one. Returns whether it was collapsed.
    */
   const expandIfShown = (): boolean => {
-    if (expand === null || options.isHidden()) return false
-    const restore = expand
-    expand = null
+    if (options.isHidden()) return false
+    // Leaving Code pauses without display:none. Restore that fallback too,
+    // including when WebGL is unavailable or all context slots are taken.
     restoreRows?.()
     restoreRows = undefined
+    if (expand === null) return false
+    const restore = expand
+    expand = null
     restore()
     return true
   }
   const resumeIfPaused = (): void => {
-    if (!rendererPaused || expand !== null) return
+    if (!rendererPaused || expand !== null || options.isHidden()) return
     rendererPaused = false
     setTerminalRendererPaused(options.terminal, false)
     options.onShownAgain?.()
