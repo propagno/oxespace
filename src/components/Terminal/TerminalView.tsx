@@ -673,7 +673,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
       const leavingCode = !isCodeViewShown()
-      webgl.release(hiddenPaneRelease(leavingCode, useTerminalStore.getState().panes[paneId]?.isWorking))
+      webgl.release(hiddenPaneRelease(leavingCode, useTerminalStore.getState().panes[paneId]?.isWorking, window.oxe?.app?.platform))
       if (leavingCode) syncTerminalScrollback(terminal, prefsRef.current.scrollback, true)
       else delayedPark.schedule()
     }

@@ -329,8 +329,11 @@ export interface WebglReleaseOptions {
 // xterm can deliver an already queued selection redraw after it is paused. A collapsed
 // busy pane would measure every glyph as zero and miss the width cache on every cell.
 // Both paths release the GPU slot immediately.
-export function hiddenPaneRelease(leavingCode: boolean, busy = false): WebglReleaseOptions {
-  return leavingCode || busy ? { pause: true } : { collapse: true }
+// On Windows a newly started shell can still be painting its prompt after
+// isWorking has cleared. Keep the helper spans measurable for xterm's late
+// selection repaint. The hidden host remains inert and the normal park timer runs.
+export function hiddenPaneRelease(leavingCode: boolean, busy = false, platform?: string): WebglReleaseOptions {
+  return leavingCode || busy || platform === 'win32' ? { pause: true } : { collapse: true }
 }
 
 export interface TerminalWebglController {

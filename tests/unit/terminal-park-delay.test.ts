@@ -30,6 +30,8 @@ it('does not defer reclamation under pressure', () => {
 it('keeps pending DOM draws measurable, while idle LRU victims still collapse', () => {
   expect(hiddenPaneRelease(false, true)).toEqual({ pause: true })
   expect(hiddenPaneRelease(false, false)).toEqual({ collapse: true })
+  expect(hiddenPaneRelease(false, false, 'win32')).toEqual({ pause: true })
+  expect(hiddenPaneRelease(false, false, 'linux')).toEqual({ collapse: true })
   expect(hiddenPaneRelease(true, false)).toEqual({ pause: true })
   expect(hiddenPaneRelease(true, true)).toEqual({ pause: true })
 })
