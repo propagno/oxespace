@@ -5,6 +5,11 @@ import { useThreadStore } from '../../store/thread.store'
 import { hasReleasableHistory } from '../../store/threadHistoryRetention'
 import { threadError } from './threadError'
 
+function pinIfNeeded(el: HTMLElement, height: number): void {
+  const bottom = el.scrollHeight
+  if (bottom - el.scrollTop - height > 1.5) el.scrollTop = bottom
+}
+
 /**
  * Keeps the conversation pinned to the latest message while the person is
  * following it, restores the saved position when a thread reopens, and loads
@@ -151,7 +156,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       previousTail.current = tail
       return
     }
-    if (!el.clientHeight) return
+    const height = el.clientHeight
+    if (!height) return
     if (!initialized.current) {
       setUnseen(null)
       setNewMessages(0)
@@ -170,8 +176,8 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
       }
       initialized.current = true
       lastCount.current = count
-    } else if (following.current && !pointerHeld.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) {
-      el.scrollTop = el.scrollHeight
+    } else if (following.current && !pointerHeld.current) {
+      pinIfNeeded(el, height)
     }
     const trackTail = !following.current && (live !== undefined || !loadingEarlier)
     if (trackTail && count > lastCount.current) {
@@ -191,18 +197,22 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     if (!node) return
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const el = timeline.current
-      if (!el?.clientHeight) return
+      if (!el) return
+      const height = el.clientHeight
+      if (!height) return
       const scrollbarWidth = el.offsetWidth - el.clientWidth
-      if (scrollbarWidth !== lastScrollbarWidth.current) {
-        lastScrollbarWidth.current = scrollbarWidth
-        el.closest<HTMLElement>('.thread-view')?.style.setProperty('--thread-scrollbar-width', `${scrollbarWidth}px`)
-      }
       if (restoreTop.current !== null) {
         // Estimated virtual rows can initially clamp a saved position. Retry
         // as their real heights arrive, before persisting a provisional offset.
         el.scrollTop = restoreTop.current
-      } else if (following.current && !pointerHeld.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) {
-        el.scrollTop = el.scrollHeight
+      } else if (following.current && !pointerHeld.current) {
+        pinIfNeeded(el, height)
+      }
+      // Changing the composer gutter invalidates layout. Finish reading
+      // scroll geometry first. A real viewport resize notifies us again.
+      if (scrollbarWidth !== lastScrollbarWidth.current) {
+        lastScrollbarWidth.current = scrollbarWidth
+        el.closest<HTMLElement>('.thread-view')?.style.setProperty('--thread-scrollbar-width', `${scrollbarWidth}px`)
       }
     })
     observer?.observe(node)
@@ -217,8 +227,9 @@ export function useThreadScrollAnchor(snapshot: ThreadSnapshot | null, selectedI
     // conversation 2 px off the bottom (e2e/thread-jitter.spec.ts). Disconnected when scrolled up (showEnd=true).
     const mutations = new MutationObserver(() => {
       const el = timeline.current
-      if (!el?.clientHeight || restoreTop.current !== null || !following.current || pointerHeld.current) return
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > 1.5) el.scrollTop = el.scrollHeight
+      if (!el || restoreTop.current !== null || !following.current || pointerHeld.current) return
+      const height = el.clientHeight
+      if (height) pinIfNeeded(el, height)
     })
     mutations.observe(node, { childList: true, subtree: true, characterData: true })
     observedContent.current = node

@@ -246,7 +246,8 @@ describe('OxeChat virtualizer & scroll anchor stability regressions', () => {
     const size = { scrollHeight: 1000, clientHeight: 500, offsetWidth: 512, clientWidth: 500 }
     let top = 499.2 // 0.8px away from bottom (typical Windows 125%/150% fractional DPI gap)
     const writes: number[] = []
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => size.scrollHeight })
+    const readHeight = vi.fn(() => size.scrollHeight)
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: readHeight })
     Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => size.clientHeight })
     Object.defineProperty(el, 'offsetWidth', { configurable: true, get: () => size.offsetWidth })
     Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => size.clientWidth })
@@ -265,10 +266,11 @@ describe('OxeChat virtualizer & scroll anchor stability regressions', () => {
 
     // ResizeObserver fires twice with same scrollbar width and 0.8px gap:
     // MUST NOT write scrollTop, and MUST set --thread-scrollbar-width only once!
-    act(() => {
-      resizeCallback?.([], {} as ResizeObserver)
-      resizeCallback?.([], {} as ResizeObserver)
-    })
+    readHeight.mockClear()
+    act(() => { resizeCallback?.([], {} as ResizeObserver) })
+    expect(readHeight).toHaveBeenCalledTimes(1)
+    expect(readHeight.mock.invocationCallOrder[0]).toBeLessThan(setPropertySpy.mock.invocationCallOrder[0])
+    act(() => { resizeCallback?.([], {} as ResizeObserver) })
     expect(writes).toEqual([])
     expect(setPropertySpy).toHaveBeenCalledTimes(1)
     expect(setPropertySpy).toHaveBeenCalledWith('--thread-scrollbar-width', '12px')

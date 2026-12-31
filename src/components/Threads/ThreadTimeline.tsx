@@ -12,12 +12,14 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
   rowKey,
   index,
   row,
+  followingRef,
   onMeasure,
   renderRow
 }: {
   rowKey: string
   index: number
   row: T
+  followingRef: MutableRefObject<boolean>
   onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
   renderRow: (row: T, index: number) => ReactNode
 }) {
@@ -28,8 +30,14 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    threadTiming?.count('rowMeasures')
-    measure(rowKey, index, node.getBoundingClientRect().height, true)
+    // At the live edge the browser already lays out the mounted rows. Their
+    // first ResizeObserver entries supply border sizes without forcing layout
+    // in every child effect. A reader above the tail still needs same-commit
+    // scroll compensation when a new overscan row mounts above the viewport.
+    if (!followingRef.current || typeof ResizeObserver !== 'function') {
+      threadTiming?.count('rowMeasures')
+      measure(rowKey, index, node.getBoundingClientRect().height, true)
+    }
     const onResize = (entry: ResizeObserverEntry) => {
       const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize
       const height = box?.blockSize ?? entry.contentRect?.height ?? node.getBoundingClientRect().height
@@ -37,12 +45,13 @@ const MeasuredTimelineRow = memo(function MeasuredTimelineRow<T>({
       measure(rowKey, index, height, false)
     }
     return observeElementResize(node, onResize)
-  }, [index, rowKey])
+  }, [followingRef, index, rowKey])
   return <div ref={ref} className="thread-virtual-row" data-thread-row={rowKey} data-row-index={index}>{renderRow(row, index)}</div>
 }) as <T>(props: {
   rowKey: string
   index: number
   row: T
+  followingRef: MutableRefObject<boolean>
   onMeasure: (key: string, index: number, size: number, sync?: boolean) => void
   renderRow: (row: T, index: number) => ReactNode
 }) => ReactNode
@@ -88,6 +97,6 @@ export function ThreadTimelineWindow<T extends { key: string }>({ rows, mountAli
     return () => { scrollToRef.current = null }
   }, [scrollToRef, virtual.scrollToIndex])
   return <div ref={virtual.spaceRef} className="thread-virtual-space" style={{ paddingTop: virtual.paddingTop, paddingBottom: virtual.paddingBottom }} data-mounted-rows={virtual.mountedCount} data-total-rows={rows.length}>
-    {virtual.items.map(item => <MeasuredTimelineRow key={mountAlias?.rowKey === item.key ? mountAlias.key : item.key} rowKey={item.key} index={item.index} row={rows[item.index]} onMeasure={virtual.measure} renderRow={children} />)}
+    {virtual.items.map(item => <MeasuredTimelineRow key={mountAlias?.rowKey === item.key ? mountAlias.key : item.key} rowKey={item.key} index={item.index} row={rows[item.index]} followingRef={followingRef} onMeasure={virtual.measure} renderRow={children} />)}
   </div>
 }

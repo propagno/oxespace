@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ThreadTimelineWindow } from '../../src/components/Threads/ThreadTimeline'
 
@@ -58,4 +58,45 @@ it('keeps visible row measurements and observers through 32 appends to a 5,000-r
   expect(observe).toHaveBeenCalledWith(view.container.querySelector('[data-thread-row="replacement"]'))
   view.unmount()
   expect(unobserve).toHaveBeenCalledWith(mounted[1])
+})
+
+it('takes pinned row sizes from the shared observer and keeps its measurements for navigation', () => {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  let resize!: ResizeObserverCallback
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: ResizeObserverCallback) { resize = cb }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  const scroll = document.createElement('div')
+  const height = vi.fn(() => 720)
+  Object.defineProperty(scroll, 'clientHeight', { get: height })
+  const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+  const scrollToRef = { current: null as ((index: number) => void) | null }
+  const view = render(<ThreadTimelineWindow rows={[{ key: 'a' }, { key: 'b' }]}
+    scrollRef={{ current: scroll }} followingRef={{ current: true }} scrollToRef={scrollToRef}>
+    {row => row.key}
+  </ThreadTimelineWindow>)
+  const row = view.container.querySelector('.thread-virtual-row')!
+  expect(rects.mock.contexts).not.toContain(row)
+  const notify = () => resize([{ target: row, borderBoxSize: [{ blockSize: 256, inlineSize: 720 }] } as unknown as ResizeObserverEntry], {} as ResizeObserver)
+  act(() => { notify(); for (const frame of frames.splice(0)) frame(0) })
+  height.mockClear()
+  act(notify)
+  expect(height).not.toHaveBeenCalled()
+  act(() => scrollToRef.current!(1))
+  expect(scroll.scrollTop).toBe(256 - 48)
+})
+
+it('still measures pinned rows synchronously without ResizeObserver', () => {
+  vi.stubGlobal('ResizeObserver', undefined)
+  const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+  const view = render(<ThreadTimelineWindow rows={[{ key: 'a' }]}
+    scrollRef={{ current: document.createElement('div') }} followingRef={{ current: true }}>
+    {row => row.key}
+  </ThreadTimelineWindow>)
+  expect(rects.mock.contexts).toContain(view.container.querySelector('.thread-virtual-row'))
 })
