@@ -43,13 +43,21 @@ describe('ThreadSnapshotCache', () => {
     expect(cache.has('a')).toBe(false)
   })
 
-  it('treats a read as use: the idle time restarts', () => {
-    cache.set('a', snapshot('a')); cache.touch('a'); cache.trim()
-    vi.advanceTimersByTime(20_000)
-    cache.touch('a')
-    vi.advanceTimersByTime(20_000)
-    cache.trim()
-    expect(cache.has('a')).toBe(true)
+  it('restarts idle time on read when memory is available', async () => {
+    const pressure = await import('../../electron/main/services/resource-pressure')
+    const low = vi.spyOn(pressure, 'lowHeadroom').mockReturnValue(false)
+    try {
+      cache.set('a', snapshot('a')); cache.touch('a'); cache.trim()
+      vi.advanceTimersByTime(20_000)
+      cache.touch('a')
+      vi.advanceTimersByTime(20_000)
+      cache.trim()
+      expect(low).toHaveBeenCalledOnce()
+      expect(cache.has('a')).toBe(true)
+      vi.advanceTimersByTime(10_000)
+      cache.trim()
+      expect(cache.has('a')).toBe(false)
+    } finally { low.mockRestore() }
   })
 
   it('stops its timer when closed', () => {
