@@ -7,23 +7,59 @@ permissions:
   contents: read
   actions: read
 jobs:
-  idle:
+  desktop:
     if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022]
-        state: [HiddenWindow, Minimized]
+        include:
+          - os: windows-2022
+            platform: windows-x64
+            flag: --win
+          - os: ubuntu-24.04
+            platform: linux-x64
+            flag: --linux
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 70
     defaults:
       run:
         shell: bash
     env:
+      STABLE_SHA: 5a8cd428bda0ccdbab4a80bdc02c35fcd924242a
       PRODUCT_SHA: 4cb0adf563d339447c6cc635224d3308235b82f7
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       CARGO_BUILD_JOBS: '2'
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.STABLE_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$STABLE_SHA" && git rev-parse HEAD
+      - uses: ./.github/actions/setup-oxespace
+        with:
+          electron: 'true'
+          native: both
+          npm-cache: 'false'
+          scrub-live-env: 'true'
+      - uses: ./.github/actions/build-oxespace
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        with:
+          mode: build
+          platform-label: ${{ matrix.platform }}
+          upload-build: 'false'
+          rebuild-native-node: 'false'
+      - name: Inspection package
+        id: stable
+        uses: ./.github/actions/package-electron
+        with:
+          platform-flag: ${{ matrix.flag }}
+          dir-only: 'true'
+          prepare-inspect-copy: 'true'
+
+
+
+          inspect-copy-name: stable-qa
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.PRODUCT_SHA }}
@@ -32,7 +68,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           run-id: '52967211859'
-          name: app-build-windows-x64
+          name: app-build-${{ matrix.platform }}
           github-token: ${{ github.token }}
           path: out
       - uses: ./.github/actions/setup-oxespace
@@ -41,15 +77,37 @@ jobs:
           native: electron
           npm-cache: 'false'
           scrub-live-env: 'true'
-      - name: Isolated idle session
-        shell: pwsh
-        run: ./scripts/qualify-resource-idle.ps1 -Minutes 120 -${{ matrix.state }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+      - name: Restore Linux native binary mode
+        if: runner.os == 'Linux'
+        run: chmod +x out/native/oxe-pty-daemon
+      - name: Inspection package
+        id: pkg
+        uses: ./.github/actions/package-electron
         with:
-          name: idle-${{ matrix.state }}
-          retention-days: 7
-          path: |
-            dist/qual/idle-*-status.json
-            dist/qual/idle-*/**/idle.jsonl
-            dist/qual/idle-*/**/lifecycle.jsonl
+          platform-flag: ${{ matrix.flag }}
+          dir-only: 'true'
+          prepare-inspect-copy: 'true'
+
+
+
+          inspect-copy-name: candidate-qa
+      - name: Confirm candidate artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/propagno/oxespace/actions/runs/52967211859 --jq '.display_title' | grep -F "$PRODUCT_SHA"
+      - name: Alternate real boot measurements with fresh profiles
+        env:
+          STABLE: ${{ steps.stable.outputs.executable-path }}
+          CANDIDATE: ${{ steps.pkg.outputs.executable-path }}
+          OXE_BOOT_PAINT: '1'
+          OXESPACE_PTY_HOST: rust-daemon
+          OXESPACE_DISABLE_AUTO_UPDATE: '1'
+        run: |
+          test -n "$STABLE" && test -n "$CANDIDATE"
+          for side in B C C B B C C B B C C B B C; do
+            echo "PROBE $side"
+            if [[ "$side" == B ]]; then export OXESPACE_PACKAGED_EXECUTABLE="$STABLE"; else export OXESPACE_PACKAGED_EXECUTABLE="$CANDIDATE"; fi
+            run=(node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 workspace-startup.spec.ts)
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+          done
