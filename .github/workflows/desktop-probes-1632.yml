@@ -19,7 +19,7 @@ jobs:
       run:
         shell: bash
     env:
-      PRODUCT_SHA: 75deeb8f04743081a44252c0e25809bab3b94908
+      PRODUCT_SHA: 5b918fcc054aa21c000fca09d559a164d05aedec
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       CARGO_BUILD_JOBS: '2'
     steps:
@@ -30,7 +30,7 @@ jobs:
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          run-id: '52957730848'
+          run-id: '52959962048'
           name: app-build-windows-x64
           github-token: ${{ github.token }}
           path: out
