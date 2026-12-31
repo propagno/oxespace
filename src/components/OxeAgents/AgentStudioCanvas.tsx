@@ -16,7 +16,7 @@ import { useCustomAgents } from '../Threads/useCustomAgents'
 import { AgentAvatarPopover } from './AgentAvatarPopover'
 import { AgentExecutionScopeTab } from './AgentExecutionScopeTab'
 import { AgentIdentityBriefTab } from './AgentIdentityBriefTab'
-import { derivePersonalAgentLiveState } from './AgentStudioRail'
+import { personalAgentActivity } from './personalAgentActivity'
 import { AgentConversationsList, AgentCreateCanvas, AgentWorkspaceDetail } from './AgentStudioSubViews'
 import { SergipeMascot } from './mascots'
 import { OxeAgentMemoryTab, OxeAgentSkillsTab } from './OxeAgentMemorySkillsTabs'
@@ -70,6 +70,7 @@ export function AgentStudioCanvas({
   const consumePendingLaunch = useOxeAgentsStore(state => state.consumePendingLaunch)
 
   const threads = useThreadStore(state => state.threads)
+  const activity = useMemo(() => personalAgentActivity(threads), [threads])
   const projects = useThreadStore(state => state.projects)
   const workspaces = useWorkspaceStore(state => state.workspaces)
 
@@ -283,7 +284,7 @@ export function AgentStudioCanvas({
 
   const provider = normalizeProvider(activePersonalAgent.provider)
   const providerName = PROVIDER_LABELS[provider] ?? 'Claude'
-  const liveState = derivePersonalAgentLiveState(activePersonalAgent, threads)
+  const liveState = activity(activePersonalAgent)
   const statusBadge = liveStatusBadge(liveState)
   const memoryCount = (memoryByAgent[activePersonalAgent.id] ?? activePersonalAgent.memory).notes.length
   const skillsCount = (skillsByAgent[activePersonalAgent.id] ?? activePersonalAgent.skills).length

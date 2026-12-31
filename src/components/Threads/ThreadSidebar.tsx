@@ -50,7 +50,8 @@ import { useSectionDrag } from './sections/useSectionDrag'
 import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
 import { ThreadSectionDialogs } from './sections/ThreadSectionDialogs'
-import { AgentStudioRail, derivePersonalAgentLiveState } from '../OxeAgents/AgentStudioRail'
+import { personalAgentActivity } from '../OxeAgents/personalAgentActivity'
+import { LazyAgentStudioRail as AgentStudioRail } from '../OxeAgents/LazyAgentStudioRail'
 import { FactoryEntry } from '../Factory/FactoryEntry'
 import { dispatchOpenChannels } from '../Channels/ChannelsHost'
 import { startOxeAgentChat } from '../../app/oxeAgentsLaunch'
@@ -140,8 +141,9 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const agentActivity = useMemo(() => {
     let activeCount = 0
     let needsAttention = false
+    const activity = personalAgentActivity(personalAgents.length ? threads : [])
     for (const agent of personalAgents) {
-      const state = derivePersonalAgentLiveState(agent, threads)
+      const state = activity(agent)
       if (state === 'needs-you') { activeCount += 1; needsAttention = true }
       else if (state === 'working' || state === 'thinking') { activeCount += 1 }
     }

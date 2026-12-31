@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bot, ChevronDown, Hash, Plus, RefreshCw, Search } from 'lucide-react'
-import { resolveAgentWorkspaceScope, type MascotState } from '../../../shared/types/oxe-agents'
+import { resolveAgentWorkspaceScope } from '../../../shared/types/oxe-agents'
 import type { CustomAgentSource } from '../../../shared/types/custom-agents'
-import type { ConversationThread } from '../../../shared/types/thread'
+import { personalAgentActivity } from './personalAgentActivity'
 import { i18n } from '../../i18n'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { useThreadStore } from '../../store/thread.store'
@@ -33,23 +33,6 @@ function providerLabel(provider?: string): string {
   return (provider && PROVIDER_LABELS[provider]) || 'Claude'
 }
 
-export function derivePersonalAgentLiveState(
-  agent: OxePersonalAgentView,
-  threads: readonly ConversationThread[]
-): MascotState {
-  const customId = `personal:${agent.slug}`
-  const projectKey = `oxeagent:${agent.slug}`
-  let working = false
-  for (const thread of threads) {
-    if (thread.archived) continue
-    if (thread.customAgentId !== customId && thread.projectId !== projectKey) continue
-    if (thread.status === 'approval') return 'needs-you'
-    if (thread.status === 'running') working = true
-  }
-  if (working) return 'working'
-  return agent.state ?? 'idle'
-}
-
 export interface AgentStudioRailProps {
   activeRootPath?: string
 }
@@ -65,6 +48,7 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
   const selectedPersonalId = useOxeAgentsStore(state => state.selectedId)
 
   const threads = useThreadStore(state => state.threads)
+  const activity = useMemo(() => personalAgentActivity(threads), [threads])
   const projects = useThreadStore(state => state.projects)
   const workspaces = useWorkspaceStore(state => state.workspaces)
 
@@ -169,7 +153,7 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
           ) : (
             <div className={styles.rows}>
               {filteredPersonal.map(agent => {
-                const liveState = derivePersonalAgentLiveState(agent, threads)
+                const liveState = activity(agent)
                 const isSelected = effectiveSelectedPersonalId === agent.id
                 const dotTone =
                   liveState === 'needs-you'

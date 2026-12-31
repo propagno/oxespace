@@ -1,3 +1,4 @@
+import { languageReady, languageStart } from './i18n/boot'
 import React from 'react'
 import { AgentPasteHost } from './components/Review/AgentPasteHost'
 import ReactDOM from 'react-dom/client'
@@ -19,7 +20,6 @@ import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { TooltipProvider } from './ui'
 import { installRendererErrorReporting } from './lib/rendererErrorsBoot'
 import { applyColorScheme, applyMode, applySurfaceStyle, resolveMode } from './design/mode'
-import { initI18n } from './i18n'
 import { installCloseGuard } from './lib/closeGuard'
 import { startChunks } from './app/codeSidebar'
 import { applyMotion, resolveMotion } from './design/motion'
@@ -37,7 +37,7 @@ function startupMeasure(name: string, start: number, end = performance.now()): v
   try { performance.measure('oxe:' + name, { start, end }) } catch { /* diagnostics are optional */ }
 }
 
-function duringStartup<T>(phase: 'i18n' | 'service-readiness' | 'view-chunks', run: () => Promise<T>): Promise<T> {
+function duringStartup<T>(phase: 'service-readiness' | 'view-chunks', run: () => Promise<T>): Promise<T> {
   const start = performance.now()
   return run().finally(() => startupMeasure(phase, start))
 }
@@ -88,7 +88,7 @@ function plainFailure(failure: import('../shared/types/app').StartupFailure): vo
 // The interface language loads before the first render, so no text flashes in the other language; with it, the start view's
 // own chunks (OxeCode's sidebar, OXE-546), so the first frame never waits on them.
 void Promise.all([
-  duringStartup('i18n', () => initI18n().catch(error => console.error('[i18n] could not start the translator', error))),
+  languageReady.finally(() => startupMeasure('i18n', languageStart)),
   duringStartup('service-readiness', startupFailure),
   duringStartup('view-chunks', startChunks)
 ]).then(async ([, failure]) => {
