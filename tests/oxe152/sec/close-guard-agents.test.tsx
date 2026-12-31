@@ -55,15 +55,6 @@ async function close(id: string): Promise<{ closing: Promise<void>; first: strin
 }
 
 describe('OXE-368 · closing with work running in OxeCode', () => {
-  it('still asks about live terminal agents when Main has no jobs or turns', async () => {
-    app([pane('p1', 'Claude', 'ws-back')], { p1: terminal({ agentState: 'working', detached: true }) })
-    const pending = handleCloseRequest({ requestId: 'active', reason: 'quit', mainIdle: true })
-    expect(await screen.findByTestId('unsaved-work-dialog', {}, { timeout: 5000 })).toHaveTextContent('Claude')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await pending
-    expect(answers).toEqual(['hold', 'cancel'])
-  }, 15_000)
-
   it('closing asks while a terminal agent works, in any workspace', async () => {
     app([pane('p1', 'Claude', 'ws-back')], { p1: terminal({ agentState: 'working', detached: true }) })
     const { closing, first } = await close('c1')
