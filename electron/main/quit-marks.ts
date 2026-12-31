@@ -2,6 +2,7 @@
 // an error, a command, a descriptor or an arbitrary daemon field in the trace.
 type Phase =
   | 'window-request' | 'request' | 'guard-wait' | 'guard-hold' | 'guard-cancel' | 'guard-proceed' | 'accepted' | 'window-close' | 'window-closed'
+  | 'guard-idle' | 'guard-lookup' | 'guard-recheck'
   | 'terminal-start' | 'shell-drain' | 'terminal-end'
   | 'daemon-request' | 'daemon-tail' | 'daemon-reply' | 'daemon-error' | 'daemon-timeout' | 'daemon-detached'
   | 'will-quit' | 'app-quit' | 'process-exit'

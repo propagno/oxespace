@@ -47,6 +47,18 @@ beforeEach(() => {
 afterEach(async () => { cleanup(); resetUnsavedSourcesForTests(); await waitFor(() => expect(screen.queryByTestId('unsaved-work-dialog')).toBeNull()) })
 
 describe('close guard', () => {
+  it('avoids a second main-process lookup only for a clean, idle window', async () => {
+    await handleCloseRequest({ reason: 'quit', requestId: 'idle', mainIdle: true })
+    expect(window.oxe.thread!.list).not.toHaveBeenCalled()
+    expect(answers).toEqual(['proceed'])
+    setFiles(editedFile('note.sql'))
+    const pending = handleCloseRequest({ reason: 'quit', requestId: 'dirty', mainIdle: true })
+    await screen.findByTestId('unsaved-work-dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await pending
+    expect(answers).toEqual(['proceed', 'hold', 'cancel'])
+  })
+
   it('asks about active conversations without fetching the full catalog on current bridges', async () => {
     const thread = window.oxe.thread
     const runningForClose = vi.fn(async () => [{ id: 'waiting', title: 'Review order' }])

@@ -54,13 +54,18 @@ describe('BackgroundManager gates', () => {
       emitOutput: event => output.push(event.data),
       emitUpdate: event => { if (event.job.status === 'exited' || event.job.status === 'failed') resolveFinished() }
     })
+    expect(manager.idleForClose()).toBe(false)
+    manager.init()
+    expect(manager.idleForClose()).toBe(true)
     const job = manager.start({
       workspaceId: workspace.id,
       workspaceRootPath: process.cwd(),
       command: 'node -e "process.stdout.write(\'hel\'); setTimeout(() => { process.stdout.write(\'lo\' + String.fromCharCode(10)); process.stdout.write(\'tail\') }, 20)"',
       confirmed: true
     })
+    expect(manager.idleForClose()).toBe(false)
     await finished
+    expect(manager.idleForClose()).toBe(true)
     expect(manager.list(workspace.id).find(item => item.id === job.id)?.status).toBe('exited')
     expect(output).toEqual(['hello', 'tail'])
     expect(manager.getOutput(job.id).lines).toEqual(['hello', 'tail'])

@@ -189,6 +189,16 @@ export class BackgroundManager {
     }
   }
 
+  /** An unknown startup state must take the ordinary per-workspace lookup.
+   * This includes active non-persisted jobs and jobs outside the history cap. */
+  idleForClose(): boolean {
+    if (!this.initialized) return false
+    for (const runtime of this.jobs.values()) {
+      if (runtime.job.status === 'running' || runtime.job.status === 'pending') return false
+    }
+    return true
+  }
+
   list(workspaceId: string): BackgroundJob[] {
     const scope = this.resolveWorkspaceScope(workspaceId)
     const placeholders = scope.workspaceIds.map(() => '?').join(', ')
