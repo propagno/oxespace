@@ -55,7 +55,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           p=Path('e2e/quit-many-shells.spec.ts')
-          s=p.read_text()
+          s=p.read_text(encoding="utf-8")
           needle='    const started = performance.now()\n    for (const [index, panes]'
           assert s.count(needle)==1
           s=s.replace(needle, '''    await launched.page.evaluate(async mode => {
@@ -93,7 +93,7 @@ jobs:
               },process.env.QA_MODE).then(t=>console.log("glyph-ms",process.env.QA_MODE,t))
               const started = performance.now()
               for (const [index, panes]''')
-          p.write_text(s)
+          p.write_text(s, encoding="utf-8")
           PY
       - name: Real shell teardown with contain
         if: "!cancelled() && steps.pkg.outcome == 'success'"
