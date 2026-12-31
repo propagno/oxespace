@@ -71,6 +71,12 @@ test('a checkout materialized before the approved commit cannot satisfy the code
     const author = git(dir, ['rev-parse', 'HEAD'])
     git(dir, ['worktree', 'add', '--detach', late, author])
     const read = async (cwd: string, args: string[]) => git(cwd, args)
+    const wrongRoot = async (cwd: string, args: string[]) => args.includes('--show-toplevel') ? late : read(cwd, args)
+    await expect(verifyCandidate(wrongRoot, early, base, [base])).rejects.toThrow('WRONG_ROOT')
+    if (process.platform === 'win32') {
+      const alias = late.replace(/^[A-Za-z]/, drive => drive === drive.toUpperCase() ? drive.toLowerCase() : drive.toUpperCase())
+      await expect(verifyCandidate(read, alias, author, [base])).resolves.toBe(author)
+    }
     await expect(verifyCandidate(read, early, base, [author])).rejects.toThrow('MISSING_PARENT')
     await expect(verifyCandidate(read, late, author, [base, author])).resolves.toBe(author)
     writeFileSync(join(late, 'orders'), 'dirty')

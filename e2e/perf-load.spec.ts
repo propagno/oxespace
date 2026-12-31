@@ -185,6 +185,11 @@ const shot = new Set<string>()
 async function measure(page: Page, label: string, unit: 'ms', run: () => Promise<number>): Promise<void> {
   try { add(label, unit, await run()) } catch (error) {
     console.log(`[LOAD] ${label} — one sample not measured: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
+    if (label === 'workspace switch → grid' && error instanceof Error) {
+      // Preserve Playwright's actionability diagnostics without dumping page content.
+      const calls = error.message.split('\n').filter(line => /intercepts pointer events|not stable|not visible|retrying click|waiting for element|performing click/.test(line))
+      console.log('[LOAD] switch actionability', calls.slice(-8).map(line => line.slice(0, 180)))
+    }
     // The first miss of each measure leaves what the window showed, for the artifact.
     if (shot.has(label)) return
     shot.add(label)

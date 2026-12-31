@@ -14,12 +14,15 @@ test.each([0, 123, 124])('Factory opens schema %i, preserves existing rows and r
     if (version) {
       const old = new Database(path)
       try {
-        old.exec(readFileSync('electron/main/db/migrations/fresh/123.sql', 'utf8'))
-        old.prepare("INSERT INTO workspaces (id,name,root_path,layout,default_shell_profile_id) VALUES ('w','Demo',?,'1x1','builtin-powershell')").run(dir)
-        if (version === 124) {
-          old.exec(readFileSync('electron/main/db/migrations/124_factory.sql', 'utf8'))
-          old.exec("INSERT INTO factory_runs VALUES ('r','w','hash','owner','{}','now')")
-        }
+        // Populate the fixture atomically. Keep real upgrades, backups and reopens outside it.
+        old.transaction(() => {
+          old.exec(readFileSync('electron/main/db/migrations/fresh/123.sql', 'utf8'))
+          old.prepare("INSERT INTO workspaces (id,name,root_path,layout,default_shell_profile_id) VALUES ('w','Demo',?,'1x1','builtin-powershell')").run(dir)
+          if (version === 124) {
+            old.exec(readFileSync('electron/main/db/migrations/124_factory.sql', 'utf8'))
+            old.exec("INSERT INTO factory_runs VALUES ('r','w','hash','owner','{}','now')")
+          }
+        })()
       } finally { old.close() }
     }
     for (const expected of [version, LATEST_DB_VERSION]) {
