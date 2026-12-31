@@ -1,4 +1,4 @@
-name: Desktop QA 1632 renderer flame samples
+name: Desktop QA 1632 xterm measurement cost
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -71,39 +71,29 @@ jobs:
           const end = "    const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids], owner)"
           if(!source.includes(start)||!source.includes(end)) throw Error('Changed fixture')
           const probe = source.replace(start,`
-            launched.page.on('console',m=>{if(m.text().startsWith('FRAME ')) console.log(m.text())})
-            await launched.page.evaluate(forceDOM=>{
-              const canvas = HTMLCanvasElement.prototype
-              const get = canvas.getContext
-              if(forceDOM)canvas.getContext=function(type,...rest){return type.startsWith('webgl')?null:get.call(this,type,...rest)}
-              const obs=new PerformanceObserver(entries=>{
-                for (const e of entries.getEntries()) if(e.duration>300) console.log('FRAME '+JSON.stringify([Math.round(e.duration),Math.round(e.styleAndLayoutStart-e.startTime),...e.scripts.filter(x=>x.duration>60).map(x=>[x.invoker,x.sourceFunctionName,x.sourceURL.split('/').pop().slice(-55),x.sourceCharPosition,Math.round(x.duration),Math.round(x.forcedStyleAndLayoutDuration)])]))
-              })
-              obs.observe({type:'long-animation-frame'})
-            },process.env.FORCE_DOM==='1')
-            const cdp=await launched.page.context().newCDPSession(launched.page)
-            await cdp.send('Profiler.enable')
-            await cdp.send('Profiler.setSamplingInterval',{interval:2000})
-            await cdp.send('Profiler.start')
-          `+start).replace(end,`
-            const {profile}=await cdp.send('Profiler.stop')
-            const parent=new Map()
-            const names=new Map()
-            for(const node of profile.nodes){
-              const {functionName:n,url,lineNumber:l,columnNumber:c}=node.callFrame
-              names.set(node.id,[n,url.split('/').pop().slice(-46),l,c].join(':'))
-              for(const child of node.children||[])parent.set(child,node.id)
-            }
-            const time=new Map()
-            for(const [i,id] of profile.samples.entries()){
-              let stack=[],p=id
-              while(p&&stack.length<6){stack.push(names.get(p));p=parent.get(p)}
-              const path=stack.join(' < ')
-              time.set(path,(time.get(path)||0)+profile.timeDeltas[i])
-            }
-            console.log('SAMPLES '+JSON.stringify([...time].sort((a,b)=>b[1]-a[1]).slice(0,35).map(([k,v])=>[Math.round(v/1000),k])))
-            await cdp.detach()
-          `+end)
+            launched.page.on('console',m=>{if(m.text().startsWith('GLYPH ')) console.log(m.text())})
+            await launched.page.evaluate(variant=>{
+              const css=document.createElement('style')
+              css.textContent=variant==='B'?'.xterm-width-cache-measure-container { contain: strict; position: absolute; width:0; height:0 }':variant==='C'?'.workspace-host.workspace-host-hidden {content-visibility:visible!important} .xterm-width-cache-measure-container{contain:strict;position:fixed;top:0;left:0;width:0;height:0}':variant==='D'?'.xterm-width-cache-measure-container{contain:strict;position:absolute;width:0;height:0} .xterm .xterm-width-cache-measure-container .xterm-char-measure-element {left:0}':''
+              document.head.appendChild(css)
+              const old=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'offsetWidth')
+              const stats={}
+              Object.defineProperty(HTMLElement.prototype,'offsetWidth',{...old,get(){
+                if(!this.classList.contains('xterm-char-measure-element'))return old.get.call(this)
+                const start=performance.now()
+                const width=old.get.call(this)
+                const ms=performance.now()-start
+                const key=(this.closest('.workspace-host-hidden')?'hidden':'open')+(this.closest('.xterm-width-cache-measure-container')?'Cache':'Single')
+                const count=stats[key]??={n:0,ms:0,max:0,zeros:0}
+                count.n++
+                count.ms+=ms
+                count.max=Math.max(count.max,ms)
+                if(!width)count.zeros++
+                return width
+              }})
+              window.oxe.app.onCloseRequested(()=>console.log('GLYPH '+JSON.stringify(stats)))
+            },process.env.VARIANT)
+          `+start)
           fs.writeFileSync('e2e/qa-quitting.spec.ts',probe)
           JS
           mv build-C out
@@ -117,8 +107,8 @@ jobs:
           OXE_QUIT_ROLES: '1'
         run: |
           status=0
-          for force in 0 1 1 0; do
+          for force in A B C D D C B A; do
             echo "CONTROL $force"
-            FORCE_DOM="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
+            VARIANT="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
           done
           exit "$status"
