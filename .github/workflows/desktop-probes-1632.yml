@@ -1,4 +1,4 @@
-name: Desktop QA 1632 verify adjacent network status selector
+name: Desktop QA 1632 retest integrated desktop and terminal
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -15,6 +15,8 @@ jobs:
         include:
           - os: windows-2022
             platform: windows-x64
+          - os: ubuntu-24.04
+            platform: linux-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     defaults:
@@ -22,7 +24,7 @@ jobs:
         shell: bash
     env:
       STABLE_SHA: fc17ff473c45e12fde0818449c51807d2138888c
-      PRODUCT_SHA: 2d6f19ac194b40a586b5ab8c9686221eb8f00fff
+      PRODUCT_SHA: f8468097084f68f3f949f54bfb78cc2822115a5b
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       OXESPACE_PERF_SHOTS: '0'
       OXESPACE_PERF_GATE: '1'
@@ -35,7 +37,7 @@ jobs:
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          run-id: '53020341871'
+          run-id: '53028094417'
           name: app-build-${{ matrix.platform }}
           github-token: ${{ github.token }}
           path: out
@@ -52,90 +54,192 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/propagno/oxespace/actions/runs/53020341871 --jq '.display_title' | grep -F "$PRODUCT_SHA"
+          gh api repos/propagno/oxespace/actions/runs/53028094417 --jq '.display_title' | grep -F "$PRODUCT_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           run-id: '53014498573'
           name: app-build-${{ matrix.platform }}
           github-token: ${{ github.token }}
           path: prior-build
-      - name: Prepare full frame capture
+      - name: Prepare the same harness and both verified builds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh api repos/propagno/oxespace/actions/runs/53014498573 --jq '.display_title' | grep -F "$STABLE_SHA"
+          if [[ "$RUNNER_OS" == Linux ]]; then chmod +x prior-build/native/oxe-pty-daemon; fi
+          mv prior-build build-B
           mv out build-C
+          if [[ "$RUNNER_OS" == Windows ]]; then
+          cat > fixture.rs <<'RS'
+          fn main() {
+              let file = std::env::current_exe().unwrap().with_file_name("fixture.cjs");
+              let status = std::process::Command::new("node").arg(file).args(std::env::args_os().skip(1)).status().unwrap();
+              std::process::exit(status.code().unwrap_or(1));
+          }
+          RS
+          rustc fixture.rs -o test-agent.exe
+          fi
           node <<'JS'
           const fs = require('node:fs')
-          const source = fs.readFileSync('e2e/quit-many-shells.spec.ts','utf8')
-          const start = "    for (const [index, panes] of layouts.entries()) await createWorkspace(launched.page, repos[index], panes)"
-          const end = "    const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids], owner)"
-          if(!source.includes(start)||!source.includes(end)) throw Error('Changed fixture')
-          const probe = source.replace(start,`
-          `+start).replace(end,`
-            console.log('MEASURE '+JSON.stringify(await launched.page.evaluate(async()=>{
-              const style=document.createElement('style')
-              document.head.appendChild(style)
-              const result={}
-              const el=document.querySelector('.xterm .xterm-helpers')
-              const host=document.createElement('div')
-              const span=document.createElement('span')
-              span.className='xterm-char-measure-element'
-              span.style.cssText="white-space:pre;position:absolute;visibility:hidden;font:14px Consolas;line-height:normal;left:-9999em"
-              host.className='xterm-width-cache-measure-container'
-              host.appendChild(span)
-              const shell=document.createElement('div')
-              document.body.appendChild(shell)
-              const shadow=shell.attachShadow({mode:'open'})
-              function measure(name,root){
-                root.appendChild(host)
-                const values=[]
-                for(let n=0;n<36;n++){
-                  const start=performance.now()
-                  span.textContent = String.fromCharCode(65+n).repeat(32)
-                  const width=span.offsetWidth
-                  if(n>0)values.push(performance.now()-start)
-                }
-                result[name]=[Math.round(values.reduce((s,v)=>s+v,0)),span.offsetWidth]
-              }
-              const active=document.querySelector('.workspace-host:not(.workspace-host-hidden) .xterm .xterm-helpers')
-              if(active)measure('active',active)
-              if(el)measure('first',el)
-              measure('body',document.body)
-              measure('shadow',shadow)
-              const targets=[]
-              for(const sheet of document.styleSheets){
-                function walk(parent){
-                  for(const r of parent.cssRules){
-                    if(r.selectorText?.includes('.agent-browser-network-row:has(')&&r.selectorText.includes('+')) targets.push([r,r.selectorText])
-                    else if(r.cssRules)walk(r)
+          let spec = fs.readFileSync('e2e/oxequery.spec.ts','utf8')
+          for (const name of ['pg-dev','mongo-dev']) {
+            const key = "await connectFromContainer(page, '" + name + "')"
+            if (!spec.includes(key)) throw Error('Unexpected fixture')
+            spec = spec.replace(key, `
+              await page.evaluate(() => {
+                const timings = (window as any).__editor = { save:0, tab:0, ready:0 }
+                const record = (event: Event) => {
+                  if ((event.target as Element)?.closest('button')?.textContent?.includes('Save and open')) {
+                    timings.save = performance.now()
+                    document.removeEventListener('click',record,true)
                   }
                 }
-                try{walk(sheet)}catch{}
+                document.addEventListener('click',record,true)
+                const count = document.querySelectorAll('.oq-panel:not(.oq-welcome)').length
+                const observer = new MutationObserver(() => {
+                  if (document.querySelectorAll('.oq-panel:not(.oq-welcome)').length <= count) return
+                  timings.tab ||= performance.now()
+                  if (document.querySelector('.oq-panel:not([hidden]) .oq-workbench')) {
+                    observer.disconnect()
+                    requestAnimationFrame(() => { timings.ready = performance.now() })
+                  }
+                })
+                observer.observe(document.body,{subtree:true,childList:true})
+              })
+              ${key}
+              await page.waitForFunction(() => (window as any).__editor.ready > 0)
+              console.log('EDITOR ${name}', JSON.stringify(await page.evaluate(() => {
+                const {save,tab,ready} = (window as any).__editor
+                return {saveToFrame:save ? ready-save : null,tabToFrame:ready-tab}
+              })))
+            `)
+          }
+          fs.writeFileSync('e2e/qa-engine.spec.ts',spec)
+          const timing = fs.readFileSync('e2e/perceived-perf.spec.ts','utf8')
+          const base = timing.slice(0,timing.indexOf("test('perceived performance: windows baselines"))
+          if (!base.includes("if (!shots) return page.evaluate(probeInPage, surface.probe)")) throw Error('Probe changed')
+          const cdp = base.replace("if (!shots) return page.evaluate(probeInPage, surface.probe)", `
+            const cdp = await page.context().newCDPSession(page)
+            await cdp.send('Performance.enable')
+            const read = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]))
+            const before = await read()
+            const measurement = await page.evaluate(probeInPage, surface.probe)
+            const after = await read()
+            await cdp.detach()
+            const metrics = Object.fromEntries(['LayoutCount','RecalcStyleCount','LayoutDuration','RecalcStyleDuration','ScriptDuration','TaskDuration','Nodes'].map(key=>[key,Math.round((after[key]-before[key])*(key.endsWith('Duration')?1000:1))]))
+            console.log('PROFILE '+JSON.stringify({name:surface.name,phase,...metrics}))
+            return measurement
+          `)
+          const after = cdp.replace("    await app.close().catch", `
+              if (!page.isClosed()) {
+                const sample=await page.evaluate(async()=>{
+                  const strip=document.createElement('li')
+                  strip.className='agent-browser-network-row'
+                  strip.style.cssText='width:290px;position:fixed;top:30px;left:30px'
+                  strip.innerHTML='<span>GET</span><details class="agent-browser-network-url"><summary>https://localhost/example/example/example/example/example</summary></details><span>200</span><span>fetch</span>'
+                  document.body.appendChild(strip)
+                  const details=strip.querySelector('details')
+                  const badge=details.nextElementSibling
+                  const read=()=>[getComputedStyle(strip).display,getComputedStyle(strip).flexWrap,getComputedStyle(details).order,Math.round(badge.getBoundingClientRect().left-strip.getBoundingClientRect().left),Math.round(strip.offsetHeight)]
+                  const folded=read()
+                  details.open=true
+                  const expanded=read()
+                  details.open=false
+                  const closed=read()
+                  strip.remove()
+                  return {folded,expanded,closed}
+                })
+                console.log('NETWORK '+JSON.stringify(sample))
+                expect(sample.folded).toEqual(sample.closed)
+                expect(sample.expanded[1]).toEqual('wrap')
+                expect(sample.expanded[2]).toEqual('1')
+                expect(sample.expanded[3]).toBeGreaterThan(100)
               }
-              result.target=targets.map(x=>x[1])
-              for(let i=0;i<3;i++){
-                for(const [r,old] of targets)r.selectorText=i===1?old:'.agent-browser-network-row > .agent-browser-network-url[open] + span'
-                if(active)measure('active'+i,active)
-                measure('body'+i,document.body)
-              }
-              return result
-            })))
-          `+end)
-          fs.writeFileSync('e2e/qa-quitting.spec.ts',probe)
+              await app.close().catch`)
+          fs.writeFileSync('e2e/qa-cdp.spec.ts',after+"\ntest('diagnostic session', () => session(false))\n")
+          const notice = fs.readFileSync('e2e/polish/ag01b-dock.spec.ts','utf8')
+          const win = process.platform !== 'win32' ? notice : notice.replace(/^test\.skip\(process\.platform === 'win32'.*$/m,"")
+            .replace(/  const script = join\(bin, 'claude'\);.*$/m, "  writeFileSync(join(bin,'fixture.cjs'),STAND_IN);writeFileSync(join(bin,'claude.exe'),readFileSync('test-agent.exe'))")
+          if(process.platform==="win32" && (!win.includes('fixture.cjs')||win.includes("test.skip(process.platform === 'win32'"))) throw Error("fixture")
+          const marker = "const gap2 = await lengthPx(page, 'var(--space-2)')"
+          if (!notice.includes(marker) || !notice.includes('layoutAtWidth(app, page, 1440, 900)')) throw Error('Unexpected fixture')
+          for(const theme of ['light','dark']) for(const width of [1440,1120,900]){
+            const probe = win.replaceAll("appearance: 'light'","appearance: '"+theme+"'").replace('layoutAtWidth(app, page, 1440, 900)', 'layoutAtWidth(app, page, '+width+', 900)')
+              .replace(marker,marker+`
+                const vp = await page.evaluate(() => ({width:innerWidth,height:innerHeight,scale:devicePixelRatio}))
+                const img = await app.evaluate(async ({BrowserWindow})=> (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
+                const save = await import('node:fs')
+                save.mkdirSync('proof',{recursive:true})
+                save.writeFileSync('proof/dock-${theme}-${width}.png',Buffer.from(img,'base64'))
+                console.log('DOCK '+JSON.stringify({theme:'${theme}',requested:${width},...vp,gap:bar.y-card.y-card.height,expected:gap3,right:vp.width-card.x-card.width,bottom:vp.height-card.y-card.height}))
+                expect(card.x).toBeGreaterThanOrEqual(0)
+                expect(card.x+card.width).toBeLessThanOrEqual(vp.width+0.5)
+                expect(card.y).toBeGreaterThanOrEqual(0)
+                expect(card.y+card.height).toBeLessThanOrEqual(vp.height+0.5)
+              `)
+            fs.writeFileSync('e2e/polish/qa-notice-'+theme+'-'+width+'.spec.ts',probe)
+          }
           JS
-          mv build-C out
-      - name: Check renderer long tasks and WebGL versus DOM on Windows
+      - name: Compare surface gates and first editor frame
+        if: always() && !cancelled()
+        run: |
+          status=0
+          run() {
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh node node_modules/@playwright/test/cli.js test --reporter=line --workers=1 --retries=0 "$@"
+            else node node_modules/@playwright/test/cli.js test --reporter=line --workers=1 --retries=0 "$@"; fi
+          }
+          for side in B C C B; do
+            echo "ARM $side"
+            mv "build-$side" out
+            node -e "const fs=require('fs'),root='out/renderer/assets';for(const file of fs.readdirSync(root)) if(/^(OxeQueryView|OxeAgentsStudio|ThreadGrid|ThreadView|MongoWorkbench|SqlWorkbench|AgentStudioCanvas)-.*\.(css|js)$/.test(file))console.log('ASSET '+file+' '+fs.statSync(root+'/'+file).size)"
+            run --config playwright.tools.config.ts perceived-perf.spec.ts --grep 'first feedback, first content' || status=1
+            run qa-engine.spec.ts --grep 'opens on its connections' --repeat-each=3 || status=1
+            mv out "build-$side"
+          done
+          exit "$status"
+      - name: Check the same window and daemon in both orders
         if: always() && !cancelled()
         env:
           OXESPACE_PTY_HOST: rust-daemon
+          OXESPACE_UPDATE_FEED_URL: 'http://127.0.0.1:1/'
           OXE_QUIT_LADDER: '1'
           OXE_BENCH_QUIT_16: '1'
           OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
           OXE_QUIT_ROLES: '1'
         run: |
           status=0
-          for force in 0 0; do
-            echo "CONTROL $force"
-            FORCE_DOM="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
+          run() {
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 "$@"
+            else node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 "$@"; fi
+          }
+          for side in B C C B; do
+            echo "ARM $side"
+            mv "build-$side" out
+            run --config playwright.tools.config.ts quit-many-shells.spec.ts --grep '16 confirmed' --repeat-each=3 || status=1
+            mv out "build-$side"
           done
+          mv build-C out
           exit "$status"
+      - name: Measure the approval dock on the candidate at three widths
+        if: always() && !cancelled()
+        run: |
+          run=(node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 qa-notice- --grep 'the approval notice sits above the status bar')
+          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+      - name: Independent renderer profile after all timed tests
+        if: always() && !cancelled()
+        run: |
+          mv out build-C
+          for side in B C C B; do
+            echo "ARM $side profile"
+            mv "build-$side" out
+            run=(node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 --reporter=line qa-cdp.spec.ts)
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+            mv out "build-$side"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: dock-${{ matrix.platform }}
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 3
