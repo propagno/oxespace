@@ -1,3 +1,4 @@
+import { prepareWorkbench } from './workbenchChunks'
 import { useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronRight, Copy, Database, Download, FolderOpen, MoreHorizontal, Pencil, Plus, Search, Star, Trash2, Upload } from 'lucide-react'
@@ -67,6 +68,8 @@ export function ConnectionList({ activeTab }: { activeTab: string }): ReactEleme
     const tooltip = `${connection.engine} · ${connection.host}:${connection.port}${connection.ephemeral ? ` · ${t('connections.notSaved')}` : ''}`
     return (
       <div key={key} className="oq-connection-row" data-connection-key={key}
+        onPointerEnter={() => prepareWorkbench(connection.engine)}
+        onFocus={() => prepareWorkbench(connection.engine)}
         onContextMenu={event => { if (event.defaultPrevented) return; event.preventDefault(); setMenuPoint({ x: event.clientX, y: event.clientY }); setMenuKey(key) }}>
         <SidebarRow
           className="oq-connection-item"

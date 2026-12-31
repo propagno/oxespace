@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Database, HardDrive, Leaf, Plus, ShieldCheck, X } from 'lucide-react'
 import type { OxeQueryConnection } from '../../../shared/types/oxequery'
-import { chunk } from '../../lib/chunk'
+import { workbenchChunk } from './workbenchChunks'
 import { AnchoredMenu, InfoHint } from '../../ui'
 import { Badge, EmptyState, LoadingState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
@@ -17,12 +17,9 @@ import './OxeQuery.css'
 
 // Load only the selected engine. Resolve it directly on this tab rather than
 // suspending the whole surface or waiting for a fallback reveal timer.
-const mongo = chunk(() => import('./MongoWorkbench').then(module => module.MongoWorkbench))
-const sql = chunk(() => import('./SqlWorkbench').then(module => module.SqlWorkbench))
-
 function ConnectionWorkbench({ connection }: { connection: OxeQueryConnection }): ReactElement {
   const { t } = useTranslation('oxequery')
-  const source = connection.engine === 'mongodb' ? mongo : sql
+  const source = workbenchChunk(connection.engine)
   const [Editor, setEditor] = useState(() => source.get())
   const [failure, setFailure] = useState<Error>()
   useEffect(() => {

@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
+import { prepareWorkbench } from './workbenchChunks'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ErrorState, Notice } from '../../ui/Display'
 import { formatMs } from './catalog'
@@ -109,6 +110,9 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
     }
   }
   const [engine, setEngine] = useState<DatabaseEngine>(seed?.engine ?? 'postgres')
+  useEffect(() => {
+    if (!editing) prepareWorkbench(engine)
+  }, [editing, engine])
   const detectedSqliteFiles = useWorkspaceSqliteFiles(true)
   const [name, setName] = useState(seed?.name ?? '')
   const [host, setHost] = useState(seed?.host ?? '127.0.0.1')
