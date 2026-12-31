@@ -1,3 +1,4 @@
+import { expandShortRoot } from '../git-common-dir'
 import { realpathNative } from '../file-system.service'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { FactorySnapshot as Run } from '../../../../shared/types/factory'
@@ -157,7 +158,9 @@ export function localHost(ctx: ToolContext, scope: ActionScope, workspaceId: str
         const cwd = await realpathNative(path)
         const resolveJob = () => {
           const workspaces = workspaceServ.list()
-          const matches = factoryProjects(db, workspaces).filter(p => p.rootPath === cwd)
+          // Git and native realpath expand Windows 8.3 roots. Match only the same
+          // local alias accepted by Factory discovery, still rejecting ambiguity.
+          const matches = factoryProjects(db, workspaces).filter(p => p.rootPath === cwd || expandShortRoot(p.rootPath) === cwd)
           ensure(matches.length === 1, 'JOB_SCOPE_REQUIRED')
           const destination = workspaces.find(w => w.id === matches[0].codeId)
           ensure(scope.effectiveAccess === 'full-access' && (project()?.accessCeiling ?? 'full-access') === 'full-access' &&
