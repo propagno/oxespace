@@ -1,4 +1,4 @@
-name: Desktop QA 1632 Windows shell diagnostics
+name: Desktop QA 1632 renderer flame samples
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -64,71 +64,49 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv out build-C
-          cat > fixture.rs <<'RS'
-          fn main() {
-              let file = std::env::current_exe().unwrap().with_file_name("fixture.cjs");
-              let status = std::process::Command::new("node").arg(file).args(std::env::args_os().skip(1)).status().unwrap();
-              std::process::exit(status.code().unwrap_or(1));
-          }
-          RS
-          rustc fixture.rs -o test-agent.exe
           node <<'JS'
           const fs = require('node:fs')
-          const notice = fs.readFileSync('e2e/polish/ag01b-dock.spec.ts','utf8')
-          const win = notice.replace(/^test\.skip\(process\.platform === 'win32'.*$/m,"")
-            .replace(/  const script = join\(bin, 'claude'\);.*$/m, "  writeFileSync(join(bin,'fixture.cjs'),STAND_IN);writeFileSync(join(bin,'claude.exe'),readFileSync('test-agent.exe'))")
-          if(!win.includes('fixture.cjs')||win.includes("test.skip(process.platform === 'win32'")) throw Error("fixture")
-          const marker = "const gap2 = await lengthPx(page, 'var(--space-2)')"
-          if (!notice.includes(marker) || !notice.includes('layoutAtWidth(app, page, 1440, 900)')) throw Error('Unexpected fixture')
-          for(const theme of ['light','dark']) for(const width of [1440,1120,900]){
-            const probe = win.replaceAll("appearance: 'light'","appearance: '"+theme+"'").replace('layoutAtWidth(app, page, 1440, 900)', 'layoutAtWidth(app, page, '+width+', 900)')
-              .replace(marker,marker+`
-                const vp = await page.evaluate(() => ({width:innerWidth,height:innerHeight,scale:devicePixelRatio}))
-                const img = await app.evaluate(async ({BrowserWindow})=> (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
-                const save = await import('node:fs')
-                save.mkdirSync('proof',{recursive:true})
-                save.writeFileSync('proof/dock-${theme}-${width}.png',Buffer.from(img,'base64'))
-                console.log('DOCK '+JSON.stringify({theme:'${theme}',requested:${width},...vp,gap:bar.y-card.y-card.height,expected:gap3,right:vp.width-card.x-card.width,bottom:vp.height-card.y-card.height}))
-                expect(card.x).toBeGreaterThanOrEqual(0)
-                expect(card.x+card.width).toBeLessThanOrEqual(vp.width+0.5)
-                expect(card.y).toBeGreaterThanOrEqual(0)
-                expect(card.y+card.height).toBeLessThanOrEqual(vp.height+0.5)
-              `)
-            fs.writeFileSync('e2e/polish/qa-notice-'+theme+'-'+width+'.spec.ts',probe)
-          }
-          const shell = fs.readFileSync('e2e/quit-many-shells.spec.ts','utf8')
-          const tag = "await page.setViewportSize({ width: 1600, height: 1000 })"
-          if(!shell.includes(tag)) throw Error('spec changed')
-          fs.writeFileSync('e2e/qa-quitting.spec.ts', shell.replace(tag,tag+`
-            page.on('console',m=>{if(m.text().startsWith('DIAG ')) console.log(m.text())})
-            await page.evaluate(forceDOM=>{
+          const source = fs.readFileSync('e2e/quit-many-shells.spec.ts','utf8')
+          const start = "    for (const [index, panes] of layouts.entries()) await createWorkspace(launched.page, repos[index], panes)"
+          const end = "    const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids], owner)"
+          if(!source.includes(start)||!source.includes(end)) throw Error('Changed fixture')
+          const probe = source.replace(start,`
+            launched.page.on('console',m=>{if(m.text().startsWith('FRAME ')) console.log(m.text())})
+            await launched.page.evaluate(forceDOM=>{
               const canvas = HTMLCanvasElement.prototype
               const get = canvas.getContext
-              let last=performance.now(), worst=0, gl=0
-              const clock = ()=>Math.round(performance.timeOrigin+performance.now())
-              const log=(fields)=>console.log('DIAG '+JSON.stringify({time:clock(),...fields}))
-              setInterval(()=>{const now=performance.now();const gap=Math.round(now-last);last=now;worst=Math.max(worst,gap);if(gap>350)log({gap})},100)
-              canvas.getContext=function(type,...rest){
-                if(!type.startsWith('webgl'))return get.call(this,type,...rest)
-                if(forceDOM)return null
-                const start=performance.now()
-                const ctx=get.call(this,type,...rest)
-                log({gl:++gl,ok:!!ctx,cost:Math.round(performance.now()-start)})
-                return ctx
-              }
-              const observer = new PerformanceObserver(entries=>{for(const entry of entries.getEntries())if(entry.duration>350)log({long:Math.round(entry.duration),end:Math.round(performance.timeOrigin+entry.startTime+entry.duration)})})
-              observer.observe({type:'longtask'})
-              window.oxe.app.onCloseRequested(()=>log({received:true,worst,gl,sinceTick:Math.round(performance.now()-last)}))
+              if(forceDOM)canvas.getContext=function(type,...rest){return type.startsWith('webgl')?null:get.call(this,type,...rest)}
+              const obs=new PerformanceObserver(entries=>{
+                for (const e of entries.getEntries()) if(e.duration>300) console.log('FRAME '+JSON.stringify([Math.round(e.duration),Math.round(e.styleAndLayoutStart-e.startTime),...e.scripts.filter(x=>x.duration>60).map(x=>[x.invoker,x.sourceFunctionName,x.sourceURL.split('/').pop().slice(-55),x.sourceCharPosition,Math.round(x.duration),Math.round(x.forcedStyleAndLayoutDuration)])]))
+              })
+              obs.observe({type:'long-animation-frame'})
             },process.env.FORCE_DOM==='1')
-            await app.evaluate(({app})=>app.once('before-quit',()=>console.info('[quit] '+JSON.stringify({phase:'diag-native',epochMs:Date.now()})))&&true)
-          `))
+            const cdp=await launched.page.context().newCDPSession(launched.page)
+            await cdp.send('Profiler.enable')
+            await cdp.send('Profiler.setSamplingInterval',{interval:2000})
+            await cdp.send('Profiler.start')
+          `+start).replace(end,`
+            const {profile}=await cdp.send('Profiler.stop')
+            const parent=new Map()
+            const names=new Map()
+            for(const node of profile.nodes){
+              const {functionName:n,url,lineNumber:l,columnNumber:c}=node.callFrame
+              names.set(node.id,[n,url.split('/').pop().slice(-46),l,c].join(':'))
+              for(const child of node.children||[])parent.set(child,node.id)
+            }
+            const time=new Map()
+            for(const [i,id] of profile.samples.entries()){
+              let stack=[],p=id
+              while(p&&stack.length<6){stack.push(names.get(p));p=parent.get(p)}
+              const path=stack.join(' < ')
+              time.set(path,(time.get(path)||0)+profile.timeDeltas[i])
+            }
+            console.log('SAMPLES '+JSON.stringify([...time].sort((a,b)=>b[1]-a[1]).slice(0,35).map(([k,v])=>[Math.round(v/1000),k])))
+            await cdp.detach()
+          `+end)
+          fs.writeFileSync('e2e/qa-quitting.spec.ts',probe)
           JS
-      - name: Measure the approval dock on the candidate at three widths
-        if: always() && !cancelled()
-        run: |
           mv build-C out
-          run=(node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 qa-notice- --grep 'the approval notice sits above the status bar')
-          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
       - name: Check renderer long tasks and WebGL versus DOM on Windows
         if: always() && !cancelled()
         env:
@@ -141,13 +119,6 @@ jobs:
           status=0
           for force in 0 1 1 0; do
             echo "CONTROL $force"
-            FORCE_DOM="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=4 || status=1
+            FORCE_DOM="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
           done
           exit "$status"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && !cancelled()
-        with:
-          name: dock-${{ matrix.platform }}
-          path: proof/*.png
-          if-no-files-found: error
-          retention-days: 3
