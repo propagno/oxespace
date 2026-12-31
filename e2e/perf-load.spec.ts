@@ -233,7 +233,13 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
           document.addEventListener(kind, event => {
             if (!(event.target instanceof Element) || !event.target.closest('[data-testid="sidebar-workspace-select"]')) return
             mark(kind)
-            if (kind === 'click') requestAnimationFrame(() => mark('frame'))
+            if (kind === 'click') requestAnimationFrame(() => {
+              mark('frame')
+              const hidden = document.querySelectorAll('.workspace-host-hidden .xterm')
+              const dom = [...hidden].filter(el => el.querySelector('.xterm-rows')).length
+              const collapsed = [...hidden].filter(el => (el as HTMLElement).style.display === 'none').length
+              mark('hidden-' + hidden.length + '-dom-' + dom + '-collapsed-' + collapsed)
+            })
           }, true)
         }
         new PerformanceObserver(list => {

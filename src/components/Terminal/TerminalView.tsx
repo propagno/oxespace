@@ -673,7 +673,11 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
       const leavingCode = !isCodeViewShown()
-      webgl.release(leavingCode ? { pause: true } : { collapse: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
+      // xterm may still deliver a queued row/selection refresh after a pause.
+      // Collapsing a busy pane makes every glyph measure zero, defeating its width
+      // cache. Keep it measurable but paused. Either path releases the GPU slot now.
+      const busy = useTerminalStore.getState().panes[paneId]?.isWorking
+      webgl.release(leavingCode || busy ? { pause: true } : { collapse: true })
       if (leavingCode) syncTerminalScrollback(terminal, prefsRef.current.scrollback, true)
       else delayedPark.schedule()
     }
