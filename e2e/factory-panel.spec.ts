@@ -66,8 +66,10 @@ test('Factory opens the notified plan and restores the original Chat draft and t
       await expect(sheet).toBeVisible()
       await expect(sheet).toContainText('Attempt')
       await page.keyboard.press('Escape')
+      await expect(sheet).toHaveCount(0)
       await expect(write).toBeFocused()
       await page.keyboard.press('Escape')
+      await expect(panel).toHaveCount(0)
       await expect(review).toBeFocused()
     } finally { await zoom(1) }
   } finally { await app.close() }

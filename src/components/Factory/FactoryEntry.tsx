@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Workflow } from 'lucide-react'
 import type { FactorySnapshot } from '../../../shared/types/factory'
 import { isSameRootPath } from '../../../shared/utils/path'
@@ -16,6 +16,14 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
   const trigger = useRef<HTMLButtonElement>(null)
   const [target, open] = useState<{ workspace: string; run?: string }>()
   const [notice, set] = useState<{ run: FactorySnapshot; workspace: string; rootPath?: string; codeId?: string }>()
+  const returning = useRef(false)
+  // Restore on the close commit, before a deferred Radix cleanup can race the
+  // underlying composer. Keep any explicit focus transfer to another control.
+  useLayoutEffect(() => {
+    if (target || !returning.current) return
+    returning.current = false
+    if (document.activeElement === document.body) trigger.current?.focus({ preventScroll: true })
+  }, [target])
   const api = bridge()
   const { t } = useCopy()
   const codeId = useWorkspaceStore(state => {
@@ -90,6 +98,6 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
       className={sidebar ? s.trigger : undefined} icon={<Workflow size={15} aria-hidden="true" />}
       onClick={() => open({ workspace:workspace ?? '' })}>{t('factory.name')}</Button>}
     {target && <Suspense fallback="…"><Surface api={api} initial={target.workspace} initialRoot={rootPath} initialRun={target.run}
-      returnFocusTo={() => trigger.current} close={() => open(undefined)} /></Suspense>}
+      returnFocusTo={() => trigger.current} close={() => { returning.current = true; open(undefined) }} /></Suspense>}
   </>
 }

@@ -57,9 +57,11 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
           await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
           await page.mouse.move(1, 1)
           await page.screenshot({ animations: 'disabled', path: info.outputPath('settings-' + locale + '-' + i + '-' + j + '.png') })
-          if (!checkedScroll && await body.evaluate(el => el.scrollHeight - el.clientHeight >= 96)) {
+          if (!checkedScroll && await body.evaluate(el => el.scrollHeight - el.clientHeight >= Math.ceil(96 * devicePixelRatio) / devicePixelRatio)) {
             await expect(trail).toBeHidden()
-            await body.evaluate(el => { el.scrollTop = 96 })
+            // Use the first physical pixel at or beyond 96 CSS px, even at fractional zoom.
+            await body.evaluate(el => { el.scrollTop = Math.ceil(96 * devicePixelRatio) / devicePixelRatio })
+            await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(96)
             await expect(trail).toBeVisible()
             await body.evaluate(el => { el.scrollTop = 0 })
             await expect(trail).toBeHidden()
