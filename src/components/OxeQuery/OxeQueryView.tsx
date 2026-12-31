@@ -1,19 +1,43 @@
 import { Suspense, lazy, useEffect, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Database, HardDrive, Leaf, Plus, ShieldCheck, X } from 'lucide-react'
+import type { OxeQueryConnection } from '../../../shared/types/oxequery'
+import { chunk } from '../../lib/chunk'
 import { AnchoredMenu, InfoHint } from '../../ui'
-import { Badge, EmptyState } from '../../ui/Display'
+import { Badge, EmptyState, LoadingState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { ConnectionDialog } from './ConnectionDialog'
 import { ActivityPanel } from './ActivityPanel'
-import { MongoWorkbench } from './MongoWorkbench'
-import { SqlWorkbench } from './SqlWorkbench'
 import { useOxeQueryCatalog } from './catalog'
 import { useOxeQueryStore, type OxeQueryTab } from './oxequery.store'
 import { useWorkspaceSqliteFiles } from './useWorkspaceSqliteFiles'
 import { useQueryTabs } from './useQueryTabs'
 import './OxeQuery.css'
+
+// Load only the selected engine. Resolve it directly on this tab rather than
+// suspending the whole surface or waiting for a fallback reveal timer.
+const mongo = chunk(() => import('./MongoWorkbench').then(module => module.MongoWorkbench))
+const sql = chunk(() => import('./SqlWorkbench').then(module => module.SqlWorkbench))
+
+function ConnectionWorkbench({ connection }: { connection: OxeQueryConnection }): ReactElement {
+  const { t } = useTranslation('oxequery')
+  const source = connection.engine === 'mongodb' ? mongo : sql
+  const [Editor, setEditor] = useState(() => source.get())
+  const [failure, setFailure] = useState<Error>()
+  useEffect(() => {
+    if (Editor) return
+    let current = true
+    void source.load().then(component => {
+      if (current) setEditor(() => component)
+    }, error => {
+      if (current) setFailure(error instanceof Error ? error : new Error(String(error)))
+    })
+    return () => { current = false }
+  }, [source, Editor])
+  if (failure) throw failure
+  return Editor ? <Editor connection={connection} /> : <LoadingState label={t('common.loading')} />
+}
 
 const NewDatabaseDialog = lazy(() => import('./NewDatabaseDialog').then(module => ({ default: module.NewDatabaseDialog })))
 
@@ -112,7 +136,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
         const connection = connections.find(item => item.id === tab.connectionId)
         return <div key={tab.id} className="oq-panel" hidden={!visible} {...navigation.panel(index)}>
           {!connection ? <div className="oq-placeholder"><EmptyState title={t('view.connectionGone')} actions={<Button size="sm" onClick={() => close(tab.id)}>{t('view.closeThisTab')}</Button>} /></div>
-            : connection.engine === 'postgres' || connection.engine === 'sqlite' ? <SqlWorkbench connection={connection} /> : <MongoWorkbench connection={connection} />}
+            : <ConnectionWorkbench key={connection.engine} connection={connection} />}
         </div>
       })}
     </div>
