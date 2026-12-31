@@ -13,7 +13,7 @@ import { createTerminalFitController } from './terminalReflowDebouncer'
 import { captureViewportAnchor, createResizeRedrawGuard } from './resizeRedrawGuard'
 import { createLazySearchAddon, type LazySearchAddonController } from './terminalSearchAddon'
 import { createAdaptiveSmoothScrollController } from './terminalSmoothScroll'
-import { clearSharedTextureAtlas, createTerminalWebglController, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
+import { clearSharedTextureAtlas, createTerminalWebglController, createParkDelay, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
@@ -669,12 +669,13 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
       onWebglStateChange: (active) => smoothScroll.setWebglActive(active),
       onShownAgain: () => { if (!disposed && !isHidden()) scheduleFit() } // the fit waits for layout (OXE-443); xterm repaints a resumed renderer
     })
+    const delayedPark = createParkDelay(() => { if (!disposed && isHidden() && isCodeViewShown()) void park() })
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
       const leavingCode = !isCodeViewShown()
       webgl.release(leavingCode ? { pause: true } : { collapse: true }) // OXE-507 LRU collapse; OXE-504 leaving OxeCode pauses
       if (leavingCode) syncTerminalScrollback(terminal, prefsRef.current.scrollback, true)
-      else void park()
+      else delayedPark.schedule()
     }
     if (!isHidden()) {
       warmPool?.touchVisible(paneId, evictFromWarmPool)
@@ -713,6 +714,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
         }
         return
       }
+      delayedPark.cancel()
       syncTerminalScrollback(terminal, prefsRef.current.scrollback, false)
       warmPool?.touchVisible(paneId, evictFromWarmPool)
       if (parked) unpark()
@@ -757,9 +759,9 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     })
 
     void attachView()
-
     return () => {
       disposed = true
+      delayedPark.cancel()
       warmPool?.remove(paneId)
       ackBatcher.flush()
       // Release the session without killing it: the shell keeps running and

@@ -77,7 +77,9 @@ describe('GitService.getDiffSummary / getFileOriginal', () => {
 
   it('reports an unresolvable base without throwing', async () => {
     const summary = await new GitService().getDiffSummary(root, 'does-not-exist', true)
-    expect(summary.files.length).toBeGreaterThan(0)
+    expect(summary.files).toEqual([])
+    expect(summary.error).toContain('does-not-exist')
+    expect(summary.messageCode).toMatchObject({ code: 'git.base.unresolved' })
   })
 })
 

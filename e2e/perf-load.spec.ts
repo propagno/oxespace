@@ -290,7 +290,9 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
             if (!loaded()) break
             await measure(page, 'workspace switch → grid', 'ms', async () => {
               await armInputTimerUntil(page, [{ selector: '[data-testid="sidebar-workspace-item"][data-active]', text: label }])
-              await workspaceButton(label).click({ timeout: 5_000 })
+              const started = Date.now()
+              try { await workspaceButton(label).click({ timeout: 5_000 }) }
+              finally { console.log('[LOAD] switch click elapsed', label, Date.now() - started) }
               return await readInputTimer(page, 5_000)
             })
           }

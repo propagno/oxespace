@@ -31,6 +31,22 @@ export function getActiveWebglContextCount(): number {
   return activeWebglContexts
 }
 
+// Reclaim the GPU slot immediately. Keep the bounded, paused writer attached briefly
+// during workspace switches to avoid detach/replay churn when the user returns.
+export function createParkDelay(park: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function cancel(): void {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+  }
+  function schedule(): void {
+    cancel()
+    if (memoryPressure() !== 'normal') return park()
+    timer = setTimeout(() => { timer = undefined; park() }, 300)
+  }
+  return { cancel, schedule }
+}
+
 export interface WarmWebglPoolOptions {
   maxWarm?: number
   idleMs?: number
