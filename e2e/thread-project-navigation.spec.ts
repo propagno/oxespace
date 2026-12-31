@@ -16,6 +16,9 @@ test('Thread projects and conversations survive restart without creating Code wo
   let app = await launch()
   try {
     let page = await app.firstWindow()
+    // firstWindow can resolve while the real Main is still installing IPC. Replacing
+    // handlers then races registration and can terminate Electron before the first click.
+    await modeButton(page, 'thread').waitFor({ state: 'visible' })
     // CI runners have no agent CLI installed, and NewConversationScreen requires an installed agent before sending;
     // keep thread:create real (SQLite persistence) while stubbing readiness and making thread:send a no-op.
     await app.evaluate(({ ipcMain }) => {
