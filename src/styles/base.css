@@ -80,7 +80,6 @@ body {
   .app-shell > .workspace-surface {
     margin: 0;
     border-radius: 0;
-    border-inline-start: 1px solid var(--bd-subtle);
   }
 }
 .app-shell:is(.first-run-shell, .agents-shell) > .workspace-surface {
