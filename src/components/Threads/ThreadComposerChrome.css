@@ -409,8 +409,16 @@
   padding-top: var(--space-1);
   border-top: 1px solid var(--bd-subtle);
 }
+.thread-access-header { display: grid; grid-template-columns: minmax(0, 1fr); }
+.thread-access-details, .thread-permission-project { grid-area: 1 / 1; }
 .thread-permission-options .thread-permission-project {
-  margin-left: auto;
+  place-self: start end;
+  max-width: 50%;
+  padding-inline: var(--space-2);
+  line-height: var(--control-md);
+  font-size: var(--fs-xs);
+  color: var(--tx-secondary);
+  border-radius: var(--radius-md);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -419,6 +427,8 @@
   font-weight: var(--weight-regular);
 }
 .thread-access-details > summary {
+  width: fit-content;
+  max-width: 50%;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -441,6 +451,7 @@
   transform: rotate(-45deg);
 }
 .thread-access-details[open] > summary::before { transform: rotate(45deg); }
+.thread-permission-project:focus-visible,
 .thread-access-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thread-config-popover .thread-permission-options > button > span { flex: 1; }
 .thread-config-popover .thread-permission-options > button > svg:first-child { color: var(--tx-muted); }

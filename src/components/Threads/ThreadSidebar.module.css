@@ -1,5 +1,5 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
-   primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
+   primitives leave to the caller: a conversation row's two lines, its mini card, its actions and the groups. */
 .conversationHeader {
   margin-block: var(--space-0-5) var(--space-1-5);
   padding-inline: var(--space-2);
@@ -186,25 +186,20 @@
 .rowMetaRight { display: inline-flex; font-variant-numeric: tabular-nums; align-items: center; gap: var(--space-1); flex-shrink: 0; }
 .time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
-/* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
-.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: 0; height: var(--row-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-out); }
-/* Invisible actions must never intercept the first click on a conversation. */
-.actions { pointer-events: none; }
-.row:is(:hover, :focus-within) > .actions { pointer-events: auto; }
+/* Reserve the menu's own hit area even before hover, on mouse and touch alike. */
+.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: 0; height: var(--row-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); }
 .actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.row:focus-within > .actions { transition: none; }
-.row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
 /* Keep the live signal beside the actions, including while navigating with the keyboard. */
 .row:is(:hover, :focus-within) .rowMetaRight:not(:has(.glyph)),
 .row:is(:hover, :focus-within) .rowMetaRight > :not(.time),
 .row:is(:hover, :focus-within) .time > .pin { display: none; }
 /* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
+.row:has(> .actions) > .item,
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
 .pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
 .time:has(> .pin) { white-space: nowrap; }
 .branch, .childGroup { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-0-5); }
-@media (hover: none) { .actions { opacity: 1; pointer-events: auto; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 
 /* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */
 .attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }

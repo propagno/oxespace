@@ -423,13 +423,6 @@
   outline-offset: -2px;
 }
 .editor-tabs .editor-tab-close:focus-visible { opacity: 1; }
-.editor-tabs .editor-tab:not(:hover, :focus-within, .active) .editor-tab-close { pointer-events: none; }
-@media (hover: none) {
-  .editor-tabs .editor-tab:not(:hover, :focus-within, .active) .editor-tab-close {
-    pointer-events: auto;
-    opacity: 1;
-  }
-}
 
 /* Keep the filename legible while showing enough of the parent to tell matching tabs apart. */
 .editor-tabs .editor-tab {

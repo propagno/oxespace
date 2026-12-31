@@ -178,18 +178,18 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const effortContent = <div className="thread-config-options">{effortOptions.map(value => <Button variant="ghost" size="sm" key={value} aria-pressed={effort === value} onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}><span>{effortLabel(t, value)}</span>{effort === value && <Check size={14} aria-hidden="true" />}</Button>)}</div>
   const project = thread.rootPath.split(/[\\/]/).filter(Boolean).at(-1) ?? thread.rootPath
   const permissionsContent = <div className="thread-config-options thread-permission-options">
-    <details className="thread-access-details">
-      <summary>
-        {t('config.access')}
-        <span className="thread-permission-project" title={thread.rootPath} aria-label={thread.rootPath}>{project}</span>
-      </summary>
-      <div className="thread-access-guide">
-        <code dir="auto">{thread.rootPath}</code>
-        <span><strong>{t('config.readOnly')}</strong> {thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}</span>
-        <span><strong>{thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}</strong> {thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}</span>
-        <span><strong>{t('config.fullAccess')}</strong> {t('config.fullHint')}</span>
-      </div>
-    </details>
+    <div className="thread-access-header">
+      <details className="thread-access-details">
+        <summary>{t('config.access')}</summary>
+        <div className="thread-access-guide">
+          <code dir="auto">{thread.rootPath}</code>
+          <span><strong>{t('config.readOnly')}</strong> {thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}</span>
+          <span><strong>{thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}</strong> {thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}</span>
+          <span><strong>{t('config.fullAccess')}</strong> {t('config.fullHint')}</span>
+        </div>
+      </details>
+      <span className="thread-permission-project" role="note" tabIndex={0} title={thread.rootPath} aria-label={thread.rootPath}>{project}</span>
+    </div>
     <AccessOption icon={Eye} label={t('config.readOnly')} selected={!desired.access || desired.access === 'read-only'}
       hint={thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}
       onClick={() => void apply({ access: 'read-only', networkAccess: false, hooksEnabled: false })} />

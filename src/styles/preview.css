@@ -295,8 +295,7 @@
   border-radius: var(--radius-xs);
   width: var(--control-sm);
   height: var(--control-sm);
-  color: inherit;
-  opacity: 0;
+  color: var(--tx-muted);
   cursor: pointer;
 }
 
@@ -304,11 +303,12 @@
 .editor-tab:focus-within .editor-tab-close,
 .editor-tab:focus-visible .editor-tab-close,
 .editor-tab.active .editor-tab-close {
-  opacity: 0.65;
+  color: var(--tx-secondary);
+  opacity: 1;
 }
 
-.editor-tab-close:hover,
-.editor-tab-close:focus-visible {
+.editor-tab .editor-tab-close:hover,
+.editor-tab .editor-tab-close:focus-visible {
   background: var(--fill-hover, var(--ov-2));
-  opacity: 1;
+  color: var(--tx-primary);
 }
