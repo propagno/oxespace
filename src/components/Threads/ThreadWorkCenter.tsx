@@ -5,7 +5,7 @@ import type { ConversationThread } from '../../../shared/types/thread'
 import { threadProductName } from '../../../shared/threadProviders'
 import { Button, Dialog, IconButton, SearchInput } from '../../ui'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
-import { threadNavigationStatus } from './threadNavigationStatus'
+import { threadNavigationKind } from './threadNavigationStatus'
 import { displayThreadTitle } from './threadTitle'
 import styles from './ThreadWorkCenter.module.css'
 
@@ -49,7 +49,7 @@ export function groupWork(rows: ConversationThread[], projectName: (row: Convers
     const name = projectName(row)
     if (!name?.trim()) continue
     if (term && ![name, displayThreadTitle(row.title), threadProductName(row.provider)].some(value => searchText(value).includes(term))) continue
-    groups.get(threadNavigationStatus(row).kind)?.push(row)
+    groups.get(threadNavigationKind(row))?.push(row)
   }
   return [...groups].filter(([, items]) => items.length).map(([kind, items]) => ({
     kind, items: sort ? items.sort((a, b) => b.updatedAt - a.updatedAt) : items
@@ -83,7 +83,7 @@ export function ThreadWorkCenter({ threads, projects, hidden, personalName, curr
   const visible = attentionOnly ? results.filter(group => group.kind === 'attention') : results
   const attention = groups.find(group => group.kind === 'attention')?.items.length ?? 0
   const total = groups.reduce((sum, group) => sum + group.items.length, 0)
-  const date = useMemo(() => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }), [i18n.language])
+  const date = useMemo(() => open ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }) : null, [open, i18n.language])
   const filter = (value: string) => { setQuery(value); setLimit(pageSize) }
   const close = () => { setOpen(false); setAttentionOnly(false); filter('') }
   const choose = (id: string, split: boolean) => { close(); onOpen(id, split) }
@@ -125,7 +125,7 @@ export function ThreadWorkCenter({ threads, projects, hidden, personalName, curr
               <Button variant="ghost" className={styles.open} data-session="" aria-current={current === item.id ? 'true' : undefined} onClick={() => choose(item.id, false)}>
                 <AgentProviderIcon provider={item.provider} size={16} />
                 <span><strong>{title}</strong><small>{threadProductName(item.provider)} · {projectName(item)}</small></span>
-                <time>{date.format(item.updatedAt)}</time>
+                <time>{date?.format(item.updatedAt)}</time>
               </Button>
               {canSplit(item.id) && <IconButton size="sm" label={t('workCenter.side', { title })} icon={<Columns2 size={15} aria-hidden="true" />} onClick={() => choose(item.id, true)} />}
             </div>

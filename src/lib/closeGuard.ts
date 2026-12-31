@@ -73,7 +73,13 @@ async function terminalWork(late: Promise<null>): Promise<RunningTurn[]> {
   const { workspaces } = useWorkspaceStore.getState()
   if (!workspaces.length) return []
   const states = useTerminalStore.getState().panes
-  const anyTerminal = workspaces.some(workspace => workspace.panes.some(pane => pane.type === 'terminal' && Boolean(states[pane.id])))
+  // Only these signals can produce thinking/needs-decision in deriveStatusTone.
+  // Leave all agent identity, hook expiry and final status decisions to runningWork.
+  const anyTerminal = workspaces.some(workspace => workspace.panes.some(pane => {
+    const state = states[pane.id]
+    return pane.type === 'terminal' && state && (state.isWorking || state.hookState ||
+      (state.agentState && state.agentState !== 'unknown'))
+  }))
   const [agents, jobs] = await Promise.all([
     anyTerminal ? terminalAgents(late) : Promise.resolve([]),
     Promise.race([runningJobs(workspaces), late])

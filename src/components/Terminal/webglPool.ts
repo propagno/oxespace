@@ -237,6 +237,12 @@ function scheduleIdleCreation(first = false): void {
   else ask()
 }
 
+// Let the focused pane draw first during a Windows grid restore. Other
+// panes keep their DOM renderer until their own idle slot.
+export function deferInitialWebgl(platform: string | undefined, active: string | null, pane: string): boolean {
+  return platform === 'win32' && !!active && active !== pane
+}
+
 export function runWebglCreationAtIdle(create: () => unknown): void {
   idleCreationQueue.push(create)
   scheduleIdleCreation()
@@ -546,7 +552,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       loadWebglAddon()
         .then(() => {
           if (options.isDisposed() || options.isHidden() || webglAddon) return
-          load()
+          load(afterPaint)
           try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
         })
         .catch((err: unknown) => {

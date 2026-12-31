@@ -19,6 +19,7 @@ import { editPrompt, retryTurn, type RetryHost } from './thread-retry'
 import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
 import { mainLanguage } from '../../i18n'
 import { deleteQueued, drainQueue, reorderQueued, resumeQueue, sendQueuedNow, steerQueued, updateQueued, type QueueHost } from './thread-queue'
+import { ContextReads, persistContext } from './thread-context'
 import { resolveMentionContext } from './thread-context-resolver'
 import { threadGitBaseline } from './thread-git-status'
 import { briefBlock } from './project-brief'
@@ -93,6 +94,7 @@ export class ThreadOrchestrator {
   private readonly busy = new Set<string>()
   private readonly nativePageLoads = new Map<string, Promise<void>>()
   private readonly finalizing = new Set<string>()
+  private readonly contextReads = new ContextReads()
   private readonly finalizationTasks = new Set<Promise<void>>()
   private stopping = false
   private readonly configuring = new Set<string>()
@@ -397,6 +399,7 @@ export class ThreadOrchestrator {
     let snapshot = this.read(id)
     this.assertNativeSessionAvailable(id, snapshot.thread.provider, snapshot.thread.nativeSessionId)
     const measure = observeLaunch(snapshot.thread.provider)
+    this.contextReads.invalidate(this.adapters.get(id))
     this.busy.add(id) // reserve before any asynchronous launch
     this.launches.begin(id)
     let input: ThreadAgentInput, mentioned: Awaited<ReturnType<typeof resolveMentionContext>>, brief: string
@@ -773,11 +776,7 @@ export class ThreadOrchestrator {
   }
 
   private storeContext(id: string, report: ThreadContextReport): void {
-    try {
-      const snapshot = this.read(id)
-      snapshot.thread.contextReport = report
-      this.save(snapshot, { eventsFrom: snapshot.events.length })
-    } catch { /* Thread may have been deleted while the provider was reporting. */ }
+    persistContext(report, () => this.read(id), (snapshot, options) => this.save(snapshot, options))
   }
 
   private storeCost(id: string, turn: Extract<ThreadEvent, { type: 'turn-cost' }>): void {
@@ -789,12 +788,13 @@ export class ThreadOrchestrator {
   /** Reads the provider's context report; only while idle, and a failure keeps the previous report. */
   async contextUsage(id: string): Promise<ThreadContextReport | null> {
     const adapter = this.adapters.get(id)
-    const previous = this.readThread(id).contextReport ?? null
-    if (!adapter?.contextUsage || this.busy.has(id) || this.finalizing.has(id)) return previous
-    const report = await adapter.contextUsage().catch(() => null)
-    if (!report || adapter !== this.adapters.get(id)) return previous
-    this.storeContext(id, report)
-    return report
+    return this.contextReads.read(adapter, {
+      wait: this.finalizing.has(id) ? this.turns.waitForFinalization(id) : undefined,
+      current: () => !this.stopping && this.adapters.get(id) === adapter,
+      busy: () => this.busy.has(id) || this.finalizing.has(id),
+      previous: () => this.readThread(id).contextReport ?? null,
+      store: report => this.storeContext(id, report)
+    })
   }
 
   /** OXE-520: the window's live feed of streamed text (thread:stream). */

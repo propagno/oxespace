@@ -53,7 +53,11 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   } = workspace
 
   // B10: outside the main entry, but awaited here, so the approval channels exist before the window can ask.
-  const approvals = await import('../services/approvals/wiring')
+  const [approvals, { registerFactory }, { identityResolver }] = await Promise.all([
+    import('../services/approvals/wiring'),
+    import('../ipc/factory.ipc'),
+    import('../services/factory/identity')
+  ])
   approvals.wireApprovals({
     db,
     workspaces: () => internalMcpWorkspaceServ.list(),
@@ -73,8 +77,6 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
     }
     for (const window of windows) window.webContents.send(channel, payload)
   }
-  const { registerFactory } = await import('../ipc/factory.ipc')
-  const { identityResolver } = await import('../services/factory/identity')
   const factory = registerFactory(db, internalMcpWorkspaceServ, (id, provider, model) => {
     const profile = delegationAgents.list().find(p => p.agentProfileId === id)
     if (!profile || (profile.model || 'default') !== model || (profile.parentProvider ?? profile.provider) !== provider) return false

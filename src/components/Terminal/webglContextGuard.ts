@@ -44,9 +44,24 @@ export function loseWebglContext(gl: WebGL2RenderingContext | null): boolean {
 export function watchWebglContextLoss(gl: WebGL2RenderingContext | null, onLost: () => void): () => void {
   const canvas = gl?.canvas as HTMLCanvasElement | undefined
   if (!canvas || typeof canvas.addEventListener !== 'function') return () => undefined
-  const handler = (): void => { setTimeout(onLost, 0) }
+  // React cleanup is not guaranteed on window teardown. Return the live
+  // context without constructing xterm's fallback DOM renderer on the way out.
+  const view = canvas.ownerDocument?.defaultView
+  let stopped = false
+  const handler = (): void => { setTimeout(() => { if (!stopped) onLost() }, 0) }
+  const leaving = (event: PageTransitionEvent): void => {
+    if (event.persisted) return
+    stop()
+    loseWebglContext(gl)
+  }
+  function stop(): void {
+    stopped = true
+    canvas?.removeEventListener('webglcontextlost', handler)
+    view?.removeEventListener('pagehide', leaving)
+  }
   canvas.addEventListener('webglcontextlost', handler)
-  return () => canvas.removeEventListener('webglcontextlost', handler)
+  view?.addEventListener('pagehide', leaving)
+  return stop
 }
 
 /** OXE-P3 · A shown pane on DOM retries WebGL each frame up to 3 times inside this window, then once a second. */

@@ -13,7 +13,7 @@ import { createTerminalFitController } from './terminalReflowDebouncer'
 import { captureViewportAnchor, createResizeRedrawGuard } from './resizeRedrawGuard'
 import { createLazySearchAddon, type LazySearchAddonController } from './terminalSearchAddon'
 import { createAdaptiveSmoothScrollController } from './terminalSmoothScroll'
-import { clearSharedTextureAtlas, createTerminalWebglController, createParkDelay, hiddenPaneRelease, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
+import { deferInitialWebgl, clearSharedTextureAtlas, createTerminalWebglController, createParkDelay, hiddenPaneRelease, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
@@ -679,7 +679,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     }
     if (!isHidden()) {
       warmPool?.touchVisible(paneId, evictFromWarmPool)
-      webgl.load()
+      webgl.load(deferInitialWebgl(window.oxe?.app?.platform, useTerminalStore.getState().activePaneId, paneId))
     }
     let warmRevealFrame: number | null = null
     const cancelWarmReveal = (): void => {
