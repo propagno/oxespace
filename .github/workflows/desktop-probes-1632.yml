@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -40,71 +40,77 @@ jobs:
           native: electron
           npm-cache: 'false'
           scrub-live-env: 'true'
-      - name: Prepare a private short path for the PTY socket
+      - name: Windows inspection package
+        id: pkg
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/package-electron
+        with:
+          platform-flag: '--win'
+          dir-only: 'true'
+          prepare-inspect-copy: 'true'
+
+      - name: Trace event loop and IPC in a disposable benchmark
         run: |
-          chmod +x out/native/oxe-pty-daemon
-          mkdir -p reports
-          node -p '"default socket bytes "+Buffer.byteLength(require("fs").realpathSync(require("os").tmpdir())+"/oxe-quit-ladder-XXXXXX/user-data/oxespace-pty.sock")'
-          short=$(mktemp -d /tmp/oxe.XXXXXX)
-          echo "TMPDIR=$short" >> "$GITHUB_ENV"
-      - name: OxeChat streaming
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('e2e/quit-many-shells.spec.ts')
+          s=p.read_text()
+          needle='    const start = performance.now()\n    const mark = (event: string)'
+          assert s.count(needle)==1
+          s=s.replace(needle, '''    const now = Date.now()
+              const record = (s) => console.info('[quit] diag '+(Date.now()-now)+' '+s)
+              let last = now
+              const heartbeat = setInterval(() => {
+                if (Date.now()-last>100) record('main gap '+(Date.now()-last))
+                last=Date.now()
+              },20)
+              heartbeat.unref()
+              const sum = (which, p) => {
+                if(!p)return
+                const nodes=new Map(p.nodes.map(n=>[n.id,n]))
+                for(const n of p.nodes) for(const c of n.children||[]) nodes.get(c).parent=n
+                for(const n of p.nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,6)){
+                  let stack=[]
+                  for(let c=n;c&&stack.length<8;c=c.parent) stack.push((c.callFrame.url.split('/').pop()||'native').slice(-38)+':'+(c.callFrame.functionName||'?').slice(0,36))
+                  record(which+' '+n.hitCount+' '+stack.join(' < '))
+                }
+              }
+              try {
+                const sess=new (process.getBuiltinModule('inspector').Session)()
+                sess.connect()
+                sess.post('Profiler.enable')
+                sess.post('Profiler.start')
+                setTimeout(()=>sess.post('Profiler.stop',(e,r)=>{sum('main',r?.profile);sess.disconnect()}),700)
+              } catch {record('main unavailable')}
+              const target=BrowserWindow.getAllWindows().find(w=>w.isVisible())?.webContents
+              try {
+                const d=target.debugger
+                d.attach('1.3')
+                d.sendCommand('Profiler.enable').then(()=>d.sendCommand('Profiler.start')).then(()=>{
+                  record('renderer profile ready')
+                  setTimeout(()=>d.sendCommand('Profiler.stop').then(r=>sum('renderer',r.profile)).catch(()=>{}),680)
+                }).catch(()=>{})
+              } catch {record('renderer unavailable')}
+              const ipc=electronIPC
+              for(const [k,fn] of ipc._invokeHandlers) {
+                if(!/running-for-close|background:list|close-answer|runningForClose/i.test(k))continue
+                ipc._invokeHandlers.set(k,function(...args){
+                  record(k+' start')
+                  const out=fn.apply(this,args)
+                  Promise.resolve(out).then(()=>record(k+' end'),()=>record(k+' err'))
+                  return out
+                })
+              }
+          '''+needle).replace('app: electronApp, webContents, BrowserWindow }, action','app: electronApp, webContents, BrowserWindow, ipcMain: electronIPC }, action')
+          p.write_text(s)
+          PY
+      - name: Real shell teardown on a fresh host
         env:
-          OXE_CHAT_BENCH: '1'
-          OXE_CHAT_RUNS: '30'
-          OXE_CHAT_REPORT: '1'
-        run: node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 oxechat-stream-perf.spec.ts
-      - name: Terminal lifecycle
-        if: ${{ !cancelled() && hashFiles('out/main/index.js') != '' }}
-        env:
+          OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
           OXE_QUIT_LADDER: '1'
           OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
+          OXE_QUIT_ROLES: '1'
           OXESPACE_PTY_HOST: rust-daemon
         run: |
           node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
-          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g 'quit ladder|quit baseline'
-  idle:
-    if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022]
-        state: [HiddenWindow, Minimized]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 275
-    defaults:
-      run:
-        shell: bash
-    env:
-      PRODUCT_SHA: 9aeb6023d9ff0fdcc5f748e65275f9669d086dc6
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      CARGO_BUILD_JOBS: '2'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.PRODUCT_SHA }}
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          run-id: '52947842186'
-          name: app-build-${{ matrix.os }}
-          github-token: ${{ github.token }}
-          path: out
-      - uses: ./.github/actions/setup-oxespace
-        with:
-          electron: 'true'
-          native: electron
-          npm-cache: 'false'
-          scrub-live-env: 'true'
-      - name: Isolated idle session
-        shell: pwsh
-        run: ./scripts/qualify-resource-idle.ps1 -Minutes 240 -${{ matrix.state }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: idle-${{ matrix.state }}
-          retention-days: 7
-          path: |
-            dist/qual/idle-*-status.json
-            dist/qual/idle-*/**/idle.jsonl
-            dist/qual/idle-*/**/lifecycle.jsonl
+          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=4
