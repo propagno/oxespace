@@ -77,8 +77,15 @@ test.each([false, true])('Factory verifies the job checkout and preserves confli
       await expect(host.check(run, node)).rejects.toThrow('JOB_SCOPE_REQUIRED')
       expect(confirm).not.toHaveBeenCalled()
       const checkout = workspace(join(dir, 'left'))
+      confirm.mockImplementationOnce(async (_actor, _input, execute) => {
+        db.prepare("UPDATE workspaces SET access_ceiling = 'read-only' WHERE id = ?").run(checkout.id)
+        return execute()
+      })
+      await expect(host.check(run, node)).rejects.toThrow('JOB_ACCESS_REQUIRED')
+      expect(background.list(checkout.id)).toHaveLength(0)
+      db.prepare("UPDATE workspaces SET access_ceiling = 'full-access' WHERE id = ?").run(checkout.id)
       await expect(host.check(run, node)).resolves.toBe(true)
-      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(confirm).toHaveBeenCalledTimes(2)
       expect(background.list(checkout.id)).toMatchObject([{ id: node.jobId, command: 'npm test', exitCode: 0 }])
     }
     expect(git(root, 'rev-parse', 'HEAD')).toBe(run.baseSha)

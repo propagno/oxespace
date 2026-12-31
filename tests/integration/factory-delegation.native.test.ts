@@ -89,6 +89,14 @@ test.each([[false, false], [true, false], [true, true]])('MCP through Delegation
     plan.nodes = plan.nodes.filter(n => !['security', 'architecture'].includes(n.id))
     plan.nodes.find(n => n.kind === 'gate')!.dependsOn = ['reconnect', 'code']
     plan.nodes.find(n => n.kind === 'check')!.check = 'git-diff'
+    if (chatOnly) {
+      const advice = await call(0, 'recommendations', { objective: 'Offline inventory' })
+      expect(advice.base).toEqual({ baseRef: plan.baseRef, baseSha: plan.baseSha })
+      const stale = await factoryTools[1].handler({ action: 'validate', plan: { ...plan, baseSha: 'a'.repeat(40) } }, ctx)
+      expect(JSON.parse(String(stale.content[0].text))).toMatchObject({ ok: false, message: 'BASE_CHANGED' })
+      expect((await call(1, 'validate', { plan })).baseStatus).toBe('verified')
+      expect(db.prepare('SELECT count(*) AS n FROM factory_runs').get()).toEqual({ n: 0 })
+    }
     const { runId } = await call(1, 'propose', { requestId: 'draft', plan })
     const key = { workspaceId: ws.id, runId }
     const human = { workspaceId: ws.id, root, owner: 'renderer', user: true }

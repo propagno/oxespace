@@ -104,6 +104,7 @@ export function FactoryInspector({ run, node, back, close, sheet, actions }: {
     {!sheet && <Button variant="ghost" size="sm" icon={<ArrowLeft size={14}/>} onClick={back}>{t('factory.backToOverview')}</Button>}
     <div className={s.roleTitle}>{!sheet && <h3>{node.label}</h3>}<span className={s.badge} data-tone={node.state}>{label(node.state)}</span></div>
     {node.reasonCode && <p>{label(node.reasonCode)}</p>}
+    {node.check && <p>{node.check === 'git-diff' ? t('factory.diffCheckScope') : t('factory.npmCheckScope')}</p>}
     <p className={s.owner}>{role?.executor==='agent' ? <Bot size={17}/> : <Terminal size={17}/>} {role?.purpose ?? node.roleId}</p>
     {!!node.evidenceIds.length && <div className={s.proof} data-tone={node.state}><FactoryProof run={run} node={node}/></div>}
     {actions}
@@ -118,7 +119,6 @@ export function FactoryInspector({ run, node, back, close, sheet, actions }: {
     <details className={s.technical}><summary>{t('factory.dependenciesAndDetails')}</summary>
       {node.dependsOn.map(id => <p key={id}>{node.codeDependencies?.includes(id) ? t('factory.code') : t('factory.control')} · {run.nodes.find(n=>n.id===id)?.label ?? id}</p>)}
       {node.startedAt && <p>{t('factory.started')} · {date(node.startedAt)}</p>}
-      {node.check && <p>{t('factory.check')} · {node.check}</p>}
       <p>{t('factory.id')} · {node.id} {node.jobId} {node.taskId}</p>
       {role && <p>{t('factory.timeout')} · {role.timeoutSeconds}s</p>}
     </details>

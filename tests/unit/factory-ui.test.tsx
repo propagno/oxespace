@@ -162,6 +162,20 @@ it('keeps cancellation secondary even when the service returns it first', () => 
   expect(api.command).not.toHaveBeenCalled()
 })
 
+it.each(['npm-test', 'git-diff'] as const)('explains the scope of %s before approving the plan', async check => {
+  const run = structuredClone(f.proposed)
+  run.nodes.find(n => n.id === 'reconnect')!.check = check
+  const { api } = setup(run)
+  const view = render(<FactorySurface api={api} initial={run.workspaceId} initialRun={run.runId} close={vi.fn()}/>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Flow' }))
+  const node = document.querySelector('[data-node="reconnect"]')!
+  fireEvent.click(node)
+  const text = check === 'git-diff' ? /does not run application tests/ : /npm test runs/
+  expect(await screen.findByText(text)).toBeTruthy()
+  expect(api.command).not.toHaveBeenCalled()
+  view.unmount()
+})
+
 it('opens only failed requirements from the gate and preserves selection across queue inspection', async () => {
   const run = structuredClone(f.failedGate)
   run.nodes.find(n => n.id==='security')!.state='failed'

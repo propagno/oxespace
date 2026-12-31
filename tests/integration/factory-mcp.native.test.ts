@@ -24,7 +24,7 @@ test('authenticated Thread draft journey, unavailable capability, cancellation a
     }
     expect(await call(0, 'capabilities')).toMatchObject({ ok: true, result: { execution: false } })
     expect(await call(0, 'recommendations', { objective: 'payments' })).toMatchObject({ result: { reason: 'HIGH_RISK_REGRESSION' } })
-    expect(await call(1, 'validate', { plan: factoryPlan })).toMatchObject({ ok: true })
+    expect(await call(1, 'validate', { plan: factoryPlan })).toMatchObject({ ok: true, result: { baseStatus: 'unavailable' } })
     expect(db.prepare('SELECT count(*) AS n FROM factory_runs').get()).toEqual({ n: 0 })
     const proposed = await call(1, 'propose', { requestId: 'draft', plan: factoryPlan })
     expect(proposed).toMatchObject({ ok: true })

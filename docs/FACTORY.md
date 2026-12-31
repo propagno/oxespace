@@ -37,6 +37,12 @@ nextCursor. Se resyncRequired for verdadeiro, recarregue get.
 
 1. Leia oxespace_factory com capabilities para obter planSchema e com
    recommendations para consultar papéis, capacidade e sinais do manifesto em HEAD.
+   Quando a branch local atual é compatível, recommendations inclui base com
+   baseRef e baseSha observados. O valor null indica base indisponível. A ação
+   validate recusa BASE_CHANGED se o SHA divergir da branch consultada.
+   baseStatus igual a unavailable permite planejar sem confirmar a base.
+   Confira o repositório antes de solicitar a decisão. A execução confere
+   o SHA novamente, mesmo depois da validação do plano.
    A descoberta usa nomes de arquivos e a presença de scripts. Não interpreta o
    conteúdo de instruções como permissões. Revise as regras do projeto separadamente.
 2. Valide o plano com oxespace_factory_plan e validate. A validação não cria
@@ -76,7 +82,8 @@ desconhecido, inspecione Delegation antes de autorizar outro plano.
 | WORKER_ACCEPTANCE_REQUIRED | Conferir login, confiança e aceite do worker. |
 | REPORT_DECISION_REQUIRED | Inspecionar o relatório e decidir em Delegation. Um revisor envia PASS ou FAIL na primeira linha. |
 | JOB_CONFIRMATION_REQUIRED | Revisar o comando e o checkout na central de aprovações e retomar. |
-| JOB_SCOPE_REQUIRED | Vincular o checkout exato a um workspace autorizado. O Main não substitui o diretório. |
+| JOB_SCOPE_REQUIRED | Registrar a pasta exata da verificação como projeto autorizado. Retomar pela conversa original. |
+| JOB_ACCESS_REQUIRED | Revisar o acesso da sessão e do destino de npm test. A espera anterior ao lançamento não consome tentativas. |
 | AUTHORITY_REQUIRED | Retomar na conversa original com sessão verificada. Delegation pode exigir reassociação humana. |
 | DELEGATION_RECOVERY_REQUIRED | Tratar a tarefa interrompida ou bloqueada em Delegation antes de retomar. |
 | REQUIREMENT_FAILED | Consultar evidence e solicitar request_correction para o SHA e a prova de falha. |
@@ -196,6 +203,11 @@ a ausência de duplicatas e a presença de B. O terceiro parecer deve falhar.
 A correção deve manter A e incluir B em outro SHA. As tarefas exercitam o
 protocolo com critérios sintéticos. Uma aplicação de pedidos offline ainda
 precisa de testes funcionais de reconexão, armazenamento e idempotência.
+
+### Aplicação de reservas pelo Chat
+
+Veja o [cenário de reservas offline](validation/factory-reservations.md) para
+os resultados, limites e reprodução com coordenador e workers autenticados.
 
 ### Validação conjunta com o painel
 

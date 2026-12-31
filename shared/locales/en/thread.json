@@ -66,6 +66,8 @@
     "reviewThisFactoryFailureViaMCP": "Review this Factory failure via MCP. Request a correction only if authorized.",
     "aiReview": "AI review",
     "executedJob": "Executed job",
+    "diffCheckScope": "git diff --check looks for whitespace errors and conflict markers. It does not run application tests.",
+    "npmCheckScope": "npm test runs the project’s test scripts in the candidate checkout after confirmation.",
     "attemptLimitReachedAskForA": "Attempt limit reached. Ask for a revised plan in Chat.",
     "copyRequestForChat": "Copy request for Chat",
     "previousEvidence": "Previous evidence",
@@ -112,7 +114,8 @@
     "saveFailedCheckTheVersion": "Save failed. Check the version.",
     "state": {
       "WORKER_ACCEPTANCE_REQUIRED": "Check sign-in and accept the worker task.",
-      "JOB_SCOPE_REQUIRED": "Link the checkout to an authorized workspace.",
+      "JOB_SCOPE_REQUIRED": "Register the exact checkout as an authorized project, then resume from the original chat.",
+      "JOB_ACCESS_REQUIRED": "Running npm test requires full access for the session and the checkout. Review permissions before resuming.",
       "DELEGATION_RECOVERY_REQUIRED": "Recover the task in Delegated work.",
       "SPAWN_UNKNOWN": "Launch unconfirmed. Check Delegated work.",
       "HUMAN_MERGE_REQUIRED": "Waiting for the maintainer to merge.",

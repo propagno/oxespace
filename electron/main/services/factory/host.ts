@@ -9,7 +9,7 @@ import { GhExec } from '../github/gh-exec'
 import { projectIdentity } from '../project-identity'
 import { githubDelivery, githubTarget } from './github'
 import { verifyCandidate } from './candidate'
-import { factoryScope } from './projects'
+import { factoryProjects, factoryScope } from './projects'
 import { digest, ensure } from './policy'
 import type { FactoryHost } from './runtime'
 
@@ -155,11 +155,16 @@ export function localHost(ctx: ToolContext, scope: ActionScope, workspaceId: str
       } else {
         ensure(node.check === 'npm-test' && agentActions, 'COMMAND_CONFIRMATION_REQUIRED')
         const cwd = await realpathNative(path)
-        const project = db.prepare('SELECT id FROM thread_projects WHERE root_path=? LIMIT 1').get(path) as { id: string } | undefined
-        const destination = workspaceServ.list().find(w => w.rootPath === path)
-        ensure(!destination?.accessCeiling || destination.accessCeiling === 'full-access', 'JOB_SCOPE_REQUIRED')
-        const jobWorkspace = destination?.id ?? (project && 'thread:' + project.id)
-        ensure(jobWorkspace && scope.effectiveAccess === 'full-access', 'JOB_SCOPE_REQUIRED')
+        const resolveJob = () => {
+          const workspaces = workspaceServ.list()
+          const matches = factoryProjects(db, workspaces).filter(p => p.rootPath === cwd)
+          ensure(matches.length === 1, 'JOB_SCOPE_REQUIRED')
+          const destination = workspaces.find(w => w.id === matches[0].codeId)
+          ensure(scope.effectiveAccess === 'full-access' && (project()?.accessCeiling ?? 'full-access') === 'full-access' &&
+            (destination?.accessCeiling ?? 'full-access') === 'full-access', 'JOB_ACCESS_REQUIRED')
+          return destination?.id ?? matches[0].workspaceId
+        }
+        const jobWorkspace = resolveJob()
         passed = await agentActions.run(scope.actor, {
           tool: 'oxespace_factory_control', action: 'npm-test', level: 'confirm',
           target: cwd, risk: 'high', text: 'npm test\n' + cwd + '\n' + run.candidateSha,
@@ -168,6 +173,7 @@ export function localHost(ctx: ToolContext, scope: ActionScope, workspaceId: str
         }, async () => {
           await candidate(run)
           within(run)
+          ensure(resolveJob() === jobWorkspace, 'JOB_SCOPE_REQUIRED')
           const job = background.start({ workspaceId: jobWorkspace, workspaceRootPath: cwd, paneRootPath: cwd,
             label: 'Factory · npm test', command: 'npm test', confirmed: true }, { root: cwd, cwd })
           node.jobId = job.id

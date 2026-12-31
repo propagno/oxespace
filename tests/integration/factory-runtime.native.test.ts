@@ -55,6 +55,48 @@ function setup() {
   return { service, db, host, read, command, wait, close }
 }
 
+test.each([true, false])('distinguishes an expired origin during a read from denied access, live=%s', async live => {
+  const { command, read, wait, close, host } = setup()
+  try {
+    host.read = async () => {
+      host.live = () => live
+      throw Error('COORDINATION_ACCESS_DENIED')
+    }
+    command('request_approval')
+    command('approve')
+    command('start')
+    await wait(r => r.state === 'interrupted')
+    expect(read().queue.reasonCode).toBe(live ? 'COORDINATION_ACCESS_DENIED' : 'AUTHORITY_REQUIRED')
+    expect(host.create).toHaveBeenCalledTimes(1)
+  } finally { await close() }
+})
+
+test('a checkout awaiting authorization keeps its check available without spending a job attempt', async () => {
+  const { command, read, wait, close, host } = setup()
+  try {
+    const check = vi.fn<FactoryHost['check']>()
+      .mockRejectedValueOnce(Error('JOB_SCOPE_REQUIRED'))
+      .mockResolvedValueOnce(true)
+    host.check = check
+    command('request_approval')
+    command('approve')
+    command('start')
+    await wait(r => r.queue.reasonCode === 'JOB_SCOPE_REQUIRED')
+    const paused = read()
+    expect(paused.state).toBe('paused')
+    const node = paused.nodes.find(n => n.kind === 'check')!
+    expect(node).toMatchObject({ state: 'ready', attempt: 0 })
+    expect(node.jobId).toBeUndefined()
+    expect(node.startedAt).toBeUndefined()
+    expect(paused.evidence?.some(p => p.nodeId === node.id)).toBeFalsy()
+    command('resume')
+    await wait(r => r.state === 'awaiting_merge')
+    expect(check).toHaveBeenCalledTimes(2)
+    expect(read().nodes.find(n => n.id === node.id)).toMatchObject({ state: 'passed', attempt: 1 })
+    expect(read().gates[0]).toMatchObject({ approved: 4, candidateSha: paused.candidateSha })
+  } finally { await close() }
+})
+
 test('closed panel lifecycle, failed proof, correction, exact delivery decisions and external merge', async () => {
   const { command, read, wait, close, host } = setup()
   try {

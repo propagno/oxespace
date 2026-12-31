@@ -107,7 +107,10 @@ export class FactoryEngine {
       const run = this.get(id)
       const reason = error instanceof Error && /^[A-Z][A-Z_]{2,63}$/.test(error.message)
         ? error.message : 'RECONCILIATION_REQUIRED'
-      if (active.includes(run.state)) this.interrupt(run, reason)
+      // The coordinator may have disconnected while a delegated read awaited Git.
+      // A lost session requires explicit reattachment, not another anonymous retry.
+      const lostOrigin = (reason === 'RECONCILIATION_REQUIRED' || reason === 'COORDINATION_ACCESS_DENIED') && !job.host.live()
+      if (active.includes(run.state)) this.interrupt(run, lostOrigin ? 'AUTHORITY_REQUIRED' : reason)
     }).finally(() => {
       job.pending = undefined
       if (this.stopped) return
@@ -253,13 +256,15 @@ export class FactoryEngine {
       try { passed = await host.check(started, check) }
       catch (error) {
         const code = (error as { code?: string })?.code
-        if (code !== 'approval-pending' && code !== 'denied') throw error
+        // A denied preflight has not started a process. Keep its budget for the authorized retry.
+        const preflight = error instanceof Error && ['JOB_SCOPE_REQUIRED', 'JOB_ACCESS_REQUIRED'].includes(error.message)
+        if (!preflight && code !== 'approval-pending' && code !== 'denied') throw error
         check.attempt--
         check.state = 'ready'
         delete check.jobId
         delete check.startedAt
         started.state = 'paused'
-        started.queue.reasonCode = code === 'approval-pending' ? 'JOB_CONFIRMATION_REQUIRED' : 'JOB_DENIED'
+        started.queue.reasonCode = preflight ? error.message : code === 'approval-pending' ? 'JOB_CONFIRMATION_REQUIRED' : 'JOB_DENIED'
         return this.save(started, 'job.decision')
       }
       if (!host.live()) return false

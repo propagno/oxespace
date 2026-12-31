@@ -66,6 +66,8 @@
     "reviewThisFactoryFailureViaMCP": "Reavalie a falha na Factory pelo MCP. Peça correção somente se autorizada.",
     "aiReview": "Parecer de IA",
     "executedJob": "Job executado",
+    "diffCheckScope": "git diff --check procura erros de espaçamento e marcadores de conflito. Essa verificação não executa os testes da aplicação.",
+    "npmCheckScope": "npm test executa os scripts de teste do projeto na pasta do candidato após confirmação.",
     "attemptLimitReachedAskForA": "Limite de tentativas atingido. Peça uma revisão do plano no Chat.",
     "copyRequestForChat": "Copiar pedido para o Chat",
     "previousEvidence": "Evidências anteriores",
@@ -112,7 +114,8 @@
     "saveFailedCheckTheVersion": "Falha ao salvar. Confira a versão.",
     "state": {
       "WORKER_ACCEPTANCE_REQUIRED": "Confira o acesso e aceite a tarefa no worker.",
-      "JOB_SCOPE_REQUIRED": "Vincule o checkout a um projeto autorizado.",
+      "JOB_SCOPE_REQUIRED": "Cadastre a pasta exata da verificação como projeto autorizado e retome pela conversa original.",
+      "JOB_ACCESS_REQUIRED": "Executar npm test exige acesso total da sessão e da pasta de verificação. Revise as permissões antes de retomar.",
       "DELEGATION_RECOVERY_REQUIRED": "Recupere a tarefa em Trabalho delegado.",
       "SPAWN_UNKNOWN": "Início não confirmado. Verifique Trabalho delegado.",
       "HUMAN_MERGE_REQUIRED": "Aguardando merge pelo mantenedor.",

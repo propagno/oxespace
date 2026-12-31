@@ -80,8 +80,20 @@ function action(method: string, description: string, required: Field[] = [], opt
       ctx.executions.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
       const result = ctx.factory.call({ ...actor, confirmed: target },
         method === 'delivery' ? 'command' : method, { ...input, workspaceId })
-      if (Buffer.byteLength(JSON.stringify(result)) > 24576) throw new ActionRefused('OUTPUT_LIMIT', 'invalid')
-      return result
+      let baseStatus: 'verified' | 'unavailable' | undefined
+      if (method === 'validate') {
+        // The domain has validated the complete plan. Recheck the branch again at execution.
+        const plan = input.plan as { baseRef: string; baseSha: string }
+        const { observeBase } = await import('../services/factory/recommendations')
+        const base = await observeBase(scope.rootPath, plan.baseRef)
+        ctx.signal?.throwIfAborted()
+        ctx.executions.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
+        if (base && base.baseSha !== plan.baseSha) throw new ActionRefused('BASE_CHANGED', 'invalid')
+        baseStatus = base ? 'verified' : 'unavailable'
+      }
+      const response = baseStatus ? { ...result, baseStatus } : result
+      if (Buffer.byteLength(JSON.stringify(response)) > 24576) throw new ActionRefused('OUTPUT_LIMIT', 'invalid')
+      return response
     }
   }
 }
