@@ -131,6 +131,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
     const fetchDiff = window.oxe?.schedules?.reviewDiff
     if (!fetchDiff) return
     let active = true
+    setDiff(null)
     setDiffLoading(true)
     setError(null)
     void fetchDiff(selected.run.id)
@@ -150,7 +151,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
 
   const parsedFiles = useMemo(
     () => (diff?.unifiedDiff ? parseUnifiedDiff(diff.unifiedDiff) : []),
-    [diff?.unifiedDiff]
+    [diff]
   )
 
   const activeDiffFile = useMemo(
@@ -163,12 +164,13 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
     [t]
   )
 
+  const unavailable = diffLoading || !diff || diff.runId !== selected?.run.id || diff.reviewKey === null
   const handleCreatePr = async (): Promise<void> => {
-    if (!selected || !window.oxe?.schedules?.createPrFromRun) return
+    if (unavailable || !selected || !window.oxe?.schedules?.createPrFromRun) return
     setBusyAction('pr')
     setError(null)
     try {
-      const answer = await window.oxe.schedules.createPrFromRun(selected.run.id)
+      const answer = await window.oxe.schedules.createPrFromRun(selected.run.id, ...(diff.reviewKey ? [diff.reviewKey] : []))
       if (answer.ok) {
         toast({ intent: 'success', title: t('schedules.review.prCreated', { name: selected.scheduleName }) })
         await onRefresh()
@@ -183,11 +185,11 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
   }
 
   const handleApply = async (): Promise<void> => {
-    if (!selected || !window.oxe?.schedules?.applyRunToCheckout) return
+    if (unavailable || !selected || !window.oxe?.schedules?.applyRunToCheckout) return
     setBusyAction('apply')
     setError(null)
     try {
-      const answer = await window.oxe.schedules.applyRunToCheckout(selected.run.id)
+      const answer = await window.oxe.schedules.applyRunToCheckout(selected.run.id, ...(diff.reviewKey ? [diff.reviewKey] : []))
       if (answer.ok) {
         toast({ intent: 'success', title: t('schedules.review.applied', { name: selected.scheduleName }) })
         await onRefresh()
@@ -292,11 +294,11 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
             <div className={styles.actionsRow}>
               {selected.run.worktreePath && (
                 <>
-                  <Button variant="primary" size="sm" disabled={busyAction !== null} onClick={() => void handleCreatePr()}>
+                  <Button variant="primary" size="sm" disabled={busyAction !== null || unavailable} onClick={() => void handleCreatePr()}>
                     <GitPullRequest size={14} aria-hidden="true" />
                     {t('schedules.review.approve')}
                   </Button>
-                  <Button variant="secondary" size="sm" disabled={busyAction !== null} onClick={() => void handleApply()}>
+                  <Button variant="secondary" size="sm" disabled={busyAction !== null || unavailable} onClick={() => void handleApply()}>
                     <GitMerge size={14} aria-hidden="true" />
                     {t('schedules.review.apply')}
                   </Button>
@@ -324,6 +326,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
           </div>
 
           {error && <Notice intent="danger">{error}</Notice>}
+          {diff?.reviewKey === null && <Notice intent="warning">{t('schedules.refusal.incompleteReview')}</Notice>}
           {summary && <p className={styles.summaryBox}>{summary}</p>}
 
           {diffLoading ? (

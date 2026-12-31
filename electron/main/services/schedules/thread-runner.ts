@@ -38,7 +38,8 @@ function extractAssistantSummary(snapshot: ReturnType<ScheduleThreadService['rea
 function observeThreadLifecycle(
   service: ScheduleThreadService,
   threadId: string,
-  onWaitingApproval?: () => void
+  onWaitingApproval?: () => void,
+  signal?: AbortSignal
 ): Promise<{ status: 'completed' | 'failed'; summaryMd?: string | null; detail?: string | null; tokenUsage?: ScheduleTokenUsage | null }> {
   return new Promise((resolve) => {
     if (!service.subscribe) {
@@ -50,6 +51,7 @@ function observeThreadLifecycle(
     const finish = (result: { status: 'completed' | 'failed'; summaryMd?: string | null; detail?: string | null; tokenUsage?: ScheduleTokenUsage | null }) => {
       if (settled) return
       settled = true
+      signal?.removeEventListener('abort', abort)
       unsubscribe()
       resolve(result)
     }
@@ -75,7 +77,9 @@ function observeThreadLifecycle(
         finish({ status: 'failed', detail: cause instanceof Error ? cause.message : String(cause) })
       }
     }
+    const abort = () => finish({ status: 'failed', detail: 'Observation cancelled.' })
     const unsubscribe = service.subscribe(threadId, () => check())
+    signal?.addEventListener('abort', abort, { once: true })
     check()
   })
 }
@@ -96,6 +100,7 @@ export function scheduleThreadRunner(
       }
       const context = host.context(schedule.projectId, schedule.rootPath)
       const service = await host.service()
+      runContext?.signal?.throwIfAborted()
 
       let targetRoot = context.rootPath
       let worktreePath: string | null = null
@@ -117,6 +122,7 @@ export function scheduleThreadRunner(
         provisionReport = provisioned.report
       }
 
+      runContext?.signal?.throwIfAborted()
       const created = service.create({
         workspaceId: `thread:${context.projectId}`,
         projectId: context.projectId,
@@ -124,8 +130,10 @@ export function scheduleThreadRunner(
         provider: schedule.provider
       })
       const threadId = created.thread.id
+      runContext?.onThread?.(threadId, worktreePath, branchName, baseSha)
       // Named before the request is sent: the first message would otherwise name it.
       await service.command(threadId, `/rename ${schedule.name}`)
+      runContext?.signal?.throwIfAborted()
       await service.configure(
         threadId,
         {
@@ -135,11 +143,13 @@ export function scheduleThreadRunner(
         },
         service.read(threadId).thread.configurationRevision ?? 0
       )
+      runContext?.signal?.throwIfAborted()
       await service.send(threadId, schedule.prompt)
+      runContext?.signal?.throwIfAborted()
 
       const waitForCompletion =
         host.observeLifecycle && service.subscribe
-          ? observeThreadLifecycle(service, threadId, runContext?.onWaitingApproval)
+          ? observeThreadLifecycle(service, threadId, runContext?.onWaitingApproval, runContext?.signal)
           : undefined
 
       return {

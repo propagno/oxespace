@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import {
   SCHEDULE_LIMITS,
   decideDue,
+  localDayStart,
   nextRun,
   scheduleRefusal,
   type ReviewActionResult,
@@ -30,6 +30,8 @@ export const SCHEDULE_TICK_MS = 30_000
 export interface StartRunContext {
   runId: string
   eventKey?: string | null
+  signal?: AbortSignal
+  onThread?: (threadId: string, worktreePath: string | null, branchName: string | null, baseSha: string | null) => void
   onWaitingApproval?: () => void
 }
 
@@ -79,20 +81,9 @@ export class ScheduleRefused extends Error {
 }
 
 interface ActiveRunEntry {
-  runId: string
-  threadId: string
-  schedule: Schedule
-  timer: ReturnType<typeof setTimeout> | null
-  timedOut: boolean
-}
-
-interface QueuedRunEntry {
-  runId: string
-  scheduleId: string
-  dueAt: number
-  next: number | null
-  eventKey?: string | null
-  detail?: string | null
+  threadId?: string
+  controller: AbortController
+  close: () => void
 }
 
 /**
@@ -105,7 +96,10 @@ export class Scheduler {
   private draining = false
   private readonly activeRuns = new Map<string, ActiveRunEntry>()
   private readonly activePromises = new Set<Promise<unknown>>()
-  private readonly queue: QueuedRunEntry[] = []
+  private readonly reviewKeys = new Map<string, string>()
+  private readonly deciding = new Set<string>()
+  private stopped = false
+  private readonly queue: ScheduleRun[] = []
   private readonly now: () => number
 
   constructor(private readonly deps: SchedulerDeps) {
@@ -183,7 +177,7 @@ export class Scheduler {
   async runNow(id: string): Promise<ScheduleRun> {
     const schedule = this.deps.store.get(id)
     if (!schedule) throw new ScheduleRefused('unknown')
-    return this.run(schedule, this.now(), schedule.nextRunAt)
+    return this.run(schedule, this.now())
   }
 
   /** Triggers an automation run from an event dispatcher or local CLI trigger seam. */
@@ -194,7 +188,9 @@ export class Scheduler {
     const schedule = this.deps.store.get(scheduleId)
     if (!schedule) throw new ScheduleRefused('unknown')
     const dueAt = options.dueAt ?? this.now()
-    return this.run(schedule, dueAt, schedule.nextRunAt, {
+    if (!schedule.enabled) throw new ScheduleRefused('disabled')
+    if (options.eventKey && this.deps.store.hasEventKey(scheduleId, options.eventKey)) throw new ScheduleRefused('duplicate')
+    return this.run(schedule, dueAt, undefined, {
       eventKey: options.eventKey ?? null,
       detail: options.detail ?? null
     })
@@ -207,6 +203,7 @@ export class Scheduler {
     const schedule = this.deps.store.get(current.scheduleId)
     if (!schedule) throw new ScheduleRefused('unknown')
 
+    if (!['started', 'running', 'waiting_approval'].includes(current.outcome)) return current
     const status = result.status ?? 'completed'
     if (status === 'waiting_approval') {
       const updated = this.deps.store.updateRun(runId, {
@@ -226,12 +223,12 @@ export class Scheduler {
 
     const active = this.activeRuns.get(runId)
     if (active) {
-      if (active.timer) clearTimeout(active.timer)
       this.activeRuns.delete(runId)
     }
 
     const finishedAt = this.now()
     if (status === 'failed') {
+      active?.close()
       const updated = this.deps.store.updateRun(runId, {
         outcome: 'failed',
         finishedAt,
@@ -258,6 +255,7 @@ export class Scheduler {
     if (current.worktreePath) {
       try {
         const diff = await collectAutomationDiff(current.worktreePath, current.baseSha)
+        if (diff.reviewKey) this.reviewKeys.set(runId, diff.reviewKey)
         filesChanged = diff.filesChanged
         additions = diff.additions
         deletions = diff.deletions
@@ -266,6 +264,8 @@ export class Scheduler {
       }
     }
 
+    active?.close()
+    if (this.stopped) return current
     const updated = this.deps.store.updateRun(runId, {
       outcome: 'needs_review',
       reviewStatus: 'pending',
@@ -305,6 +305,8 @@ export class Scheduler {
     if (run.worktreePath) {
       try {
         const diff = await collectAutomationDiff(run.worktreePath, run.baseSha)
+        if (diff.reviewKey) this.reviewKeys.set(runId, diff.reviewKey)
+        else this.reviewKeys.delete(runId)
         return {
           runId: run.id,
           scheduleId: schedule.id,
@@ -316,6 +318,7 @@ export class Scheduler {
           additions: diff.additions,
           deletions: diff.deletions,
           files: diff.files,
+          reviewKey: diff.reviewKey,
           unifiedDiff: diff.unifiedDiff,
           prUrl: run.prUrl ?? null
         }
@@ -335,13 +338,24 @@ export class Scheduler {
       additions: run.additions ?? 0,
       deletions: run.deletions ?? 0,
       files: [],
+      reviewKey: null,
       unifiedDiff: '',
       prUrl: run.prUrl ?? null
     }
   }
 
+  private claimReview(run: ScheduleRun, key: string | undefined): string {
+    if (run.outcome !== 'needs_review' || run.reviewStatus !== 'pending' || this.deciding.has(run.id)) {
+      throw new ScheduleRefused('notReviewable')
+    }
+    const current = this.reviewKeys.get(run.id)
+    if (!current || (key !== undefined && key !== current)) throw new ScheduleRefused('staleReview')
+    this.deciding.add(run.id)
+    return current
+  }
+
   /** Pushes the automation branch and creates a Pull Request, marking the run `approved`. */
-  async createPrFromRun(runId: string): Promise<ReviewActionResult> {
+  async createPrFromRun(runId: string, key?: string): Promise<ReviewActionResult> {
     const run = this.deps.store.getRun(runId)
     if (!run) throw new ScheduleRefused('unknown')
     const schedule = this.deps.store.get(run.scheduleId)
@@ -349,8 +363,10 @@ export class Scheduler {
     if (!run.worktreePath || !run.branchName) throw new ScheduleRefused('notReviewable')
     if (!this.deps.worktrees) throw new ScheduleRefused('worktree')
 
+    const reviewKey = this.claimReview(run, key)
     try {
       const { prUrl } = await createPrForAutomationRun(this.deps.worktrees, {
+        reviewKey,
         projectRoot: schedule.rootPath,
         worktreePath: run.worktreePath,
         branchName: run.branchName,
@@ -363,24 +379,30 @@ export class Scheduler {
         reviewStatus: 'approved',
         prUrl
       })!
+      this.reviewKeys.delete(runId)
       this.emitChanged(schedule, updated)
       return { run: updated, prUrl }
     } catch (cause) {
+      if ((cause as { code?: string } | null)?.code === 'STALE_REVIEW') throw new ScheduleRefused('staleReview')
       if (cause instanceof ScheduleRefused) throw cause
       throw new ScheduleRefused('prFailed')
+    } finally {
+      this.deciding.delete(runId)
     }
   }
 
   /** Applies automation worktree changes cleanly into the main checkout, marking the run `merged`. */
-  async applyRunToCheckout(runId: string): Promise<ReviewActionResult> {
+  async applyRunToCheckout(runId: string, key?: string): Promise<ReviewActionResult> {
     const run = this.deps.store.getRun(runId)
     if (!run) throw new ScheduleRefused('unknown')
     const schedule = this.deps.store.get(run.scheduleId)
     if (!schedule) throw new ScheduleRefused('unknown')
     if (!run.worktreePath || !run.branchName) throw new ScheduleRefused('notReviewable')
 
+    const reviewKey = this.claimReview(run, key)
     try {
       await applyAutomationRunToCheckout({
+        reviewKey,
         projectRoot: schedule.rootPath,
         worktreePath: run.worktreePath,
         branchName: run.branchName,
@@ -390,13 +412,17 @@ export class Scheduler {
         outcome: 'merged',
         reviewStatus: 'merged'
       })!
+      this.reviewKeys.delete(runId)
       this.emitChanged(schedule, updated)
       return { run: updated }
     } catch (cause) {
+      if ((cause as { code?: string } | null)?.code === 'STALE_REVIEW') throw new ScheduleRefused('staleReview')
       const code = (cause as { code?: string } | null)?.code
       if (code === 'DIRTY_CHECKOUT') throw new ScheduleRefused('dirtyCheckout')
       if (cause instanceof ScheduleRefused) throw cause
       throw new ScheduleRefused('worktree')
+    } finally {
+      this.deciding.delete(runId)
     }
   }
 
@@ -407,20 +433,27 @@ export class Scheduler {
     const schedule = this.deps.store.get(run.scheduleId)
     if (!schedule) throw new ScheduleRefused('unknown')
 
-    if (run.worktreePath && this.deps.worktrees) {
-      await discardAutomationWorktree(this.deps.worktrees, {
-        projectRoot: schedule.rootPath,
-        worktreePath: run.worktreePath,
-        branchName: run.branchName ?? ''
-      })
-    }
+    if (this.deciding.has(runId) || run.outcome !== 'needs_review') throw new ScheduleRefused('notReviewable')
+    this.deciding.add(runId)
+    try {
+      if (run.worktreePath && this.deps.worktrees) {
+        await discardAutomationWorktree(this.deps.worktrees, {
+          projectRoot: schedule.rootPath,
+          worktreePath: run.worktreePath,
+          branchName: run.branchName ?? ''
+        })
+      }
 
-    const updated = this.deps.store.updateRun(runId, {
-      outcome: 'discarded',
-      reviewStatus: 'discarded'
-    })!
-    this.emitChanged(schedule, updated)
-    return { run: updated }
+      const updated = this.deps.store.updateRun(runId, {
+        outcome: 'discarded',
+        reviewStatus: 'discarded'
+      })!
+      this.reviewKeys.delete(runId)
+      this.emitChanged(schedule, updated)
+      return { run: updated }
+    } finally {
+      this.deciding.delete(runId)
+    }
   }
 
   /** Waits until all tracked active runs and queued runs settle (used for deterministic testing & shutdown). */
@@ -431,12 +464,15 @@ export class Scheduler {
         await this.drainQueue()
       }
       if (this.activePromises.size === 0 && this.queue.length === 0 && !this.draining) break
-      await Promise.resolve()
+      if (this.stopped || (this.deps.store.paused() && !this.activePromises.size)) break
+      await new Promise(resolve => setImmediate(resolve))
     }
   }
 
   start(): void {
     if (this.timer) return
+    this.stopped = false
+    if (!this.activeRuns.size && !this.queue.length && this.deps.store.interruptOutstanding(this.now())) this.emitChanged()
     this.timer = setInterval(() => {
       void this.tick()
     }, SCHEDULE_TICK_MS)
@@ -446,9 +482,12 @@ export class Scheduler {
   stop(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.stopped = true
     for (const active of this.activeRuns.values()) {
-      if (active.timer) clearTimeout(active.timer)
+      active.close()
+      active.controller.abort()
     }
+    this.reviewKeys.clear()
     this.activeRuns.clear()
     this.queue.length = 0
   }
@@ -480,7 +519,7 @@ export class Scheduler {
   }
 
   private async look(): Promise<void> {
-    if (this.deps.store.paused()) return
+    if (this.stopped || this.deps.store.paused()) return
     // Recheck capacity after pressure subsides, even for event-only schedules.
     if (this.queue.length) await this.drainQueue()
     for (const listed of this.deps.store.list()) {
@@ -492,6 +531,9 @@ export class Scheduler {
       if (schedule.nextRunAt === null || schedule.nextRunAt > now) continue
       const lastThread = this.deps.store.lastThread(schedule.id)
       const busy = lastThread ? await this.deps.busy(lastThread).catch(() => false) : false
+      const current = this.deps.store.get(schedule.id)
+      if (this.stopped || this.deps.store.paused()) return
+      if (!current?.enabled || current.nextRunAt !== schedule.nextRunAt || current.updatedAt !== schedule.updatedAt) continue
       const decision = decideDue(schedule, now, { busy, startedToday: this.deps.store.startedToday(schedule.id, now) })
       if (!decision) continue
       // Whatever is decided, the next time is counted from now: what was due while the app was away is not queued.
@@ -516,214 +558,155 @@ export class Scheduler {
   private async run(
     schedule: Schedule,
     dueAt: number,
-    next: number | null,
-    options?: { eventKey?: string | null; detail?: string | null }
-  ): Promise<ScheduleRun> {
-    const runId = randomUUID()
-    if (this.queue.length || this.activeRuns.size >= this.capacity()) {
-      const at = this.now()
-      const queuedRun = this.deps.store.record({
-        id: runId,
-        scheduleId: schedule.id,
-        dueAt,
-        at,
-        outcome: 'queued',
-        threadId: null,
-        detail: options?.detail ?? null,
-        eventKey: options?.eventKey ?? null
-      })
-      this.queue.push({
-        runId,
-        scheduleId: schedule.id,
-        dueAt,
-        next,
-        eventKey: options?.eventKey ?? null,
-        detail: options?.detail ?? null
-      })
-      this.emitChanged(schedule, queuedRun)
-      void this.drainQueue()
-      return queuedRun
-    }
-
-    return this.launchRun(runId, schedule, dueAt, next, false, options)
-  }
-
-  private async launchRun(
-    runId: string,
-    schedule: Schedule,
-    dueAt: number,
-    next: number | null,
-    fromQueue: boolean,
+    advanceTo?: number | null,
     options?: { eventKey?: string | null; detail?: string | null }
   ): Promise<ScheduleRun> {
     const at = this.now()
-    const managed = this.deps.lifecycle === 'managed'
-    // Reserve concurrency slot synchronously before awaiting `start()` so parallel triggers respect `maxConcurrent`.
-    const placeholder: ActiveRunEntry | null = managed
-      ? { runId, threadId: '', schedule, timer: null, timedOut: false }
-      : null
-    if (placeholder) this.activeRuns.set(runId, placeholder)
+    const { store } = this.deps
+    if (this.stopped || store.paused()) throw new ScheduleRefused('paused')
+    if (store.startedToday(schedule.id, at) >= SCHEDULE_LIMITS.runsPerDay) throw new ScheduleRefused('limit')
+    const queued = this.queue.length > 0 || this.activeRuns.size >= this.capacity()
+    // Claim the event key, budget and clock slot synchronously, before any external work.
+    const reservation = store.record({
+      scheduleId: schedule.id,
+      dueAt,
+      at,
+      outcome: queued ? 'queued' : 'running',
+      threadId: null,
+      eventKey: options?.eventKey ?? null,
+      detail: options?.detail ?? null
+    }, advanceTo)
+    if (!queued) return this.launchRun(reservation, schedule)
+    this.queue.push(reservation)
+    this.emitChanged(schedule, reservation)
+    void this.drainQueue()
+    return reservation
+  }
+
+  private async launchRun(reservation: ScheduleRun, schedule: Schedule): Promise<ScheduleRun> {
+    const at = this.now()
+    const runId = reservation.id
+    const { store } = this.deps
+    if (reservation.outcome === 'queued') {
+      // A queued reservation crossing midnight must also fit today's budget.
+      if (reservation.at < localDayStart(at) && store.startedToday(schedule.id, at) >= SCHEDULE_LIMITS.runsPerDay) {
+        const skipped = store.updateRun(runId, { outcome: 'skipped-limit', finishedAt: at })!
+        this.emitChanged(schedule, skipped)
+        return skipped
+      }
+      store.updateRun(runId, { at, outcome: 'running' })
+    }
+    const controller = new AbortController()
+    let finish!: () => void
+    const closed = new Promise<void>(resolve => { finish = resolve })
+    const entry: ActiveRunEntry = { controller, close: () => { clearTimeout(timer); finish() } }
+    this.activeRuns.set(runId, entry)
+    const timer = setTimeout(() => {
+      if (this.activeRuns.get(runId) !== entry) return
+      this.activeRuns.delete(runId)
+      controller.abort()
+      const timedOut = store.updateRun(runId, {
+        outcome: 'timed_out', errorCode: 'TIMEOUT', finishedAt: this.now(),
+        detail: 'Automation deadline reached. Interruption requested.'
+      })
+      if (entry.threadId) void this.deps.interrupt?.(entry.threadId).catch(() => undefined)
+      entry.close()
+      if (timedOut) {
+        this.deps.notify?.({ kind: 'timed_out', scheduleId: schedule.id, runId, title: schedule.name, body: timedOut.detail! })
+        this.emitChanged(schedule, timedOut)
+      }
+      if (!entry.threadId) this.settleStart(schedule, at, false)
+      void this.drainQueue()
+    }, schedule.timeoutMs ?? SCHEDULE_LIMITS.defaultTimeoutMs)
+    timer.unref?.()
+    this.activePromises.add(closed)
+    void closed.then(() => this.activePromises.delete(closed))
 
     let run: ScheduleRun
     try {
-      const started = await this.deps.start(schedule, {
+      const pending = this.deps.start(schedule, {
         runId,
-        eventKey: options?.eventKey ?? null,
+        signal: controller.signal,
+        eventKey: reservation.eventKey,
+        onThread: (threadId, worktreePath, branchName, baseSha) => {
+          if (controller.signal.aborted) return
+          entry.threadId = threadId
+          store.updateRun(runId, { threadId, worktreePath, branchName, baseSha })
+        },
         onWaitingApproval: () => {
-          void this.completeRun(runId, { status: 'waiting_approval' }).catch(() => undefined)
+          if (!controller.signal.aborted) void this.completeRun(runId, { status: 'waiting_approval' }).catch(() => undefined)
         }
+      }).then(started => {
+        if (controller.signal.aborted) {
+          void started.waitForCompletion?.catch(() => undefined)
+          if (!entry.threadId && !this.stopped) void this.deps.interrupt?.(started.threadId).catch(() => undefined)
+        }
+        return started
       })
-
-      const isTracked = managed || Boolean(started.waitForCompletion)
-      const outcome = isTracked ? 'running' : 'started'
-
-      if (fromQueue) {
-        run = this.deps.store.updateRun(runId, {
-          outcome,
-          threadId: started.threadId,
-          worktreePath: started.worktreePath ?? null,
-          branchName: started.branchName ?? null,
-          baseSha: started.baseSha ?? null
-        })!
-      } else {
-        run = this.deps.store.record({
-          id: runId,
-          scheduleId: schedule.id,
-          dueAt,
-          at,
-          outcome,
-          threadId: started.threadId,
-          detail: options?.detail ?? null,
-          worktreePath: started.worktreePath ?? null,
-          branchName: started.branchName ?? null,
-          baseSha: started.baseSha ?? null,
-          eventKey: options?.eventKey ?? null
-        })
-      }
-
-      this.deps.store.settle(
-        schedule.id,
-        next === null && schedule.rule.kind === 'once'
-          ? { nextRunAt: null, lastRunAt: at, failures: 0, off: 'done' }
-          : { nextRunAt: next, lastRunAt: at, failures: 0 }
-      )
-
-      if (isTracked) {
-        const entry: ActiveRunEntry = placeholder ?? { runId, threadId: started.threadId, schedule, timer: null, timedOut: false }
-        entry.threadId = started.threadId
-        this.activeRuns.set(runId, entry)
-
-        const timeoutMs = schedule.timeoutMs ?? SCHEDULE_LIMITS.defaultTimeoutMs
-        const timeoutPromise = new Promise<void>((resolve) => {
-          entry.timer = setTimeout(() => {
-            if (!this.activeRuns.has(runId) || entry.timedOut) {
-              resolve()
-              return
+      const started = await Promise.race([pending, closed])
+      if (!started || controller.signal.aborted) return this.stopped ? reservation : store.getRun(runId) ?? reservation
+      entry.threadId = started.threadId
+      const tracked = this.deps.lifecycle === 'managed' || Boolean(started.waitForCompletion)
+      run = store.updateRun(runId, {
+        outcome: store.getRun(runId)?.outcome === 'waiting_approval' ? 'waiting_approval' : tracked ? 'running' : 'started',
+        threadId: started.threadId,
+        worktreePath: started.worktreePath ?? null,
+        branchName: started.branchName ?? null,
+        baseSha: started.baseSha ?? null
+      })!
+      this.settleStart(schedule, at, true)
+      if (!tracked) {
+        entry.close()
+        this.activeRuns.delete(runId)
+        void this.drainQueue()
+      } else if (started.waitForCompletion) {
+        const completion = started.waitForCompletion
+          .then(async result => {
+            if (this.activeRuns.get(runId) === entry) await this.completeRun(runId, result)
+          })
+          .catch(async cause => {
+            if (this.activeRuns.get(runId) === entry) {
+              await this.completeRun(runId, { status: 'failed', detail: cause instanceof Error ? cause.message : String(cause) })
             }
-            entry.timedOut = true
-            this.activeRuns.delete(runId)
-            void (async () => {
-              await this.deps.interrupt?.(started.threadId).catch(() => undefined)
-              const timedOutRun = this.deps.store.updateRun(runId, {
-                outcome: 'timed_out',
-                errorCode: 'TIMEOUT',
-                finishedAt: this.now(),
-                detail: 'Automation run timed out and was interrupted.'
-              })
-              if (timedOutRun) {
-                this.deps.notify?.({
-                  kind: 'timed_out',
-                  scheduleId: schedule.id,
-                  runId,
-                  title: schedule.name,
-                  body: timedOutRun.detail ?? 'Timed out'
-                })
-                this.emitChanged(schedule, timedOutRun)
-              }
-              void this.drainQueue()
-              resolve()
-            })()
-          }, timeoutMs)
-          entry.timer.unref?.()
-        })
-
-        if (started.waitForCompletion) {
-          const tracked = started.waitForCompletion
-            .then(async (completion) => {
-              if (entry.timedOut || !this.activeRuns.has(runId)) return
-              await this.completeRun(runId, completion)
-            })
-            .catch(async (cause) => {
-              if (entry.timedOut || !this.activeRuns.has(runId)) return
-              await this.completeRun(runId, {
-                status: 'failed',
-                detail: cause instanceof Error ? cause.message : String(cause)
-              })
-            })
-          const combined = Promise.race([tracked, timeoutPromise])
-          this.activePromises.add(combined)
-          void combined.finally(() => this.activePromises.delete(combined))
-        } else {
-          this.activePromises.add(timeoutPromise)
-          void timeoutPromise.finally(() => this.activePromises.delete(timeoutPromise))
-        }
+          })
+        void completion.catch(() => undefined)
       }
     } catch (cause) {
-      if (placeholder) this.activeRuns.delete(runId)
-      const failures = schedule.failures + 1
-      const message = cause instanceof Error ? cause.message : String(cause)
-      if (fromQueue) {
-        run = this.deps.store.updateRun(runId, {
-          outcome: 'failed',
-          finishedAt: this.now(),
-          errorCode: 'START_FAILED',
-          detail: message
-        })!
-      } else {
-        run = this.deps.store.record({
-          id: runId,
-          scheduleId: schedule.id,
-          dueAt,
-          at,
-          outcome: 'failed',
-          threadId: null,
-          detail: message,
-          errorCode: 'START_FAILED',
-          eventKey: options?.eventKey ?? null
-        })
-      }
-      // A schedule that keeps failing is turned off, and says why, instead of failing every hour unseen.
-      this.deps.store.settle(
-        schedule.id,
-        failures >= SCHEDULE_LIMITS.failuresBeforePause
-          ? { nextRunAt: null, lastRunAt: at, failures, off: 'failures' }
-          : next === null && schedule.rule.kind === 'once'
-            ? { nextRunAt: null, lastRunAt: at, failures, off: 'done' }
-            : { nextRunAt: next, lastRunAt: at, failures }
-      )
-      this.deps.notify?.({
-        kind: 'failed',
-        scheduleId: schedule.id,
-        runId: run.id,
-        title: schedule.name,
-        body: message
-      })
+      if (controller.signal.aborted) return this.stopped ? reservation : store.getRun(runId) ?? reservation
+      entry.close()
+      this.activeRuns.delete(runId)
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      run = store.updateRun(runId, { outcome: 'failed', finishedAt: this.now(), errorCode: 'START_FAILED', detail })!
+      this.settleStart(schedule, at, false)
+      this.deps.notify?.({ kind: 'failed', scheduleId: schedule.id, runId, title: schedule.name, body: detail })
       void this.drainQueue()
     }
-
     this.emitChanged(schedule, run)
     return run
   }
 
+  private settleStart(schedule: Schedule, at: number, succeeded: boolean): void {
+    const current = this.deps.store.get(schedule.id)
+    if (!current || current.updatedAt !== schedule.updatedAt) return
+    const failures = succeeded ? 0 : current.failures + 1
+    this.deps.store.settle(schedule.id, {
+      nextRunAt: current.nextRunAt,
+      lastRunAt: Math.max(current.lastRunAt ?? 0, at),
+      failures,
+      off: failures >= SCHEDULE_LIMITS.failuresBeforePause ? 'failures'
+        : current.nextRunAt === null && current.rule.kind === 'once' ? 'done' : undefined
+    })
+  }
+
   private async drainQueue(): Promise<void> {
-    if (this.draining || this.deps.store.paused()) return
+    if (this.draining || this.stopped || this.deps.store.paused()) return
     this.draining = true
     try {
-      while (this.queue.length > 0 && this.activeRuns.size < this.capacity()) {
+      while (!this.stopped && this.queue.length && !this.deps.store.paused() && this.activeRuns.size < this.capacity()) {
         const nextItem = this.queue.shift()!
         const schedule = this.deps.store.get(nextItem.scheduleId)
         if (!schedule || !schedule.enabled) {
-          this.deps.store.updateRun(nextItem.runId, {
+          this.deps.store.updateRun(nextItem.id, {
             outcome: 'failed',
             finishedAt: this.now(),
             errorCode: 'CANCELLED',
@@ -731,10 +714,7 @@ export class Scheduler {
           })
           continue
         }
-        await this.launchRun(nextItem.runId, schedule, nextItem.dueAt, nextItem.next, true, {
-          eventKey: nextItem.eventKey,
-          detail: nextItem.detail
-        })
+        await this.launchRun(nextItem, schedule)
       }
     } finally {
       this.draining = false

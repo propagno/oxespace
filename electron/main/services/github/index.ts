@@ -218,6 +218,10 @@ export class GitHubService {
   }
 
   // --- review -------------------------------------------------------------
+  listReviewRequestedPrs(rootPath: string) {
+    return this.review.listReviewRequestedPrs(rootPath)
+  }
+
   listPullRequests(input: GitHubPullRequestListInput): Promise<GitHubPullRequest[]> {
     return this.review.listPullRequests(input)
   }

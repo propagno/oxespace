@@ -229,7 +229,7 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
     },
     events: {
       listWorkflowRuns: (rootPath) => gitHubService.listWorkflowRuns({ workspaceId: '', rootPath }),
-      listReviewRequestedPrs: (rootPath) => gitHubService.listPullRequests({ workspaceId: '', rootPath, state: 'open' })
+      listReviewRequestedPrs: (rootPath) => gitHubService.listReviewRequestedPrs(rootPath)
     }
   })
   onceBeforeQuit(() => schedulesRuntime.stop())

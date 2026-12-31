@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto'
 import type { ReviewDiffFile } from '../../../../shared/schedule'
 import type { WorktreeProvisionReport } from '../../../../shared/types/repo-config'
 import { createThreadWorktree, type ThreadWorktreeHost } from '../conversation/thread-worktree'
 import { loadRepoConfig } from '../repo-config/loader'
 import { findSharedLinks, isLink, safeRelativePath } from '../repo-config/shared-dirs'
-import { runGit } from '../../utils/safe-git'
+import { execGit, runGit, withTemporaryGitIndex } from '../../utils/safe-git'
 
-const MAX_UNTRACKED_FILES = 200
+const MAX_REVIEW_FILES = 1000
 const MAX_DIFF_BYTES = 512 * 1024
 
 export interface AutomationWorktreeHost extends ThreadWorktreeHost {
@@ -22,6 +23,9 @@ export interface AutomationWorktreeProvision {
 }
 
 export interface AutomationDiffResult {
+  reviewKey: string | null
+  head: string
+  tree: string
   filesChanged: number
   additions: number
   deletions: number
@@ -34,6 +38,7 @@ export interface CreatePrAutomationInput {
   worktreePath: string
   branchName: string
   baseSha?: string | null
+  reviewKey?: string
   title: string
   body: string
 }
@@ -43,6 +48,7 @@ export interface ApplyAutomationInput {
   worktreePath: string
   branchName: string
   baseSha?: string | null
+  reviewKey?: string
 }
 
 export interface DiscardAutomationInput {
@@ -92,7 +98,7 @@ export async function provisionAutomationWorktree(
 function parseNumstatLine(line: string, fallbackPath?: string): ReviewDiffFile | null {
   if (!line.trim()) return null
   const [addRaw, delRaw, ...pathParts] = line.split('\t')
-  const parsedPath = pathParts.join('\t').trim()
+  const parsedPath = pathParts.join('\t')
   const path = fallbackPath ?? parsedPath
   if (!path) return null
   const binary = addRaw === '-' || delRaw === '-'
@@ -106,7 +112,11 @@ function parseNumstatLine(line: string, fallbackPath?: string): ReviewDiffFile |
 
 function truncateDiff(text: string): string {
   if (Buffer.byteLength(text, 'utf8') <= MAX_DIFF_BYTES) return text
-  return `${text.slice(0, MAX_DIFF_BYTES)}\n... (diff truncated)`
+  const marker = '\n... (diff truncated)'
+  const bytes = Buffer.from(text)
+  let end = MAX_DIFF_BYTES - Buffer.byteLength(marker)
+  while ((bytes[end] & 0xc0) === 0x80) end--
+  return bytes.subarray(0, end).toString('utf8') + marker
 }
 
 function normalizeRelPath(entry: string): string {
@@ -152,78 +162,76 @@ export async function collectAutomationDiff(
   baseSha?: string | null
 ): Promise<AutomationDiffResult> {
   const ref = baseSha?.trim() || 'HEAD'
-  const files: ReviewDiffFile[] = []
-  const diffParts: string[] = []
-
-  const trackedStat = await runGit(worktreePath, ['diff', '--numstat', ref], { timeout: 20_000 })
-  if (trackedStat.ok && trackedStat.stdout.trim()) {
-    for (const line of trackedStat.stdout.split(/\r?\n/)) {
-      const parsed = parseNumstatLine(line)
-      if (parsed) files.push({ ...parsed, status: 'modified' })
-    }
-    const trackedPatch = await runGit(worktreePath, ['diff', '--no-color', ref], { timeout: 20_000 })
-    if (trackedPatch.ok && trackedPatch.stdout) diffParts.push(trackedPatch.stdout.trimEnd())
-  }
-
-  const untrackedList = await runGit(worktreePath, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: 20_000 })
-  if (untrackedList.ok && untrackedList.stdout) {
+  if (ref !== 'HEAD' && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(ref)) throw new Error('Invalid automation base.')
+  // Carry staged entries (including force-added files) into an isolated index. No per-file Git diff
+  // processes, no mutations of the real staged set and no split between stats and patch content.
+  const original = (await execGit(worktreePath, ['write-tree'])).stdout.trim()
+  return withTemporaryGitIndex(worktreePath, async git => {
+    const head = (await git(['rev-parse', '--verify', 'HEAD'])).trim()
+    const base = ref === 'HEAD' ? head : ref
+    await git(['read-tree', original])
     const ownedLinks = await listOwnedSharedLinks(worktreePath)
-    const rawUntracked = untrackedList.stdout.split('\0').filter(Boolean)
-    const untrackedPaths: string[] = []
-    for (const relPath of rawUntracked) {
-      if (untrackedPaths.length >= MAX_UNTRACKED_FILES) break
-      if (await isIgnoredSharedLink(worktreePath, relPath, ownedLinks)) continue
-      untrackedPaths.push(relPath)
-    }
-    for (const relPath of untrackedPaths) {
-      const statRes = await runGit(worktreePath, ['diff', '--no-index', '--numstat', '--', '/dev/null', relPath], { timeout: 15_000 })
-      const firstLine = (statRes.stdout ?? '').split(/\r?\n/).find(line => line.trim().length > 0) ?? ''
-      const parsed = parseNumstatLine(firstLine, relPath)
-      if (parsed) {
-        files.push({ ...parsed, status: 'added' })
-      } else {
-        files.push({ path: relPath, additions: 0, deletions: 0, status: 'added' })
-      }
-      if (Buffer.byteLength(diffParts.join('\n'), 'utf8') < MAX_DIFF_BYTES) {
-        const patchRes = await runGit(worktreePath, ['diff', '--no-index', '--no-color', '--', '/dev/null', relPath], { timeout: 15_000 })
-        if (patchRes.stdout) diffParts.push(patchRes.stdout.trimEnd())
+    const others = await git(['ls-files', '--others', '--directory', '--exclude-standard', '-z'])
+    const exclusions: string[] = []
+    for (const path of others.split('\0')) {
+      if (path && await isIgnoredSharedLink(worktreePath, path, ownedLinks)) {
+        exclusions.push(`:(exclude,literal)${normalizeRelPath(path)}`)
       }
     }
-  }
-
-  const additions = files.reduce((sum, file) => sum + file.additions, 0)
-  const deletions = files.reduce((sum, file) => sum + file.deletions, 0)
-  return {
-    filesChanged: files.length,
-    additions,
-    deletions,
-    files,
-    unifiedDiff: truncateDiff(diffParts.filter(Boolean).join('\n\n'))
-  }
+    await git(['add', '-A', '--', '.', ...exclusions])
+    const tree = (await git(['write-tree'])).trim()
+    const diff = ['-c', 'core.quotePath=false', 'diff', '--src-prefix=a/', '--dst-prefix=b/', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color']
+    const stat = await git([...diff, '--numstat', '-z', base, tree, '--'])
+    const statuses = (await git([...diff, '--name-status', '-z', base, tree, '--'])).split('\0')
+    const files: ReviewDiffFile[] = []
+    for (const line of stat.split('\0')) {
+      if (!line) continue
+      const parsed = parseNumstatLine(line)
+      if (!parsed) throw new Error('Incomplete automation diff.')
+      const index = files.length * 2
+      if (statuses[index + 1] !== parsed.path) throw new Error('Inconsistent automation diff.')
+      const status = statuses[index]
+      files.push({ ...parsed, status: status === 'A' ? 'added' : status === 'D' ? 'deleted' : 'modified' })
+    }
+    const oversized = files.length > MAX_REVIEW_FILES
+    const patch = oversized ? '' : await git([...diff, '--full-index', base, tree, '--'])
+    const unifiedDiff = truncateDiff(patch)
+    const incomplete = oversized || patch !== unifiedDiff || !patch || files.some(file => file.binary)
+      || patch.includes('\uFFFD') || stat.includes('\uFFFD')
+    return {
+      filesChanged: files.length,
+      additions: files.reduce((sum, file) => sum + file.additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+      files: files.slice(0, MAX_REVIEW_FILES),
+      unifiedDiff,
+      head,
+      tree,
+      reviewKey: incomplete ? null : createHash('sha256').update(JSON.stringify([worktreePath, base, head, tree])).digest('hex')
+    }
+  })
 }
 
-async function commitWorktreeChangesIfDirty(worktreePath: string, message: string): Promise<void> {
-  const status = await runGit(worktreePath, ['status', '--porcelain=v1', '-z'], { timeout: 20_000 })
-  if (!status.ok || !status.stdout) return
-  const ownedLinks = await listOwnedSharedLinks(worktreePath)
-  const excluded: string[] = []
-  let hasRealChanges = false
-  for (const entry of status.stdout.split('\0').filter((item) => item.length > 3)) {
-    const relPath = entry.slice(3)
-    if (entry.startsWith('?? ') && (await isIgnoredSharedLink(worktreePath, relPath, ownedLinks))) {
-      excluded.push(normalizeRelPath(relPath))
-      continue
-    }
-    hasRealChanges = true
-  }
-  if (!hasRealChanges) return
-  const addArgs = excluded.length > 0
-    ? ['add', '-A', '--', '.', ...excluded.map((p) => `:(exclude)${p}`)]
-    : ['add', '-A']
-  const added = await runGit(worktreePath, addArgs, { timeout: 20_000 })
-  if (!added.ok) throw new Error(added.stderr || 'Failed to stage automation changes.')
-  const committed = await runGit(worktreePath, ['commit', '-m', message], { timeout: 20_000 })
-  if (!committed.ok) throw new Error(committed.stderr || 'Failed to commit automation changes.')
+function staleReview(): Error {
+  return Object.assign(new Error('Automation review is missing, incomplete or out of date.'), { code: 'STALE_REVIEW' })
+}
+
+async function commitReviewedChanges(input: ApplyAutomationInput, message: string): Promise<string> {
+  if (!input.reviewKey || !input.baseSha) throw staleReview()
+  const path = input.worktreePath
+  const reviewed = await collectAutomationDiff(path, input.baseSha)
+  if (reviewed.reviewKey !== input.reviewKey) throw staleReview()
+  const rev = async (name: string) => (await execGit(path, ['rev-parse', '--verify', name])).stdout.trim()
+  const branch = (await execGit(path, ['symbolic-ref', 'HEAD'])).stdout.trim()
+  if (branch !== 'refs/heads/' + input.branchName || await rev('HEAD') !== reviewed.head) throw staleReview()
+  await execGit(path, ['merge-base', '--is-ancestor', input.baseSha, reviewed.head])
+  if (await rev('HEAD^{tree}') === reviewed.tree) return reviewed.head
+  // Commit only the immutable tree, never a second scan of the filesystem. Bind the ref update
+  // to its reviewed parent, then synchronize the automation worktree index without touching files.
+  const commit = (await execGit(path, ['commit-tree', reviewed.tree, '-p', reviewed.head, '-m', message])).stdout.trim()
+  await execGit(path, ['update-ref', branch, commit, reviewed.head])
+  await execGit(path, ['read-tree', reviewed.tree])
+  if (await rev(branch) !== commit) throw staleReview()
+  return commit
 }
 
 /**
@@ -233,10 +241,10 @@ export async function createPrForAutomationRun(
   host: AutomationWorktreeHost,
   input: CreatePrAutomationInput
 ): Promise<{ prUrl: string }> {
-  await commitWorktreeChangesIfDirty(input.worktreePath, input.title)
   if (!host.pushBranch || !host.createPullRequest) {
     throw new Error('Pull request integration is not configured.')
   }
+  await commitReviewedChanges(input, input.title)
   await host.pushBranch({ rootPath: input.worktreePath, branch: input.branchName })
   const created = await host.createPullRequest({
     rootPath: input.worktreePath,
@@ -257,8 +265,8 @@ export async function applyAutomationRunToCheckout(input: ApplyAutomationInput):
     throw Object.assign(new Error('Main checkout has uncommitted changes.'), { code: 'DIRTY_CHECKOUT' })
   }
 
-  await commitWorktreeChangesIfDirty(input.worktreePath, `automation: ${input.branchName}`)
-  const merged = await runGit(input.projectRoot, ['merge', '--squash', input.branchName], { timeout: 30_000 })
+  const commit = await commitReviewedChanges(input, `automation: ${input.branchName}`)
+  const merged = await runGit(input.projectRoot, ['merge', '--squash', commit], { timeout: 30_000 })
   if (!merged.ok) {
     await runGit(input.projectRoot, ['reset', '--merge'], { timeout: 20_000 }).catch(() => undefined)
     throw Object.assign(new Error(merged.stderr || 'Could not apply automation changes cleanly.'), { code: 'DIRTY_CHECKOUT' })

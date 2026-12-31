@@ -36,7 +36,8 @@
  */
 import { execFile, execFileSync, type ExecFileException } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { devNull } from 'node:os'
+import { mkdtemp, rmdir, unlink } from 'node:fs/promises'
+import { devNull, tmpdir } from 'node:os'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { __forgetGitDirsForTests, baseConfigFiles, commonGitDir, gitDirsOf, gitDirsOfSync, sameFiles, stamp, stampOf, type GitDirs } from './git-dir'
 import { analyzeCommandRiskNative, redactSensitiveTextNative } from '../services/terminal/oxed-wave2-clients'
@@ -472,7 +473,31 @@ function verifyAfterSync(prepared: PreparedGit, cwd: string): string[] {
 
 // ---- running it ---------------------------------------------------------------------------------------------
 
+const privateIndex = Symbol('privateIndex')
+
+/** Run local Git against an isolated index. Only this module selects its path. */
+export async function withTemporaryGitIndex<T>(
+  cwd: string,
+  operation: (git: (args: readonly string[]) => Promise<string>) => Promise<T>
+): Promise<T> {
+  const directory = await mkdtemp(resolvePath(tmpdir(), 'oxe-index-'))
+  const index = resolvePath(directory, 'index')
+  try {
+    return await operation(async args => {
+      const result = await execGit(cwd, args, { [privateIndex]: index, timeout: 20_000 })
+      if (result.configChanged?.length) throw new Error('Git configuration changed while preparing review.')
+      return result.stdout
+    })
+  } finally {
+    for (const file of [index, index + '.lock']) {
+      await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
+    }
+    await rmdir(directory)
+  }
+}
+
 export interface RunGitOptions {
+  [privateIndex]?: string
   timeout?: number
   maxBuffer?: number
   /** Written to stdin, which is otherwise closed. */
@@ -567,6 +592,7 @@ export async function execGit(cwd: string, args: readonly string[], options: Run
 export async function execGit(cwd: string, args: readonly string[], options?: RunGitOptions): Promise<{ stdout: string; stderr: string; configChanged?: string[] }>
 export async function execGit(cwd: string, args: readonly string[], options: RunGitOptions = {}): Promise<{ stdout: string | Buffer; stderr: string; configChanged?: string[] }> {
   const prepared = await prepareGit(cwd, args, options)
+  if (options[privateIndex]) prepared.env.GIT_INDEX_FILE = options[privateIndex]
   try {
     const result = await spawnPrepared(prepared, cwd, options)
     const changed = await verifyAfter(prepared, cwd, options.readConfig)
