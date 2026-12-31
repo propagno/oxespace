@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-2022]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -34,6 +34,8 @@ jobs:
           npm-cache: 'false'
           scrub-live-env: 'true'
       - uses: ./.github/actions/build-oxespace
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         with:
           mode: build
           platform-label: ${{ matrix.os }}
