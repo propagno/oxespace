@@ -1,4 +1,4 @@
-name: Desktop QA 1632 integrated desktop comparison
+name: Desktop QA 1632 full desktop comparison
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -24,7 +24,7 @@ jobs:
         shell: bash
     env:
       STABLE_SHA: fc17ff473c45e12fde0818449c51807d2138888c
-      PRODUCT_SHA: cf97c794dedf59804200e72bff87f0ae93fa29a7
+      PRODUCT_SHA: 2d6f19ac194b40a586b5ab8c9686221eb8f00fff
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       OXESPACE_PERF_SHOTS: '0'
       OXESPACE_PERF_GATE: '1'
@@ -37,7 +37,7 @@ jobs:
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          run-id: '53016884823'
+          run-id: '53020341871'
           name: app-build-${{ matrix.platform }}
           github-token: ${{ github.token }}
           path: out
@@ -54,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/propagno/oxespace/actions/runs/53016884823 --jq '.display_title' | grep -F "$PRODUCT_SHA"
+          gh api repos/propagno/oxespace/actions/runs/53020341871 --jq '.display_title' | grep -F "$PRODUCT_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           run-id: '53014498573'
@@ -105,8 +105,34 @@ jobs:
             `)
           }
           fs.writeFileSync('e2e/qa-engine.spec.ts',spec)
+          const timing = fs.readFileSync('e2e/perceived-perf.spec.ts','utf8')
+          const base = timing.slice(0,timing.indexOf("test('perceived performance: windows baselines"))
+          if (!base.includes("if (!shots) return page.evaluate(probeInPage, surface.probe)")) throw Error('Probe changed')
+          const cdp = base.replace("if (!shots) return page.evaluate(probeInPage, surface.probe)", `
+            const cdp = await page.context().newCDPSession(page)
+            await cdp.send('Performance.enable')
+            const read = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]))
+            const before = await read()
+            const measurement = await page.evaluate(probeInPage, surface.probe)
+            const after = await read()
+            await cdp.detach()
+            const metrics = Object.fromEntries(['LayoutCount','RecalcStyleCount','LayoutDuration','RecalcStyleDuration','ScriptDuration','TaskDuration','Nodes'].map(key=>[key,Math.round((after[key]-before[key])*(key.endsWith('Duration')?1000:1))]))
+            console.log('PROFILE '+JSON.stringify({name:surface.name,phase,...metrics}))
+            return measurement
+          `)
+          fs.writeFileSync('e2e/qa-cdp.spec.ts',cdp+"\ntest('diagnostic session', () => session(false))\n")
+          const notice = fs.readFileSync('e2e/polish/ag01b-dock.spec.ts','utf8')
+          const marker = "const gap2 = await lengthPx(page, 'var(--space-2)')"
+          if (!notice.includes(marker) || !notice.includes('layoutAtWidth(app, page, 1440, 900)')) throw Error('Unexpected fixture')
+          for(const width of [1440,1120,900]){
+            const probe = notice.replace('layoutAtWidth(app, page, 1440, 900)', 'layoutAtWidth(app, page, '+width+', 900)')
+              .replace(marker, marker+";console.log('DOCK '+JSON.stringify({requested:"+width+",width:await page.evaluate(() => window.innerWidth),gap:bar.y-card.y-card.height,expected:gap3}))")
+              .replace("await page.screenshot({ path: test.info().outputPath('ag01b-dock.png') })","await page.screenshot({ path: 'proof/dock-"+width+".png' })")
+            fs.writeFileSync('e2e/polish/qa-notice-'+width+'.spec.ts',probe)
+          }
           JS
       - name: Compare surface gates and first editor frame
+        if: always() && !cancelled()
         run: |
           status=0
           run() {
@@ -122,3 +148,49 @@ jobs:
             mv out "build-$side"
           done
           exit "$status"
+      - name: Check the same window and daemon in both orders
+        if: always() && !cancelled()
+        env:
+          OXESPACE_PTY_HOST: rust-daemon
+          OXESPACE_UPDATE_FEED_URL: 'http://127.0.0.1:1/'
+          OXE_QUIT_LADDER: '1'
+          OXE_BENCH_QUIT_16: '1'
+          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
+          OXE_QUIT_ROLES: '1'
+        run: |
+          status=0
+          run() {
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 "$@"
+            else node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 "$@"; fi
+          }
+          for side in B C C B; do
+            echo "ARM $side"
+            mv "build-$side" out
+            run --config playwright.tools.config.ts quit-many-shells.spec.ts --grep '16 confirmed' --repeat-each=3 || status=1
+            mv out "build-$side"
+          done
+          mv build-C out
+          exit "$status"
+      - name: Measure the approval dock on the candidate at three widths
+        if: always() && !cancelled()
+        run: |
+          run=(node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 qa-notice- --grep 'the approval notice sits above the status bar')
+          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+      - name: Independent renderer profile after all timed tests
+        if: always() && !cancelled()
+        run: |
+          mv out build-C
+          for side in B C C B; do
+            echo "ARM $side profile"
+            mv "build-$side" out
+            run=(node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 --reporter=line qa-cdp.spec.ts)
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+            mv out "build-$side"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: dock-${{ matrix.platform }}
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 3
