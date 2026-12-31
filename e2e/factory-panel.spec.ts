@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { launchApp, openDemoWorkspace } from './helpers/launch'
+import { launchApp, layoutAtWidth, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 import { factoryFixtures } from '../tests/fixtures/factory'
 
@@ -11,6 +11,7 @@ test('Factory opens the notified plan and restores the original Chat draft and t
     await openDemoWorkspace(page,workspaceRoot)
     await registerThreadProject(app,page,workspaceRoot)
     await openThreadWithState(app,page,workspaceRoot,'conversation')
+    await layoutAtWidth(app,page,1440,900)
     const draft = page.locator('[data-ui="composer"] textarea:visible').first()
     await draft.fill('Check offline orders after reconnect')
     const timeline = page.locator('[data-ui="chat-column"]:visible').first().locator('..')

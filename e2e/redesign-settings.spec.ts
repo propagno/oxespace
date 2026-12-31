@@ -31,7 +31,16 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
         if (count > 1) {
           await tabs.first().press('End')
           await expect(tabs.last()).toBeFocused()
-          await expect(tabs.last()).toHaveCSS('outline-offset', '-2px')
+          // Compare with a real -2px reference at the same Chromium zoom and device scale.
+          const inset = await page.evaluate(() => {
+            const probe = document.createElement('span')
+            probe.style.outline = '2px solid'
+            probe.style.outlineOffset = '-2px'
+            document.body.append(probe)
+            try { return getComputedStyle(probe).outlineOffset } finally { probe.remove() }
+          })
+          expect(parseFloat(inset)).toBeLessThan(0)
+          await expect(tabs.last()).toHaveCSS('outline-offset', inset)
           await expect(body.locator('.settings-section-tab[tabindex="0"]')).toHaveCount(1)
           await tabs.last().press('ArrowRight')
           await expect(tabs.first()).toBeFocused()

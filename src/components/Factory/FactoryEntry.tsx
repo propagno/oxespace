@@ -15,17 +15,21 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [target, open] = useState<{ workspace: string; run?: string }>()
-  const [proposal, set] = useState<FactorySnapshot>()
+  const [notice, set] = useState<{ run: FactorySnapshot; workspace: string; rootPath?: string; codeId?: string }>()
   const api = bridge()
   const { t } = useCopy()
   const codeId = useWorkspaceStore(state => {
     if (!workspaceId?.startsWith('thread:')) return workspaceId
-    const platform = window.oxe.app?.platform
+    const platform = window.oxe?.app?.platform
     if (!api || !rootPath || !platform) return
     const matches = state.workspaces.filter(w => isSameRootPath(w.rootPath, rootPath, platform))
     return matches.length === 1 ? matches[0].id : undefined
   })
+  const hasShortRoot = useWorkspaceStore(state => window.oxe?.app?.platform === 'win32' &&
+    state.workspaces.some(w => /~\d/.test(w.rootPath)))
   const workspace = workspaceId
+  const proposal = notice && notice.workspace === workspace && notice.rootPath === rootPath &&
+    notice.codeId === codeId ? notice.run : undefined
   const codeName = useWorkspaceStore(state => state.workspaces.find(w => w.id === codeId)?.name)
   const project = workspaceId?.startsWith('thread:') ? rootPath?.split(/[\\/]/).filter(Boolean).at(-1) : codeName
   // Changes are workspace-scoped. Never attribute a plan to a specific author or parse Markdown.
@@ -42,13 +46,23 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
           const run = await api.get({ workspaceId:change.workspaceId, runId:change.runId })
           if (closed || pending || run.schemaVersion !== 1 || run.workspaceId !== change.workspaceId ||
             run.runId !== change.runId || run.revision < change.revision) continue
-          set(['proposed','awaiting_approval'].includes(run.state) ? run : undefined)
+          set(['proposed','awaiting_approval'].includes(run.state) ? { run, workspace, rootPath, codeId } : undefined)
         } catch { if (!closed && !pending) set(undefined) }
       }
       scheduled = false
     }
-    const stop = api.onChanged(change => {
-      if (closed || (change.workspaceId !== workspace && change.workspaceId !== codeId)) return
+    let resolving: Promise<string | undefined> | undefined
+    const stop = api.onChanged(async change => {
+      if (closed) return
+      if (change.workspaceId !== workspace && change.workspaceId !== codeId) {
+        // Only Main can bind a Windows short path to this Chat's registered checkout.
+        if (codeId || !hasShortRoot || !rootPath || !api.projects) return
+        resolving ??= api.projects().then(items => items.find(p =>
+          p.chatWorkspaceId === workspace && p.rootPath === rootPath)?.workspaceId
+        ).catch(() => undefined).finally(() => { resolving = undefined })
+        const resolved = await resolving
+        if (closed || resolved !== change.workspaceId) return
+      }
       if (pending?.runId === change.runId && pending.revision >= change.revision) return
       pending = change
       if (!scheduled) {
@@ -57,10 +71,10 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
       }
     })
     return () => { closed = true; stop() }
-  }, [api,contextual,workspace,codeId])
+  }, [api,contextual,workspace,codeId,hasShortRoot,rootPath])
   if (contextual && !api) return null
   return <>
-    {proposal && (proposal.workspaceId === workspace || proposal.workspaceId === codeId) ? <div className={s.proposal}>
+    {proposal ? <div className={s.proposal}>
       <Popover side="top" label={t('factory.planSummary')} trigger={<Button size="sm" variant="ghost">{t('factory.name')} · v{proposal.planRevision}</Button>}>
       <div className={s.summary}>
       <small>{t('factory.name')} · {project ?? proposal.workspaceId} → {proposal.baseRef} · v{proposal.planRevision}</small>

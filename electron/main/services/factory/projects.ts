@@ -1,6 +1,7 @@
 import type { FactoryProject } from '../../../../shared/types/factory'
 import type { Workspace } from '../../../../shared/types/workspace'
 import type { AppDatabase } from '../../db'
+import { expandShortRoot } from '../git-common-dir'
 import { digest } from './policy'
 
 type Chat = { id: string; name: string; rootPath: string }
@@ -23,14 +24,15 @@ export function factoryProjects(db: AppDatabase, workspaces: Workspace[]): Facto
   const chats = db.prepare(visible + ' ORDER BY display_name COLLATE NOCASE').all() as Chat[]
   const items: FactoryProject[] = []
   const used = new Set<string>()
+  const roots = new Map(workspaces.map(w => [w.id, expandShortRoot(w.rootPath)]))
   for (const chat of chats) {
-    const matches = workspaces.filter(w => w.rootPath === chat.rootPath)
+    const matches = workspaces.filter(w => roots.get(w.id) === chat.rootPath)
     if (matches.length > 1) continue
     items.push(combine(db, chat, matches[0]))
     if (matches[0]) used.add(matches[0].id)
   }
   for (const w of workspaces) {
-    if (!used.has(w.id)) items.push({ workspaceId: w.id, name: w.name, rootPath: w.rootPath, codeId: w.id })
+    if (!used.has(w.id)) items.push({ workspaceId: w.id, name: w.name, rootPath: roots.get(w.id)!, codeId: w.id })
   }
   return items
 }
@@ -39,13 +41,15 @@ export function factoryProjects(db: AppDatabase, workspaces: Workspace[]): Facto
 export function factoryScope(db: AppDatabase | undefined, workspaces: Workspace[], id: string, root?: string) {
   if (!id.startsWith('thread:')) {
     const code = workspaces.find(w => w.id === id)
-    if (!code || (root !== undefined && code.rootPath !== root)) return
-    return { workspaceId: id, rootPath: code.rootPath, accessCeiling: code.accessCeiling }
+    if (!code) return
+    const rootPath = expandShortRoot(code.rootPath)
+    if (root !== undefined && rootPath !== root) return
+    return { workspaceId: id, rootPath, accessCeiling: code.accessCeiling }
   }
   if (!db) return
   const chat = db.prepare(visible + ' AND id = ?').get(id.slice(7)) as Chat | undefined
   if (!chat || (root !== undefined && chat.rootPath !== root)) return
-  const matches = workspaces.filter(w => w.rootPath === chat.rootPath)
+  const matches = workspaces.filter(w => expandShortRoot(w.rootPath) === chat.rootPath)
   if (matches.length > 1) return
   return { ...combine(db, chat, matches[0]), accessCeiling: matches[0]?.accessCeiling }
 }

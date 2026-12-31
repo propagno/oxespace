@@ -241,6 +241,33 @@ it('keeps the same PR operation after an unknown result and never displays a mer
   expect(screen.queryByText(/Merged/)).toBeNull()
 })
 
+it('requires a Main binding for a short Windows checkout and coalesces concurrent lookups', async () => {
+  const { FactoryEntry } = await import('../../src/components/Factory/FactoryEntry')
+  const { useWorkspaceStore } = await import('../../src/store/workspace.store')
+  const previous = useWorkspaceStore.getState().workspaces
+  const { api } = setup(f.proposed)
+  const get = vi.spyOn(api,'get')
+  const rootPath = 'C:\\LongFolder\\demo'
+  const projects = vi.fn(async () => [{rootPath, name:'Demo', workspaceId:'test',chatWorkspaceId:'thread:a',codeId:'test'}])
+  const callbacks = new Set<(e:FactoryChanged)=>void>()
+  api.onChanged = cb => { callbacks.add(cb); return () => callbacks.delete(cb) }
+  api.projects = projects
+  vi.stubGlobal('oxe',{ ...window.oxe, app:{platform:'win32'}, factory:api })
+  try {
+    useWorkspaceStore.setState({workspaces:[{id:'test',name:'Demo',rootPath:'C:\\LONGFO~1\\demo'}] as typeof previous})
+    const view = render(<FactoryEntry workspaceId="thread:a" rootPath={rootPath} contextual/>)
+    await act(async () => {
+      callbacks.forEach(cb => cb({...f.proposed,workspaceId:'other'}))
+      for (let i=0;i<10;i++) callbacks.forEach(cb => cb(f.proposed))
+    })
+    expect(await screen.findByText('Review plan')).toBeTruthy()
+    expect(projects).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith({workspaceId:'test',runId:'proposal'})
+    view.unmount()
+  } finally { cleanup(); useWorkspaceStore.setState({workspaces:previous}); vi.unstubAllGlobals() }
+})
+
 it('uses a Main notification to open the exact run without trusting chat text', async () => {
   const { FactoryEntry } = await import('../../src/components/Factory/FactoryEntry')
   const { api } = setup(f.proposed)
