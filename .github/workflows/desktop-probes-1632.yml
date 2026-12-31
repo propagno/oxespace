@@ -50,68 +50,42 @@ jobs:
           prepare-inspect-copy: 'true'
 
 
+
       - name: Compare glyph layout strategies on the same artifact
         run: |
           python - <<'PY'
           from pathlib import Path
           p=Path('e2e/quit-many-shells.spec.ts')
-          s=p.read_text(encoding="utf-8")
+          s=p.read_text(encoding='utf8')
           needle='    const started = performance.now()\n    for (const [index, panes]'
           assert s.count(needle)==1
           s=s.replace(needle, '''    await launched.page.evaluate(async mode => {
-                const base=document.createElement("div")
-                base.className="terminal-view"
-                base.style.position="absolute"
-                base.style.visibility="hidden"
-                base.innerHTML='<div class="xterm"><div class="xterm-helpers"><div class="xterm-width-cache-measure-container" style="white-space:pre;font-kerning:none"><span class="xterm-char-measure-element"></span></div></div></div>'
-                document.body.appendChild(base)
-                const glyph=base.querySelector("span")
-                const widths=()=>{
-                  const values=[]
-                  for(const family of ['Consolas','IBM Plex Mono','monospace']){
-                    glyph.style.fontFamily=family
-                    for(const c of ['a',' ','É','ç','→','한','🧮','我','W','é']){
-                      glyph.textContent=c.repeat(32)
-                      values.push(glyph.offsetWidth)
-                    }
-                  }
-                  return values
-                }
-                await document.fonts.ready
-                const before=widths()
-                const rule=document.createElement('style')
-                if(mode!=='reference'){
-                  rule.textContent='.terminal-view .xterm-width-cache-measure-container{contain:strict;position:absolute;width:0;height:0}.terminal-view .xterm-width-cache-measure-container .xterm-char-measure-element{width:max-content;left:0}'
-                  document.head.appendChild(rule)
-                }
-                const after=widths()
-                if(before.some((x,i)=>x!==after[i]||!x))throw Error('glyph discrepancy')
-                const start=performance.now()
-                for(let i=0;i<400;i++){glyph.textContent=String.fromCharCode(33+i%90).repeat(32);void glyph.offsetWidth}
-                base.remove()
-                return performance.now()-start
-              },process.env.QA_MODE).then(t=>console.log("glyph-ms",process.env.QA_MODE,t))
+                const d=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'offsetWidth')
+                const groups={}
+                let total=0
+                Object.defineProperty(HTMLElement.prototype,'offsetWidth',{...d,get(){
+                  if(!this.classList.contains('xterm-char-measure-element'))return d.get.call(this)
+                  const start=performance.now()
+                  const w=d.get.call(this)
+                  const elapsed=performance.now()-start
+                  total++
+                  const k=[this.isConnected,!!this.closest('.workspace-host-hidden'),w===0].join('-')
+                  const g=groups[k]??={count:0,ms:0,max:0}
+                  g.count++;g.ms+=elapsed;g.max=Math.max(g.max,elapsed)
+                  if(total%200===0||elapsed>40) console.log("width-stats",JSON.stringify(groups))
+                  return w
+                }})
+              },process.env.QA_MODE)
               const started = performance.now()
               for (const [index, panes]''')
-          p.write_text(s, encoding="utf-8")
+          s=s.replace("    const mode = process.platform === 'win32' && process.env.OXE_QUIT_WIN_TIMES","    page.on('console', m=>{if(m.text().startsWith('width-stats'))console.log(m.text())})\n    const mode = process.platform === 'win32' && process.env.OXE_QUIT_WIN_TIMES")
+          p.write_text(s,encoding="utf8")
           PY
-      - name: Real shell teardown with contain
+      - name: Real shell teardown with geometry
         if: "!cancelled() && steps.pkg.outcome == 'success'"
         env:
           OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
-          QA_MODE: contain
-          OXE_QUIT_LADDER: '1'
-          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
-          OXE_QUIT_ROLES: '1'
-          OXESPACE_PTY_HOST: rust-daemon
-        run: |
-          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
-          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=3
-      - name: Real shell teardown with reference
-        if: "!cancelled() && steps.pkg.outcome == 'success'"
-        env:
-          OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
-          QA_MODE: reference
+          QA_MODE: geometry
           OXE_QUIT_LADDER: '1'
           OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
           OXE_QUIT_ROLES: '1'
