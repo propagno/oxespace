@@ -1,4 +1,4 @@
-name: Desktop QA 1632 Linux 12k counterbalanced
+name: Desktop QA 1632 integrated desktop comparison
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -13,6 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows-2022
+            platform: windows-x64
           - os: ubuntu-24.04
             platform: linux-x64
     runs-on: ${{ matrix.os }}
@@ -21,10 +23,10 @@ jobs:
       run:
         shell: bash
     env:
-      STABLE_SHA: 87e330997a3e25b103220ec7291d890678ab5f2c
-      PRODUCT_SHA: 9df7e45690e0f2a54a7c4344a911d14affaabd7b
+      STABLE_SHA: fc17ff473c45e12fde0818449c51807d2138888c
+      PRODUCT_SHA: cf97c794dedf59804200e72bff87f0ae93fa29a7
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      OXE_TIMELINE_12K: '1'
+      OXESPACE_PERF_SHOTS: '0'
       OXESPACE_PERF_GATE: '1'
       CARGO_BUILD_JOBS: '2'
     steps:
@@ -35,7 +37,7 @@ jobs:
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          run-id: '53005976656'
+          run-id: '53016884823'
           name: app-build-${{ matrix.platform }}
           github-token: ${{ github.token }}
           path: out
@@ -52,28 +54,71 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/propagno/oxespace/actions/runs/53005976656 --jq '.display_title' | grep -F "$PRODUCT_SHA"
+          gh api repos/propagno/oxespace/actions/runs/53016884823 --jq '.display_title' | grep -F "$PRODUCT_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          run-id: '52978420019'
+          run-id: '53014498573'
           name: app-build-${{ matrix.platform }}
           github-token: ${{ github.token }}
           path: prior-build
-      - name: Counterbalanced Linux runs under the same harness
+      - name: Prepare the same harness and both verified builds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/propagno/oxespace/actions/runs/52978420019 --jq '.display_title' | grep -F "$STABLE_SHA"
-          chmod +x prior-build/native/oxe-pty-daemon
-          mv prior-build "$RUNNER_TEMP/build-B"
-          mv out "$RUNNER_TEMP/build-C"
-      - name: Keep the result of every run including failures
+          gh api repos/propagno/oxespace/actions/runs/53014498573 --jq '.display_title' | grep -F "$STABLE_SHA"
+          if [[ "$RUNNER_OS" == Linux ]]; then chmod +x prior-build/native/oxe-pty-daemon; fi
+          mv prior-build build-B
+          mv out build-C
+          node <<'JS'
+          const fs = require('node:fs')
+          let spec = fs.readFileSync('e2e/oxequery.spec.ts','utf8')
+          for (const name of ['pg-dev','mongo-dev']) {
+            const key = "await connectFromContainer(page, '" + name + "')"
+            if (!spec.includes(key)) throw Error('Unexpected fixture')
+            spec = spec.replace(key, `
+              await page.evaluate(() => {
+                const timings = (window as any).__editor = { save:0, tab:0, ready:0 }
+                const record = (event: Event) => {
+                  if ((event.target as Element)?.closest('button')?.textContent?.includes('Save and open')) {
+                    timings.save = performance.now()
+                    document.removeEventListener('click',record,true)
+                  }
+                }
+                document.addEventListener('click',record,true)
+                const count = document.querySelectorAll('.oq-panel:not(.oq-welcome)').length
+                const observer = new MutationObserver(() => {
+                  if (document.querySelectorAll('.oq-panel:not(.oq-welcome)').length <= count) return
+                  timings.tab ||= performance.now()
+                  if (document.querySelector('.oq-panel:not([hidden]) .oq-workbench')) {
+                    observer.disconnect()
+                    requestAnimationFrame(() => { timings.ready = performance.now() })
+                  }
+                })
+                observer.observe(document.body,{subtree:true,childList:true})
+              })
+              ${key}
+              await page.waitForFunction(() => (window as any).__editor.ready > 0)
+              console.log('EDITOR ${name}', JSON.stringify(await page.evaluate(() => {
+                const {save,tab,ready} = (window as any).__editor
+                return {saveToFrame:save ? ready-save : null,tabToFrame:ready-tab}
+              })))
+            `)
+          }
+          fs.writeFileSync('e2e/qa-engine.spec.ts',spec)
+          JS
+      - name: Compare surface gates and first editor frame
         run: |
           status=0
-          for side in C B B C B C C B; do
-            echo "CHAT $side"
-            mv "$RUNNER_TEMP/build-$side" out
-            bash scripts/run-with-xvfb.sh node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 --reporter=line perf-benchmark.spec.ts --grep '12,000 events, scroll and streaming append' || status=1
-            mv out "$RUNNER_TEMP/build-$side"
+          run() {
+            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh node node_modules/@playwright/test/cli.js test --reporter=line --workers=1 --retries=0 "$@"
+            else node node_modules/@playwright/test/cli.js test --reporter=line --workers=1 --retries=0 "$@"; fi
+          }
+          for side in B C C B; do
+            echo "ARM $side"
+            mv "build-$side" out
+            node -e "const fs=require('fs'),root='out/renderer/assets';for(const file of fs.readdirSync(root)) if(/^(OxeQueryView|OxeAgentsStudio|ThreadGrid|ThreadView|MongoWorkbench|SqlWorkbench|AgentStudioCanvas)-.*\.(css|js)$/.test(file))console.log('ASSET '+file+' '+fs.statSync(root+'/'+file).size)"
+            run --config playwright.tools.config.ts perceived-perf.spec.ts --grep 'first feedback, first content' || status=1
+            run qa-engine.spec.ts --grep 'opens on its connections' --repeat-each=3 || status=1
+            mv out "build-$side"
           done
           exit "$status"
