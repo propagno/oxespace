@@ -47,7 +47,7 @@ export function AskAgent({ context, hasError, hasPlan }: { context: AskContext; 
   }
   const hasText = Boolean(context.sql?.trim())
   return <span className="oq-ask">
-    <Menu label={t('ask.menu')} trigger={<Button size="sm" title={t('ask.title')} icon={<Sparkles size={13} aria-hidden="true" />}>{t('ask.button')}</Button>}
+    <Menu label={t('ask.menu')} trigger={<Button size="sm" className="oq-aux-action" aria-label={t('ask.button')} title={t('ask.title')} icon={<Sparkles size={13} aria-hidden="true" />}><span>{t('ask.button')}</span></Button>}
       items={[
         { label: t(context.engine === 'postgres' ? 'ask.explainStatement' : 'ask.explainQuery'), disabled: !hasText, onSelect: () => void send('explain') },
         { label: t('ask.fix'), disabled: !hasError, onSelect: () => void send('fix') },

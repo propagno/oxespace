@@ -559,7 +559,10 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   .oq-editor-toolbar .oq-tb-group[role="group"] > [data-ui="button"][data-variant="ghost"] > svg { display: none; }
 }
 @container query-editor (max-width: 48rem) {
-  .oq-editor-toolbar .oq-tb-end { margin-inline-start: 0; }
+  .oq-editor-toolbar .oq-tb-end { margin-inline-start: auto; }
+  .oq-editor-toolbar .oq-aux-action { min-width:var(--control-md); justify-content:center; }
+  .oq-editor-toolbar .oq-aux-action > span { display:none; }
+  .oq-editor-toolbar .oq-aux-action:focus-visible { outline-offset: -2px; }
 }
 .oq-tb-group kbd { margin-left: var(--space-1); padding: 0 var(--space-1); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 14px; opacity: .85; }
 .oq-qtabs .oq-badge { flex: none; }
@@ -797,3 +800,11 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-start dd kbd { display: inline-block; font-variant-numeric: tabular-nums; }
 .oq-editor-toolbar [data-oq-action="runAll"] { border-color: transparent; background: transparent; }
 .oq-editor-toolbar [data-oq-action="runAll"]:enabled:hover { background: var(--fill-hover); }
+
+@container query-editor (max-width: 38rem) {
+  .oq-editor-toolbar .oq-limit-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .oq-editor-toolbar .oq-inline .oq-select { max-width:8rem; }
+  .oq-editor-toolbar .oq-inline { gap:var(--space-1); }
+  .oq-editor-toolbar .oq-tb-group { gap:var(--space-0-5); }
+  .oq-editor-toolbar [data-oq-timeout] { padding-inline:var(--space-1); }
+}

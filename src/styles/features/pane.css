@@ -200,6 +200,9 @@
 /* Ultra-narrow split panes (<175px): swap "Terminal N" to compact "TN" (via data-short-title) so sibling panes never
    collapse to identical "Ter...", while preserving full accessible name & tooltip. Below 160px drop the leading icon. */
 @container (max-width: 175px) {
+  .pane-header .pane-intent-button[data-short-title] {
+    font-variant-numeric: tabular-nums;
+  }
   .pane-header .pane-intent-button[data-short-title] .pane-intent-text { display: none; }
   .pane-header .pane-intent-button[data-short-title]::before {
     content: attr(data-short-title);
@@ -212,6 +215,11 @@
 }
 @container (max-width: 160px) {
   .pane-header .pane-provider-mark { display: none; }
+}
+
+@container terminal-pane (max-width: 180px) {
+  .pane-header .pane-actions { padding: 0; border: 0; gap: 0; }
+  .pane-header .pane-intent-button[data-short-title]::before { text-overflow: clip; }
 }
 
 .pane-intent {

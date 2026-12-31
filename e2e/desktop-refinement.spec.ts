@@ -82,6 +82,16 @@ for (const appearance of ['dark', 'light'] as const) for (const density of ['com
         await capture('diff-expanded')
         await resize(800)
         await expect(collapse).toBeInViewport({ ratio: 1 })
+        const menus = page.locator('.pane-header .pane-actions-menu > button:visible')
+        await expect(menus).toHaveCount(2)
+        for (const menu of await menus.all()) {
+          await expect(menu).toBeInViewport({ ratio: 1 })
+          expect(await menu.evaluate(button => {
+            const header = button.closest('.pane-header')!.getBoundingClientRect()
+            const box = button.getBoundingClientRect()
+            return box.left >= header.left && box.right <= header.right
+          })).toBe(true)
+        }
         await snapshot('diff-expanded-800')
         await resize(1400)
         await files.press('Space')

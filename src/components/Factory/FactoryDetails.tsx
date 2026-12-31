@@ -76,13 +76,16 @@ export function FactoryInspector({ run, node, back, close, sheet, actions }: {
   const next = done ? t('factory.deliveryComplete') :
     failure ? t('factory.reviewTheEvidence') :
     run.state==='proposed' || run.state==='awaiting_approval' ? t('factory.checkTheTeamAndScope') :
-    run.state==='awaiting_merge' && stage==='unknown' ? t('factory.confirmTheOutcomeBeforeRetrying') :
+    stage==='unknown' ? t('factory.confirmTheOutcomeBeforeRetrying') :
     stage==='CI_PENDING' ? t('factory.waitForRemoteChecks') :
-    run.state==='queued' ? t('factory.waitForSlot') : label(stage)
+    run.state==='queued' ? t('factory.waitForSlot') :
+    run.queue.reasonCode === 'CANDIDATE_CHANGED' ? t('factory.verifyAgain') :
+    run.state === 'paused' && run.queue.reasonCode === 'APPROVED' ? t('factory.requestStart') :
+    run.state === 'interrupted' && run.queue.reasonCode === 'AUTHORITY_REQUIRED' ? label('AUTHORITY_REQUIRED') : label(stage)
   if (!node) return <>
     <div className={s.eyebrow}><Icon size={16}/> {done ? t('factory.outcome') : t('factory.nextStep')}</div>
     <h3>{next}</h3>
-    {active && <p>{owner?.purpose ?? active.roleId} · {active.label}</p>}
+    {active && <p>{owner?.purpose !== active.label && (owner?.purpose ?? active.roleId) + ' · '}{active.label}</p>}
     {run.gates.map(g => <div className={s.meter} key={g.id}>
       <div>{t('factory.localGate')}<b>{g.approved} {t('factory.of')} {g.required}</b></div>
       <div aria-hidden="true">{Array.from({length:g.required},(_,i)=><i key={i} data-tone={i<g.approved?'passed':g.state}/>)}</div>
@@ -106,7 +109,7 @@ export function FactoryInspector({ run, node, back, close, sheet, actions }: {
     {node.reasonCode && <p>{label(node.reasonCode)}</p>}
     {node.check && <p>{node.check === 'git-diff' ? t('factory.diffCheckScope') : t('factory.npmCheckScope')}</p>}
     <p className={s.owner}>{role?.executor==='agent' ? <Bot size={17}/> : <Terminal size={17}/>} {role?.purpose ?? node.roleId}</p>
-    {!!node.evidenceIds.length && <div className={s.proof} data-tone={node.state}><FactoryProof run={run} node={node}/></div>}
+    {(!!node.evidenceIds.length || node.state === 'failed') && <div className={s.proof} data-tone={node.state}><FactoryProof run={run} node={node}/></div>}
     {actions}
     <dl className={s.facts}>
       {role?.provider && <><dt>{t('factory.provider')}</dt><dd>{role.provider}</dd></>}

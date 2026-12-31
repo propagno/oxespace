@@ -12,7 +12,11 @@ export function proofFor(run: FactorySnapshot, node: FactoryNode) {
 export function FactoryProof({ run, node }: { run:FactorySnapshot; node:FactoryNode }) {
   const { t, label, date } = useCopy()
   const proof = proofFor(run,node)
-  if (!proof) return node.evidenceIds.length ? <p>{t('factory.evidence')} · {node.evidenceIds.join(', ')}</p> : null
+  if (!proof) return node.evidenceIds.length || node.state === 'failed' ? <div>
+    <p>{t('factory.proofMissing')}</p>
+    {node.evidenceIds.map(id => <Button key={id} size="sm" variant="ghost" aria-label={t('factory.copyProof') + ' ' + id}
+      onClick={() => void copyText(id)}>{t('factory.evidence')} · {id}</Button>)}
+  </div> : null
   const failure = proof.result === 'failed' && node.state === 'failed'
   const role = run.roles.find(r => r.id === node.roleId)
   const prompt = [

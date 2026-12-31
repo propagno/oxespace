@@ -332,3 +332,26 @@ it('keeps the OxeAgent identity and the bound check while removing the old brief
   expect(plan?.roles[0].briefingHash).toBeUndefined()
   expect(plan?.nodes.find(n=>n.kind==='check')?.check).toBe('npm-test')
 })
+
+it('does not present an unconfirmed merge as a successful delivery', async () => {
+  const run = structuredClone(f.merged)
+  delete run.delivery!.mergeSha
+  const { api } = setup(run)
+  render(<FactorySurface api={api} initial="test" initialRun={run.runId} close={vi.fn()}/>)
+  await screen.findByRole('heading', { name: run.title })
+  const status = document.querySelector('[data-remote="true"] [data-tone]')
+  expect(status?.getAttribute('data-tone')).toBe('unknown')
+  expect(status?.textContent).toBe('Unable to confirm')
+  expect(screen.queryByText('Delivery complete')).toBeNull()
+})
+
+it('keeps the approval receipt separate from the paused run', async () => {
+  const run = structuredClone(f.approvalPending)
+  run.state = 'paused'
+  run.queue.reasonCode = 'APPROVED'
+  run.allowedActions = []
+  const { api } = setup(run)
+  render(<FactorySurface api={api} initial="test" initialRun={run.runId} close={vi.fn()}/>)
+  await screen.findByText('Ask the original session to start')
+  expect(api.command).not.toHaveBeenCalled()
+})

@@ -58,7 +58,7 @@ export function LibraryMenu({ connection, currentSql, refreshKey, onPick, descri
   }
 
   return <Popover open={open} onOpenChange={setOpen} align="end" label={t('library.label')}
-    trigger={<Button size="sm" aria-haspopup="dialog" icon={<BookMarked size={13} aria-hidden="true" />}>{t('library.title')}</Button>}>
+    trigger={<Button size="sm" className="oq-aux-action" title={t('library.title')} aria-label={t('library.title')} aria-haspopup="dialog" icon={<BookMarked size={13} aria-hidden="true" />}><span>{t('library.title')}</span></Button>}>
     <div className="oq-library oq-scope">
       <div role="tablist" className="oq-segment">
         <button type="button" role="tab" aria-selected={tab === 'saved'} data-selected={tab === 'saved'} onClick={() => setTab('saved')}><BookMarked size={12} aria-hidden="true" />{t('library.savedTab', { count: saved.length })}</button>

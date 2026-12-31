@@ -57,7 +57,7 @@ const StepContent = memo(function StepContent({kind,title,state,status,owner,sco
     <span className={s.state}><span aria-hidden="true" className={s.signal}>
       <StatusSignal state={signal} label={title} size={13}/>
     </span> {status}</span>{' '}
-    {!score && <small>{owner}</small>}{' '}
+    {!score && owner !== title && <small>{owner}</small>}{' '}
     {dependencies && <span className={s.sr}>{dependencies}</span>}{' '}
     {inspectLabel && <span className={s.hidden}>{inspectLabel}</span>}
   </>

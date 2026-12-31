@@ -155,7 +155,7 @@ private fun InboxRows(
                     onClick = { onOpen(entry.id) },
                     modifier = Modifier.padding(top = OxeSpace.space0_5),
                     shape = MobileLayout.sectionRow(index, entries.lastIndex),
-                    surface = if (group == R.string.live_in_progress) Oxe.colors.accentSoft else Oxe.colors.surfaceRaised,
+                    surface = if (online && entry.state == AgentState.NEEDS_YOU) Oxe.colors.attnBg else Oxe.colors.surfaceRaised,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
                         Text(entry.title, style = MaterialTheme.typography.titleMedium,

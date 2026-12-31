@@ -114,7 +114,7 @@
         <item quantity="many">%1$d tarefas abertas</item>
     </plurals>
     <string name="live_channel_person">Você</string>
-    <string name="live_channel_read_only">Só leitura. Escreva neste canal no desktop.</string>
+    <string name="live_channel_read_only">Envie mensagens pelo desktop.</string>
     <string name="live_channel_system">OXESpace</string>
     <string name="live_channel_truncated">(cortado)</string>
     <string name="live_channels">Canais (beta)</string>

@@ -1,5 +1,16 @@
 {
   "factory": {
+    "runContext": "Plan details",
+    "checkRemote": "Check the remote before retrying",
+    "waitChecks": "Wait for checks",
+    "verifyAgain": "Recheck the new commit. Previous evidence is out of date.",
+    "requestStart": "Ask the original session to start",
+    "operation": "Operation ID",
+    "operationId": "Copy operation ID",
+    "proofMissing": "Evidence details unavailable",
+    "copyProof": "Copy evidence ID",
+    "planApproved": "Plan approved",
+    "actionReceipt": "Last action",
     "name": "Factory",
     "merge": "Merge",
     "base": "Base",

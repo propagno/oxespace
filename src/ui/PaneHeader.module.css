@@ -27,6 +27,10 @@
 @container (max-width: 340px) {
   .branch { display: none; }
 }
+@container terminal-pane (max-width: 180px) {
+  .header { padding-inline: var(--space-0-5); gap: var(--space-0-5); }
+  .title > button:global(.pane-intent-button)[data-short-title] { padding-inline: 0; gap: 0; }
+}
 @container (max-width: 175px) {
   .title { flex: 1 1 28px; min-width: 24px; }
 }

@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react'
 import type { FactoryApi, FactoryEvent, FactorySnapshot } from '../../../shared/types/factory'
-import { Button } from '../../ui'
+import { Button, copyText } from '../../ui'
 import { useCopy } from './labels'
 import s from './Factory.module.css'
+
+function Operation({ id }: { id: string }) {
+  const { t } = useCopy()
+  const [open, setOpen] = useState(false)
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t('factory.operation')}</summary>
+    {open && <Button size="sm" variant="ghost" aria-label={t('factory.operationId') + ' ' + id}
+      onClick={() => void copyText(id)}>{id}</Button>}
+  </details>
+}
 
 export function FactoryActivity({ api, run }: { api: FactoryApi; run: FactorySnapshot }) {
   const { t, date, label } = useCopy()
@@ -44,7 +54,10 @@ export function FactoryActivity({ api, run }: { api: FactoryApi; run: FactorySna
     </div>
     {state === 'ready' && !visible.length && <p>{t('factory.noEventsInThisSelection')}</p>}
     {visible.map(e =>
-      <p className={s.event} key={e.cursor}><small>{date(e.at)} · v{e.planRevision} · {label(e.origin)} · {e.kind}</small><br/>{e.summary}</p>)}
+      <div key={e.cursor}>
+        <p className={s.event}><small>{date(e.at)} · v{e.planRevision} · {label(e.origin)} · {e.kind}</small><br/>{e.summary}</p>
+        {e.operationId && <Operation id={e.operationId}/>}
+      </div>)}
     {state === 'loading' && '…'}
     {state === 'error' && <Button size="sm" onClick={() => read({ ...page })}>{label('retry')}</Button>}
     {state === 'ready' && next && <Button size="sm" onClick={() => read({ ...page, cursor: next })}>{t('factory.moreEvents')}</Button>}

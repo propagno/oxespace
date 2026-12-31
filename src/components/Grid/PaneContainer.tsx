@@ -472,7 +472,9 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
     display.providerKey !== 'shell' && display.providerKey !== 'local'
       ? (display.providerKey as AgentProvider)
       : null
-  const shortTitle = isTerminalPane ? compactTerminalPaneTitle(display.title) : null
+  const shortTitle = isTerminalPane
+    ? compactTerminalPaneTitle(display.title) ?? (/^(?:PS>|PS|PowerShell|pwsh|bash|zsh|cmd)$/i.test(display.title.trim()) ? 'T' + (paneIndex + 1) : null)
+    : null
 
   return (
     <section className={`pane-container${isActive ? ' active' : ''}`} data-testid="pane-container" data-pane-id={pane.id} data-tone={display.statusTone} tabIndex={-1} onFocus={() => { if (!isAutoFocusingTerminal()) onActivate?.(pane.id) }} onPointerDown={() => onActivate?.(pane.id)} onKeyDown={() => { if (showAttentionRing) setRingDismissed(true) }}>

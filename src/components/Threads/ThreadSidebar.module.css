@@ -194,7 +194,17 @@
 .row:is(:hover, :focus-within) .rowMetaRight > :not(.time),
 .row:is(:hover, :focus-within) .time > .pin { display: none; }
 /* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
-.row:has(> .actions) > .item,
+/* Keep the menu reachable with one click. Reveal the optional parallel action on focus or hover. */
+@media (hover: hover) and (pointer: fine) {
+  .row:not(:hover, :focus-within):has(> .actions > button:first-child:not(:only-child)) > .item {
+    padding-inline-end: calc(var(--space-1-5) + var(--control-sm) + var(--space-1));
+  }
+  .row:not(:hover, :focus-within) > .actions > button:first-child:not(:only-child) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
 .pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }

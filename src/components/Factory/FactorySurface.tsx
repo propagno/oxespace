@@ -97,11 +97,11 @@ function Runs({ workspace, id, open, activeId, ...props }: Detail & { workspace:
     <div className={s.row}><b>{t('factory.runs')}</b>{['running','queued','blocked','merged'].map(k =>
       <span className={s.badge} key={k}>{label(k)} · {items.filter(r => status(r) === k).length}</span>)}</div>
     {items.map(r => <Card key={r.runId} aria-current={r.runId === activeId} className={s.runCard}>
-      <div className={s.row}><b>{r.title}</b><span className={s.badge} data-tone={status(r)}>{label(deliveryStage(r))}</span> {r.baseRef} · v{r.planRevision}
+      <div className={s.row}><b>{r.title}</b><span className={s.badge} data-tone={deliveryStage(r)}>{label(deliveryStage(r))}</span> {r.baseRef} · v{r.planRevision}
         <Button size="sm" onClick={() => open(r.runId)}>{r.state === 'proposed' ? t('factory.reviewPlan') : t('factory.track')}</Button>
       </div>
       <p>{r.roles.map(role => role.purpose).join(' · ')} · {r.nodes.filter(n => ['check','review'].includes(n.kind)).length} {t('factory.checks')}</p>
-      {r.queue.reasonCode && label(r.queue.reasonCode)}
+      {r.queue.reasonCode && label(r.queue.reasonCode) !== label(deliveryStage(r)) && label(r.queue.reasonCode)}
     </Card>)}
   </div>
 }
@@ -137,19 +137,31 @@ function Run({ run, api, reload, selected, choose, back, close }: Detail & { run
   const inspect = blocked ? () => failures.length>1 ? showFailures(failures.map(n=>n.id)) : choose(failed.id) : undefined
   const tabs = [t('factory.flow'),t('factory.team'),t('factory.evidence'),t('factory.activity')]
   const reason = queue.reasonCode ?? run.delivery?.reasonCode
+  const stage = deliveryStage(run)
+  const remote = run.state === 'awaiting_merge' || run.state === 'merged'
+  const guidance = stage === 'unknown' ? t('factory.checkRemote')
+    : stage === 'CI_PENDING' ? t('factory.waitChecks') : undefined
+  const context = <div className={s.context}>
+      <span title={baseSha}><GitBranch size={14}/>{baseRef} · {baseSha.slice(0,8)}</span>
+      <span>{t('factory.plan')} v{run.planRevision}</span>
+      <span><Clock3 size={14}/>{date(run.lastEventAt)}</span>
+      <span>{t('factory.tasks')} · {queue.active} {label('running').toLocaleLowerCase()} · {queue.waiting} {label('waiting').toLocaleLowerCase()}</span>
+    </div>
   const actions = useFactoryActions({run,api,reload,plan,dirty:!!draft,selected,inspect,saved:() => setDraft(undefined)})
   return <>
     <div className={s.hero}>
-      <div>
-        <h2>{title}</h2>
-        <div className={s.meta} aria-live="polite" aria-atomic="true"><span className={s.badge} data-tone={status(run)}>{label(deliveryStage(run))}</span>
-          {status(run)==='merged' && <b>{baseRef} · {run.delivery?.mergeSha?.slice(0,9)}</b>}
-          {failed && <b>{failed.label}{failedRole && ' · ' + failedRole.purpose}</b>}
-          {reason && label(reason) !== label(deliveryStage(run)) && <span>{label(reason)}</span>}
-          {failures.length>1 && <span>{failures.length} {t('factory.failures')}</span>}
-        </div>
-      </div>
+      <h2>{title}</h2>
       {!(compact && node) && actions}
+    </div>
+    <div className={s.meta} data-remote={remote} aria-live="polite" aria-atomic="true">
+      <span className={s.badge} data-tone={stage}>{label(stage)}</span>
+      {stage === 'merged' && <b>{baseRef} · {run.delivery?.mergeSha?.slice(0,9)}</b>}
+      {guidance && <span>{guidance}</span>}
+      {failed && <b>{failed.label}{failedRole && failedRole.purpose !== failed.label && ' · ' + failedRole.purpose}</b>}
+      {reason && label(reason) !== label(stage) && <span>
+        {reason === 'APPROVED' && !compact && stage === 'paused' ? t('factory.planApproved') : label(reason)}
+      </span>}
+      {failures.length>1 && <span>{failures.length} {t('factory.failures')}</span>}
     </div>
     {draft && <div className={s.changes}>
       {conflict && <p>{t('factory.revisionChangedDraftPreserved')}</p>}
@@ -160,12 +172,10 @@ function Run({ run, api, reload, selected, choose, back, close }: Detail & { run
     </div>}
     {compact && (run.state==='proposed' || run.state==='awaiting_approval') &&
       <div className={s.context}>{t('factory.isolatedWrite')} · {run.roles.filter(r=>r.mode==='isolated-write').map(r=>r.purpose).join(', ') || '—'} · {t('factory.humanMerge')}</div>}
-    <div className={s.context}>
-      <span title={baseSha}><GitBranch size={14}/>{baseRef} · {baseSha.slice(0,8)}</span>
-      <span>{t('factory.plan')} v{run.planRevision}</span>
-      <span><Clock3 size={14}/>{date(run.lastEventAt)}</span>
-      <span>{t('factory.tasks')} · {queue.active} {label('running').toLocaleLowerCase()} · {queue.waiting} {label('waiting').toLocaleLowerCase()}</span>
-    </div>
+    {compact ? <details className={s.disclosure}>
+      <summary>{t('factory.runContext')} · v{run.planRevision} · {baseRef}</summary>
+      {context}
+    </details> : context}
     <nav className={s.tabs} aria-label={t('factory.name')}>{tabs.map((name,i) => {
       const Icon = [Workflow,Users,FileCheck2,Activity][i]
       return <Button key={name} size="sm" aria-pressed={tab === i} variant="ghost" icon={<Icon size={16}/>}

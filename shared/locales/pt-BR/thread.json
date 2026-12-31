@@ -1,5 +1,16 @@
 {
   "factory": {
+    "runContext": "Detalhes do plano",
+    "checkRemote": "Confira o remoto antes de repetir",
+    "waitChecks": "Aguarde as verificações",
+    "verifyAgain": "Verifique o novo commit. As provas anteriores perderam a validade.",
+    "requestStart": "Peça o início à conversa de origem",
+    "operation": "ID da operação",
+    "operationId": "Copiar ID da operação",
+    "proofMissing": "Detalhes da prova indisponíveis",
+    "copyProof": "Copiar ID da prova",
+    "planApproved": "Plano aprovado",
+    "actionReceipt": "Última ação",
     "name": "Factory",
     "merge": "Merge",
     "base": "Base",

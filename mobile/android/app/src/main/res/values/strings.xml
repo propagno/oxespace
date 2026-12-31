@@ -112,7 +112,7 @@
         <item quantity="other">%1$d open tasks</item>
     </plurals>
     <string name="live_channel_person">You</string>
-    <string name="live_channel_read_only">Read only. Write in this channel on the desktop.</string>
+    <string name="live_channel_read_only">Send messages from the desktop.</string>
     <string name="live_channel_system">OXESpace</string>
     <string name="live_channel_truncated">(cut)</string>
     <string name="live_channels">Channels (beta)</string>

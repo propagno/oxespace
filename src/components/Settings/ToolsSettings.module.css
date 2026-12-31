@@ -52,7 +52,15 @@
 .costs dt { font-size: var(--fs-2xs); color: var(--tx-muted); }
 .costs dd { margin: 0; font-size: var(--fs-2xs); color: var(--tx-primary); font-variant-numeric: tabular-nums; }
 
-.groupsGrid { border-block-start: 1px solid var(--bd-subtle); }
+.groupsGrid { border-block-start: 1px solid var(--bd-subtle); container: tool-groups / inline-size; }
+.groupsGrid .groupRow:focus-within { background:var(--fill-hover); }
+@container tool-groups (max-width: 34rem) {
+  .groupRow .mode { row-gap:var(--space-2); }
+  .groupRow .mode [role="radiogroup"] { margin-inline-start:auto; }
+  .groupRow .rules:not([open]) { margin-inline-start:0; }
+  .groupRow .rulesSummary { color:var(--tx-secondary); }
+  .groupRow .rulesSummary:hover { color:var(--tx-primary); }
+}
 .groupRow {
   display: flex;
   align-items: center;

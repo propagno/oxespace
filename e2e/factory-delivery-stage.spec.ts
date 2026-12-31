@@ -56,7 +56,7 @@ for (const locale of ['en', 'pt-BR']) test('delivery progress in Chat ' + locale
     const delivery = active.delivery!
     Object.assign(run, active, { workspaceId, runId: run.runId, revision: run.revision, delivery: undefined })
     await stage('PUSH_REQUIRED', 'Awaiting push approval', 'Aguardando aprovação do push')
-    await panel.screenshot({ path: 'test-results/push-' + locale + '.png' })
+    await panel.screenshot({ path: test.info().outputPath('push-' + locale + '.png') })
     run.nodes.find(n => n.kind === 'push')!.state = 'passed'
     run.nodes.find(n => n.kind === 'pr')!.state = 'ready'
     run.delivery = { ...delivery, pr: undefined, checks: 'unknown' }
@@ -64,6 +64,26 @@ for (const locale of ['en', 'pt-BR']) test('delivery progress in Chat ' + locale
     run.nodes.find(n => n.kind === 'pr')!.state = 'passed'
     run.delivery = delivery
     await stage('CI_PENDING', 'CI in progress', 'CI em andamento')
+    // Preserve the local gate as the keyboard anchor while remote state changes.
+    await panel.getByRole('button', { name: pt ? 'Fluxo' : 'Flow', exact: true }).click()
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      win.setMinimumSize(300, 360)
+      win.setContentSize(390, 844)
+    })
+    const gate = panel.locator('[data-node="local"]')
+    await gate.focus()
+    await gate.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    const status = panel.locator('[aria-live="polite"] [data-tone]').first()
+    await expect(status).toBeInViewport({ ratio: 1 })
+    await expect(status).toHaveAttribute('data-tone', 'CI_PENDING')
+    delivery.merge = 'unknown'
+    await stage('REMOTE_UNKNOWN', 'Unable to confirm', 'Não foi possível confirmar')
+    await expect(status).toHaveAttribute('data-tone', 'unknown')
+    await expect(status).toBeInViewport({ ratio: 1 })
+    await expect(gate).toBeFocused()
+    await expect(gate).toBeInViewport({ ratio: 1 })
+    delivery.merge = 'pending'
     delivery.checks = 'passed'
     await stage('CHECKS_OR_REVIEW_REQUIRED', 'Awaiting review', 'Aguardando revisão')
     delivery.review = 'approved'
@@ -73,6 +93,9 @@ for (const locale of ['en', 'pt-BR']) test('delivery progress in Chat ' + locale
     await stage('HUMAN_MERGE_REQUIRED', 'Awaiting merge', 'Aguardando merge')
     Object.assign(run, factoryFixtures.merged, { workspaceId, runId: run.runId, revision: run.revision })
     await stage('', 'Merged', 'Integrado')
+    await expect(status).toBeInViewport({ ratio: 1 })
+    await expect(status).toHaveAttribute('data-tone', 'merged')
+    await expect(gate).toBeFocused()
   } finally {
     try { await app.close() } finally { removeTempDir(root) }
   }

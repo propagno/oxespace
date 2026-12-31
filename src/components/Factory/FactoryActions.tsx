@@ -107,7 +107,10 @@ export function useFactoryActions({ run, api, reload, plan, dirty, saved, inspec
       ['blocked','interrupted','awaiting_approval'].includes(run.state) && !run.queue.reasonCode &&
       <small>{t('factory.checkTheCoordinatingSessionToContinue')}</small>}
     {primary?.item.reasonCode && <small>{label(primary.item.reasonCode)}</small>}
-    <span role="status">{busy ? label('pending_confirmation') : receipt && [label(receipt.status),receipt.summary,receipt.operationId].join(' · ')}</span>
+    <span role="status">{busy ? label('pending_confirmation') :
+      receipt && receipt.revision >= run.revision && !(receipt.status === 'completed' && receipt.summary === 'approve' && run.queue.reasonCode === 'APPROVED') &&
+        (receipt.status === 'completed' && receipt.summary === 'approve' ? t('factory.planApproved') :
+          t('factory.actionReceipt') + ' · ' + label(receipt.summary) + ' · ' + label(receipt.status))}</span>
     {error && <span role="status">{label(error)}</span>}
     {uncertain && current(uncertain) && <span>{label('unknown')} {current(uncertain) && <Button size="sm" disabled={busy} onClick={() => void send(uncertain)}>{label('retry')}</Button>}</span>}
     {decision && <ConfirmDialog title={label(decision.action)} description={run.title + ' · ' + run.baseRef + ' · v' + run.planRevision + ' · ' + (run.candidateSha ?? run.baseSha)}
