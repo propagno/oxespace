@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync } from 'node:fs'
 import { freemem, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { killApp } from '../helpers/perf-harness'
+import { daemonTiming, quitLines } from '../helpers/quit-lines'
 import { launchForPerf } from '../helpers/perf-launch'
 
 // Manual, serial comparison of two instrumented packages. No accounts, workspace,
@@ -17,6 +18,33 @@ async function observe(executable: string) {
   })
   const pid = app.process().pid
   try {
+    // Opt-in diagnostic for a probe which still owns descendants after startup.
+    // A child exit and the closing of its last inherited pipe can be seconds apart.
+    if (process.env.OXE_PROBE_DRAIN === '1') await app.evaluate(() => {
+      const { channel } = process.getBuiltinModule('node:diagnostics_channel')
+      type Probe = { provider: string; exitMs?: number; closeMs?: number; stdoutMs?: number; stderrMs?: number }
+      const probes: Probe[] = []
+      const children = channel('child_process')
+      const observe = (message: unknown) => {
+        const child = (message as { process?: import('node:child_process').ChildProcess }).process
+        child?.once('spawn', () => {
+          const provider = /(?:^|[\\/])(codex|claude)(?:\.exe)?$/i.exec(child.spawnfile)?.[1]
+          if (!provider || probes.length >= 8) return
+          const start = performance.now()
+          const row: Probe = { provider }
+          probes.push(row)
+          child.stdout?.once('close', () => { row.stdoutMs = Math.round(performance.now() - start) })
+          child.stderr?.once('close', () => { row.stderrMs = Math.round(performance.now() - start) })
+          child.once('exit', () => { row.exitMs = Math.round(performance.now() - start) })
+          child.once('close', () => { row.closeMs = Math.round(performance.now() - start) })
+        })
+      }
+      children.subscribe(observe)
+      Object.assign(globalThis, { finishProbeDurations: () => {
+        children.unsubscribe(observe)
+        return probes
+      } })
+    })
     const page = await app.firstWindow()
     // Playwright may launch a cmd.exe wrapper on Windows.
     const details = await app.evaluate(({ app }) => ({
@@ -50,13 +78,40 @@ async function observe(executable: string) {
       await page.waitForTimeout(2000)
       sample = await read()
     }
+    if (process.env.OXE_PROBE_DRAIN === '1') {
+      const probes = await app.evaluate(() => (globalThis as unknown as { finishProbeDurations: () => unknown }).finishProbeDurations())
+      console.log('[probe-drain]', JSON.stringify(probes))
+    }
     if (!settled(sample)) console.log('[resource-unsettled]', JSON.stringify({ version: details.version, first, sample }))
     expect(settled(sample), 'Empty profile did not settle').toBe(true)
     expect(sample.processes).toBeGreaterThan(0)
     expect(sample.groups.reduce((n, g) => n + g.rss, 0)).toBe(sample.rss)
     return { version: details.version, startup, first, ...sample }
   } finally {
-    await killApp(app, pid)
+    const trace = process.env.OXESPACE_QUIT_TRACE === '1'
+    const child = app.process()
+    const timing = daemonTiming()
+    const lines = quitLines(timing.observe)
+    const started = performance.now()
+    let observerMs: number | null = null
+    const onExit = () => { observerMs = Math.round(performance.now() - started) }
+    if (trace) {
+      child.stdout?.on('data', lines)
+      child.once('exit', onExit)
+    }
+    try {
+      await killApp(app, pid)
+    } finally {
+      if (trace) {
+        child.stdout?.off('data', lines)
+        child.off('exit', onExit)
+        // The parent may itself be delayed. This is not an OS exit timestamp.
+        console.log('[idle-close]', JSON.stringify({
+          observerMs, harnessMs: Math.round(performance.now() - started),
+          ...timing.result(), ...timing.windowSpans()
+        }))
+      }
+    }
   }
 }
 

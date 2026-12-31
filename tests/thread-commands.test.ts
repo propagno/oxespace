@@ -59,6 +59,70 @@ function claudeFixture() {
 }
 
 describe('Thread command catalog and dispatch', () => {
+  it.runIf(process.env.OXE_COMMAND_BENCH === '1')('measures a warm 512-entry session catalog', async () => {
+    const f = await fixture()
+    const service = new ThreadCommandService(() => 'agy', { home: f.home })
+    const thread = { ...f.thread, provider: 'antigravity' as const }
+    const names = Array.from({ length: 512 }, (_, i) => 'task' + i)
+    service.bindSession(thread.id, () => names)
+    const policy = new PolicyStore({ userData: f.home, managed: join(f.home, 'managed.json') })
+    setPolicyStore(policy)
+    try {
+      const times: number[] = []
+      for (let i = 0; i < 35; i++) {
+        const start = performance.now()
+        const catalog = await service.list(thread)
+        if (i >= 5) times.push(performance.now() - start)
+        expect(catalog.commands.filter(c => c.name.startsWith('task') && /^task[0-9]+$/.test(c.name))).toHaveLength(512)
+      }
+      times.sort((a, b) => a - b)
+      console.info('Catalog ms', JSON.stringify({ p50: times[14], p95: times[28], times }))
+    } finally { setPolicyStore(null); await service.stop() }
+  }, 30_000)
+
+  it('applies one project policy to every local skill without leaking decisions across roots', async () => {
+    const f = await fixture()
+    const other = await fixture()
+    const policy = new PolicyStore({ userData: f.home, managed: join(f.home, 'managed.json') })
+    const load = vi.spyOn(policy, 'load')
+    const service = new ThreadCommandService(() => 'agy', { home: f.home })
+    const thread = { ...f.thread, provider: 'antigravity' as const }
+    await f.file(join(f.home, '.oxe/skills/check-a.md'), markdown('check-a', 'Review A'))
+    await f.file(join(f.home, '.oxe/skills/check-b.md'), markdown('check-b', 'Review B'))
+    await f.file(join(f.project, '.oxespace/policy.json'), JSON.stringify({
+      organization: 'Example', rules: [{ effect: 'deny', action: 'integration.use', resource: 'skill:check-*' }]
+    }))
+    setPolicyStore(policy)
+    try {
+      const first = await service.list(thread)
+      expect(first.commands.filter(c => c.name.startsWith('check-')).map(c => c.execution))
+        .toEqual(['unavailable', 'unavailable'])
+      expect(load).toHaveBeenCalledTimes(1)
+      await expect(service.prepare({ ...thread, rootPath: other.project }, '/check-a')).resolves.toEqual({ text: 'Review A' })
+      expect(load).toHaveBeenCalledTimes(2)
+    } finally { setPolicyStore(null); await service.stop() }
+  })
+
+  it('reads policy once per synchronous list, then rechecks it before dispatch', async () => {
+    const f = await fixture()
+    const policy = new PolicyStore({ userData: f.home, managed: join(f.home, 'managed.json') })
+    const load = vi.spyOn(policy, 'load')
+    const service = new ThreadCommandService(() => 'agy', { home: f.home })
+    const thread = { ...f.thread, provider: 'antigravity' as const }
+    service.bindSession(thread.id, () => ['alpha', 'beta', 'gamma'])
+    setPolicyStore(policy)
+    try {
+      expect((await service.list(thread)).commands.some(c => c.name === 'alpha')).toBe(true)
+      expect(load).toHaveBeenCalledTimes(1)
+      await f.file(join(f.project, '.oxespace/policy.json'), JSON.stringify({
+        organization: 'Acme', rules: [{ effect: 'deny', action: 'integration.use', resource: 'skill:alpha' }]
+      }))
+      await expect(service.prepare(thread, '/alpha')).rejects.toThrow('Unknown command')
+      expect(await service.prepare(thread, '/beta')).toEqual({ text: '/beta' })
+      expect(load).toHaveBeenCalledTimes(3)
+    } finally { setPolicyStore(null); await service.stop() }
+  })
+
   it('lists a skill the policy blocks as unavailable, with the reason, and refuses to send it', async () => {
     const f = await fixture()
     await f.file(join(f.project, '.oxe/skills/deploy.md'), markdown('deploy', 'Deploy now'))

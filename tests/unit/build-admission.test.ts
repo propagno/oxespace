@@ -8,6 +8,8 @@ afterEach(() => vi.useRealTimers())
 it('classifies only explicit finite commands and never parses wrappers or quoted shell text', () => {
   for (const [cmd, kind] of [
     ['npm run typecheck', 'typecheck'], ['cargo check --release', 'typecheck'],
+    ['tsc --noEmit -p tsconfig.json', 'typecheck'], ['tsc --noEmit --project tsconfig.e2e.json', 'typecheck'],
+    ['node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json', 'typecheck'],
     ['tsc --noEmit', 'typecheck'], ['npx --no-install tsc --noEmit', 'typecheck'],
     ['pnpm exec vitest run', 'test'], ['cargo test --release', 'test'], ['yarn run build', 'build']
   ]) {
@@ -15,6 +17,8 @@ it('classifies only explicit finite commands and never parses wrappers or quoted
     expect(batchKind(cmd.split(' '))).toBe(kind)
   }
   for (const cmd of ['npm test', 'vitest', 'npm run test', 'npm run dev', 'tsc --watch',
+    'tsc --noEmit -p tsconfig.json --watch', 'tsc --noEmit -p ../tsconfig.json',
+    'node node_modules/typescript/bin/tsc --noEmit --watch', 'tsc --noEmit -p tsconfig.json && echo done',
     'vitest run --watch', 'a && cargo test', 'cmd /c cargo test', 'npm run build\necho ok',
     'npm run "build"', 'cargo build | cat', 'npx vitest run', 'vitest run;']) expect(batchKind(cmd)).toBeUndefined()
   expect(batchKind(['cargo test'])).toBeUndefined()

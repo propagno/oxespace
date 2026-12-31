@@ -10,10 +10,11 @@ import { preparePerfProfile, syntheticPerfEnv } from './perf-profile'
 
 // Only durations and fixed roles leave the observer. Never include raw process details.
 export function parseWindowExit(stdout: string, exitEpoch?: number) {
-  const { elapsedMs, alive, left, times, clockGapMs, epochMs, wallMs } = JSON.parse(stdout)
+  const { elapsedMs, alive, left, times, clockGapMs, epochMs, wallMs, timedOut } = JSON.parse(stdout)
   const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
   const roles = ['Browser', 'PTY owner', 'shell', 'GPU', 'Renderer', 'Utility']
   if (![elapsedMs, alive, left].every(valid) || !Array.isArray(times) || times.length > 64 ||
+      (timedOut !== undefined && typeof timedOut !== 'boolean') ||
       (clockGapMs !== undefined && !valid(clockGapMs)) ||
       !times.every(t => t && roles.includes(t.role) && (t.ms === null || valid(t.ms)))) {
     throw Error('Invalid Windows exit observation')
@@ -24,13 +25,15 @@ export function parseWindowExit(stdout: string, exitEpoch?: number) {
   const browser = browsers.length === 1 ? browsers[0].ms : null
   const browserToObservationMs = valid(browser) && valid(wallMs) && wallMs >= browser &&
     clockGapMs < 25 && Math.abs(wallMs - elapsedMs) === clockGapMs ? wallMs - browser : null
-  const samples = times.map(({ role, ms }) => ({ role, ms: clockGapMs >= 25 ? null : ms }))
+  const samples = times.map(({ role, ms, cpuMs }) => ({
+    role, ms: clockGapMs >= 25 ? null : ms, ...(valid(cpuMs) ? { cpuMs } : {})
+  }))
   // Only correlate a JS exit captured by this child with a trusted OS
   // interval. Never fall back to the time the pipe happened to deliver it.
   const offset = exitEpoch !== undefined && valid(exitEpoch) && valid(epochMs) &&
     valid(clockGapMs) && clockGapMs < 25 ? exitEpoch - epochMs : null
   const jsExitMs = offset !== null && offset >= 0 && offset <= elapsedMs ? offset : null
-  return { elapsedMs, alive, left, ...(clockGapMs === undefined ? {} : { clockGapMs }),
+  return { elapsedMs, alive, left, timedOut: timedOut === true, ...(clockGapMs === undefined ? {} : { clockGapMs }),
     browserToObservationMs, times: samples, ...exitSpans(samples, jsExitMs) }
 }
 
@@ -60,9 +63,17 @@ export async function nativeWindowClose(executable: string, profile: string) {
       env: { ...env, OXE_CLOSE_CHILD: String(child.pid), OXE_CLOSE_EXE: exe, OXE_CLOSE_PROFILE: profile }
     })
     const observation = () => ({
-      ...parseWindowExit(stdout, timing.exitEpoch()), confirmed: trace.state === 'confirmed', daemon: trace.state,
+      ...parseWindowExit(stdout, timing.exitEpoch()), lastPhase: timing.lastPhase(),
+      confirmed: trace.state === 'confirmed', daemon: trace.state,
       ...timing.result(), internal: timing.windowSpans(), code: child.exitCode
     })
+    // Preserve the observation before reclaiming this fixture. The deadline
+    // failed even if the application happens to exit during pipe cleanup.
+    const atDeadline = observation()
+    if (atDeadline.timedOut) {
+      console.error('[native-close] process timeout', JSON.stringify(atDeadline))
+      throw Error('Package did not exit within 20000 ms')
+    }
     // An inherited pipe can outlive the process. Do not wait for the whole
     // Playwright timeout and lose the opportunity to reclaim detached PTYs.
     let timer: NodeJS.Timeout | undefined
@@ -80,7 +91,10 @@ export async function nativeWindowClose(executable: string, profile: string) {
     return observation()
   } catch (error) {
     const running = child.pid !== undefined && child.exitCode === null && child.signalCode === null
-    console.error('[native-close] observer failed', { running, daemon: trace.state, ...timing.result(), code: child.exitCode })
+    console.error('[native-close] observer failed', {
+      running, daemon: trace.state, lastPhase: timing.lastPhase(),
+      ...timing.result(), internal: timing.windowSpans(), code: child.exitCode
+    })
     if (running) {
       child.kill()
       if ((await processEnd(child, 5000)).hung) {

@@ -48,7 +48,7 @@ const WORKSPACE_CHANGE = domainTool('oxespace_workspace_change', 'Create or acti
     }),
     run: async (args, _scope, ctx) => {
       const { createWorkspace } = await import('../services/workspace-commands')
-      const created = createWorkspace(ctx.workspaceServ, { rootPath: str(args, 'rootPath')!, name: str(args, 'name', 120) ?? undefined },
+      const created = await createWorkspace(ctx.workspaceServ, { rootPath: str(args, 'rootPath')!, name: str(args, 'name', 120) ?? undefined },
         input => input)
       if ('refusal' in created) throw new ActionRefused(englishText(created.message), 'invalid')
       ctx.app?.agents?.workspaceChanged(created)

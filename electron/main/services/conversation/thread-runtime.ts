@@ -32,7 +32,7 @@ import { projectMcpProfile } from './claude-mcp-profile'
 import { ThreadAttachmentStore } from './thread-attachments'
 import { notifyAgentsChanged } from '../agents/agents-notifier'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
-import { acceptedConfig, assertProviderAllowed, mcpServerAllowed, policyDeniedMcpNames, policyDeniedToolNames, policyStore } from '../policy'
+import { acceptedConfig, assertProviderAllowed, catalogPolicy, policyDeniedMcpNames, policyDeniedToolNames, policyStore } from '../policy'
 
 /** The agent profile a conversation runs with; a child profile runs its parent's executable. */
 export function threadAgentProfile(db: AppDatabase, thread: import('../../../../shared/types/thread').ConversationThread) {
@@ -108,7 +108,8 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
         .filter(row => norm(row.root_path) === projectRoot).map(row => row.id)
       // An agent the policy blocks never starts; the conversation shows why.
       assertProviderAllowed(thread.provider, thread.rootPath)
-      const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
+      const mcpPolicy = catalogPolicy(thread.rootPath)
+      const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpPolicy(`mcp:${name}`)?.allowed !== false)
       // Apply the default or saved preference only to the Claude session environment.
       const artifacts = thread.provider === 'claude' && readClaudeArtifacts(db)
       const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...extraEnv,

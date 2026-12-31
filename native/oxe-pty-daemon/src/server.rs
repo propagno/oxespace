@@ -1158,16 +1158,22 @@ fn handle_authenticated_request(
             }
         }
         PtyDaemonRequest::GetResourceUsage { root_pids, .. } => state.samples.submit(id, tx, {
+            use std::time::Instant;
             let state = Arc::clone(state);
+            let submitted = Instant::now();
             move || {
+                let started = Instant::now();
                 let groups = state.tracked_groups.lock().unwrap().clone();
                 let mut retired = Vec::new();
+                let collecting;
                 let mut usage = {
                     let mut collector = state.collector.lock().unwrap();
                     let (available, total) = collector.available_ram();
                     state.reads.update_pressure(available, total);
+                    collecting = Instant::now();
                     collector.collect_tracked(&groups, root_pids.as_deref(), &mut retired)
                 };
+                let collected = Instant::now();
                 if !retired.is_empty() {
                     let mut current = state.tracked_groups.lock().unwrap();
                     for group in retired {
@@ -1198,6 +1204,12 @@ fn handle_authenticated_request(
                         .unwrap()
                         .enrich_linux(&mut usage.samples);
                 }
+                usage.timings = Some(crate::protocol::ResourceTimings {
+                    queue_us: (started - submitted).as_micros() as u64,
+                    prepare_us: (collecting - started).as_micros() as u64,
+                    collect_us: (collected - collecting).as_micros() as u64,
+                    enrich_us: collected.elapsed().as_micros() as u64,
+                });
                 PtyDaemonResponse::ok(id, usage)
             }
         }),

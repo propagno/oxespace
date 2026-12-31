@@ -70,6 +70,19 @@ describe('journal', () => {
     expect(journal.export()).not.toContain('secret')
   })
 
+  it('separates slow synchronous handler prefixes and accepts bounded frame detail', () => {
+    const journal = new PerfJournal(directory)
+    journal.ipc('thread:commands', 200, 25)
+    journal.ipc('thread:commands', 180, 1)
+    expect(journal.addBatch({ stats: {
+      'slow-script:thread': stat(75), 'forced-layout:thread': stat(33), 'style-tail:thread': stat(20),
+      'slow-script:private': stat(50), 'main:sync:thread': stat(100)
+    } })).toBe(3)
+    const { stats } = JSON.parse(journal.export().trim())
+    expect(stats['main:sync:thread:commands']).toMatchObject({ n: 1, max: 25 })
+    expect(stats['ipc:all']).toMatchObject({ n: 2, max: 200 })
+  })
+
   it('keeps from the window only known names with counts that add up', () => {
     const journal = new PerfJournal(directory)
     const good = stat(60, 80)
@@ -215,6 +228,20 @@ describe('IPC sender guard timing', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(seen.map(([channel]) => channel)).toEqual(['a:sync', 'a:async', 'a:fails'])
     expect(seen[1][1]).toBeGreaterThanOrEqual(15)
+  })
+
+  it('stops measuring the synchronous prefix when the handler returns a promise', async () => {
+    const target = new Target()
+    installIpcSenderGuard(target, null)
+    let now = 100
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const seen = vi.fn()
+    try {
+      target.handle('a:async', async () => { now += 22; await Promise.resolve(); now += 120 })
+      measureIpcWith(seen)
+      await target.handlers.get('a:async')!(event)
+      expect(seen).toHaveBeenCalledWith('a:async', 142, 22)
+    } finally { clock.mockRestore() }
   })
 
   it('measures nothing without the journal, and a failing measure never fails the request', () => {

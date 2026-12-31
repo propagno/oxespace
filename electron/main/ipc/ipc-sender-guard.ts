@@ -46,7 +46,7 @@ const HANDLERS = ['handle', 'handleOnce'] as const
 const LISTENERS = ['on', 'once', 'addListener', 'prependListener', 'prependOnceListener'] as const
 type Registrar = Record<(typeof HANDLERS)[number] | (typeof LISTENERS)[number], (channel: string, listener: Listener) => unknown>
 
-let measure: ((channel: string, ms: number) => void) | null = null
+let measure: ((channel: string, ms: number, syncMs: number) => void) | null = null
 /** The performance journal's hook: each answered request's time, by channel name only. Null stops measuring. */
 export function measureIpcWith(next: typeof measure): void { measure = next }
 
@@ -55,11 +55,19 @@ function timed(channel: string, run: () => unknown): unknown {
   const report = measure
   if (!report) return run()
   const start = performance.now()
-  const done = (): void => { try { report(channel, performance.now() - start) } catch { /* measuring never fails a request */ } }
+  // Only the prefix before the handler returns is known to run synchronously.
+  // Continuations after an await remain part of the total request duration.
+  let syncMs: number | undefined
+  const done = (): void => {
+    const total = performance.now() - start
+    try { report(channel, total, syncMs ?? total) } catch { /* measuring never fails a request */ }
+  }
   let result: unknown
   try { result = run() } catch (error) { done(); throw error }
-  if (result && typeof (result as Promise<unknown>).then === 'function') (result as Promise<unknown>).then(done, done)
-  else done()
+  if (result && typeof (result as Promise<unknown>).then === 'function') {
+    syncMs = performance.now() - start
+    ;(result as Promise<unknown>).then(done, done)
+  } else done()
   return result
 }
 

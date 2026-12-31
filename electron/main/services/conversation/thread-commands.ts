@@ -8,7 +8,8 @@ import { AgentProcessTransport, type AccountConfigEnv } from './process-transpor
 import { CatalogProbes, probeScope } from './catalog-probes'
 import { CODEX_THREAD_COMMANDS, NATIVE_CLI_COMMANDS } from '../../../../shared/threadCommands'
 import { hasDesktopCommand } from '../../../../shared/threadDesktopCommands'
-import { integrationBlocked } from '../policy'
+import { catalogPolicy } from '../policy'
+import { policyBlockedMessage } from '../../../../shared/policy'
 
 const ANTIGRAVITY_WORKFLOW_COMMANDS = new Set(['goal', 'schedule', 'browser', 'grill-me', 'teamwork', 'learn', 'boost'])
 
@@ -95,9 +96,10 @@ export class ThreadCommandService {
     const { commands, warning } = await this.nativeCatalog(thread, forceRefresh)
     for (const entry of commands) entries.set(entry.name, { ...entry, execution: 'conversation' })
     const live = this.live.get(thread.id)?.()
+    const livePolicy = catalogPolicy(thread.rootPath)
     for (const name of live ?? []) {
       if (!/^[a-z0-9][a-z0-9_:-]{0,127}$/i.test(name)) continue
-      if (!entries.has(name) && !hasDesktopCommand(thread.provider, name) && !integrationBlocked(`skill:${name}`, `The skill "${name}"`, thread.rootPath)) {
+      if (!entries.has(name) && !hasDesktopCommand(thread.provider, name) && livePolicy(`skill:${name}`)?.allowed !== false) {
         entries.set(name, { name, description: 'Command offered by the current session', source: thread.provider, execution: 'conversation' })
       }
     }
@@ -131,10 +133,13 @@ export class ThreadCommandService {
       }
     }
     // Skills (OXE prompts and Codex skills) a policy blocks stay listed, disabled, with the reason.
+    const skillPolicy = catalogPolicy(thread.rootPath)
     for (const [name, entry] of entries) {
       if (entry.body === undefined && !(entry.source === 'codex' && entry.path)) continue
-      const blocked = integrationBlocked(`skill:${name}`, `The skill "${name}"`, thread.rootPath)
-      if (blocked) entries.set(name, { name, description: entry.description, source: entry.source, execution: 'unavailable', unavailableReason: blocked, blocked })
+      const decision = skillPolicy(`skill:${name}`)
+      if (!decision || decision.allowed) continue
+      const blocked = policyBlockedMessage(decision, `The skill "${name}"`)
+      entries.set(name, { name, description: entry.description, source: entry.source, execution: 'unavailable', unavailableReason: blocked, blocked })
     }
     if (!entries.has('compact')) entries.set('compact', { name: 'compact', description: 'Summarize the native conversation context', source: thread.provider, ...(thread.provider === 'claude' ? { argumentHint: 'optional focus' } : {}) })
     for (const [name, entry] of entries) {

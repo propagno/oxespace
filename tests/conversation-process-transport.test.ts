@@ -80,6 +80,35 @@ it('only forwards valid scoped discovery keys supplied by main, never inherited 
   }
 })
 
+it('measures inherited pipe delay without dropping the final output on exit', () => {
+  const child = Object.assign(new EventEmitter(), {
+    pid: 7791, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null
+  })
+  vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcessWithoutNullStreams)
+  const recorded = vi.spyOn(diagnostics, 'recordRuntime')
+  const clock = vi.spyOn(performance, 'now')
+  try {
+    const transport = new AgentProcessTransport(resolve('package.json'), [], process.cwd())
+    const closed = vi.fn(), output = vi.fn()
+    transport.onClose(closed)
+    transport.onData(output)
+    clock.mockReturnValue(100)
+    child.emit('exit', 0)
+    child.stdout.write(Buffer.from('tail'))
+    expect(output).toHaveBeenCalledWith(Buffer.from('tail'))
+    expect(closed).not.toHaveBeenCalled()
+    clock.mockReturnValue(15100)
+    child.emit('close', 0)
+    expect(closed).toHaveBeenCalledTimes(1)
+    expect(recorded).toHaveBeenCalledWith('process-exit', expect.objectContaining({ exitToCloseMs: 15000, stopToExitMs: undefined }))
+  } finally {
+    clock.mockRestore()
+    recorded.mockRestore()
+    managedAgentProcessRegistry.unregister(7791)
+    child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy()
+  }
+})
+
 it('closing a conversation whose agent already died by a signal signals nothing (its pid may be reused)', async () => {
   const child = Object.assign(new EventEmitter(), { pid: 456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null }) as unknown as ChildProcessWithoutNullStreams
   vi.mocked(spawn).mockReturnValue(child)

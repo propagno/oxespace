@@ -68,6 +68,10 @@ export interface ThreadOperationInput {
   createdAt?: number
 }
 
+function threadOrder(a: ConversationThread, b: ConversationThread): number {
+  return Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt
+}
+
 /** Indexed events and separately fetched immutable evidence. Legacy JSON stays readable. */
 export class ThreadHistory {
   private readonly journal: ExecutionJournal
@@ -137,6 +141,18 @@ export class ThreadHistory {
     return row?.origin_thread_id && row.origin_thread_id !== id ? row.origin_thread_id : null
   }
 
+  /** The close dialog only needs active titles. Avoid turn and handoff queries
+   * for every idle thread, while retaining the sidebar order and title rules. */
+  runningForClose(): Pick<ConversationThread, 'id' | 'title'>[] {
+    // Equal pins and timestamps keep the catalog scan order across both index keys.
+    const rows = this.prepare(`SELECT data_json FROM conversation_threads
+      WHERE json_extract(data_json, '$.status') IN ('running', 'approval')
+      ORDER BY rowid`).all() as { data_json: string }[]
+    return rows.map(row => parseThreadRow<ConversationThread>(row.data_json))
+      .sort(threadOrder)
+      .map(({ id, title }) => ({ id, title }))
+  }
+
   /** Every conversation with its latest turn status and delegated handoff parent from SQLite (OXE-346). */
   listThreads(selection?: string | string[]): ConversationThread[] {
     // Legacy manager calls select a workspace. Sidebar refreshes pass an array of thread IDs.
@@ -158,7 +174,7 @@ export class ThreadHistory {
         if (!thread.parentThreadId && row.handoff_origin_id && row.handoff_origin_id !== thread.id) thread.parentThreadId = row.handoff_origin_id
         return thread
       })
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+      .sort(threadOrder)
   }
 
   /** Bounded projection for the renderer. Main-process operations keep using read(). */

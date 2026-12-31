@@ -12,6 +12,7 @@ const WINDOW_MS = 60_000
 export interface RuntimeDetail {
   queueMs?: number; budgetMiB?: number; frames?: number; privateFrames?: number
   peakPrivateMiB?: number; peakBatchMiB?: number; minFreeMiB?: number
+  exitToCloseMs?: number; stopToExitMs?: number
   pid?: number; parentPid?: number; exitCode?: number; durationMs?: number; generation?: number
   thread?: string; turn?: string; task?: string; pane?: string; executable?: string
   state?: string; kind?: string; phase?: string; loopIdleMs?: number
@@ -47,6 +48,12 @@ function safeDetail(input: RuntimeDetail, event: RuntimeEvent): Record<string, s
   for (const key of ['pid', 'parentPid', 'exitCode', 'durationMs', 'generation'] as const) {
     const value = input[key]
     if (typeof value === 'number' && Number.isFinite(value)) result[key] = Math.trunc(value)
+  }
+  if (event === 'process-exit') {
+    for (const key of ['exitToCloseMs', 'stopToExitMs'] as const) {
+      const ms = input[key]
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) result[key] = Math.round(ms)
+    }
   }
   for (const key of ['thread', 'turn', 'task', 'pane'] as const) if (input[key]) result[key] = diagnosticId(input[key]!)
   if (input.executable) {

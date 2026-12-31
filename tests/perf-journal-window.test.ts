@@ -64,6 +64,23 @@ describe('performance journal, window half', () => {
     vi.useRealTimers()
   })
 
+  it('reports only numeric long-frame detail, never script identifiers', () => {
+    vi.stubGlobal('PerformanceObserver', FakeObserver)
+    const reportPerf = vi.fn(async (_payload: { stats: Record<string, { max: number }> }) => undefined)
+    Object.defineProperty(window, 'oxe', { configurable: true, value: { diagnostics: { reportPerf } } })
+    const stop = startPerfJournal(() => 'thread')
+    emit('long-animation-frame', [{ startTime: 100, duration: 180, styleAndLayoutStart: 247, scripts: [
+      { duration: 85, forcedStyleAndLayoutDuration: 25, sourceURL: 'file:///private' },
+      { duration: 45, forcedStyleAndLayoutDuration: 10, sourceFunctionName: 'private' }
+    ] }])
+    stop()
+    const { stats } = reportPerf.mock.calls[0][0]
+    expect(stats['slow-script:thread'].max).toBe(85)
+    expect(stats['forced-layout:thread'].max).toBe(35)
+    expect(stats['style-tail:thread'].max).toBe(33)
+    expect(JSON.stringify(stats)).not.toContain('private')
+  })
+
   it('does nothing where the browser or the bridge has no support', () => {
     vi.stubGlobal('PerformanceObserver', undefined)
     Object.defineProperty(window, 'oxe', { configurable: true, value: { diagnostics: { reportPerf: vi.fn() } } })

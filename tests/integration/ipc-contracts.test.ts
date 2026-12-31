@@ -73,6 +73,7 @@ describe('ipc contracts', () => {
     expect(IPC_CHANNELS.app.about).toBe('app:about')
     expect(IPC_CHANNELS.app.closeRequested).toBe('app:close-requested')
     expect(IPC_CHANNELS.app.closeAnswer).toBe('app:close-answer')
+    expect(IPC_CHANNELS.thread.runningForClose).toBe('thread:running-for-close')
     expect(IPC_CHANNELS.thread.pendingRequestsAll).toBe('thread:pending-requests-all')
     expect(IPC_CHANNELS.thread.respondPending).toBe('thread:respond-pending')
   })

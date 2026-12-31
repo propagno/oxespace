@@ -1,3 +1,4 @@
+import { perfJournal } from '../perf/perf-journal'
 import { observeBuildMemory } from '../build-admission'
 import { freemem, totalmem } from 'node:os'
 import { app } from 'electron'
@@ -15,6 +16,8 @@ let cached: ResourceSnapshot | undefined
 let pending: Promise<ResourceSnapshot> | undefined
 
 async function sample(shells: readonly { pid: number; contextId: string }[]): Promise<ResourceSnapshot> {
+  const journal = perfJournal()
+  const start = performance.now()
   const daemon = getActivePtyDaemonClient()
   // Capture the same roots for filtering and attribution. Only numeric PIDs cross
   // the wire. Older daemons ignore rootPids and the TS path still filters samples.
@@ -28,7 +31,9 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
     ...scoped.jobs.keys(), ...scoped.agents.map(a => a.rootPid)
   ].filter(pid => Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff))] : undefined
   const report = observeNative('resources', 'monitor')
+  const request = performance.now()
   const usage = await daemon?.getResourceUsage(rootPids).catch(() => undefined)
+  const received = performance.now()
   const at = Date.now()
   const roots = new Map<number, Root>()
   const detached = new Map<number, Root>()
@@ -98,6 +103,29 @@ async function sample(shells: readonly { pid: number; contextId: string }[]): Pr
   nativeLast = native
   if (!native) result.ioAvailable = false
   observeBuildMemory(result)
+  // One observation per actual sample, even when several callers share it.
+  // RPC includes time waiting to resume on the main loop, not just Rust CPU.
+  if (journal) {
+    const end = performance.now()
+    journal.add('resources:prepare', request - start)
+    if (daemon) journal.add(usage ? 'resources:rpc' : 'resources:rpc-failed', received - request)
+    const timing = usage?.timings
+    if (timing) {
+      const intervals = [timing.queueUs, timing.prepareUs, timing.collectUs, timing.enrichUs]
+      const rpc = received - request
+      const total = intervals.every(us => Number.isSafeInteger(us) && us >= 0)
+        ? intervals.reduce((sum, us) => sum + us, 0) / 1000 : Infinity
+      if (total <= rpc + 1) {
+        journal.add('resources:daemon-queue', timing.queueUs / 1000)
+        journal.add('resources:daemon-prepare', timing.prepareUs / 1000)
+        journal.add('resources:daemon-collect', timing.collectUs / 1000)
+        journal.add('resources:daemon-enrich', timing.enrichUs / 1000)
+        // Includes framing, transport and scheduling on both sides.
+        journal.add('resources:rpc-other', Math.max(0, rpc - total))
+      }
+    }
+    journal.add('resources:account', end - received)
+  }
   return result
 }
 

@@ -88,12 +88,16 @@ async function fetchBranch(workspaceId: string, rootPath: string): Promise<GitBr
   // Keep the poller healthy and expose a useful status instead of creating
   // an unhandled rejection in every branch badge consumer.
   const next: GitBranchStatus = resolved && typeof resolved === 'object' ? resolved : failed('Git branch status unavailable')
-  const stored = cache.get(rootPath) ?? entry
-  stored.workspaceId = workspaceId
-  stored.status = next
-  stored.lastFetchedMs = Date.now()
-  stored.inFlight = null
-  cache.set(rootPath, stored)
+  // A checkout invalidation owns a new entry. A late reply must never clear
+  // that entry's in-flight request or replace the current branch.
+  if (cache.get(rootPath) !== entry) return next
+  entry.workspaceId = workspaceId
+  entry.lastFetchedMs = Date.now()
+  entry.inFlight = null
+  const previous = entry.status
+  if (previous && previous.branch === next.branch && previous.detached === next.detached &&
+    previous.shortSha === next.shortSha && previous.error === next.error) return previous
+  entry.status = next
   notify(rootPath)
   // One-shot diagnostic log per rootPath when the branch ends up null AND
   // an error string came back — gives the user immediate console evidence

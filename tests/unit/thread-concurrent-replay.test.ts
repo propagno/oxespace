@@ -46,7 +46,8 @@ it.skipIf(!enabled).each(durations)('keeps ordered live and persisted UTF-16 tai
   try {
     for (let index = 0; index < seconds * 30; index++) {
       const due = start + index * 1000 / 30
-      if (performance.now() < due) await sleep(due - performance.now())
+      const delay = due - performance.now()
+      if (delay > 0) await sleep(delay)
       for (const thread of threads) {
         const state = states.get(thread)!
         const text = thread + '·' + index + '🚀ç '

@@ -47,6 +47,22 @@ if ($env:OXE_QUIT_ROLES -eq '1') {
 Start-Sleep -Seconds 2
 $app.Refresh()
 $alive = @($watched | Where-Object { !$_.HasExited }).Count
+# Optional CPU time over the whole close, not GPU device time. Read the
+# original handles outside the stopwatch interval, including on a timeout.
+$cpu = @{}
+if ($env:OXE_QUIT_ROLES -eq '1') {
+    foreach ($process in (@($app) + $watched + @($graphics | ForEach-Object { $_.process }))) {
+        try { $cpu[$process.Id] = $process.TotalProcessorTime.Ticks } catch { continue }
+    }
+}
+function Get-ObservedCpuMs($process) {
+    if (!$cpu.ContainsKey($process.Id)) { return $null }
+    try {
+        $delta = $process.TotalProcessorTime.Ticks - $cpu[$process.Id]
+        if ($delta -ge 0) { return [Math]::Round($delta / [TimeSpan]::TicksPerMillisecond) }
+    } catch { return $null }
+    return $null
+}
 # Resolve the stopwatch type before taking the two clock samples. The drift
 # guard must reject clock jumps even when the machine is under pressure.
 $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -55,7 +71,7 @@ $timer.Restart()
 $epoch = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $timer.Restart()
 if (!$app.CloseMainWindow()) { throw 'Window rejected close' }
-if (!$app.WaitForExit(20000)) { throw 'Package did not exit' }
+$timedOut = !$app.WaitForExit(20000)
 $elapsed = $timer.ElapsedMilliseconds
 $wall = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $epoch
 $clockGapMs = [Math]::Abs($wall - $elapsed)
@@ -69,13 +85,13 @@ function Get-ObservedExitMs($process) {
     } catch { return $null }
     return $null
 }
-$times = @(@{ role = 'Browser'; ms = Get-ObservedExitMs $app })
+$times = @(@{ role = 'Browser'; ms = Get-ObservedExitMs $app; cpuMs = Get-ObservedCpuMs $app })
 foreach ($process in $watched) {
     $role = if ($process.Id -eq $owner) { 'PTY owner' } else { 'shell' }
-    $times += @{ role = $role; ms = Get-ObservedExitMs $process }
+    $times += @{ role = $role; ms = Get-ObservedExitMs $process; cpuMs = Get-ObservedCpuMs $process }
 }
 foreach ($item in $graphics) {
     $role = switch ($item.role) { 'gpu-process' { 'GPU' } 'utility' { 'Utility' } 'renderer' { 'Renderer' } }
-    $times += @{ role = $role; ms = Get-ObservedExitMs $item.process }
+    $times += @{ role = $role; ms = Get-ObservedExitMs $item.process; cpuMs = Get-ObservedCpuMs $item.process }
 }
-[Console]::WriteLine((@{ epochMs = $epoch; elapsedMs = $elapsed; wallMs = $wall; clockGapMs = $clockGapMs; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))
+[Console]::WriteLine((@{ timedOut = $timedOut; epochMs = $epoch; elapsedMs = $elapsed; wallMs = $wall; clockGapMs = $clockGapMs; alive = $alive; left = $left; times = $times } | ConvertTo-Json -Depth 4 -Compress))

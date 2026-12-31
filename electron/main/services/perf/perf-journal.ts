@@ -26,7 +26,7 @@ const WRITE_FLOOR_MS = 16
 const MAX_KEYS = 400
 const IPC_KEY = /^ipc:[a-z0-9][a-z0-9:._-]{0,79}$/i
 const VIEW = '(?:code|thread|data|settings)(?::dialog)?'
-const RENDERER_KEY = new RegExp(`^(?:(?:frame|block|input:[a-z]{1,16}):${VIEW}|stream:(?:open|interactive|ipc|commit|frame|first|split|parse|queue|worker|tree))$`)
+const RENDERER_KEY = new RegExp(`^(?:(?:frame|block|slow-script|forced-layout|style-tail|input:[a-z]{1,16}):${VIEW}|stream:(?:open|interactive|ipc|commit|frame|first|split|parse|queue|worker|tree))$`)
 
 export interface PerfStat { n: number; sum: number; max: number; b: number[] }
 
@@ -99,11 +99,13 @@ export class PerfJournal {
   }
 
   /** One IPC request answered: per channel, and in the `ipc:all` total. */
-  ipc(channel: string, ms: number): void {
+  ipc(channel: string, ms: number, syncMs = 0): void {
     const key = `ipc:${channel}`
     if (!IPC_KEY.test(key)) return
     this.add('ipc:all', ms)
     this.add(key, ms)
+    // A slow prefix is a subset of this request, never a second IPC sample.
+    if (syncMs >= WRITE_FLOOR_MS && syncMs <= ms) this.add(`main:sync:${channel}`, syncMs)
   }
 
   /** What the window measured since its last report: `{ stats: { 'frame:code': PerfStat, … } }`. Returns the keys kept. */
@@ -251,7 +253,7 @@ export async function measureGit<T>(phase: GitPhase, read: () => Promise<T>): Pr
  * a window is written by the first measurement after its five minutes (the window reports every 30 seconds) and on
  * quit, and the event-loop histogram is read when a window is written.
  */
-export function startPerfJournal(directory: string, onIpc?: (measure: ((channel: string, ms: number) => void) | null) => void): PerfJournal {
+export function startPerfJournal(directory: string, onIpc?: (measure: ((channel: string, ms: number, syncMs: number) => void) | null) => void): PerfJournal {
   if (journal) return journal
   let histogram: IntervalHistogram | undefined
   try { histogram = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION_MS }); histogram.enable(); loop = histogram } catch { /* requests and frames are still measured */ }
@@ -267,7 +269,7 @@ export function startPerfJournal(directory: string, onIpc?: (measure: ((channel:
       if (journal === current) stopSampler = startStallSampler(directory)
     }).catch(() => {})
   }
-  onIpc?.((channel, ms) => current.ipc(channel, ms))
+  onIpc?.((channel, ms, syncMs) => current.ipc(channel, ms, syncMs))
   return journal
 }
 

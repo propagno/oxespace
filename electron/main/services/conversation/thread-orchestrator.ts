@@ -198,6 +198,7 @@ export class ThreadOrchestrator {
     }
   }
   list(filter?: string | string[]): ConversationThread[] { return this.history.listThreads(filter) }
+  runningForClose() { return this.history.runningForClose() }
   create(context: ThreadCreateContext): ThreadSnapshot {
     const now = Date.now()
     const snapshot = createInitialThreadSnapshot(context, now)

@@ -24,10 +24,12 @@ export const RUNNING_TURNS_LOOKUP_MS = 1500
 
 /** Conversations with a turn in progress, working or waiting for the person; main knows every one of them. */
 async function conversationTurns(late: Promise<null>): Promise<RunningTurn[]> {
-  const list = window.oxe?.thread?.list
-  if (!list) return []
+  const thread = window.oxe?.thread
   try {
-    const threads = await Promise.race([list(), late])
+    if (thread?.runningForClose) return await Promise.race([thread.runningForClose(), late]) ?? []
+    // Older bridges only expose the full catalog.
+    if (!thread?.list) return []
+    const threads = await Promise.race([thread.list(), late])
     return (threads ?? []).filter(thread => thread.status === 'running' || thread.status === 'approval').map(thread => ({ id: thread.id, title: thread.title }))
   } catch {
     return []

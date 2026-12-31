@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import * as gitReads from '../../electron/main/utils/safe-git'
+import { createWorkspace } from '../../electron/main/services/workspace-commands'
+import { WorkspaceService } from '../../electron/main/services/workspace.service'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +14,7 @@ import { prepareGitSync, safeGitEnv } from '../../electron/main/utils/safe-git'
 import { McpConfigSync } from '../../electron/main/services/mcp-sync.service'
 import { classify } from '../../electron/main/services/policy/policy-change'
 import { PolicyStore } from '../../electron/main/services/policy/policy-store'
+import { firstPolicyRead, prefetchFirstPolicyRead } from '../../electron/main/services/policy/first-read'
 import { effectiveToolConfig, toolConfigSubject } from '../../electron/main/services/policy/tool-config'
 import { toolCallBlocked } from '../../electron/main/mcp-internal/tool-policy'
 import { ThreadProjectService } from '../../electron/main/services/conversation/thread-projects'
@@ -377,6 +381,62 @@ describe('B7.4 first sight: SECURITY round 4', () => {
     expect((h.db.prepare('SELECT COUNT(*) AS n FROM accepted_project_config').get() as { n: number }).n).toBeGreaterThan(before)
     write(join(moved, POLICY), policyText(allow('*')))
     expect(h.denied(moved, 'Bash')).toBe(true)
+  })
+
+  it.each([false, true])('workspace registration avoids blocking Git and keeps nested HEAD restrictions (committed policy %s)', async committed => {
+    const { root } = repo(committed ? { [POLICY]: policyText(deny('Bash')) } : { 'readme.txt': 'plain' }, 'nested project')
+    if (committed) write(join(root, POLICY), null)
+    const h = harness()
+    const sync = vi.spyOn(gitReads, 'execGitSync')
+    try {
+      const result = await createWorkspace(new WorkspaceService(h.db), { rootPath: root }, input => input)
+      expect(result).toMatchObject({ rootPath: root })
+      expect(h.denied(root, 'Bash')).toBe(committed)
+      expect(sync).not.toHaveBeenCalled()
+    } finally { sync.mockRestore() }
+  })
+
+  it('rechecks HEAD after warming an absent policy before registration', async () => {
+    const { root } = repo({ 'readme.txt': 'plain' })
+    const h = harness()
+    await prefetchFirstPolicyRead(root)
+    write(join(root, POLICY), policyText(deny('Bash')))
+    git(root, 'add', '.')
+    git(root, 'commit', '-q', '-m', 'new restriction')
+    write(join(root, POLICY), null)
+    expect(h.denied(root, 'Bash')).toBe(true)
+  })
+
+  it('a failed tree lookup leaves the synchronous deny check in force', async () => {
+    const { root } = repo({ [POLICY]: policyText(deny('Bash')) })
+    write(join(root, POLICY), null)
+    const h = harness()
+    const lookup = vi.spyOn(gitReads, 'execGit').mockRejectedValueOnce(Error('unavailable'))
+    try {
+      await prefetchFirstPolicyRead(root)
+      expect(lookup).toHaveBeenCalledOnce()
+      expect(h.denied(root, 'Bash')).toBe(true)
+    } finally { lookup.mockRestore() }
+  })
+
+  it.skipIf(process.env.OXE_POLICY_BENCH !== '1')('measures the first policy read in new nested folders', { timeout: 120_000 }, async () => {
+    const { top } = repo({ 'readme.txt': 'plain' })
+    const h = harness()
+    const samples = []
+    for (let round = 0; round <= 10; round++) {
+      for (const warm of round % 2 ? [true, false] : [false, true]) {
+        const root = join(top, 'project-' + round + '-' + Number(warm))
+        mkdirSync(root)
+        const start = performance.now()
+        if (warm) await prefetchFirstPolicyRead(root)
+        const ready = performance.now()
+        firstPolicyRead(root)
+        const end = performance.now()
+        expect(h.denied(root, 'Bash')).toBe(false)
+        if (round) samples.push({ round, warm, totalMs: end - start, readMs: end - ready })
+      }
+    }
+    console.log('First policy read', JSON.stringify(samples))
   })
 
   it('S4-4: workspace.create reads the project before it returns (the IPC handler, by its source)', () => {

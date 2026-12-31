@@ -38,6 +38,39 @@ afterEach(() => {
 function Branch(): ReactElement { const status = useGitBranch('ws-1', '/repo'); return <span>{status?.branch ?? ''}</span> }
 
 describe('OXE-516 · renderer polls', () => {
+  it('keeps the new checkout when the previous branch request finishes last', async () => {
+    const status = (branch: string) => ({ branch, detached: false, shortSha: null })
+    let finish!: (result: ReturnType<typeof status>) => void
+    const old = new Promise<ReturnType<typeof status>>(resolve => { finish = resolve })
+    installOxe({ git: { getBranch: vi.fn().mockReturnValueOnce(old).mockResolvedValue(status('new')) } })
+    const view = render(<Branch />)
+    await act(async () => { invalidateGitBranch('/repo') })
+    expect(view.container.textContent).toBe('new')
+    await act(async () => { finish(status('old')) })
+    expect(view.container.textContent).toBe('new')
+  })
+
+  it('does not render subscribers again for an unchanged poll, but publishes a new detached SHA', async () => {
+    let sha = 'abc1234'
+    const getBranch = vi.fn(async () => ({ branch: null, detached: true, shortSha: sha }))
+    installOxe({ git: { getBranch } })
+    const rendered = vi.fn()
+    function Badge() {
+      const status = useGitBranch('ws-1', '/repo')
+      rendered()
+      return <span>{status?.shortSha}</span>
+    }
+    const view = render(<Badge />)
+    await advance(0)
+    rendered.mockClear()
+    await advance(10_000)
+    expect(getBranch).toHaveBeenCalledTimes(2)
+    expect(rendered).not.toHaveBeenCalled()
+    sha = 'def5678'
+    await advance(10_000)
+    expect(view.container.textContent).toBe(sha)
+  })
+
   it('shares a recent mount read without delaying invalidation or caching errors', async () => {
     const getBranch = vi.fn(async () => ({ branch: 'main', detached: false, shortSha: null, error: null }))
     installOxe({ git: { getBranch } })

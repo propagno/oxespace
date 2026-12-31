@@ -151,6 +151,7 @@ const ACCOUNT_ENV_KEYS: readonly AccountConfigEnvKey[] = ['CLAUDE_CONFIG_DIR', '
 export class AgentProcessTransport implements ConversationTransport {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly startedAt: number
+  private stopRequestedAt?: number
   private readonly provider: string
   private registeredPid: number | null = null
   private readonly stopOwnedProcess = () => this.close()
@@ -214,8 +215,15 @@ export class AgentProcessTransport implements ConversationTransport {
       const exited = this.child.pid === undefined || this.child.exitCode !== null || this.child.signalCode !== null
       this.end(exited)
     })
+    // Keep completion tied to close so the adapter still drains both streams.
+    let exitedAt: number | undefined
+    this.child.once('exit', () => { exitedAt = performance.now() })
     this.child.on('close', (code) => {
-      recordRuntime('process-exit', { ...diagnosticContext, pid: this.child.pid, exitCode: code ?? undefined, durationMs: Date.now() - this.startedAt })
+      recordRuntime('process-exit', {
+        ...diagnosticContext, pid: this.child.pid, exitCode: code ?? undefined, durationMs: Date.now() - this.startedAt,
+        exitToCloseMs: exitedAt === undefined ? undefined : performance.now() - exitedAt,
+        stopToExitMs: this.stopRequestedAt === undefined || exitedAt === undefined ? undefined : exitedAt - this.stopRequestedAt
+      })
       this.end(true)
     })
   }
@@ -267,6 +275,7 @@ export class AgentProcessTransport implements ConversationTransport {
     // `closed` alone is not proof of death (a stdin error ends the transport while the agent may still run).
     if (!pid || this.child.exitCode !== null || this.child.signalCode !== null) { this.end(true); return }
     if (managedAgentProcessRegistry.get(pid)?.stop !== this.stopOwnedProcess) { this.end(false); return }
+    this.stopRequestedAt ??= performance.now()
     recordRuntime('process-stop', { ...this.diagnosticContext, pid })
     this.child.stdin.end()
     await killProcessTree(pid)

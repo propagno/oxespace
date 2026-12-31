@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { resourceSnapshot } from '../../../electron/main/services/diagnostics/resource-monitor'
 
+const add = vi.hoisted(() => vi.fn())
+vi.mock('../../../electron/main/services/perf/perf-journal', () => ({ perfJournal: () => ({ add }) }))
 const read = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({ app: { getAppMetrics: () => [
   { pid: process.pid, creationTime: 1, cpu: { percentCPUUsage: 7 }, memory: { workingSetSize: 9 } }
@@ -22,14 +24,33 @@ it('shares a measurement, excludes unrelated processes, and marks loss of the da
   })
   const [a, b] = await Promise.all([resourceSnapshot([]), resourceSnapshot([])])
   expect(a).toBe(b)
+  expect(add.mock.calls.map(([phase]) => phase)).toEqual(['resources:prepare', 'resources:rpc', 'resources:account'])
+  for (const [, duration] of add.mock.calls) expect(duration).toBeGreaterThanOrEqual(0)
   expect(read).toHaveBeenCalledTimes(1)
   expect(a).toMatchObject({ warming: true, partial: false, processes: 2, cpuPercent: 6, memoryBytes: 1000 })
   expect(a.groups.flatMap(g => g.pids)).not.toContain(external)
   vi.advanceTimersByTime(5000)
   expect(await resourceSnapshot([])).toMatchObject({ warming: false, ioAvailable: true })
+  add.mockClear()
+  const timings = { queueUs: 50, prepareUs: 100, collectUs: 200, enrichUs: 30 }
+  read.mockResolvedValueOnce({ daemonPid, groups: [], samples: [], timings })
+  vi.advanceTimersByTime(5000)
+  await resourceSnapshot([])
+  expect(add).toHaveBeenCalledWith('resources:daemon-queue', 0.05)
+  expect(add).toHaveBeenCalledWith('resources:daemon-prepare', 0.1)
+  expect(add).toHaveBeenCalledWith('resources:daemon-collect', 0.2)
+  expect(add).toHaveBeenCalledWith('resources:daemon-enrich', 0.03)
+  expect(add).toHaveBeenCalledWith('resources:rpc-other', expect.any(Number))
+  add.mockClear()
+  read.mockResolvedValueOnce({ daemonPid, groups: [], samples: [], timings: { ...timings, queueUs: -1 } })
+  vi.advanceTimersByTime(5000)
+  await resourceSnapshot([])
+  expect(add.mock.calls.map(([phase]) => phase)).toEqual(['resources:prepare', 'resources:rpc', 'resources:account'])
+  add.mockClear()
   read.mockRejectedValue(new Error('offline'))
   vi.advanceTimersByTime(5000)
   expect(await resourceSnapshot([])).toMatchObject({ partial: true, processes: 1, memoryBytes: 9216, ioAvailable: false })
+  expect(add.mock.calls.map(([phase]) => phase)).toEqual(['resources:prepare', 'resources:rpc-failed', 'resources:account'])
   vi.advanceTimersByTime(5000)
   expect(await resourceSnapshot([])).toMatchObject({ warming: false, partial: true, cpuPercent: 7, ioAvailable: false })
 })
