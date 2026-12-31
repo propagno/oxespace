@@ -3,7 +3,7 @@ import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
 import { trackWebglTerminal } from './webglAtlasSync'
-import { loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
+import { suspendCollapsedRows, loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
 
 export { clearSharedTextureAtlas } from './webglAtlasSync'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
@@ -329,17 +329,8 @@ export interface WebglReleaseOptions {
 // xterm can deliver an already queued selection redraw after it is paused. A collapsed
 // busy pane would measure every glyph as zero and miss the width cache on every cell.
 // Both paths release the GPU slot immediately.
-export function hiddenPaneRelease(leavingCode: boolean, busy = false, pendingPaint = false): WebglReleaseOptions {
-  return leavingCode || busy || pendingPaint ? { pause: true } : { collapse: true }
-}
-
-// xterm 6 checks _isPaused when scheduling a refresh, but not when drawing
-// an already queued frame. Its selection repaint would get a zero width for
-// every cell after display:none. Read only the pending ticket, never cancel
-// xterm's frame or its refresh callbacks. Unknown versions retain normal LRU.
-export function pendingTerminalPaint(terminal: unknown): boolean {
-  const core = (terminal as { _core?: { _renderService?: { _renderDebouncer?: { _animationFrame?: number } } } } | null)?._core
-  return typeof core?._renderService?._renderDebouncer?._animationFrame === 'number'
+export function hiddenPaneRelease(leavingCode: boolean, busy = false): WebglReleaseOptions {
+  return leavingCode || busy ? { pause: true } : { collapse: true }
 }
 
 export interface TerminalWebglController {
@@ -396,6 +387,10 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   let queued = false
   let expand: (() => void) | null = null
   let rendererPaused = false
+  let restoreRows: (() => void) | undefined
+  const guardHiddenRows = (): void => {
+    if (expand && rendererPaused && !restoreRows) restoreRows = suspendCollapsedRows(options.terminal)
+  }
   // OXE-P2 · The live addon's GL context (to give it back on release) and its loss watcher.
   let webglContext: WebGL2RenderingContext | null = null
   let unwatchLoss: () => void = () => undefined
@@ -423,6 +418,8 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     if (expand === null || options.isHidden()) return false
     const restore = expand
     expand = null
+    restoreRows?.()
+    restoreRows = undefined
     restore()
     return true
   }
@@ -445,6 +442,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     if (addon && releaseOptions.collapse) collapseIfHidden()
     else if (addon && releaseOptions.pause && !rendererPaused && options.isHidden()) rendererPaused = setTerminalRendererPaused(options.terminal, true)
     try { addon?.dispose() } catch { /* already torn down */ }
+    if (addon) guardHiddenRows()
     // OXE-P2 · xterm's dispose leaves the context alive until GC; dead contexts made Chromium drop live ones.
     loseWebglContext(gl)
     if (webglContextCounted) {
@@ -492,6 +490,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
         if (webglAddon === addon && isCodeViewShown()) collapseIfHidden()
         try { addon.dispose() } catch { /* already torn down */ }
         if (webglAddon === addon) {
+          guardHiddenRows()
           trackWebglTerminal(options.terminal, false)
           webglAddon = null
           if (webglContextCounted) {
