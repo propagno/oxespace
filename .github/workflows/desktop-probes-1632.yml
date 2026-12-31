@@ -1,4 +1,4 @@
-name: Desktop QA 1632 xterm measurement cost
+name: Desktop QA 1632 measure glyph isolation in Electron
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -71,29 +71,57 @@ jobs:
           const end = "    const result = await quitTimed(launched, [...(owner ? [owner] : []), ...pids], owner)"
           if(!source.includes(start)||!source.includes(end)) throw Error('Changed fixture')
           const probe = source.replace(start,`
-            launched.page.on('console',m=>{if(m.text().startsWith('GLYPH ')) console.log(m.text())})
-            await launched.page.evaluate(variant=>{
-              const css=document.createElement('style')
-              css.textContent=variant==='B'?'.xterm-width-cache-measure-container { contain: strict; position: absolute; width:0; height:0 }':variant==='C'?'.workspace-host.workspace-host-hidden {content-visibility:visible!important} .xterm-width-cache-measure-container{contain:strict;position:fixed;top:0;left:0;width:0;height:0}':variant==='D'?'.xterm-width-cache-measure-container{contain:strict;position:absolute;width:0;height:0} .xterm .xterm-width-cache-measure-container .xterm-char-measure-element {left:0}':''
-              document.head.appendChild(css)
-              const old=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'offsetWidth')
-              const stats={}
-              Object.defineProperty(HTMLElement.prototype,'offsetWidth',{...old,get(){
-                if(!this.classList.contains('xterm-char-measure-element'))return old.get.call(this)
-                const start=performance.now()
-                const width=old.get.call(this)
-                const ms=performance.now()-start
-                const key=(this.closest('.workspace-host-hidden')?'hidden':'open')+(this.closest('.xterm-width-cache-measure-container')?'Cache':'Single')
-                const count=stats[key]??={n:0,ms:0,max:0,zeros:0}
-                count.n++
-                count.ms+=ms
-                count.max=Math.max(count.max,ms)
-                if(!width)count.zeros++
-                return width
-              }})
-              window.oxe.app.onCloseRequested(()=>console.log('GLYPH '+JSON.stringify(stats)))
-            },process.env.VARIANT)
-          `+start)
+          `+start).replace(end,`
+            console.log('MEASURE '+JSON.stringify(await launched.page.evaluate(async()=>{
+              const style=document.createElement('style')
+              document.head.appendChild(style)
+              const result={}
+              const el=document.querySelector('.xterm .xterm-helpers')
+              const host=document.createElement('div')
+              const span=document.createElement('span')
+              span.className='xterm-char-measure-element'
+              span.style.cssText="white-space:pre;position:absolute;visibility:hidden;font:14px Consolas;line-height:normal;left:-9999em"
+              host.className='xterm-width-cache-measure-container'
+              host.appendChild(span)
+              const shell=document.createElement('div')
+              document.body.appendChild(shell)
+              const shadow=shell.attachShadow({mode:'open'})
+              function measure(name,root){
+                root.appendChild(host)
+                const values=[]
+                for(let n=0;n<36;n++){
+                  const start=performance.now()
+                  span.textContent = String.fromCharCode(65+n).repeat(32)
+                  const width=span.offsetWidth
+                  if(n>0)values.push(performance.now()-start)
+                }
+                result[name]=[Math.round(values.reduce((s,v)=>s+v,0)),span.offsetWidth]
+              }
+              const active=document.querySelector('.workspace-host:not(.workspace-host-hidden) .xterm .xterm-helpers')
+              if(active)measure('active',active)
+              if(el)measure('first',el)
+              measure('body',document.body)
+              measure('shadow',shadow)
+              const removed=[]
+              const sheets=Array.from(document.styleSheets)
+              for(const sheet of sheets){
+                const walk=parent=>{
+                  for(let i=parent.cssRules.length-1;i>=0;i--){
+                    const r=parent.cssRules[i]
+                    if(r.selectorText?.includes(':has(')){removed.push(r.selectorText.slice(0,95));parent.deleteRule(i)}
+                    else if(r.cssRules&&r.deleteRule)walk(r)
+                  }
+                }
+                try{walk(sheet)}catch{}
+              }
+              result.count=removed.length
+              measure('noHasBody',document.body)
+              if(active)measure('noHasActive',active)
+              for(const sheet of sheets)sheet.disabled=true
+              measure('plain',document.body)
+              return result
+            })))
+          `+end)
           fs.writeFileSync('e2e/qa-quitting.spec.ts',probe)
           JS
           mv build-C out
@@ -107,8 +135,8 @@ jobs:
           OXE_QUIT_ROLES: '1'
         run: |
           status=0
-          for force in A B C D D C B A; do
+          for force in 0 0; do
             echo "CONTROL $force"
-            VARIANT="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
+            FORCE_DOM="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
           done
           exit "$status"
