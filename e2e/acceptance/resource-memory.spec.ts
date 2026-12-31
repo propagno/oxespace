@@ -30,7 +30,7 @@ for (const locale of ['en-US', 'pt-BR']) {
       await expect.poll(visible).toBe(false)
       await nativeWindow.evaluate(win => win.show())
       await expect.poll(visible).toBe(true)
-      const button = page.getByRole('button', { name: pt ? 'Recursos do OXESpace' : 'OXESpace resources', exact: true })
+      const button = page.getByRole('button', { name: pt ? /^Recursos do OXESpace · .+ PID$/ : /^OXESpace resources · .+ PID$/ })
       const dialog = page.getByTestId('resource-monitor')
       for (const mode of ['dark', 'light']) {
         await page.setViewportSize({ width: mode === 'dark' ? 1280 : 900, height: 768 })

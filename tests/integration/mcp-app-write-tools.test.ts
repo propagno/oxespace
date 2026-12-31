@@ -62,6 +62,16 @@ describe('oxespace_git_change', () => {
     expect(await call('oxespace_git_change', { action: 'commit', message: 'fix: x' }, setup({ live: false, app: { github: gh } as never }).ctx)).toMatchObject({ ok: false, code: 'no-execution' })
   })
 
+  it('requires confirmation and uses only the live workspace for the full index', async () => {
+    const gh = { ...github(), unstageAll: vi.fn(async () => ({ ok: true })) }
+    const app = { github: gh } as never
+    const args = { action: 'unstage_all' }
+    expect(await call('oxespace_git_change', args, setup({ decide: 'deny', app }).ctx)).toMatchObject({ ok: false, code: 'denied' })
+    expect(gh.unstageAll).not.toHaveBeenCalled()
+    expect(await call('oxespace_git_change', args, setup({ app }).ctx)).toMatchObject({ ok: true })
+    expect(gh.unstageAll).toHaveBeenCalledWith({ workspaceId: 'ws-1', rootPath: '/repo' })
+  })
+
   it('asks before a push, showing the branch, upstream and commit count', async () => {
     const gh = github()
     const git = { getStatus: async () => ({ branch: 'feat/x', upstream: 'origin/feat/x', ahead: 2, behind: 0, files: [], checkedAt: 0 }) }

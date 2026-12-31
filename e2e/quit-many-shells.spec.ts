@@ -481,7 +481,7 @@ if (process.env.OXE_QUIT_LADDER === '1') {
       // The empty Code welcome screen has no resource indicator. Open Chat
       // without starting any provider, terminal or project task.
       await modeButton(launched.page, 'thread').click({ timeout: 15_000 })
-      const button = launched.page.getByRole('button', { name: 'OXESpace resources', exact: true })
+      const button = launched.page.getByRole('button', { name: /^OXESpace resources · .+ PID$/ })
       await button.click({ timeout: 30_000 })
       await expect(launched.page.getByTestId('resource-monitor')).toBeVisible()
       expect((await shells(launched.page)).ids).toHaveLength(0)

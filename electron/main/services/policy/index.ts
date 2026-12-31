@@ -81,6 +81,16 @@ export function assertProviderAllowed(provider: string, projectRoot?: string | n
   if (!decision.allowed) throw new Error(policyBlockedMessage(decision, provider === 'claude' ? 'Claude Code' : provider === 'codex' ? 'Codex' : provider === 'antigravity' ? 'Antigravity' : provider))
 }
 
+/** For one synchronous enumeration only. Load lazily and never retain across I/O
+ * or reuse at execution time. Every item still goes through the policy engine. */
+export function catalogPolicy(projectRoot: string) {
+  let snapshot: ReturnType<PolicyStore['load']> | null | undefined
+  return (resource: string) => {
+    if (snapshot === undefined) snapshot = policyStore()?.load(projectRoot) ?? null
+    return snapshot ? evaluatePolicy(snapshot, 'integration.use', resource) : undefined
+  }
+}
+
 /** The message to show when policy blocks an integration (`db:<name>`, `skill:<id>`, `memory`), or nothing. */
 export function integrationBlocked(resource: string, what: string, projectRoot?: string | null, policy: PolicyStore | null = policyStore()): string | undefined {
   if (!policy) return undefined

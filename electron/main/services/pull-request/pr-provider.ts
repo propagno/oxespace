@@ -282,7 +282,7 @@ export class PullRequestProvider {
 
   /** The merged PR's number, null for none, undefined when gh could not answer. */
   private async githubMerged(input: PullRequestMergedInput): Promise<number | null | undefined> {
-    const reply = await this.options.run(GITHUB_CLI, ['pr', 'list', '--state', 'merged', '--json', 'number', '--limit', '1', '--head', input.branch], input.rootPath)
+    const reply = await this.options.run(GITHUB_CLI, ['pr', 'list', '--state', 'merged', '--json', 'number', '--limit', '1', '--base', input.base, '--head', input.branch], input.rootPath)
     if (reply.status !== 0) return undefined
     const list = parseJson(reply.stdout)
     if (!Array.isArray(list)) return undefined
@@ -340,7 +340,7 @@ export class PullRequestProvider {
     const list = parseJson(reply.stdout)
     if (!Array.isArray(list)) return undefined
     const ref = `refs/heads/${input.branch}`
-    const done = arr(list).find(pr => azureState(pr.status) === 'merged' && (pr.sourceRefName === undefined || pr.sourceRefName === ref))
+    const done = arr(list).find(pr => azureState(pr.status) === 'merged' && pr.sourceRefName === ref && pr.targetRefName === `refs/heads/${input.base}`)
     return done ? positiveInt(done.pullRequestId) : null
   }
 }

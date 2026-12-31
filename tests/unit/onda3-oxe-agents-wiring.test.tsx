@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
@@ -20,6 +20,8 @@ import { createOxeApi, type PreloadIpc } from '../../electron/preload/api'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import type { ConversationThread, ThreadApi, ThreadProjectSummary, ThreadSnapshot } from '../../shared/types/thread'
 import { openOxeAgentThread, startOxeAgentChat } from '../../src/app/oxeAgentsLaunch'
+import { useCustomAgents } from '../../src/components/Threads/useCustomAgents'
+import { useOxeAgentsStore } from '../../src/store/oxe-agents.store'
 import { ThreadSidebar } from '../../src/components/Threads/ThreadSidebar'
 import { resetSectionsForTests } from '../../src/components/Threads/sections/sectionsApi'
 import { changeLanguage, i18n } from '../../src/i18n'
@@ -73,7 +75,7 @@ afterEach(async () => {
 })
 
 describe('Onda 3C · OxeAgents IPC registration and validation', () => {
-  it('registers all 12 IPC channels and completes CRUD, memory, and skills round-trips', () => {
+  it('registers all 12 IPC channels and completes CRUD, memory, and skills round-trips', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'oxe-agents-ipc-'))
     const service = new OxeAgentsService({ rootDir: tempDir })
     registerOxeAgentsIpc(service)
@@ -89,7 +91,7 @@ describe('Onda 3C · OxeAgents IPC registration and validation', () => {
 
     const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(null, ...args)
 
-    expect(invoke(IPC_CHANNELS.oxeAgents.list)).toEqual([])
+    expect(await invoke(IPC_CHANNELS.oxeAgents.list)).toEqual([])
 
     const created = invoke(IPC_CHANNELS.oxeAgents.create, {
       name: 'Caju Helper',
@@ -128,7 +130,21 @@ describe('Onda 3C · OxeAgents IPC registration and validation', () => {
     expect(invoke(IPC_CHANNELS.oxeAgents.listSkills, created.id)).toEqual([])
 
     expect(invoke(IPC_CHANNELS.oxeAgents.delete, created.id)).toBe(true)
-    expect(invoke(IPC_CHANNELS.oxeAgents.list)).toEqual([])
+    expect(await invoke(IPC_CHANNELS.oxeAgents.list)).toEqual([])
+  })
+
+  it.each(['active', 'fixed', 'personal'])('round-trips the %s workspace scope through IPC', workspaceScope => {
+    tempDir = mkdtempSync(join(tmpdir(), 'oxe-agents-ipc-scope-'))
+    registerOxeAgentsIpc(new OxeAgentsService({ rootDir: tempDir }))
+    const { create, update } = IPC_CHANNELS.oxeAgents
+    const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(null, ...args)
+    const scope = { workspaceScope, ...(workspaceScope === 'fixed' ? { defaultWorkspaceId: 'ws-1' } : {}) }
+    const created = invoke(create, { name: 'Caju', ...scope }) as { id: string }
+    expect(created).toMatchObject(scope)
+    expect(invoke(update, created.id, { ...scope, model: 'gpt-5' })).toMatchObject({ ...scope, model: 'gpt-5' })
+    expect(() => invoke(create, { name: 'Invalid', workspaceScope: 'fixed' })).toThrow(/requires a workspace/)
+    expect(() => invoke(create, { name: 'Invalid', workspaceScope: 1 })).toThrow(/workspaceScope/)
+    expect(() => invoke(update, created.id, { workspaceScope: 'none' })).toThrow(/workspaceScope/)
   })
 
   it('rejects malformed or unsafe IPC arguments', () => {
@@ -287,7 +303,7 @@ describe('Onda 3C · ui.store, ThreadSidebar trigger & launch wiring', () => {
     useUIStore.getState().openOxeAgents()
     const leaveDraft = vi.fn()
 
-    const launchedId = await startOxeAgentChat({
+    const launch = () => startOxeAgentChat({
       agent: {
         id: 'caju',
         slug: 'caju',
@@ -310,6 +326,13 @@ describe('Onda 3C · ui.store, ThreadSidebar trigger & launch wiring', () => {
       leaveDraft
     })
 
+    configure.mockRejectedValueOnce(new Error('profile unavailable')).mockResolvedValueOnce(createdSnapshot)
+    expect(await launch()).toBeNull()
+    expect(await launch()).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+    expect(leaveDraft).not.toHaveBeenCalled()
+    const launchedId = await launch()
+
     // Stays inside OxeAgents Studio and runs in ~/.oxespace/agents/caju even with 0 OxeChat projects
     expect(launchedId).toBe('t-new')
     expect(useUIStore.getState().isOxeAgentsOpen).toBe(true)
@@ -328,4 +351,19 @@ describe('Onda 3C · ui.store, ThreadSidebar trigger & launch wiring', () => {
     openOxeAgentThread('t-new', leaveDraft)
     expect(useUIStore.getState().isOxeAgentsOpen).toBe(true)
   })
+})
+
+it('refreshes a mounted custom agent picker on confirmed catalog changes', async () => {
+  const listCustomAgents = vi.fn()
+    .mockResolvedValueOnce([{ id: 'personal:caju', instructions: 'first' }])
+    .mockResolvedValueOnce([{ id: 'personal:caju', instructions: 'second' }])
+  Object.defineProperty(window, 'oxe', {
+    configurable: true,
+    value: { thread: { listCustomAgents } }
+  })
+  const { result } = renderHook(() => useCustomAgents('/repos/test'))
+  await waitFor(() => expect(result.current[0]?.instructions).toBe('first'))
+  act(() => useOxeAgentsStore.setState(state => ({ catalogRevision: state.catalogRevision + 1 })))
+  await waitFor(() => expect(result.current[0]?.instructions).toBe('second'))
+  expect(listCustomAgents).toHaveBeenCalledTimes(2)
 })

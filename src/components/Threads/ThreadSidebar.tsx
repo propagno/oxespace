@@ -29,7 +29,7 @@ import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDT
 import { useSettingsStore } from '../../store/settings.store'
 import { resolveDensity } from '../../design/density'
 import { useBackgroundExpiry } from './useBackgroundExpiry'
-import { threadNavigationStatus } from './threadNavigationStatus'
+import { threadNavigationKind, threadNavigationStatus } from './threadNavigationStatus'
 import { relativeAge } from './threadAge'
 import { GROUP_SIGNAL_WORD, dominantGroupSignal, matchesStateFilter, type StateFilter } from './threadGroupSignal'
 import { StatusSignal } from '../../ui/StatusSignal'
@@ -309,7 +309,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       const searchableName = isPersonal ? personalAgentNameFor(thread) : names.get(thread.projectId)!
       if (!textMatches(thread, searchableName)) continue
       counts.all += 1
-      const kind = threadNavigationStatus(thread).kind
+      const kind = threadNavigationKind(thread)
       if (kind === 'attention') counts['needs-you'] += 1
       else if (kind === 'running') counts.working += 1
     }

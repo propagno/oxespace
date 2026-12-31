@@ -273,6 +273,14 @@
 @container new-thread (min-width: 621px) {
   .column .starters { justify-content: center; gap: var(--space-3); }
 }
+/* At desktop widths let long project, agent and model labels shrink before
+   wrapping the submit controls. Narrow and zoomed views use the stacked layout. */
+@container new-thread (width > 800px) {
+  .cockpit .actions, .cockpit .actions .pickers, .cockpit .actions .scope { flex-wrap: nowrap; }
+  .cockpit .actions .pickers { flex: 1 1 auto; }
+  .cockpit .actions .scope { flex: none; }
+  .cockpit .actions > .trailing { max-width: 38%; }
+}
 @container new-thread (max-width: 800px) {
   .cockpit .actions .pickers { flex-basis: 100%; }
   .cockpit .actions .trailing { width: 100%; }

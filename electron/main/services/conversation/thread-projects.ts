@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { AppDatabase } from '../../db'
 import type { ThreadProjectCatalog, ThreadProjectSummary } from '../../../../shared/types/thread'
 import { projectIdentity } from '../project-identity'
-import { firstPolicyRead } from '../policy/first-read'
+import { firstPolicyRead, prefetchFirstPolicyRead } from '../policy/first-read'
 import { staysLocal } from '../git-common-dir'
 
 interface ProjectRow { id: string; identity: string; root_path: string; display_name: string; hidden: number }
@@ -41,6 +41,7 @@ export class ThreadProjectService {
 
   async add(rootPath: string): Promise<ThreadProjectSummary> {
     const canonical = await realpath(rootPath)
+    await prefetchFirstPolicyRead(canonical)
     const identity = await projectIdentity(canonical)
     const existing = this.db.prepare('SELECT id FROM thread_projects WHERE identity = ?').get(identity) as { id: string } | undefined
     const projectId = existing?.id ?? randomUUID()
@@ -110,6 +111,7 @@ export class ThreadProjectService {
 
   async relink(projectId: string, rootPath: string): Promise<ThreadProjectSummary> {
     const canonical = await realpath(rootPath)
+    await prefetchFirstPolicyRead(canonical)
     const identity = await projectIdentity(canonical)
     const current = this.db.prepare('SELECT identity, root_path FROM thread_projects WHERE id = ?').get(projectId) as { identity: string; root_path: string } | undefined
     if (!current) throw Error('Chat project not found')

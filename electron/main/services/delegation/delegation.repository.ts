@@ -126,13 +126,33 @@ export class DelegationRepository {
     const row = this.db.prepare(`SELECT i.state FROM delegation_task_index i JOIN delegations d ON i.task_id=d.id
       WHERE i.task_id=? AND d.origin_execution=? AND i.workspace_id=? AND i.project=?`)
       .get(id, originId, targetId, project) as { state: DelegationTask['state'] } | undefined
-    if (!row) throw Error('Delegation dependency unavailable')
+    if (!row || this.hasCancelledAncestor(id)) throw Error('Delegation dependency unavailable')
     return row.state
   }
 
+  // Cancelled parents can never be approved. Preserve their descendants for inspection
+  // without consuming queue slots. Failed and interrupted parents remain recoverable.
+  private lineage(scope: 'task' | 'queue'): string {
+    const seed = scope === 'task' ? 'SELECT ?, ?' : `
+      SELECT i.task_id, i.task_id FROM delegation_task_index i JOIN delegations d ON d.id=i.task_id
+      WHERE i.state='preparing' AND json_extract(d.payload,'$.admission.phase') IS NOT NULL`
+    return `WITH RECURSIVE ancestry(root, id) AS (
+      ${seed} UNION
+      SELECT a.root, dep.value FROM ancestry a JOIN delegations d ON d.id=a.id
+      JOIN json_each(d.payload, '$.dependsOn') dep WHERE json_extract(d.payload,'$.admission.phase') IS NOT NULL
+    ), cancelled AS (
+      SELECT DISTINCT a.root FROM ancestry a JOIN delegation_task_index i ON i.task_id=a.id WHERE i.state='cancelled'
+    )`
+  }
+
+  hasCancelledAncestor(id: string): boolean {
+    return !!this.db.prepare(this.lineage('task') + ' SELECT 1 FROM cancelled LIMIT 1').get(id, id)
+  }
+
   waitingCount(): number {
-    return (this.db.prepare(`SELECT count(*) AS n FROM delegation_task_index i JOIN delegations d ON i.task_id=d.id
-      WHERE i.state='preparing' AND json_extract(d.payload,'$.admission.phase') IS NOT NULL`).get() as { n: number }).n
+    return (this.db.prepare(this.lineage('queue') + `
+      SELECT count(*) AS n FROM ancestry WHERE id=root AND root NOT IN (SELECT root FROM cancelled)`)
+      .get() as { n: number }).n
   }
 
   private saveAtomic(task: DelegationTask): void {

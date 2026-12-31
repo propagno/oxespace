@@ -24,10 +24,12 @@ export const RUNNING_TURNS_LOOKUP_MS = 1500
 
 /** Conversations with a turn in progress, working or waiting for the person; main knows every one of them. */
 async function conversationTurns(late: Promise<null>): Promise<RunningTurn[]> {
-  const list = window.oxe?.thread?.list
-  if (!list) return []
+  const thread = window.oxe?.thread
   try {
-    const threads = await Promise.race([list(), late])
+    if (thread?.runningForClose) return await Promise.race([thread.runningForClose(), late]) ?? []
+    // Older bridges only expose the full catalog.
+    if (!thread?.list) return []
+    const threads = await Promise.race([thread.list(), late])
     return (threads ?? []).filter(thread => thread.status === 'running' || thread.status === 'approval').map(thread => ({ id: thread.id, title: thread.title }))
   } catch {
     return []
@@ -71,7 +73,13 @@ async function terminalWork(late: Promise<null>): Promise<RunningTurn[]> {
   const { workspaces } = useWorkspaceStore.getState()
   if (!workspaces.length) return []
   const states = useTerminalStore.getState().panes
-  const anyTerminal = workspaces.some(workspace => workspace.panes.some(pane => pane.type === 'terminal' && Boolean(states[pane.id])))
+  // Only these signals can produce thinking/needs-decision in deriveStatusTone.
+  // Leave all agent identity, hook expiry and final status decisions to runningWork.
+  const anyTerminal = workspaces.some(workspace => workspace.panes.some(pane => {
+    const state = states[pane.id]
+    return pane.type === 'terminal' && state && (state.isWorking || state.hookState ||
+      (state.agentState && state.agentState !== 'unknown'))
+  }))
   const [agents, jobs] = await Promise.all([
     anyTerminal ? terminalAgents(late) : Promise.resolve([]),
     Promise.race([runningJobs(workspaces), late])

@@ -31,6 +31,22 @@ export function getActiveWebglContextCount(): number {
   return activeWebglContexts
 }
 
+// Reclaim the GPU slot immediately. Keep the bounded, paused writer attached briefly
+// during workspace switches to avoid detach/replay churn when the user returns.
+export function createParkDelay(park: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function cancel(): void {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+  }
+  function schedule(): void {
+    cancel()
+    if (memoryPressure() !== 'normal') return park()
+    timer = setTimeout(() => { timer = undefined; park() }, 300)
+  }
+  return { cancel, schedule }
+}
+
 export interface WarmWebglPoolOptions {
   maxWarm?: number
   idleMs?: number
@@ -221,6 +237,12 @@ function scheduleIdleCreation(first = false): void {
   else ask()
 }
 
+// Let the focused pane draw first during a Windows grid restore. Other
+// panes keep their DOM renderer until their own idle slot.
+export function deferInitialWebgl(platform: string | undefined, active: string | null, pane: string): boolean {
+  return platform === 'win32' && !!active && active !== pane
+}
+
 export function runWebglCreationAtIdle(create: () => unknown): void {
   idleCreationQueue.push(create)
   scheduleIdleCreation()
@@ -302,6 +324,13 @@ export interface WebglReleaseOptions {
    * renderer is back.
    */
   pause?: boolean
+}
+
+// xterm can deliver an already queued selection redraw after it is paused. A collapsed
+// busy pane would measure every glyph as zero and miss the width cache on every cell.
+// Both paths release the GPU slot immediately.
+export function hiddenPaneRelease(leavingCode: boolean, busy = false): WebglReleaseOptions {
+  return leavingCode || busy ? { pause: true } : { collapse: true }
 }
 
 export interface TerminalWebglController {
@@ -523,7 +552,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       loadWebglAddon()
         .then(() => {
           if (options.isDisposed() || options.isHidden() || webglAddon) return
-          load()
+          load(afterPaint)
           try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
         })
         .catch((err: unknown) => {

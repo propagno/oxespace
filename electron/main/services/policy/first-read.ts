@@ -1,6 +1,18 @@
 import { acceptedConfig, policyStore } from './index'
 import { effectiveToolConfig, toolConfigSubject } from './tool-config'
 
+/** Optional warm-up before registration. Leave failures to firstPolicyRead. */
+export async function prefetchFirstPolicyRead(root: string): Promise<void> {
+  try {
+    const gate = acceptedConfig()
+    if (!gate) return
+    const subjects = policyStore()?.subjects(root) ?? []
+    const tools = toolConfigSubject(root)
+    if (tools) subjects.push(tools)
+    await gate.prefetchProject(root, subjects)
+  } catch { /* The synchronous check is still required. */ }
+}
+
 /**
  * B7.4 (A) · The first read of a project's gated files, when the project is registered (a Code workspace, an OxeChat
  * project, a relink): its accepted version exists before any pane, terminal or session of it starts. The floor (R1) still

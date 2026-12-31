@@ -134,6 +134,7 @@ function toRun(row: RunRow): ScheduleRun {
 }
 
 const STARTED_OUTCOMES = "'started', 'queued', 'running', 'waiting_approval', 'needs_review', 'approved', 'merged', 'discarded', 'timed_out'"
+const ADMITTED = `outcome IN (${STARTED_OUTCOMES}) OR (outcome = 'failed' AND (thread_id IS NOT NULL OR error_code = 'INTERRUPTED'))`
 
 /** What the person set up and what happened each time, in the app's database. No rule of when or whether to run is here. */
 export class ScheduleStore {
@@ -227,7 +228,15 @@ export class ScheduleStore {
       .run(off ? null : change.nextRunAt, change.lastRunAt ?? current.lastRunAt, change.failures ?? current.failures, off ? 0 : (current.enabled ? 1 : 0), change.off === 'failures' ? 'failures' : current.pausedReason, id)
   }
 
-  record(run: Omit<ScheduleRun, 'id'> & { id?: string }): ScheduleRun {
+  /** A prior process cannot hand off its live executor. Never silently replay uncertain work. */
+  interruptOutstanding(now: number): number {
+    return this.db.prepare(`UPDATE schedule_runs
+      SET outcome = 'failed', finished_at = ?, error_code = 'INTERRUPTED',
+          detail = 'App stopped before completion. Inspect the conversation and worktree before retrying.'
+      WHERE outcome IN ('queued', 'running', 'waiting_approval')`).run(now).changes
+  }
+
+  record(run: Omit<ScheduleRun, 'id'> & { id?: string }, advanceTo?: number | null): ScheduleRun {
     const id = run.id ?? randomUUID()
     const detail = run.detail ? run.detail.slice(0, 300) : null
     const summaryMd = run.summaryMd ?? null
@@ -264,13 +273,17 @@ export class ScheduleStore {
           tokenUsageJson,
           reviewStatus
         )
-      // Each schedule keeps its last runs, while never pruning active or pending-review runs.
+      // The due slot and its reservation must survive or roll back together.
+      if (advanceTo !== undefined) this.settle(run.scheduleId, { nextRunAt: advanceTo })
+      // The history window is not the quota ledger. Keep today's admissions even after discard.
+
       this.db.prepare(`DELETE FROM schedule_runs
         WHERE schedule_id = ?
           AND outcome NOT IN ('queued', 'running', 'waiting_approval', 'needs_review')
+          AND NOT (at >= ? AND (${ADMITTED}))
           AND COALESCE(review_status, '') != 'pending'
           AND id NOT IN (SELECT id FROM schedule_runs WHERE schedule_id = ? ORDER BY at DESC, rowid DESC LIMIT ?)`)
-        .run(run.scheduleId, run.scheduleId, SCHEDULE_LIMITS.history)
+        .run(run.scheduleId, localDayStart(run.at), run.scheduleId, SCHEDULE_LIMITS.history)
     })()
     return this.getRun(id)!
   }
@@ -290,6 +303,7 @@ export class ScheduleStore {
       scheduleId: current.scheduleId
     }
     this.db.prepare(`UPDATE schedule_runs SET
+        at = ?,
         outcome = ?,
         thread_id = ?,
         detail = ?,
@@ -308,6 +322,7 @@ export class ScheduleStore {
         review_status = ?
       WHERE id = ?`)
       .run(
+        next.at,
         next.outcome,
         next.threadId ?? null,
         next.detail ? next.detail.slice(0, 300) : null,
@@ -340,7 +355,7 @@ export class ScheduleStore {
 
   /** How many runs the schedule started in the local day `now` falls in. */
   startedToday(scheduleId: string, now: number): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM schedule_runs WHERE schedule_id = ? AND outcome IN (${STARTED_OUTCOMES}) AND at >= ?`).get(scheduleId, localDayStart(now)) as { n: number }).n
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM schedule_runs WHERE schedule_id = ? AND (${ADMITTED}) AND at >= ?`).get(scheduleId, localDayStart(now)) as { n: number }).n
   }
 
   /** True if an event run with `(scheduleId, eventKey)` already exists (deduplication). */

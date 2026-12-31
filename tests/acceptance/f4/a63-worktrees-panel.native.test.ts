@@ -194,6 +194,7 @@ describe('A63 · the Worktrees panel', () => {
 
   test('A63: an unmerged branch is deleted only when that was confirmed too; otherwise nothing is removed', async () => {
     const tree = await add('unmerged')
+    providerMerged.set('unmerged', 42) // an earlier PR cannot authorize deleting later work
     writeFileSync(join(tree, 'u.txt'), 'u'); git(tree, 'add', '.'); git(tree, 'commit', '-qm', 'u')
     expect(await panel.remove({ rootPath: root, path: tree, deleteBranch: true })).toEqual({ ok: false, refusal: { code: 'worktree.remove.unmergedBranch', params: { branch: 'unmerged' } } })
     expect(existsSync(tree)).toBe(true)

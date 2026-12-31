@@ -56,7 +56,7 @@ export class DelegationAdmission {
             if (typeof check !== 'boolean') continue
           }
           const result = this.db.transaction(() => this.claim(id)).immediate()
-          if (!result?.admission || ['authorization', 'revision'].includes(result.admission.reason ?? '')) {
+          if (!result?.admission || result.permanent || ['authorization', 'revision'].includes(result.admission.reason ?? '')) {
             this.tickets.delete(id)
             this.checks.delete(id)
           }
@@ -81,6 +81,8 @@ export class DelegationAdmission {
     if (!task?.admission || task.state !== 'preparing') return
     const before = task.admission
     let next = prerequisites(task)
+    const permanent = !!next && this.repo.hasCancelledAncestor(id)
+    if (permanent && next) next = { ...next, phase: 'held', reason: 'unavailable' }
     if (!next) {
       if (task.codeDependencies?.length && this.checks.get(id) !== true) {
         next = { version: 1, phase: 'held', reason: 'revision', revision: before.revision + 1, pendingCount: 0 }
@@ -99,7 +101,7 @@ export class DelegationAdmission {
       task.admission = next
       this.repo.save(task)
     }
-    return { task, admission: next, changed }
+    return { task, admission: next, changed, permanent }
   }
 
   stop(): void {

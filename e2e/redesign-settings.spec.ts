@@ -31,7 +31,16 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
         if (count > 1) {
           await tabs.first().press('End')
           await expect(tabs.last()).toBeFocused()
-          await expect(tabs.last()).toHaveCSS('outline-offset', '-2px')
+          // Compare with a real -2px reference at the same Chromium zoom and device scale.
+          const inset = await page.evaluate(() => {
+            const probe = document.createElement('span')
+            probe.style.outline = '2px solid'
+            probe.style.outlineOffset = '-2px'
+            document.body.append(probe)
+            try { return getComputedStyle(probe).outlineOffset } finally { probe.remove() }
+          })
+          expect(parseFloat(inset)).toBeLessThan(0)
+          await expect(tabs.last()).toHaveCSS('outline-offset', inset)
           await expect(body.locator('.settings-section-tab[tabindex="0"]')).toHaveCount(1)
           await tabs.last().press('ArrowRight')
           await expect(tabs.first()).toBeFocused()
@@ -48,9 +57,11 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
           await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
           await page.mouse.move(1, 1)
           await page.screenshot({ animations: 'disabled', path: info.outputPath('settings-' + locale + '-' + i + '-' + j + '.png') })
-          if (!checkedScroll && await body.evaluate(el => el.scrollHeight - el.clientHeight >= 96)) {
+          if (!checkedScroll && await body.evaluate(el => el.scrollHeight - el.clientHeight >= Math.ceil(96 * devicePixelRatio) / devicePixelRatio)) {
             await expect(trail).toBeHidden()
-            await body.evaluate(el => { el.scrollTop = 96 })
+            // Use the first physical pixel at or beyond 96 CSS px, even at fractional zoom.
+            await body.evaluate(el => { el.scrollTop = Math.ceil(96 * devicePixelRatio) / devicePixelRatio })
+            await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(96)
             await expect(trail).toBeVisible()
             await body.evaluate(el => { el.scrollTop = 0 })
             await expect(trail).toBeHidden()

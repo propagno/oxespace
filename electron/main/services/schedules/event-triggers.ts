@@ -40,6 +40,7 @@ export interface EventWorkflowRunItem {
 }
 
 export interface EventPullRequestItem {
+  requestedForViewer?: boolean
   number: number
   title: string
   headRefName: string | null
@@ -153,9 +154,10 @@ export class EventTriggerDispatcher {
       for (const rootPath of prRoots) {
         const prs = await this.deps.provider.listReviewRequestedPrs(rootPath).catch(() => [])
         for (const pr of prs) {
+          if (!pr.requestedForViewer || !pr.headRefOid || !Number.isSafeInteger(pr.number) || pr.number < 1) continue
           const dispatched = await this.dispatch({
             eventType: 'pr-review-requested',
-            eventKey: `pr-review:${pr.number}:${pr.headRefOid ?? pr.updatedAt ?? 'open'}`,
+            eventKey: `pr-review:${pr.number}:${pr.headRefOid}`,
             rootPath,
             branch: pr.headRefName ?? undefined,
             title: pr.title,

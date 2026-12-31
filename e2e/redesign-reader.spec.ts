@@ -109,15 +109,21 @@ for (const pt of [true, false]) {
       await newer.press('Enter')
       await expect(column).toContainText('Completed example.')
       await expect.poll(() => regions.first().evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(170)
-      await regions.first().evaluate(el => { el.scrollTop = 170 })
-      await expect.poll(() => regions.first().evaluate(el => el.scrollTop)).toBeCloseTo(170, 0)
+      // Chromium snaps scrolling to the device grid under layoutAtWidth's fractional zoom.
+      // Choose an integral physical pixel, then require the exact same offset on both restores.
+      const offset = await regions.first().evaluate(el => {
+        const target = Math.round(170 * devicePixelRatio) / devicePixelRatio
+        el.scrollTop = target
+        return target
+      })
+      await expect.poll(() => regions.first().evaluate(el => el.scrollTop)).toBeCloseTo(offset, 1)
       await swap.click()
-      await expect.poll(() => regions.last().evaluate(el => el.scrollTop)).toBeCloseTo(170, 0)
+      await expect.poll(() => regions.last().evaluate(el => el.scrollTop)).toBeCloseTo(offset, 1)
       await swap.click()
       await column.getByRole('button', { name: pt ? 'Resposta anterior' : 'Older answer' }).click()
       await expect(column).toContainText('Use an HttpOnly cookie.')
       await newer.click()
-      await expect.poll(() => regions.first().evaluate(el => el.scrollTop)).toBeCloseTo(170, 0)
+      await expect.poll(() => regions.first().evaluate(el => el.scrollTop)).toBeCloseTo(offset, 1)
       await page.keyboard.press('Escape')
       await expect(draft).toHaveValue('WIP')
       expect(await app.evaluate(() => (globalThis as unknown as { e2eThreadSends: string[] }).e2eThreadSends)).not.toContain('WIP')

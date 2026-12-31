@@ -468,3 +468,68 @@ describe('Onda 3 · OxeAgentsService personal agent home', () => {
     expect(service.get(created.id)).toBeNull()
   })
 })
+
+describe('Personal agent capacity and consistency', () => {
+  it.each([49, 50, 51])('resolves the selected profile with %i project definitions', count => {
+    const rootPath = makeTempDir('agent-project-')
+    const dir = join(rootPath, '.oxe', 'agents')
+    mkdirSync(dir, { recursive: true })
+    for (let i = 0; i < count; i++) writeFileSync(join(dir, 'proj-' + i + '.md'), '---\nname: Project ' + i + '\n---\nProject body')
+    const rootDir = makeTempDir('agent-personal-')
+    const service = new OxeAgentsService({ rootDir })
+    service.create({ name: 'Alpha' })
+    const agent = service.create({ name: 'Zulu', brief: 'Only personal', mode: 'ask' })
+    const options = { includeUser: false, personalAgentsDir: rootDir }
+    const thread = { rootPath, mode: 'default' as const, customAgentId: 'personal:zulu' }
+    expect(discoverCustomAgents(rootPath, options)).toHaveLength(MAX_CUSTOM_AGENTS)
+    const turn = buildModeAndAgentPromptBlock(thread, options)
+    expect(turn.block).toContain('Only personal')
+    expect(turn.readOnly).toBe(true)
+    expect(findCustomAgent(rootPath, thread.customAgentId, { ...options, includePersonal: false })).toBeNull()
+    service.update(agent.id, { archived: true })
+    expect(findCustomAgent(rootPath, thread.customAgentId, options)).toBeNull()
+    expect(() => buildModeAndAgentPromptBlock(thread, options)).toThrow(/unavailable/)
+  })
+
+  it('reflects saved instructions in all open roots before discovery timeout', () => {
+    const rootDir = makeTempDir('agent-cache-')
+    const service = new OxeAgentsService({ rootDir })
+    const agent = service.create({ name: 'Caju', brief: 'first' })
+    const options = { includeUser: false, personalAgentsDir: rootDir }
+    const roots = [makeTempDir('agent-root-a-'), makeTempDir('agent-root-b-')]
+    for (const root of roots) expect(discoverCustomAgents(root, options)[0].instructions).toBe('first')
+    service.update(agent.id, { brief: 'second' })
+    for (const rootPath of roots) {
+      expect(discoverCustomAgents(rootPath, options)[0].instructions).toBe('second')
+      expect(buildModeAndAgentPromptBlock({ rootPath, mode: 'default', customAgentId: 'personal:caju' }, options).block).toContain('second')
+    }
+  })
+
+  it('rejects oversized serialized files before exposing new or partially updated profiles', () => {
+    const rootDir = makeTempDir('agent-bounds-')
+    const service = new OxeAgentsService({ rootDir })
+    const max = MAX_OXE_AGENT_FILE_BYTES
+    for (const size of [max, max + 1]) {
+      expect(() => service.create({ name: 'Caju', brief: 'x'.repeat(size) })).toThrow(/maximum/)
+      expect(existsSync(join(rootDir, 'caju'))).toBe(false)
+    }
+    const agent = service.create({ name: 'Caju', brief: 'x'.repeat(max - 1) })
+    expect(agent.slug).toBe('caju')
+    expect(() => service.update(agent.id, {
+      name: 'Other', brief: 'partial', memory: { facts: Array(131).fill('x'.repeat(500)) }
+    })).toThrow(/maximum/)
+    expect(() => service.saveMemory(agent.id, { rawNotes: 'partial', aboutYou: 'á'.repeat(max) })).toThrow(/maximum/)
+    service.invalidateCache()
+    expect(service.get(agent.id)).toMatchObject({ name: 'Caju', brief: agent.brief, memory: { rawNotes: '' } })
+  })
+
+  it('requires explicit editing when two skill names normalize to the same slug', () => {
+    const service = new OxeAgentsService({ rootDir: makeTempDir('agent-skills-') })
+    const { id } = service.create({ name: 'Caju' })
+    const skill = service.saveSkill(id, { name: 'Lição', description: '', body: 'first' })
+    expect(() => service.saveSkill(id, { name: 'Licao', description: '', body: 'second' })).toThrow(/already exists/)
+    expect(() => service.update(id, { skills: [] })).toThrow(/saveSkill/)
+    expect(service.listSkills(id)[0].body).toBe('first')
+    expect(service.saveSkill(id, { name: 'Licao', description: '', slug: skill.slug, body: 'edited' }).body).toBe('edited')
+  })
+})

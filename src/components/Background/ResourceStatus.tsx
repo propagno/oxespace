@@ -28,8 +28,8 @@ function Indicator(): ReactElement | null {
   const note = alert ? t(alert === 'low' ? 'resources.low' : 'resources.high')
     : sample?.partial ? t('resources.partial') : [title, primary && t(`resources.${primary.metric}`)].filter(Boolean).join(' · ')
   return <>
-    <Button size="sm" variant="ghost" type="button" className={styles.indicator} data-alert={alert} aria-label={title}
-      aria-description={[metrics, (alert || sample?.partial) && note].filter(Boolean).join(' · ')} title={note}
+    <Button size="sm" variant="ghost" type="button" className={styles.indicator} data-alert={alert} aria-label={[title, metrics].filter(Boolean).join(' · ')}
+      aria-description={alert || sample?.partial ? note : undefined} title={note}
       aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {alert && <strong role="status" aria-label={note}>!</strong>}
       <Activity size={12} aria-hidden="true" />

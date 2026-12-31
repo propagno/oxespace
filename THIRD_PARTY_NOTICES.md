@@ -1904,7 +1904,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## ws 8.23.1
+## ws 8.23.4
 
 - License: MIT
 - Source: https://github.com/websockets/ws

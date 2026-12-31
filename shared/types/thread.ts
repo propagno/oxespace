@@ -860,6 +860,7 @@ export interface ThreadApi {
   relinkProject(projectId: string, rootPath: string): Promise<ThreadProjectSummary>
   setProjectHidden(projectId: string, hidden: boolean): Promise<void>
   list(ids?: string[]): Promise<ConversationThread[]>
+  runningForClose?(): Promise<Pick<ConversationThread, 'id' | 'title'>[]>
   /** Requests still pending in every conversation that waits for approval. Read-only. */
   pendingRequestsAll?(): Promise<ThreadPendingRequestSummary[]>
   /** Side chat (B1.2, OXE-466): open a read-only copy or ephemeral session, send to it, close it. Nothing reaches the main conversation. */

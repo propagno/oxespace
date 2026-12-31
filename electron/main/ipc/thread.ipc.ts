@@ -376,6 +376,7 @@ export function registerThreadIpc(
       return threads
     })
   })
+  ipcMain.handle(IPC_CHANNELS.thread.runningForClose, () => manager.then(service => service.runningForClose()))
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
   // Side chats (B1.2, OXE-466) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.

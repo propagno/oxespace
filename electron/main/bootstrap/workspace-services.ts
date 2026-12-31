@@ -218,9 +218,8 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
     context: (projectId, rootPath) => threadManager.projects.context(projectId, rootPath),
     worktrees: {
       ...threadWorktrees,
-      pushBranch: async ({ rootPath }) => {
-        await gitHubService.push({ workspaceId: '', rootPath }, { reason: 'git-panel:automation-push' })
-      },
+      pushBranch: ({ rootPath, branch, commit }) =>
+        gitHubService.pushReviewedAutomation(rootPath, branch, commit, { reason: 'git-panel:automation-push' }),
       createPullRequest: async ({ rootPath, title, body, head, base }) => {
         const res = await gitHubService.createPullRequest({ workspaceId: '', rootPath, title, body, head, base })
         const match = /https?:\/\/\S+/.exec(res.message)
@@ -229,7 +228,7 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
     },
     events: {
       listWorkflowRuns: (rootPath) => gitHubService.listWorkflowRuns({ workspaceId: '', rootPath }),
-      listReviewRequestedPrs: (rootPath) => gitHubService.listPullRequests({ workspaceId: '', rootPath, state: 'open' })
+      listReviewRequestedPrs: (rootPath) => gitHubService.listReviewRequestedPrs(rootPath)
     }
   })
   onceBeforeQuit(() => schedulesRuntime.stop())

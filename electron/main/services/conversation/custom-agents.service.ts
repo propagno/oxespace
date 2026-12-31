@@ -29,7 +29,8 @@ import {
   type CustomAgentSource
 } from '../../../../shared/types/custom-agents'
 import type { ConversationThread, ThreadConfiguration } from '../../../../shared/types/thread'
-import { OxeAgentsService } from './oxe-agents.service'
+import { formatAgentPrompt } from './oxe-agents-prompt'
+import { OxeAgentsService, personalCatalogRevision, type OxePersonalAgentRecord } from './oxe-agents.service'
 import { checkWorkspacePath } from './path-safety'
 
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._:/[\]-]{0,199}$/i
@@ -212,8 +213,36 @@ function dirStamp(dir: string): string {
   try { return String(statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? 0) } catch { return '0' }
 }
 
+function personalRoot(options: DiscoverCustomAgentsOptions = {}): string | undefined {
+  const include = options.includePersonal ?? (options.personalAgentsDir !== undefined || options.includeUser !== false)
+  if (!include) return undefined
+  return options.personalAgentsDir ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents')
+}
+
+function personalDefinition(agent: OxePersonalAgentRecord): CustomAgentDefinition {
+  const id = `personal:${agent.slug}`
+  const mode = normalizeMode(agent.mode)
+  const model = agent.model && MODEL_PATTERN.test(agent.model) ? agent.model : undefined
+  const description = (agent.role || firstNonEmptyLine(agent.brief) || '').slice(0, 240)
+  const instructions = formatAgentPrompt(agent)
+  return {
+    id,
+    name: agent.name,
+    description,
+    ...(model ? { model } : {}),
+    mode,
+    // Security: never escalate access; only clamp read-only when mode is ask.
+    ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
+    handoffs: [],
+    instructions,
+    source: 'personal',
+    sourcePath: `~/.oxespace/agents/${agent.slug}`,
+    face: agent.face
+  }
+}
+
 /** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` > personal `~/.oxespace/agents` precedence. */
-export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}): CustomAgentDefinition[] {
+export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}, refresh = false): CustomAgentDefinition[] {
   const tiers: DiscoveryTier[] = []
   if (rootPath && isAbsolute(rootPath)) {
     const resolvedRoot = resolve(rootPath)
@@ -233,14 +262,12 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
       labelPrefix: '~/.oxe/agents'
     })
   }
-  const personalDir = options.includePersonal !== false
-    ? (options.personalAgentsDir ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents'))
-    : ''
+  const personalDir = personalRoot(options)
   const cacheKey = `${rootPath}\0${options.homeDir ?? ''}\0${options.includeUser !== false}\0${personalDir}`
-  const stamp = `${tiers.map(t => dirStamp(t.dir)).join('|')}|${personalDir ? dirStamp(personalDir) : ''}`
+  const stamp = `${tiers.map(t => dirStamp(t.dir)).join('|')}|${personalDir ? dirStamp(personalDir) + ':' + personalCatalogRevision(personalDir) : ''}`
   const now = Date.now()
   const cached = customAgentsCache.get(cacheKey)
-  if (cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
+  if (!refresh && cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
 
   const byId = new Map<string, CustomAgentDefinition>()
   for (const tier of tiers) {
@@ -270,38 +297,14 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
     }
   }
 
-  const shouldIncludePersonal = options.includePersonal !== undefined
-    ? options.includePersonal
-    : (options.personalAgentsDir !== undefined || options.includeUser !== false)
-
-  if (shouldIncludePersonal && byId.size < MAX_CUSTOM_AGENTS) {
+  if (personalDir && byId.size < MAX_CUSTOM_AGENTS) {
     try {
-      const personalDir = options.personalAgentsDir
-        ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents')
       const service = new OxeAgentsService({ rootDir: personalDir })
       for (const agent of service.list()) {
         if (byId.size >= MAX_CUSTOM_AGENTS) break
         if (agent.archived) continue
-        const id = `personal:${agent.slug}`
-        if (byId.has(id)) continue
-        const mode = normalizeMode(agent.mode)
-        const model = agent.model && MODEL_PATTERN.test(agent.model) ? agent.model : undefined
-        const description = (agent.role || firstNonEmptyLine(agent.brief) || '').slice(0, 240)
-        const instructions = service.buildAgentPromptContext(agent.id)
-        byId.set(id, {
-          id,
-          name: agent.name,
-          description,
-          ...(model ? { model } : {}),
-          mode,
-          // Security: never escalate access; only clamp read-only when mode is ask.
-          ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
-          handoffs: [],
-          instructions,
-          source: 'personal',
-          sourcePath: `~/.oxespace/agents/${agent.slug}`,
-          face: agent.face
-        })
+        const definition = personalDefinition(agent)
+        if (!byId.has(definition.id)) byId.set(definition.id, definition)
       }
     } catch {
       // Personal agents directory may not exist or be unreadable; ignore cleanly.
@@ -317,10 +320,25 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
   return result
 }
 
+function resolveTurnAgent(rootPath: string, id: string | undefined, options?: DiscoverCustomAgentsOptions) {
+  const agent = findCustomAgent(rootPath, id, options)
+  if (!agent && id?.trim().startsWith('personal:')) throw new Error('Selected personal agent is unavailable')
+  return agent
+}
+
 export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions): CustomAgentDefinition | null {
   if (!agentId) return null
   const normalized = normalizeAgentLookupId(agentId)
   if (!normalized) return null
+  // Discovery is display-limited. A selected persona must resolve independently
+  // of the number of project agents and the discovery cache TTL.
+  if (normalized.startsWith('personal:')) {
+    const rootDir = personalRoot(options)
+    if (!rootDir) return null
+    const slug = normalized.slice('personal:'.length)
+    const agent = new OxeAgentsService({ rootDir }).getBySlug(slug)
+    return agent?.slug === slug && !agent.archived ? personalDefinition(agent) : null
+  }
   return discoverCustomAgents(rootPath, options).find(agent => agent.id === normalized) ?? null
 }
 
@@ -343,7 +361,7 @@ export function effectiveAdapterConfiguration(
 ): ThreadConfiguration {
   const mode = config.mode ?? thread.mode ?? 'default'
   const agentId = config.customAgentId !== undefined ? (config.customAgentId || undefined) : thread.customAgentId
-  const agent = findCustomAgent(workingRootOf(thread), agentId, options)
+  const agent = resolveTurnAgent(workingRootOf(thread), agentId, options)
   const readOnly = isReadOnlyModeOrAgent(mode, agent)
   const adapterMode: ThreadConfiguration['mode'] = mode === 'ask' ? 'default' : mode
   if (!readOnly) return { ...config, mode: adapterMode }
@@ -363,7 +381,7 @@ export function buildModeAndAgentPromptBlock(
   thread: Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'>,
   options?: DiscoverCustomAgentsOptions
 ): { block: string; readOnly: boolean; agent: CustomAgentDefinition | null } {
-  const agent = findCustomAgent(workingRootOf(thread), thread.customAgentId, options)
+  const agent = resolveTurnAgent(workingRootOf(thread), thread.customAgentId, options)
   const readOnly = isReadOnlyModeOrAgent(thread.mode, agent)
   const parts: string[] = []
   if (thread.mode === 'ask' || agent?.mode === 'ask') {

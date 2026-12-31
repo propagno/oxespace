@@ -107,6 +107,13 @@ function localReal(path: string, budget = { links: MAX_LINKS }): string | null {
   return current
 }
 
+/** Expand a Windows short name only for an existing local checkout with no intervening links. */
+export function expandShortRoot(path: string): string {
+  if (process.platform !== 'win32' || !/~\d/.test(path) || !/^[A-Za-z]:[\\/]/.test(path) ||
+    localReal(path) !== resolve(path)) return path
+  try { return realpathSync.native(path) } catch { return path }
+}
+
 /** Whether reaching `path` stays on this machine (see `localReal`). */
 export function staysLocal(path: string): boolean {
   return localReal(path) !== null

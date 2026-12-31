@@ -33,6 +33,22 @@ export class GitHubReviewService {
   private readonly prStatus = new BackgroundRead<GitHubPrStatus | null>({ freshMs: 20_000, staleMs: 10 * 60_000, backoffMs: 30_000, maxBackoffMs: 5 * 60_000, now: () => this.gh.now() })
 
   constructor(private readonly gh: GhExec) {}
+  /** Only an explicit review request to the authenticated account may trigger an automation. */
+  async listReviewRequestedPrs(rootPath: string) {
+    const raw = await this.gh.runGh([
+      'pr', 'list', '--state', 'open', '--search', 'review-requested:@me', '--limit', '50',
+      '--json', 'number,title,url,headRefName,headRefOid'
+    ], rootPath)
+    return parseJsonArray<Record<string, unknown>>(raw).map(item => ({
+      requestedForViewer: true,
+      number: toNumber(item.number),
+      title: toStringValue(item.title),
+      url: nullableString(item.url),
+      headRefName: nullableString(item.headRefName),
+      headRefOid: nullableString(item.headRefOid)
+    }))
+  }
+
   async listPullRequests(input: GitHubPullRequestListInput): Promise<GitHubPullRequest[]> {
     const raw = await this.gh.runGh(['pr', 'list', '--state', input.state, '--limit', '50', '--json', 'number,title,state,author,url,headRefName,baseRefName,updatedAt'], input.rootPath)
     return parseJsonArray<Record<string, unknown>>(raw).map((item) => ({

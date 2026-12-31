@@ -19,7 +19,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import {
-  closeSync,
+  closeSync, constants, copyFileSync, writeFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -29,14 +29,13 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  writeFileSync
+  renameSync
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { load as loadYaml } from 'js-yaml'
 import {
   MAX_CUSTOM_AGENT_BYTES,
-  MAX_CUSTOM_AGENT_INSTRUCTIONS_CHARS,
   MAX_CUSTOM_AGENTS,
   type CustomAgentMode
 } from '../../../../shared/types/custom-agents'
@@ -52,10 +51,13 @@ import {
   type OxeAgentWorkspaceScope,
   type OxePersonalAgent
 } from '../../../../shared/types/oxe-agents'
+import { writeAgentFiles, type AgentWrite } from './oxe-agents-files'
+import { formatAgentPrompt } from './oxe-agents-prompt'
 import { checkWorkspacePath } from './path-safety'
 
 export const OXE_AGENT_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,59}$/
 export const MAX_PERSONAL_AGENTS = MAX_CUSTOM_AGENTS
+const agentFileIO = { constants, copyFileSync, existsSync, renameSync, rmSync, writeFileSync }
 export const MAX_OXE_AGENT_FILE_BYTES = MAX_CUSTOM_AGENT_BYTES
 export const MAX_OXE_AGENT_MEMORY_NOTES = 200
 export const MAX_OXE_AGENT_MEMORY_NOTE_CHARS = 500
@@ -281,6 +283,10 @@ function resolveContainedExistingPath(boundary: string, relativeSegments: string
     if (!existsSync(boundary)) return null
     canonicalBoundary = safeRealpath(resolve(boundary))
   }
+  // The boundary was canonicalized above (or once for this catalog scan).
+  // Keep the symlink and realpath checks on every child without resolving
+  // the same parent again for each segment.
+  const realpath = (path: string) => path === canonicalBoundary ? path : safeRealpath(path)
   let current = canonicalBoundary
 
   for (const segment of relativeSegments) {
@@ -293,7 +299,7 @@ function resolveContainedExistingPath(boundary: string, relativeSegments: string
     }
     const rel = relative(canonicalBoundary, nextPath)
     if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
-    const verdict = checkWorkspacePath(canonicalBoundary, rel, { realpath: safeRealpath })
+    const verdict = checkWorkspacePath(canonicalBoundary, rel, { realpath })
     if (!verdict.safe) return null
     current = verdict.resolved
   }
@@ -338,14 +344,15 @@ function readBoundedFile(boundary: string, relativeSegments: string[], canonical
     const stats = statSync(resolved)
     if (!stats.isFile() || stats.size > MAX_OXE_AGENT_FILE_BYTES) return null
     fd = openSync(resolved, 'r')
-    const buffer = Buffer.alloc(MAX_OXE_AGENT_FILE_BYTES + 1)
+    // Include a sentinel byte to reject concurrent growth rather than truncate.
+    const buffer = Buffer.alloc(stats.size + 1)
     let total = 0
     while (total < buffer.length) {
       const read = readSync(fd, buffer, total, buffer.length - total, total)
       if (read <= 0) break
       total += read
     }
-    if (total > MAX_OXE_AGENT_FILE_BYTES) return null
+    if (total !== stats.size) return null
     return { content: buffer.subarray(0, total).toString('utf8'), mtimeIso: stats.mtime.toISOString() }
   } catch {
     return null
@@ -356,11 +363,7 @@ function readBoundedFile(boundary: string, relativeSegments: string[], canonical
   }
 }
 
-/** Writes a regular UTF-8 file safely inside `boundary`, rejecting symlinks and payloads > 64 KiB. */
-function writeBoundedFile(boundary: string, relativeSegments: string[], content: string): void {
-  if (Buffer.byteLength(content, 'utf8') > MAX_OXE_AGENT_FILE_BYTES) {
-    throw new Error(`File exceeds maximum allowed size (${MAX_OXE_AGENT_FILE_BYTES} bytes)`)
-  }
+function boundedTarget(boundary: string, relativeSegments: string[]): string {
   const filename = relativeSegments[relativeSegments.length - 1]
   if (!filename || !isSafeRelativeSegment(filename)) {
     throw new Error(`Invalid file name: ${filename ?? ''}`)
@@ -385,7 +388,7 @@ function writeBoundedFile(boundary: string, relativeSegments: string[], content:
 
   const verdict = checkWorkspacePath(canonicalBoundary, rel, { realpath: safeRealpath })
   if (!verdict.safe) throw new Error(`File path escapes agents root: ${filename}`)
-  writeFileSync(targetPath, content, 'utf8')
+  return targetPath
 }
 
 function parseMemoryNotes(rawNotes: string): string[] {
@@ -448,14 +451,14 @@ function serializeSkillMarkdown(input: { name: string; description: string; body
   return body ? `---\n${yaml}\n---\n\n${body}\n` : `---\n${yaml}\n---\n`
 }
 
-function clampSection(text: string, maxChars: number): string {
-  if (maxChars <= 0) return ''
-  if (text.length <= maxChars) return text
-  return maxChars <= 3 ? text.slice(0, maxChars) : `${text.slice(0, maxChars - 1).trimEnd()}…`
-}
+// Instances used by IPC, MCP and turn preparation share the same on-disk catalog.
+let catalogRevision = 0
+const revisions = new Map<string, number>()
+export function personalCatalogRevision(root: string): number { return revisions.get(resolve(root)) ?? 0 }
 
 export class OxeAgentsService {
   readonly rootDir: string
+  get catalogGeneration(): number { return personalCatalogRevision(this.rootDir) }
 
   constructor(options: OxeAgentsServiceOptions = {}) {
     this.rootDir = resolve(options.rootDir ?? join(homedir(), '.oxespace', 'agents'))
@@ -463,6 +466,11 @@ export class OxeAgentsService {
 
   /** Invalidates cached agent records for one slug or the entire `rootDir`. */
   invalidateCache(slug?: string): void {
+    if (!revisions.has(this.rootDir) && revisions.size >= MAX_CACHED_AGENT_ROOTS) {
+      const oldest = revisions.keys().next().value
+      if (oldest !== undefined) revisions.delete(oldest)
+    }
+    revisions.set(this.rootDir, ++catalogRevision)
     if (!slug) { rootAgentCache.delete(this.rootDir); return }
     const cache = rootAgentCache.get(this.rootDir)
     if (!cache) return
@@ -487,6 +495,13 @@ export class OxeAgentsService {
 
   /** Lists all valid personal agents sorted by `updatedAt` desc. Starts empty when none exist. */
   list(): OxePersonalAgentRecord[] {
+    const scan = this.catalogSteps()
+    let step = scan.next()
+    while (!step.done) step = scan.next()
+    return step.value
+  }
+
+  *catalogSteps(): Generator<void, OxePersonalAgentRecord[]> {
     let entries: string[]
     try { entries = readdirSync(this.rootDir).sort((a, b) => a.localeCompare(b)) } catch { rootAgentCache.delete(this.rootDir); return [] }
     const cache = this.getCache()
@@ -500,8 +515,14 @@ export class OxeAgentsService {
       if (!isValidOxeAgentSlug(entry)) continue
       const loaded = this.loadBySlug(entry, getCanonicalRoot)
       if (loaded) agents.push(loaded)
+      yield
     }
     return agents.sort((a, b) => (Date.parse(b.updatedAt) - Date.parse(a.updatedAt)) || a.slug.localeCompare(b.slug))
+  }
+
+  /** Resolve a selected persona without scanning all agents on a missing slug. */
+  getBySlug(slug: string): OxePersonalAgentRecord | null {
+    return isValidOxeAgentSlug(slug) ? this.loadBySlug(slug) : null
   }
 
   /** Gets one personal agent by exact `id` or `slug`, returning null if missing or invalid. */
@@ -528,6 +549,7 @@ export class OxeAgentsService {
     const workspaceIds = normalizeWorkspaceIds(input.workspaceIds)
     const rawDefaultWs = normalizeOptionalString(input.defaultWorkspaceId, 120) ?? workspaceIds?.[0]
     const workspaceScope = resolveAgentWorkspaceScope(input.workspaceScope, rawDefaultWs)
+    if (workspaceScope === 'fixed' && !rawDefaultWs) throw new Error('A fixed agent requires a workspace')
     const defaultWorkspaceId = workspaceScope === 'fixed' ? rawDefaultWs : undefined
     const stored = buildStoredAgentJson({
       id: randomUUID(),
@@ -547,26 +569,23 @@ export class OxeAgentsService {
       updatedAt: now
     })
 
-    ensureContainedDir(this.rootDir, [slug])
-    ensureContainedDir(this.rootDir, [slug, 'memory'])
-    ensureContainedDir(this.rootDir, [slug, 'skills'])
-
+    const writes: AgentWrite[] = []
+    const queue = (path: string[], value: string) => writes.push([path, value])
     const brief = (input.brief ?? input.instructions ?? '').trim()
     const rawNotes = Array.isArray(input.notes) ? formatMemoryNotes(input.notes) : ''
     const aboutYou = (input.aboutYou ?? '').trim()
 
-    writeBoundedFile(this.rootDir, [slug, 'agent.json'], `${JSON.stringify(stored, null, 2)}\n`)
-    writeBoundedFile(this.rootDir, [slug, 'BRIEF.md'], brief ? `${brief}\n` : '')
-    writeBoundedFile(this.rootDir, [slug, 'memory', 'notes.md'], rawNotes)
-    writeBoundedFile(this.rootDir, [slug, 'memory', 'about-you.md'], aboutYou ? `${aboutYou}\n` : '')
+    queue([slug, 'agent.json'], `${JSON.stringify(stored, null, 2)}\n`)
+    queue([slug, 'BRIEF.md'], brief ? `${brief}\n` : '')
+    queue([slug, 'memory', 'notes.md'], rawNotes)
+    queue([slug, 'memory', 'about-you.md'], aboutYou ? `${aboutYou}\n` : '')
 
     if (Array.isArray(input.skills)) {
       for (const skill of input.skills.slice(0, MAX_OXE_AGENT_SKILLS)) {
         const skillName = normalizeOptionalString(skill.name, 100)
         if (!skillName) continue
         const skillSlug = isValidOxeAgentSlug(skill.id) ? skill.id : slugifyOxeAgentName(skillName, 'skill')
-        writeBoundedFile(
-          this.rootDir,
+        queue(
           [slug, 'skills', skillSlug, 'SKILL.md'],
           serializeSkillMarkdown({
             name: skillName,
@@ -578,6 +597,19 @@ export class OxeAgentsService {
       }
     }
 
+    // An incomplete creation never appears under its final slug.
+    const root = ensureContainedDir(this.rootDir, [])
+    const stage = '.creating-' + randomUUID()
+    const stagingDir = join(root, stage)
+    mkdirSync(stagingDir)
+    try {
+      ensureContainedDir(root, [stage, 'skills'])
+      writeAgentFiles(agentFileIO, writes, segments => boundedTarget(root, [stage, ...segments.slice(1)]))
+      renameSync(stagingDir, join(root, slug))
+    } catch (error) {
+      rmSync(stagingDir, { recursive: true, force: true })
+      throw error
+    }
     this.invalidateCache(slug)
     const created = this.loadBySlug(slug)
     if (!created) throw new Error(`Failed to read newly created personal agent: ${slug}`)
@@ -587,23 +619,26 @@ export class OxeAgentsService {
   /** Updates metadata, brief, and optional memory fields for an existing personal agent. */
   update(id: string, patch: OxeAgentServiceUpdateInput): OxePersonalAgentRecord {
     const existing = this.requireAgent(id)
+    if (patch.skills !== undefined) throw new Error('Use saveSkill or deleteSkill to change personal agent skills')
     const rawStored = this.readStoredAgentJson(existing.slug)
     if (!rawStored) throw new Error(`Personal agent metadata is unreadable: ${id}`)
 
+    const writes: AgentWrite[] = []
+    const queue = (path: string[], value: string) => writes.push([path, value])
     const nextName = patch.name !== undefined ? normalizeOptionalString(patch.name, 80) : rawStored.name
     if (!nextName) throw new Error('Personal agent name cannot be empty')
 
     if (patch.brief !== undefined || patch.instructions !== undefined) {
       const nextBrief = (patch.brief ?? patch.instructions ?? '').trim()
-      writeBoundedFile(this.rootDir, [existing.slug, 'BRIEF.md'], nextBrief ? `${nextBrief}\n` : '')
+      queue([existing.slug, 'BRIEF.md'], nextBrief ? `${nextBrief}\n` : '')
     }
     if (patch.memory !== undefined) {
       if (patch.memory.summary !== undefined) {
         const about = patch.memory.summary.trim()
-        writeBoundedFile(this.rootDir, [existing.slug, 'memory', 'about-you.md'], about ? `${about}\n` : '')
+        queue([existing.slug, 'memory', 'about-you.md'], about ? `${about}\n` : '')
       }
       if (patch.memory.facts !== undefined) {
-        writeBoundedFile(this.rootDir, [existing.slug, 'memory', 'notes.md'], formatMemoryNotes(patch.memory.facts))
+        queue([existing.slug, 'memory', 'notes.md'], formatMemoryNotes(patch.memory.facts))
       }
     }
 
@@ -611,6 +646,7 @@ export class OxeAgentsService {
     const nextWorkspaceScope = patch.workspaceScope !== undefined
       ? resolveAgentWorkspaceScope(patch.workspaceScope, patchedDefaultWs)
       : resolveAgentWorkspaceScope(rawStored.workspaceScope, patchedDefaultWs)
+    if (nextWorkspaceScope === 'fixed' && !patchedDefaultWs) throw new Error('A fixed agent requires a workspace')
     const nextDefaultWorkspaceId = nextWorkspaceScope === 'fixed' ? patchedDefaultWs : undefined
     const updated = buildStoredAgentJson({
       id: rawStored.id,
@@ -636,7 +672,8 @@ export class OxeAgentsService {
           : rawStored.lastUsedAt
     })
 
-    writeBoundedFile(this.rootDir, [existing.slug, 'agent.json'], `${JSON.stringify(updated, null, 2)}\n`)
+    queue([existing.slug, 'agent.json'], `${JSON.stringify(updated, null, 2)}\n`)
+    writeAgentFiles(agentFileIO, writes, segments => boundedTarget(this.rootDir, segments))
     this.invalidateCache(existing.slug)
     const reloaded = this.loadBySlug(existing.slug)
     if (!reloaded) throw new Error(`Failed to reload updated personal agent: ${existing.slug}`)
@@ -680,9 +717,7 @@ export class OxeAgentsService {
     }
 
     const prefix = current.rawNotes.length > 0 && !current.rawNotes.endsWith('\n') ? `${current.rawNotes}\n` : current.rawNotes
-    writeBoundedFile(this.rootDir, [existing.slug, 'memory', 'notes.md'], `${prefix}- ${cleaned}\n`)
-    this.invalidateCache(existing.slug)
-    this.touchUpdatedAt(existing.slug)
+    this.touchUpdatedAt(existing.slug, [[[existing.slug, 'memory', 'notes.md'], `${prefix}- ${cleaned}\n`]])
     return this.readMemoryForSlug(existing.slug)
   }
 
@@ -707,25 +742,17 @@ export class OxeAgentsService {
     })
 
     const nextRaw = kept.join('\n').replace(/\n+$/, '')
-    writeBoundedFile(this.rootDir, [existing.slug, 'memory', 'notes.md'], nextRaw ? `${nextRaw}\n` : '')
-    this.invalidateCache(existing.slug)
-    this.touchUpdatedAt(existing.slug)
+    this.touchUpdatedAt(existing.slug, [[[existing.slug, 'memory', 'notes.md'], nextRaw ? `${nextRaw}\n` : '']])
     return this.readMemoryForSlug(existing.slug)
   }
 
   /** Replaces `memory/notes.md` and/or `memory/about-you.md` within the 64 KiB file bound. */
   saveMemory(id: string, input: OxeAgentMemorySaveInput): OxeAgentMemoryDetails {
     const existing = this.requireAgent(id)
-    let changed = false
-    if (input.rawNotes !== undefined) {
-      writeBoundedFile(this.rootDir, [existing.slug, 'memory', 'notes.md'], input.rawNotes)
-      changed = true
-    }
-    if (input.aboutYou !== undefined) {
-      writeBoundedFile(this.rootDir, [existing.slug, 'memory', 'about-you.md'], input.aboutYou)
-      changed = true
-    }
-    if (changed) { this.invalidateCache(existing.slug); this.touchUpdatedAt(existing.slug) }
+    const writes: AgentWrite[] = []
+    if (input.rawNotes !== undefined) writes.push([[existing.slug, 'memory', 'notes.md'], input.rawNotes])
+    if (input.aboutYou !== undefined) writes.push([[existing.slug, 'memory', 'about-you.md'], input.aboutYou])
+    if (writes.length) this.touchUpdatedAt(existing.slug, writes)
     return this.readMemoryForSlug(existing.slug)
   }
 
@@ -747,6 +774,7 @@ export class OxeAgentsService {
       skillSlug = candidate
     } else {
       skillSlug = slugifyOxeAgentName(name, 'skill')
+      if (existsSync(join(existing.homePath, 'skills', skillSlug))) throw new Error('Skill already exists. Edit it by slug.')
     }
 
     const currentSkills = this.readSkillsForSlug(existing.slug)
@@ -758,13 +786,10 @@ export class OxeAgentsService {
     const body = typeof input.body === 'string' ? input.body.trim() : ''
     const enabled = input.enabled !== false
 
-    writeBoundedFile(
-      this.rootDir,
+    this.touchUpdatedAt(existing.slug, [[
       [existing.slug, 'skills', skillSlug, 'SKILL.md'],
       serializeSkillMarkdown({ name, description, body, enabled })
-    )
-    this.invalidateCache(existing.slug)
-    this.touchUpdatedAt(existing.slug)
+    ]])
 
     return { id: skillSlug, slug: skillSlug, name, description, enabled, source: 'custom', body, relativePath: `skills/${skillSlug}/SKILL.md` }
   }
@@ -781,9 +806,15 @@ export class OxeAgentsService {
     try {
       const linkStat = lstatSync(skillDir)
       if (linkStat.isSymbolicLink() || !linkStat.isDirectory()) return false
-      rmSync(skillDir, { recursive: true, force: true })
-      this.invalidateCache(existing.slug)
-      this.touchUpdatedAt(existing.slug)
+      const staged = join(skillsDir, '.deleting-' + randomUUID())
+      renameSync(skillDir, staged)
+      try {
+        this.touchUpdatedAt(existing.slug)
+      } catch (error) {
+        renameSync(staged, skillDir)
+        throw error
+      }
+      try { rmSync(staged, { recursive: true, force: true }) } catch { /* Already removed from the catalog. */ }
       return true
     } catch {
       return false
@@ -797,43 +828,7 @@ export class OxeAgentsService {
    */
   buildAgentPromptContext(id: string): string {
     const agent = this.get(id)
-    if (!agent) return ''
-
-    const brief = agent.brief.trim()
-    const aboutYou = agent.memory.aboutYou.trim()
-    const notesBlock = agent.memory.notes.map(note => `- ${note}`).join('\n')
-    const skillsBlock = agent.skills
-      .filter(skill => skill.enabled !== false)
-      .map(skill => [`### ${skill.name} (\`${skill.slug}\`)`, skill.description, skill.body].filter(Boolean).join('\n'))
-      .join('\n\n')
-
-    const sections = [
-      brief,
-      aboutYou ? `## About you\n${aboutYou}` : '',
-      notesBlock ? `## Remembered notes\n${notesBlock}` : '',
-      skillsBlock ? `## Active skills\n${skillsBlock}` : ''
-    ].filter(Boolean)
-
-    if (sections.length === 0) return ''
-    const full = sections.join('\n\n')
-    if (full.length <= MAX_CUSTOM_AGENT_INSTRUCTIONS_CHARS) return full
-
-    const budgeted: string[] = []
-    let remaining = MAX_CUSTOM_AGENT_INSTRUCTIONS_CHARS
-    const pushBudgeted = (section: string, maxShare: number) => {
-      if (!section || remaining <= 0) return
-      const sepCost = budgeted.length > 0 ? 2 : 0
-      const trimmed = clampSection(section, Math.min(maxShare, remaining - sepCost))
-      if (!trimmed) return
-      budgeted.push(trimmed)
-      remaining -= sepCost + trimmed.length
-    }
-
-    if (brief) pushBudgeted(brief, 7_500)
-    if (aboutYou) pushBudgeted(`## About you\n${aboutYou}`, 2_500)
-    if (notesBlock) pushBudgeted(`## Remembered notes\n${notesBlock}`, 3_000)
-    if (skillsBlock) pushBudgeted(`## Active skills\n${skillsBlock}`, remaining)
-    return budgeted.join('\n\n').slice(0, MAX_CUSTOM_AGENT_INSTRUCTIONS_CHARS)
+    return agent ? formatAgentPrompt(agent) : ''
   }
 
   private requireAgent(idOrSlug: string): OxePersonalAgentRecord {
@@ -961,10 +956,14 @@ export class OxeAgentsService {
     }
     const canonicalRoot = getCanonicalRoot ? getCanonicalRoot() : (existsSync(this.rootDir) ? safeRealpath(resolve(this.rootDir)) : null)
     const agentDir = canonicalRoot ? resolveContainedExistingPath(this.rootDir, [slug], canonicalRoot) : null
-    if (!canonicalRoot || !agentDir) { this.invalidateCache(slug); return null }
-    try { if (!statSync(agentDir).isDirectory()) { this.invalidateCache(slug); return null } } catch { this.invalidateCache(slug); return null }
+    const missing = (): null => {
+      if (cached) this.invalidateCache(slug)
+      return null
+    }
+    if (!canonicalRoot || !agentDir) return missing()
+    try { if (!statSync(agentDir).isDirectory()) return missing() } catch { return missing() }
     const stored = this.readStoredAgentJson(slug, canonicalRoot)
-    if (!stored) { this.invalidateCache(slug); return null }
+    if (!stored) return missing()
 
     const brief = readBoundedFile(this.rootDir, [slug, 'BRIEF.md'], canonicalRoot)?.content.trim() ?? ''
     const memory = this.readMemoryForSlug(slug, canonicalRoot)
@@ -978,11 +977,12 @@ export class OxeAgentsService {
     return structuredClone(record)
   }
 
-  private touchUpdatedAt(slug: string): void {
+  private touchUpdatedAt(slug: string, writes: AgentWrite[] = []): void {
     const stored = this.readStoredAgentJson(slug)
-    if (!stored) return
+    if (!stored) throw new Error('Personal agent metadata is unreadable')
     stored.updatedAt = new Date().toISOString()
-    writeBoundedFile(this.rootDir, [slug, 'agent.json'], `${JSON.stringify(stored, null, 2)}\n`)
+    writes.push([[slug, 'agent.json'], `${JSON.stringify(stored, null, 2)}\n`])
+    writeAgentFiles(agentFileIO, writes, segments => boundedTarget(this.rootDir, segments))
     this.invalidateCache(slug)
   }
 }

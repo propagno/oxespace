@@ -38,9 +38,9 @@ export interface SchedulesApi {
   /** Structured file list + unified diff for a specific automation run. */
   reviewDiff?(runId: string): Promise<ScheduleAnswer<ReviewRunDiff>>
   /** Push automation branch and open a Pull Request, transitioning run to approved. */
-  createPrFromRun?(runId: string): Promise<ScheduleAnswer<ReviewActionResult>>
+  createPrFromRun?(runId: string, reviewKey: string): Promise<ScheduleAnswer<ReviewActionResult>>
   /** Apply automation changes into a clean main checkout, transitioning run to merged. */
-  applyRunToCheckout?(runId: string): Promise<ScheduleAnswer<ReviewActionResult>>
+  applyRunToCheckout?(runId: string, reviewKey: string): Promise<ScheduleAnswer<ReviewActionResult>>
   /** Unlink shared dirs, delete isolated worktree + local automation branch without touching main checkout. */
   discardRun?(runId: string): Promise<ScheduleAnswer<ReviewActionResult>>
   /** After anything changed; with an event when a run was decided or updated. */
