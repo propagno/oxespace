@@ -13,7 +13,7 @@ import { createTerminalFitController } from './terminalReflowDebouncer'
 import { captureViewportAnchor, createResizeRedrawGuard } from './resizeRedrawGuard'
 import { createLazySearchAddon, type LazySearchAddonController } from './terminalSearchAddon'
 import { createAdaptiveSmoothScrollController } from './terminalSmoothScroll'
-import { clearSharedTextureAtlas, createTerminalWebglController, createParkDelay, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
+import { clearSharedTextureAtlas, createTerminalWebglController, createParkDelay, hiddenPaneRelease, scheduleReleaseOutsideCode, type WarmWebglPool } from './webglPool'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
@@ -673,11 +673,7 @@ export function TerminalView({ isRunning, onExit, onInput, onResize, fixedSize =
     const evictFromWarmPool = (): void => {
       if (disposed || !isHidden()) return
       const leavingCode = !isCodeViewShown()
-      // xterm may still deliver a queued row/selection refresh after a pause.
-      // Collapsing a busy pane makes every glyph measure zero, defeating its width
-      // cache. Keep it measurable but paused. Either path releases the GPU slot now.
-      const busy = useTerminalStore.getState().panes[paneId]?.isWorking
-      webgl.release(leavingCode || busy ? { pause: true } : { collapse: true })
+      webgl.release(hiddenPaneRelease(leavingCode, useTerminalStore.getState().panes[paneId]?.isWorking))
       if (leavingCode) syncTerminalScrollback(terminal, prefsRef.current.scrollback, true)
       else delayedPark.schedule()
     }

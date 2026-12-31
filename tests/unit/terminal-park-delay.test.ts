@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createParkDelay } from '../../src/components/Terminal/webglPool'
+import { createParkDelay, hiddenPaneRelease } from '../../src/components/Terminal/webglPool'
 import { memoryPressure } from '../../src/lib/memoryPressure'
 
 vi.mock('../../src/lib/memoryPressure', () => ({ memoryPressure: vi.fn(() => 'normal'), onMemoryPressure: vi.fn() }))
@@ -25,4 +25,11 @@ it('does not defer reclamation under pressure', () => {
   const park = vi.fn()
   createParkDelay(park).schedule()
   expect(park).toHaveBeenCalledOnce()
+})
+
+it('keeps pending DOM draws measurable, while idle LRU victims still collapse', () => {
+  expect(hiddenPaneRelease(false, true)).toEqual({ pause: true })
+  expect(hiddenPaneRelease(false, false)).toEqual({ collapse: true })
+  expect(hiddenPaneRelease(true, false)).toEqual({ pause: true })
+  expect(hiddenPaneRelease(true, true)).toEqual({ pause: true })
 })

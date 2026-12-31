@@ -320,6 +320,13 @@ export interface WebglReleaseOptions {
   pause?: boolean
 }
 
+// xterm can deliver an already queued selection redraw after it is paused. A collapsed
+// busy pane would measure every glyph as zero and miss the width cache on every cell.
+// Both paths release the GPU slot immediately.
+export function hiddenPaneRelease(leavingCode: boolean, busy = false): WebglReleaseOptions {
+  return leavingCode || busy ? { pause: true } : { collapse: true }
+}
+
 export interface TerminalWebglController {
   /** `afterPaint`: the context waits for the window to be idle, one per idle moment (OXE-504, back in OxeCode). */
   load(afterPaint?: boolean): void
