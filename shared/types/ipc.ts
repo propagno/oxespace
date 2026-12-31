@@ -331,6 +331,7 @@ export const IPC_CHANNELS = {
     fetch: 'github:fetch',
     pullFfOnly: 'github:pull-ff-only',
     stageAll: 'github:stage-all',
+    unstageAll: 'github:unstage-all',
     stageFile: 'github:stage-file',
     unstageFile: 'github:unstage-file',
     commit: 'github:commit',
@@ -627,6 +628,7 @@ export interface GitHubApi {
   fetch(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
   pullFfOnly(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
   stageAll(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
+  unstageAll(input: GitHubWorkspaceInput): Promise<GitHubMessageResult>
   stageFile(input: GitHubFileInput): Promise<GitHubMessageResult>
   unstageFile(input: GitHubFileInput): Promise<GitHubMessageResult>
   commit(input: GitHubCommitInput): Promise<GitHubMessageResult>

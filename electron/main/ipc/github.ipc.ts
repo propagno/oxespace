@@ -65,6 +65,9 @@ export function registerGitHubIpc(db: AppDatabase, service = new GitHubService(d
   ipcMain.handle(IPC_CHANNELS.github.pullFfOnly, (_event, input: unknown) =>
     mutate(parseGitHubWorkspaceInput(input), parsed => service.pullFfOnly(parsed, { reason: 'git-panel:pull' }))
   )
+  ipcMain.handle(IPC_CHANNELS.github.unstageAll, (_event, input: unknown) =>
+    mutate(parseGitHubWorkspaceInput(input), parsed => service.unstageAll(parsed))
+  )
   ipcMain.handle(IPC_CHANNELS.github.stageAll, (_event, input: unknown) =>
     mutate(parseGitHubWorkspaceInput(input), parsed => service.stageAll(parsed))
   )

@@ -277,10 +277,9 @@ export class WorktreesPanel {
     if (branch) {
       if ((await this.defaultBranches(input.rootPath)).has(branch)) return refuse(target.path, refusal('worktree.remove.defaultBranch', { branch }))
       if (trees.some(tree => tree !== target && tree.branch === branch)) return refuse(target.path, refusal('worktree.remove.branchInUse', { branch }))
-      try { mergedValue = (await this.deps.provider.merged({ rootPath: input.rootPath, branch })).value } catch { mergedValue = false }
-      // A branch whose every commit is already in the main checkout's HEAD loses nothing when deleted, whatever the
-      // provider knows. The ref is passed fully qualified, so a name can never be read as an option.
-      if (!mergedValue && main) {
+      // An older PR for the same branch may target a different base or omit new commits.
+      // Only local ancestry can waive explicit confirmation for deleting the current tip.
+      if (main) {
         const ancestor = await this.deps.gh.git(['merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD'], main.path)
         mergedValue = ancestor.status === 0 && !ancestor.error
       }
@@ -296,9 +295,8 @@ export class WorktreesPanel {
     record('worktree-remove', target.path, 'ok')
 
     if (!branch) return { ok: true, branchDeleted: false }
-    // Local only: the remote branch and its tracking ref stay. Merged (the provider sees squash merges git cannot) or
-    // confirmed, so -D; otherwise -d, which git refuses for an unmerged branch.
-    const flag = mergedValue || input.confirmUnmerged === true ? '-D' : '-d'
+    // Ask Git to check again if the branch moved while the worktree was removed.
+    const flag = input.confirmUnmerged === true ? '-D' : '-d'
     const deleted = await this.deps.gh.git(['branch', flag, '--', branch], input.rootPath)
     const okDelete = deleted.status === 0 && !deleted.error
     record('branch-delete', branch, okDelete ? 'ok' : 'error', okDelete ? undefined : 'worktree.branch.kept')

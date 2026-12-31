@@ -167,6 +167,10 @@ export class GitHubService {
   pullFfOnly(input: GitHubWorkspaceInput, person?: PersonGit): Promise<GitHubMessageResult> {
     return this.repository.pullFfOnly(input, person)
   }
+  unstageAll(input: GitHubWorkspaceInput): Promise<GitHubMessageResult> {
+    return this.repository.unstageAll(input)
+  }
+
   stageAll(input: GitHubWorkspaceInput): Promise<GitHubMessageResult> {
     return this.repository.stageAll(input)
   }

@@ -216,6 +216,7 @@ describe('ipc contracts', () => {
     expect(IPC_CHANNELS.github.fetch).toBe('github:fetch')
     expect(IPC_CHANNELS.github.pullFfOnly).toBe('github:pull-ff-only')
     expect(IPC_CHANNELS.github.stageAll).toBe('github:stage-all')
+    expect(IPC_CHANNELS.github.unstageAll).toBe('github:unstage-all')
     expect(IPC_CHANNELS.github.stageFile).toBe('github:stage-file')
     expect(IPC_CHANNELS.github.unstageFile).toBe('github:unstage-file')
     expect(IPC_CHANNELS.github.commit).toBe('github:commit')

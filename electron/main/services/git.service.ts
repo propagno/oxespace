@@ -165,7 +165,7 @@ export function parseGitControlStatus(raw: string): GitControlStatus {
   const files: GitControlFile[] = []
   let branch: string | null = null, upstream: string | null = null, ahead = 0, behind = 0
   const records = raw.split('\0')
-  for (let index = 0; index < records.length && files.length < 1000; index++) {
+  for (let index = 0; index < records.length && files.length <= 1000; index++) {
     const record = records[index]
     if (record.startsWith('# branch.head ')) { branch = record.slice(14) || null; continue }
     if (record.startsWith('# branch.upstream ')) { upstream = record.slice(18) || null; continue }
@@ -184,7 +184,17 @@ export function parseGitControlStatus(raw: string): GitControlStatus {
     if (!path) continue
     files.push({ path, staged: kind === 'u' || xy[0] !== '.', unstaged: kind === 'u' || xy[1] !== '.', untracked: false, conflicted: kind === 'u', status: xy })
   }
-  return { branch, upstream, ahead, behind, files, checkedAt: Date.now(), ...(files.length >= 1000 ? { truncated: true } : {}) }
+  return { branch, upstream, ahead, behind, files: files.slice(0, 1000), checkedAt: Date.now(), ...(files.length > 1000 ? { truncated: true } : {}) }
+}
+
+// Git quotes control characters and may write non-ASCII bytes as octal escapes.
+function patchPath(value: string): string {
+  if (!value.startsWith('"')) return value
+  const escapes: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
+  return value.slice(1, -1).replace(/(?:\\[0-7]{3})+|\\./g, part => {
+    if (part.length === 2) return escapes[part[1]] ?? part[1]
+    return Buffer.from(part.split('\\').slice(1).map(byte => parseInt(byte, 8))).toString('utf8')
+  })
 }
 
 export function parseDiffOutput(raw: string): GitDiffFile[] {
@@ -199,8 +209,8 @@ export function parseDiffOutput(raw: string): GitDiffFile[] {
   for (const line of raw.split('\n')) {
     if (line.startsWith('diff --git ')) {
       if (current) files.push(current)
-      const match = /^diff --git a\/.+ b\/(.+)$/.exec(line)
-      current = { path: match?.[1] ?? '', additions: 0, deletions: 0, hunks: [], mtime: null }
+      const match = / ("b\/(?:[^"\\]|\\.)*"|b\/.+)$/.exec(line)
+      current = { path: match ? patchPath(match[1]).slice(2) : '', additions: 0, deletions: 0, hunks: [], mtime: null }
       oldLineNo = 0
       newLineNo = 0
       truncated = false
@@ -209,6 +219,12 @@ export function parseDiffOutput(raw: string): GitDiffFile[] {
 
     if (!current) continue
     if (truncated) continue
+    if (!current.hunks.length && (line.startsWith('+++ ') || line.startsWith('--- '))) {
+      const name = patchPath(line.slice(4).split('\t')[0])
+      if (name.startsWith('a/') || name.startsWith('b/')) current.path = name.slice(2)
+      continue
+    }
+    if (!current.hunks.length && line.startsWith('rename to ')) current.path = patchPath(line.slice(10))
 
     if (line.startsWith('@@ ')) {
       const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
@@ -224,7 +240,7 @@ export function parseDiffOutput(raw: string): GitDiffFile[] {
     // Per-file cap — a single 50k-line lockfile would otherwise produce a
     // table the renderer can't paint without freezing.
     const totalLines = current.additions + current.deletions
-    if (totalLines >= MAX_LINES_PER_FILE) {
+    if (totalLines >= MAX_LINES_PER_FILE && (line.startsWith('+') || line.startsWith('-'))) {
       if (!truncated) {
         truncated = true
         hunk.lines.push({
@@ -237,10 +253,10 @@ export function parseDiffOutput(raw: string): GitDiffFile[] {
       continue
     }
 
-    if (line.startsWith('+') && !line.startsWith('+++')) {
+    if (line.startsWith('+')) {
       hunk.lines.push({ type: 'added', oldLineNo: null, newLineNo: newLineNo++, content: line.slice(1) })
       current.additions++
-    } else if (line.startsWith('-') && !line.startsWith('---')) {
+    } else if (line.startsWith('-')) {
       hunk.lines.push({ type: 'removed', oldLineNo: oldLineNo++, newLineNo: null, content: line.slice(1) })
       current.deletions++
     } else if (line.startsWith(' ')) {
@@ -573,7 +589,7 @@ export class GitService {
     ])
 
     // An unknown ref used to come back as an empty diff, which reads as "no changes".
-    const failed = committedRaw.status !== 0 ? committedRaw : sameSides && uncommittedRaw.status !== 0 ? uncommittedRaw : null
+    const failed = committedRaw.status !== 0 ? committedRaw : uncommittedRaw.status !== 0 ? uncommittedRaw : null
     if (failed) { await log; throw new Error(failed.stderr.trim() || `Git could not compare ${range.join(' ')}.`) }
     const committedFiles = parseDiffOutput(committedRaw.stdout)
     const uncommittedFiles = includeUncommitted ? parseDiffOutput(uncommittedRaw.stdout) : []
@@ -646,20 +662,17 @@ export class GitService {
   private async getMergeBaseSummary(rootPath: string, base: string, includeUncommitted: boolean, compiledAt: number): Promise<GitDiffSummary> {
     const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted, compiledAt }
     // One round (OXE-501): the merge base (for the answer), the untracked list and the diff itself, which finds the same
-    // merge base on its own (`--merge-base`, git 2.30+). An unknown base, or a git without `--merge-base`, takes the
-    // two-step path below.
+    // merge base on its own. Older Git versions take the two-step path below.
     const [from, untracked, together] = await Promise.all([
       this.compareFrom(rootPath, base, 'HEAD', 'merge-base'),
       includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([]),
       this.spawnGit([...SUMMARY_DIFF, '--merge-base', base, ...(includeUncommitted ? [] : ['HEAD']), '--'], rootPath)
     ])
     if (!from) {
-      // Unknown base: fall back to the work tree against HEAD.
-      const headHash = await this.resolveCommit(rootPath, 'HEAD')
-      if (!headHash) return { ...empty, error: `Base “${base}” could not be resolved and the repository has no commits.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
+      return { ...empty, error: `Base “${base}” could not be resolved or has no common ancestor with HEAD.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
     }
-    const range = [from ?? 'HEAD', ...(includeUncommitted ? [] : ['HEAD'])]
-    const changes = from && together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
+    const range = [from, ...(includeUncommitted ? [] : ['HEAD'])]
+    const changes = together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
     if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
     if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
@@ -816,7 +829,7 @@ export class GitService {
   async getFileOriginal(rootPath: string, base: string, path: string, oldPath?: string, head?: string, mode: GitCompareMode = 'merge-base'): Promise<GitFileOriginal> {
     // Staged scope: side A is the file as HEAD has it.
     if (mode === 'staged') return this.showFile(rootPath, 'HEAD', oldPath ?? path)
-    const from = await this.compareFrom(rootPath, base, head ?? 'HEAD', mode) ?? (head || mode === 'direct' ? null : 'HEAD')
+    const from = await this.compareFrom(rootPath, base, head ?? 'HEAD', mode)
     if (!from) return { content: '', missing: true, binary: false, size: 0, truncated: false }
     return this.showFile(rootPath, from, oldPath ?? path)
   }
@@ -846,7 +859,12 @@ export class GitService {
     if (shown.status !== 0) return { content: '', missing: true, binary: false, size: 0, truncated: false }
     const size = Buffer.byteLength(shown.stdout)
     if (shown.stdout.slice(0, 8000).includes('\0')) return { content: '', missing: false, binary: true, size, truncated: false }
-    if (size > MAX_ORIGINAL_BYTES) return { content: shown.stdout.slice(0, MAX_ORIGINAL_BYTES), missing: false, binary: false, size, truncated: true }
+    if (size > MAX_ORIGINAL_BYTES) {
+      const bytes = Buffer.from(shown.stdout)
+      let end = MAX_ORIGINAL_BYTES
+      while ((bytes[end] & 0xc0) === 0x80) end--
+      return { content: bytes.toString('utf8', 0, end), missing: false, binary: false, size, truncated: true }
+    }
     return { content: shown.stdout, missing: false, binary: false, size, truncated: false }
   }
 
