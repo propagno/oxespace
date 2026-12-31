@@ -150,7 +150,16 @@ export interface FactoryReceipt extends FactoryChanged {
 }
 export interface FactoryPage<T> { items: T[]; nextCursor?: string; resyncRequired?: boolean }
 export interface FactoryPagination { cursor?: string; limit?: number }
+export interface FactoryProject {
+  workspaceId: string
+  name: string
+  rootPath: string
+  chatWorkspaceId?: string
+  codeId?: string
+}
+
 export interface FactoryApi {
+  projects?(): Promise<FactoryProject[]>
   template?(input: { workspaceId: string; name: string }): Promise<{ plan: FactoryPlan }>
   saveTemplate?(input: FactoryKey & { name: string; planRevision: number; expectedRevision: number }): Promise<{ name: string; saved: boolean }>
   list(input: { workspaceId: string } & FactoryPagination): Promise<FactoryPage<FactorySnapshot>>

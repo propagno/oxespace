@@ -18,27 +18,29 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
   const [proposal, set] = useState<FactorySnapshot>()
   const api = bridge()
   const { t } = useCopy()
-  const workspace = useWorkspaceStore(state => {
+  const codeId = useWorkspaceStore(state => {
     if (!workspaceId?.startsWith('thread:')) return workspaceId
     const platform = window.oxe.app?.platform
     if (!api || !rootPath || !platform) return
     const matches = state.workspaces.filter(w => isSameRootPath(w.rootPath, rootPath, platform))
     return matches.length === 1 ? matches[0].id : undefined
   })
-  const project = useWorkspaceStore(state => state.workspaces.find(w=>w.id===workspace)?.name)
+  const workspace = workspaceId
+  const codeName = useWorkspaceStore(state => state.workspaces.find(w => w.id === codeId)?.name)
+  const project = workspaceId?.startsWith('thread:') ? rootPath?.split(/[\\/]/).filter(Boolean).at(-1) : codeName
   // Changes are workspace-scoped. Never attribute a plan to a specific author or parse Markdown.
   useEffect(() => {
     if (!api || !contextual || !workspace) return
     let closed = false
     let scheduled = false
-    let pending: { runId: string; revision: number } | undefined
+    let pending: { workspaceId: string; runId: string; revision: number } | undefined
     const drain = async () => {
       while (pending && !closed) {
         const change = pending
         pending = undefined
         try {
-          const run = await api.get({ workspaceId:workspace, runId:change.runId })
-          if (closed || pending || run.schemaVersion !== 1 || run.workspaceId !== workspace ||
+          const run = await api.get({ workspaceId:change.workspaceId, runId:change.runId })
+          if (closed || pending || run.schemaVersion !== 1 || run.workspaceId !== change.workspaceId ||
             run.runId !== change.runId || run.revision < change.revision) continue
           set(['proposed','awaiting_approval'].includes(run.state) ? run : undefined)
         } catch { if (!closed && !pending) set(undefined) }
@@ -46,7 +48,7 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
       scheduled = false
     }
     const stop = api.onChanged(change => {
-      if (change.workspaceId !== workspace || closed) return
+      if (closed || (change.workspaceId !== workspace && change.workspaceId !== codeId)) return
       if (pending?.runId === change.runId && pending.revision >= change.revision) return
       pending = change
       if (!scheduled) {
@@ -55,10 +57,10 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
       }
     })
     return () => { closed = true; stop() }
-  }, [api,contextual,workspace])
+  }, [api,contextual,workspace,codeId])
   if (contextual && !api) return null
   return <>
-    {proposal && proposal.workspaceId === workspace ? <div className={s.proposal}>
+    {proposal && (proposal.workspaceId === workspace || proposal.workspaceId === codeId) ? <div className={s.proposal}>
       <Popover side="top" label={t('factory.planSummary')} trigger={<Button size="sm" variant="ghost">{t('factory.name')} · v{proposal.planRevision}</Button>}>
       <div className={s.summary}>
       <small>{t('factory.name')} · {project ?? proposal.workspaceId} → {proposal.baseRef} · v{proposal.planRevision}</small>
@@ -73,7 +75,7 @@ export function FactoryEntry({ workspaceId, rootPath, contextual = false, sideba
     </div> : <Button ref={trigger} aria-haspopup="dialog" size="sm" variant="ghost"
       className={sidebar ? s.trigger : undefined} icon={<Workflow size={15} aria-hidden="true" />}
       onClick={() => open({ workspace:workspace ?? '' })}>{t('factory.name')}</Button>}
-    {target && <Suspense fallback="…"><Surface api={api} initial={target.workspace} initialRun={target.run}
+    {target && <Suspense fallback="…"><Surface api={api} initial={target.workspace} initialRoot={rootPath} initialRun={target.run}
       returnFocusTo={() => trigger.current} close={() => open(undefined)} /></Suspense>}
   </>
 }

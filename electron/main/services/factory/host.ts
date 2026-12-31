@@ -9,6 +9,7 @@ import { GhExec } from '../github/gh-exec'
 import { projectIdentity } from '../project-identity'
 import { githubDelivery, githubTarget } from './github'
 import { verifyCandidate } from './candidate'
+import { factoryScope } from './projects'
 import { digest, ensure } from './policy'
 import type { FactoryHost } from './runtime'
 
@@ -24,15 +25,16 @@ export function localHost(ctx: ToolContext, scope: ActionScope, workspaceId: str
   const origin = executions.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
   const { owner, generation, id, canonicalRoot: root } = origin
   const identity = digest([id, generation])
+  const project = () => factoryScope(db, workspaceServ.list(), origin.workspaceId, root)
   let closed = false
   const live = () => {
     if (closed) return false
     try {
       const current = executions.forOwner(owner)
-      const workspace = workspaceServ.get(workspaceId)
+      const workspace = project()
       return !!current && current.id === id && current.generation === generation && current.canonicalRoot === root &&
         current.cwd === root && !current.parentExecutionId && !current.depth && scope.effectiveAccess !== 'read-only' &&
-        current.access !== 'read-only' && workspace?.rootPath === root && workspace.accessCeiling !== 'read-only' &&
+        current.access !== 'read-only' && workspace?.workspaceId === workspaceId && workspace.accessCeiling !== 'read-only' &&
         !toolCallBlocked('oxespace_factory_control', ctx)
     } catch { return false }
   }
@@ -82,7 +84,7 @@ export function localHost(ctx: ToolContext, scope: ActionScope, workspaceId: str
       const author = writers(run)[0]
       // A Thread and its Code workspace have distinct IDs even when their canonical checkout is identical.
       // Preflight the authenticated origin's exact cwd. create() rechecks the explicit workspace route.
-      ensure(workspaceServ.get(workspaceId)?.rootPath === root && origin.cwd === root, 'WRONG_ROOT')
+      ensure(project()?.workspaceId === workspaceId && origin.cwd === root, 'WRONG_ROOT')
       await delegation.preflight(auth(), { targetWorkspaceId: origin.workspaceId, objective: author.label,
         branchIntent: { strategy: 'generated', baseRef: run.baseSha } })
     },
@@ -194,7 +196,7 @@ export function localHost(ctx: ToolContext, scope: ActionScope, workspaceId: str
       const gh = new GhExec()
       const authorize = async () => {
         ensure(!toolCallBlocked('oxespace_factory_delivery', ctx) && scope.effectiveAccess === 'full-access' &&
-          (workspaceServ.get(workspaceId)?.accessCeiling ?? 'full-access') === 'full-access', 'DELIVERY_DENIED')
+          live() && (project()?.accessCeiling ?? 'full-access') === 'full-access', 'DELIVERY_DENIED')
         ensure(digest(await this.target(run)) === digest(target), 'TARGET_CHANGED')
         within(run)
       }

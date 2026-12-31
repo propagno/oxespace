@@ -1,6 +1,5 @@
 // @vitest-environment node
-import Database from 'better-sqlite3'
-import { readFileSync } from 'node:fs'
+import { openInMemoryDatabase } from '../../electron/main/db'
 import { test, expect } from 'vitest'
 import { FactoryService } from '../../electron/main/services/factory/service'
 import { factoryTools } from '../../electron/main/mcp-internal/factory-tools'
@@ -8,13 +7,15 @@ import type { ToolContext } from '../../electron/main/mcp-internal/tool-registry
 import { factoryPlan } from '../fixtures/factory'
 
 test('authenticated Thread draft journey, unavailable capability, cancellation and child denial', async () => {
-  const db = new Database(':memory:')
+  const db = openInMemoryDatabase()
   try {
-    db.exec(readFileSync('electron/main/db/migrations/124_factory.sql', 'utf8'))
+    db.exec(`INSERT INTO thread_projects (id, identity, root_path, display_name, created_at, updated_at)
+      VALUES ('p','p','project','Chat',1,1);
+      INSERT INTO thread_project_contexts(project_id,root_path) VALUES ('p','project')`)
     const factory = new FactoryService(db, () => true, () => {})
     const workspace = { id: 'ws', rootPath: 'project' }
     const execution = { id: 'exec', workspaceId: 'thread:p', owner: { kind: 'thread', id: 't1' }, canonicalRoot: workspace.rootPath }
-    const ctx = { workspaceId: execution.workspaceId, factory,
+    const ctx = { workspaceId: execution.workspaceId, factory, db,
       workspaceServ: { list: () => [workspace] }, executions: { authenticate: () => execution },
       delegation: { capabilities: async () => ({ taskId: null }) } } as unknown as ToolContext
     const call = async (i: number, action: string, args = {}, context = ctx) => {

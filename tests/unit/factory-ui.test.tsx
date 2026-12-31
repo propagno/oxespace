@@ -246,6 +246,8 @@ it('uses a Main notification to open the exact run without trusting chat text', 
   const { api } = setup(f.proposed)
   const old = window.oxe
   const get = vi.spyOn(api,'get')
+  // A slow catalog must not delay opening the scope already confirmed by get().
+  api.projects = () => new Promise(() => {})
   const callbacks = new Set<(e:FactoryChanged)=>void>()
   api.onChanged = cb => { callbacks.add(cb); return () => callbacks.delete(cb) }
   vi.stubGlobal('oxe',{ ...old, factory:api })

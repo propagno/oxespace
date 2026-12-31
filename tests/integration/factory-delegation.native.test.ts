@@ -19,7 +19,7 @@ import type { ToolContext } from '../../electron/main/mcp-internal/tool-registry
 import type { FactorySnapshot } from '../../shared/types/factory'
 import { factoryPlan } from '../fixtures/factory'
 
-test.each([false, true])('MCP through Delegation launches once per role at the right SHA, reconnect=%s', async reconnect => {
+test.each([[false, false], [true, false], [true, true]])('MCP through Delegation launches once per role at the right SHA, reconnect=%s, chatOnly=%s', async (reconnect, chatOnly) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oxe-factory-delegate-')))
   const root = join(dir, 'repo')
   mkdirSync(root)
@@ -30,10 +30,10 @@ test.each([false, true])('MCP through Delegation launches once per role at the r
   git(root, 'commit', '--allow-empty', '-m', 'base')
   const db = openInMemoryDatabase()
   const workspace = new WorkspaceService(db)
-  const ws = workspace.create({ rootPath: root, layout: '1x1', autoStart: false })
+  const projectId = randomUUID()
+  const ws = chatOnly ? { id: 'thread:' + projectId } : workspace.create({ rootPath: root, layout: '1x1', autoStart: false })
   const executions = new ExecutionRegistry({ db })
   const owner = { kind: 'thread' as const, id: randomUUID() }
-  const projectId = randomUUID()
   db.prepare('INSERT INTO thread_projects (id, identity, root_path, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)')
     .run(projectId, projectId, root, 'Test')
   db.prepare('INSERT INTO thread_project_contexts(project_id, root_path) VALUES (?, ?)').run(projectId, root)
@@ -80,6 +80,7 @@ test.each([false, true])('MCP through Delegation launches once per role at the r
   }
   try {
     await delegation.configure(ws.id, true)
+    expect((await call(0, 'capabilities', {})).workspaceId).toBe(ws.id)
     const plan = structuredClone(factoryPlan)
     plan.roles = plan.roles.filter(r => !['security', 'architecture'].includes(r.id))
     plan.roles[0].persona = 'personal:orders'

@@ -8,10 +8,18 @@ O merge é humano. Nenhuma opção ativa auto-merge, deploy ou release.
 ## Ativação e limites
 
 Ative o MCP interno e deixe o grupo Factory sob demanda. Autorize Delegation
-no projeto e no destino. A execução exige uma sessão viva sem pai, no diretório
-raiz de um workspace local identificável. Um projeto Thread sem workspace de
-código correspondente não oferece essa rota. Um terminal presente no catálogo
-não comprova suporte ao protocolo, autenticação nem disponibilidade do modelo.
+no projeto e no destino. No Chat, adicione a pasta e abra Factory ao lado
+do seletor de projeto na nova conversa ou acima do compositor de uma conversa
+existente. Não é necessário abrir o modo Code. A execução exige uma sessão
+viva sem pai na raiz principal cadastrada do projeto. Um terminal presente no
+catálogo não comprova suporte ao protocolo, autenticação ou modelo disponível.
+
+O Main fornece os projetos por window.oxe.factory.projects(). Para a mesma
+raiz, o seletor usa o nome do Chat e preserva a chave de execuções existentes
+do Code. Se um plano ou modelo foi salvo primeiro pelo Chat, abrir a pasta
+no Code preserva a chave do Chat e respeita o limite de acesso do Code.
+Projetos de Chat ocultos e agentes pessoais não são destinos do catálogo.
+Uma worktree secundária não é redirecionada silenciosamente à raiz principal.
 
 Procure factory em oxespace_tools_search com includeExternal falso. Se a sessão
 não descobrir o grupo, confira a política do projeto e reconecte o cliente.

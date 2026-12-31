@@ -1,3 +1,4 @@
+import { factoryScope } from '../services/factory/projects'
 import { digest, ensure, planSchema } from '../services/factory/policy'
 import type { FactorySnapshot } from '../../../shared/types/factory'
 import type { Target } from '../services/factory/runtime'
@@ -19,10 +20,9 @@ const deliveryConfirmation: NonNullable<DomainAction['confirm']> = async (args, 
   ensure(scope.owner && ctx.executions && ctx.delegation && scope.effectiveAccess === 'full-access', 'AUTHORITY_REQUIRED')
   const origin = ctx.executions.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
   const caps = await ctx.delegation.capabilities(origin)
-  const matches = ctx.workspaceServ.list().filter(w => w.rootPath === scope.rootPath &&
-    (origin.workspaceId.startsWith('thread:') || origin.workspaceId === w.id))
-  ensure(!caps.taskId && caps.enabled && matches.length === 1, 'INVALID_ORIGIN')
-  const workspaceId = matches[0].id
+  const project = factoryScope(ctx.db, ctx.workspaceServ.list(), origin.workspaceId, scope.rootPath)
+  ensure(!caps.taskId && caps.enabled && project && (!project.accessCeiling || project.accessCeiling === 'full-access'), 'INVALID_ORIGIN')
+  const { workspaceId } = project
   const { localHost } = await import('../services/factory/host')
   const host = localHost(ctx, scope, workspaceId)
   const actor = { workspaceId, root: scope.rootPath, owner: scope.owner.kind + ':' + scope.owner.id, user: false, host }
@@ -46,13 +46,12 @@ function action(method: string, description: string, required: Field[] = [], opt
       const caps = await ctx.delegation.capabilities(execution)
       ctx.signal?.throwIfAborted()
       ctx.executions.authenticate(ctx.executionId, ctx.executionToken, ctx.workspaceId)
-      const matches = ctx.workspaceServ.list().filter(w => w.rootPath === scope.rootPath &&
-        (execution.workspaceId.startsWith('thread:') || execution.workspaceId === w.id))
-      if (matches.length !== 1 || caps.taskId || caps.reason === 'RECURSIVE_DELEGATION_DISABLED') throw new ActionRefused('INVALID_ORIGIN', 'invalid')
-      const workspaceId = matches[0].id
+      const project = factoryScope(ctx.db, ctx.workspaceServ.list(), execution.workspaceId, scope.rootPath)
+      if (!project || caps.taskId || caps.reason === 'RECURSIVE_DELEGATION_DISABLED') throw new ActionRefused('INVALID_ORIGIN', 'invalid')
+      const { workspaceId } = project
       if (Object.keys(args).some(k => k !== 'action' && ![...required, ...optional].some(field => field === k))) throw new ActionRefused('INVALID_FIELDS', 'invalid')
-      const enabled = ctx.factory.enabled && caps.enabled && !execution.parentExecutionId && !execution.depth && scope.effectiveAccess !== 'read-only'
-      if (method === 'capabilities') return { workspaceId, planning: true, execution: !!enabled, delivery: !!enabled && scope.effectiveAccess === 'full-access',
+      const enabled = ctx.factory.enabled && caps.enabled && project.accessCeiling !== 'read-only' && !execution.parentExecutionId && !execution.depth && scope.effectiveAccess !== 'read-only'
+      if (method === 'capabilities') return { workspaceId, planning: true, execution: !!enabled, delivery: !!enabled && scope.effectiveAccess === 'full-access' && (project.accessCeiling ?? 'full-access') === 'full-access',
         mergePolicy: 'human', planSchema, reason: caps.reason }
       if (method === 'recommendations') {
         const goal = String(args.objective)

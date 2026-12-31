@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FactoryApi, FactorySnapshot } from '../../../shared/types/factory'
+import type { FactoryApi, FactoryProject, FactorySnapshot } from '../../../shared/types/factory'
 import { revisionPlan, updateDraft, type Draft } from './proposal'
 import { BrandMark, Button, Card, Dialog, ErrorState, Splitter } from '../../ui'
 import { Activity, Blocks, Clock3, FileCheck2, GitBranch, ListOrdered, Users, Workflow } from 'lucide-react'
@@ -14,15 +14,34 @@ import { FactoryTemplate } from './FactoryTemplate'
 import { Delivery, FactoryInspector, FactoryProposal } from './FactoryDetails'
 import s from './Factory.module.css'
 
-type Props = { api?: FactoryApi; initial: string; initialRun?: string; close(): void; returnFocusTo?: () => HTMLElement | null }
-export default function FactorySurface({ api, initial, initialRun, close, returnFocusTo }: Props) {
+type Props = { api?: FactoryApi; initial: string; initialRoot?: string; initialRun?: string; close(): void; returnFocusTo?: () => HTMLElement | null }
+export default function FactorySurface(props: Props) {
+  const { api, initial, initialRoot } = props
+  const [catalog, setCatalog] = useState<FactoryProject[]>()
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    if (!api?.projects) return
+    let stopped = false
+    api.projects().then(items => { if (!stopped) setCatalog(items) }, () => { if (!stopped) fail(true) })
+    return () => { stopped = true }
+  }, [api])
+  // A trusted notification already identifies the exact run. Never remap it to another scope.
+  if (props.initialRun || !api?.projects) return <ProjectSurface {...props} catalog={catalog} />
+  if (failed) return <ProjectSurface {...props} api={undefined} initial="" catalog={[]} />
+  if (!catalog) return <span role="status">…</span>
+  const match = catalog.find(item => (!initialRoot || item.rootPath === initialRoot) &&
+    (item.workspaceId === initial || item.chatWorkspaceId === initial || item.codeId === initial))
+  return <ProjectSurface {...props} catalog={catalog} initial={match?.workspaceId ?? ''} />
+}
+
+function ProjectSurface({ api, initial, initialRun, close, returnFocusTo, catalog }: Props & { catalog?: FactoryProject[] }) {
   const { t } = useCopy()
   const [workspace, select] = useState(initial)
   const [id, open] = useState<string | undefined>(initialRun)
   const [selected, choose] = useState<string>()
   const [queueOpen, setQueueOpen] = useState(false)
   const workspaces = useWorkspaceStore(state => state.workspaces)
-  const options = new Map(workspaces.map(w => [w.id,w.name]))
+  const options = catalog ? new Map(catalog.map(p => [p.workspaceId, p.name])) : new Map(workspaces.map(w => [w.id,w.name]))
   if (initial && !options.has(initial)) options.set(initial,initial)
   const previous = useRef<HTMLElement | null>(null)
   const surface = useRef<HTMLDivElement>(null)

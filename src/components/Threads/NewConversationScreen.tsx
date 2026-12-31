@@ -1,3 +1,4 @@
+import { FactoryEntry } from '../Factory/FactoryEntry'
 import { resumeConversation, resumeFromProject } from '../../app/resumeConversation'
 import { liveBackgroundCount } from '../../../shared/threadBackground'
 import { ArrowRight, ArrowUp, Bot, Bug, Check, ChevronDown, Compass, FolderGit2, FolderPlus, GitBranch, GitPullRequestDraft, History, Paperclip, Settings, Shield, Sparkles, X } from 'lucide-react'
@@ -607,6 +608,7 @@ export function NewConversationScreen({ projectId, rootPath, parentThreadId, onC
             onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void start(inWorktree) } }} />
           <div className={styles.actions}>
             <div role="group" aria-label={t('opening.context')} className={styles.pickers}>
+              {context && !parallel && window.oxe?.factory && <FactoryEntry workspaceId={'thread:' + context.projectId} rootPath={context.rootPath} />}
               <ProjectPicker choices={choices} selected={context} branchLabel={activeBranchLabel} disabled={pending || parallel} locked={parallel} onPick={pickProject} onAdd={onAddProject} />
               <Popover
                 label={t('oxeAgents.sidebar.composerSelectLabel')}
