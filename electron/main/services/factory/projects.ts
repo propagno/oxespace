@@ -26,13 +26,13 @@ export function factoryProjects(db: AppDatabase, workspaces: Workspace[]): Facto
   const used = new Set<string>()
   const roots = new Map(workspaces.map(w => [w.id, expandShortRoot(w.rootPath)]))
   for (const chat of chats) {
-    const matches = workspaces.filter(w => roots.get(w.id) === chat.rootPath)
+    const matches = workspaces.filter(w => w.rootPath === chat.rootPath || roots.get(w.id) === chat.rootPath)
     if (matches.length > 1) continue
     items.push(combine(db, chat, matches[0]))
     if (matches[0]) used.add(matches[0].id)
   }
   for (const w of workspaces) {
-    if (!used.has(w.id)) items.push({ workspaceId: w.id, name: w.name, rootPath: roots.get(w.id)!, codeId: w.id })
+    if (!used.has(w.id)) items.push({ workspaceId: w.id, name: w.name, rootPath: w.rootPath, codeId: w.id })
   }
   return items
 }
@@ -42,14 +42,20 @@ export function factoryScope(db: AppDatabase | undefined, workspaces: Workspace[
   if (!id.startsWith('thread:')) {
     const code = workspaces.find(w => w.id === id)
     if (!code) return
-    const rootPath = expandShortRoot(code.rootPath)
+    // Keep an existing exact Code identity. Only a registered Chat project can
+    // supply the expanded alias for IPC commands issued from its combined card.
+    let rootPath = code.rootPath
     if (root !== undefined && rootPath !== root) return
+    if (db && root === undefined) {
+      const expanded = expandShortRoot(rootPath)
+      if (expanded !== rootPath && db.prepare(visible + ' AND root_path = ?').get(expanded)) rootPath = expanded
+    }
     return { workspaceId: id, rootPath, accessCeiling: code.accessCeiling }
   }
   if (!db) return
   const chat = db.prepare(visible + ' AND id = ?').get(id.slice(7)) as Chat | undefined
   if (!chat || (root !== undefined && chat.rootPath !== root)) return
-  const matches = workspaces.filter(w => expandShortRoot(w.rootPath) === chat.rootPath)
+  const matches = workspaces.filter(w => w.rootPath === chat.rootPath || expandShortRoot(w.rootPath) === chat.rootPath)
   if (matches.length > 1) return
   return { ...combine(db, chat, matches[0]), accessCeiling: matches[0]?.accessCeiling }
 }

@@ -58,6 +58,21 @@ describe('reviewed automation tree', () => {
     expect(git(projectRoot, 'diff', '--cached', '--name-only').split('\n')).toHaveLength(201)
   })
 
+  it('refuses to squash unreviewed history after a switch to an older destination', async () => {
+    writeFileSync(join(worktreePath, 'not-in-review.txt'), 'present at the start')
+    git(worktreePath, 'add', '.')
+    git(worktreePath, 'commit', '-m', 'automation base on a newer branch')
+    const newer = git(worktreePath, 'rev-parse', 'HEAD')
+    writeFileSync(join(worktreePath, 'shown.txt'), 'reviewed')
+    const diff = await collectAutomationDiff(worktreePath, newer)
+    expect(diff.files.map(f => f.path)).toEqual(['shown.txt'])
+    await expect(applyAutomationRunToCheckout({
+      worktreePath, projectRoot, branchName, baseSha: newer, reviewKey: diff.reviewKey!
+    })).rejects.toMatchObject({ code: 'STALE_REVIEW' })
+    expect(git(projectRoot, 'status', '--porcelain')).toBe('')
+    expect(git(worktreePath, 'rev-parse', 'HEAD')).toBe(newer)
+  })
+
   it('passes only the commit corresponding to the reviewed tree to the network adapter', async () => {
     writeFileSync(join(worktreePath, 'change.txt'), 'reviewed\n')
     const diff = await collectAutomationDiff(worktreePath, baseSha)

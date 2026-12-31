@@ -215,7 +215,14 @@ function staleReview(): Error {
   return Object.assign(new Error('Automation review is missing, incomplete or out of date.'), { code: 'STALE_REVIEW' })
 }
 
-async function commitReviewedChanges(input: ApplyAutomationInput, message: string): Promise<string> {
+async function verifyApplyBase(input: ApplyAutomationInput, tip: string): Promise<void> {
+  // A squash uses the actual merge base, which can change if the user switches branches
+  // or has already incorporated part of the automation. Do not stage a different diff.
+  const base = await runGit(input.projectRoot, ['merge-base', '--all', 'HEAD', tip], { timeout: 10_000 })
+  if (!base.ok || base.stdout.trim() !== input.baseSha) throw staleReview()
+}
+
+async function commitReviewedChanges(input: ApplyAutomationInput, message: string, local = false): Promise<string> {
   if (!input.reviewKey || !input.baseSha) throw staleReview()
   const path = input.worktreePath
   const reviewed = await collectAutomationDiff(path, input.baseSha)
@@ -224,6 +231,7 @@ async function commitReviewedChanges(input: ApplyAutomationInput, message: strin
   const branch = (await execGit(path, ['symbolic-ref', 'HEAD'])).stdout.trim()
   if (branch !== 'refs/heads/' + input.branchName || await rev('HEAD') !== reviewed.head) throw staleReview()
   await execGit(path, ['merge-base', '--is-ancestor', input.baseSha, reviewed.head])
+  if (local) await verifyApplyBase(input, reviewed.head)
   if (await rev('HEAD^{tree}') === reviewed.tree) return reviewed.head
   // Commit only the immutable tree, never a second scan of the filesystem. Bind the ref update
   // to its reviewed parent, then synchronize the automation worktree index without touching files.
@@ -265,7 +273,8 @@ export async function applyAutomationRunToCheckout(input: ApplyAutomationInput):
     throw Object.assign(new Error('Main checkout has uncommitted changes.'), { code: 'DIRTY_CHECKOUT' })
   }
 
-  const commit = await commitReviewedChanges(input, `automation: ${input.branchName}`)
+  const commit = await commitReviewedChanges(input, `automation: ${input.branchName}`, true)
+  await verifyApplyBase(input, commit)
   const merged = await runGit(input.projectRoot, ['merge', '--squash', commit], { timeout: 30_000 })
   if (!merged.ok) {
     await runGit(input.projectRoot, ['reset', '--merge'], { timeout: 20_000 }).catch(() => undefined)
