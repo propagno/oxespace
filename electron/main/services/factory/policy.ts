@@ -1,4 +1,4 @@
-import Ajv from 'ajv'
+import Ajv, { type ValidateFunction } from 'ajv'
 import { createHash } from 'node:crypto'
 import type { FactoryPlan } from '../../../../shared/types/factory'
 
@@ -25,7 +25,9 @@ export const planSchema = obj({
   baseSha: { type: 'string', minLength: 40, pattern: '^[a-f0-9]{40}$' }, mergePolicy: { enum: ['human'] },
   roles: list(role, 1), nodes: list(node, 1)
 })
-const validate = new Ajv({ ownProperties: true }).compile<FactoryPlan>(planSchema)
+// Discovery needs the schema on every boot. Compile it only for an actual
+// plan, then reuse it for subsequent validations on this main process.
+let validate: ValidateFunction<FactoryPlan> | undefined
 export function ensure(ok: unknown, code: string): asserts ok {
   if (!ok) throw new Error(code)
 }
@@ -35,6 +37,7 @@ export function digest(value: unknown): string {
   return createHash('sha256').update(stable).digest('hex')
 }
 export function validatePlan(raw: unknown, supports: (profile: string, provider: string, model: string) => boolean): FactoryPlan {
+  validate ??= new Ajv({ ownProperties: true }).compile<FactoryPlan>(planSchema)
   ensure(validate(raw) && !/\/\/|\/$/.test(raw.baseRef), 'INVALID_PLAN')
   const roles = new Map(raw.roles.map(r => [r.id, r]))
   const nodes = new Map(raw.nodes.map(n => [n.id, n]))
