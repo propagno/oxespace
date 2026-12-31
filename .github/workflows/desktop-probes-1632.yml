@@ -5,36 +5,28 @@ on:
     paths: ['.github/workflows/desktop-probes-1632.yml']
 permissions:
   contents: read
-  actions: read
 jobs:
-  desktop:
+  build:
     if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            platform: windows-x64
-            flag: --win
-          - os: ubuntu-24.04
-            platform: linux-x64
-            flag: --linux
+        os: [macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     env:
-      STABLE_SHA: 5a8cd428bda0ccdbab4a80bdc02c35fcd924242a
-      PRODUCT_SHA: 75deeb8f04743081a44252c0e25809bab3b94908
+      PRODUCT_SHA: 4cb0adf563d339447c6cc635224d3308235b82f7
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ env.STABLE_SHA }}
+          ref: ${{ env.PRODUCT_SHA }}
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$STABLE_SHA" && git rev-parse HEAD
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
       - uses: ./.github/actions/setup-oxespace
         with:
           electron: 'true'
@@ -46,63 +38,71 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         with:
           mode: build
-          platform-label: ${{ matrix.platform }}
-          upload-build: 'false'
+          platform-label: ${{ matrix.os }}
+          upload-build: 'true'
           rebuild-native-node: 'false'
-      - name: Inspection package
-        id: stable
-        uses: ./.github/actions/package-electron
-        with:
-          platform-flag: ${{ matrix.flag }}
-          dir-only: 'true'
-          prepare-inspect-copy: 'true'
-
-
-
-          inspect-copy-name: stable-qa
+  desktop:
+    needs: build
+    if: always() && !cancelled() && needs.build.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PRODUCT_SHA: 4cb0adf563d339447c6cc635224d3308235b82f7
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CARGO_BUILD_JOBS: '2'
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.PRODUCT_SHA }}
           persist-credentials: false
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          run-id: '52957730848'
-          name: app-build-${{ matrix.platform }}
-          github-token: ${{ github.token }}
-          path: out
       - uses: ./.github/actions/setup-oxespace
         with:
           electron: 'true'
           native: electron
           npm-cache: 'false'
           scrub-live-env: 'true'
-      - name: Restore Linux native binary mode
-        if: runner.os == 'Linux'
-        run: chmod +x out/native/oxe-pty-daemon
-      - name: Inspection package
-        id: pkg
-        uses: ./.github/actions/package-electron
+      - uses: ./.github/actions/build-oxespace
         with:
-          platform-flag: ${{ matrix.flag }}
-          dir-only: 'true'
-          prepare-inspect-copy: 'true'
-
-
-
-          inspect-copy-name: candidate-qa
-      - name: Alternate real boot measurements with fresh profiles
-        env:
-          STABLE: ${{ steps.stable.outputs.executable-path }}
-          CANDIDATE: ${{ steps.pkg.outputs.executable-path }}
-          OXE_BOOT_PAINT: '1'
-          OXESPACE_PTY_HOST: rust-daemon
-          OXESPACE_DISABLE_AUTO_UPDATE: '1'
+          mode: download
+          platform-label: ${{ matrix.os }}
+      - name: Prepare a private short path for the PTY socket
         run: |
-          test -n "$STABLE" && test -n "$CANDIDATE"
-          for side in B C C B B C C B B C C B B C; do
-            echo "PROBE $side"
-            if [[ "$side" == B ]]; then export OXESPACE_PACKAGED_EXECUTABLE="$STABLE"; else export OXESPACE_PACKAGED_EXECUTABLE="$CANDIDATE"; fi
-            run=(node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 workspace-startup.spec.ts)
-            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
-          done
+          vm_stat
+          chmod +x out/native/oxe-pty-daemon
+          mkdir -p reports
+          node -p '"default socket bytes "+Buffer.byteLength(require("fs").realpathSync(require("os").tmpdir())+"/oxe-quit-ladder-XXXXXX/user-data/oxespace-pty.sock")'
+          short=$(mktemp -d /tmp/oxe.XXXXXX)
+          echo "TMPDIR=$short" >> "$GITHUB_ENV"
+      - name: Terminal lifecycle
+        if: ${{ !cancelled() && hashFiles('out/main/index.js') != '' }}
+        env:
+          OXE_QUIT_LADDER: '1'
+          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
+          OXESPACE_PTY_HOST: rust-daemon
+        run: |
+          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
+          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed'
+      - name: Terminal baseline and ladder
+        if: ${{ !cancelled() && hashFiles('out/main/index.js') != '' }}
+        env:
+          OXE_QUIT_LADDER: '1'
+          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
+          OXESPACE_PTY_HOST: rust-daemon
+        run: |
+          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
+          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g 'quit ladder|quit baseline'
+      - name: OxeChat streaming
+        if: "!cancelled() && hashFiles('out/main/index.js') != ''"
+        env:
+          OXE_CHAT_BENCH: '1'
+          OXE_CHAT_RUNS: '30'
+          OXE_CHAT_REPORT: '1'
+        run: node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 oxechat-stream-perf.spec.ts
