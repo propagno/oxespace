@@ -104,7 +104,7 @@ private fun AdaptiveSegments(options: List<String>, selected: Int, onSelect: (In
     val padding = OxeSpace.space2
     val longest = options.maxOfOrNull { measurer.measure(it, style = style, softWrap = false).size.width } ?: 0
     val slot = maxOf(48.dp, with(LocalDensity.current) { longest.toDp() } + padding * 2)
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = RoundedCornerShape(OxeRadius.control)
     BoxWithConstraints(modifier.fillMaxWidth().background(c.surfaceSunken, shape).padding(gap).selectableGroup()) {
         @Composable
         fun Segment(index: Int, size: Modifier) {

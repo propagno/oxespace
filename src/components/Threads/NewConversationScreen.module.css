@@ -277,9 +277,10 @@
    wrapping the submit controls. Narrow and zoomed views use the stacked layout. */
 @container new-thread (width > 800px) {
   .cockpit .actions, .cockpit .actions .pickers, .cockpit .actions .scope { flex-wrap: nowrap; }
-  .cockpit .actions .pickers { flex: 1 1 auto; }
   .cockpit .actions .scope { flex: none; }
-  .cockpit .actions > .trailing { max-width: 38%; }
+  /* Reserve the actions first. Give leftover space to the model so short
+     project, persona and provider names stay readable at desktop width. */
+  .cockpit .actions > .trailing { flex: 1 0 12rem; max-width: 38%; }
 }
 @container new-thread (max-width: 800px) {
   .cockpit .actions .pickers { flex-basis: 100%; }

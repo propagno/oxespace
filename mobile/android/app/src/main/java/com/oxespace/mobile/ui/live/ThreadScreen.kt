@@ -344,7 +344,7 @@ fun ThreadScreen(
                             expanded = menu,
                             onDismissRequest = { menu = false },
                             containerColor = Oxe.colors.surfaceOverlay,
-                            shape = RoundedCornerShape(OxeRadius.xl),
+                            shape = MobileLayout.group,
                         ) {
                             title?.let { fullTitle ->
                                 Text(fullTitle, Modifier.padding(MobileLayout.gutter), style = MaterialTheme.typography.titleMedium)

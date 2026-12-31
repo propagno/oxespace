@@ -15,7 +15,7 @@
 .proposal {
   container: proposal / inline-size;
   background:var(--surface-raised);
-  border-radius:var(--radius-md);
+  border-radius: var(--radius-control);
   padding:var(--space-1) var(--space-2);
   margin-block:var(--space-1) var(--space-2);
   display: flex;

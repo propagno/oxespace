@@ -257,7 +257,7 @@ fun Viewfinder(warning: Boolean, modifier: Modifier = Modifier, camera: @Composa
     val guide = if (warning) darkColors.intentWarningSolid else darkColors.accent
     var guides by remember { mutableStateOf(true) }
     val setGuides = remember { { shown: Boolean -> guides = shown } }
-    val frameShape = RoundedCornerShape(OxeRadius.xl)
+    val frameShape = RoundedCornerShape(OxeRadius.group)
     Box(
         modifier
             .then(if (guides) Modifier.aspectRatio(1f) else Modifier)

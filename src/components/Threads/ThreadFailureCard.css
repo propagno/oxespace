@@ -9,7 +9,7 @@
 .thread-failure-card>summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thread-failure-body { padding: 0 12px 12px; border-top: 1px solid color-mix(in srgb, var(--bd-subtle) 45%, transparent); }
 .thread-failure-card .thread-failure-body p { padding: 0; margin: 10px 0; background: transparent; line-height: 1.6; overflow-wrap: anywhere; }
-.thread-failure-diagnostic { padding: 10px; margin: 10px 0; max-height: 200px; overflow: auto; background: var(--surface-sunken); border: 0; border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 1.6; }
+.thread-failure-diagnostic { padding: 10px; margin: 10px 0; max-height: 200px; overflow: auto; background: var(--surface-sunken); border: 0; border-radius: var(--radius-control); white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 1.6; }
 .thread-failure-technical { margin-top: var(--space-2); }
 .thread-failure-technical > summary { color: var(--tx-muted); font-size: var(--fs-2xs); cursor: pointer; }
 .thread-failure-technical > summary:hover { color: var(--tx-secondary); }

@@ -506,7 +506,7 @@ private fun Facts(rows: List<Triple<String, String, Boolean>>) {
 private fun AgentWords(detail: String?, why: String?) {
     val c = Oxe.colors
     val dash = c.borderDefault
-    val shape = RoundedCornerShape(OxeRadius.xl)
+    val shape = RoundedCornerShape(OxeRadius.group)
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
         Text(
             stringResource(R.string.request_from_agent),
@@ -520,7 +520,7 @@ private fun AgentWords(detail: String?, why: String?) {
                 .background(c.surfaceChrome.copy(alpha = 0.5f), shape)
                 .drawBehind {
                     val stroke = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
-                    drawRoundRect(dash, cornerRadius = CornerRadius(OxeRadius.xl.toPx()), style = stroke)
+                    drawRoundRect(dash, cornerRadius = CornerRadius(OxeRadius.group.toPx()), style = stroke)
                 }
                 .padding(OxeSpace.space4),
             verticalArrangement = Arrangement.spacedBy(OxeSpace.space2),

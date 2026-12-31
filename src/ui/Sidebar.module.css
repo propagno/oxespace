@@ -5,7 +5,7 @@
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 .headerActions { display: flex; align-items: center; gap: var(--space-0-5); color: var(--tx-muted); }
 
-.filter { display: flex; align-items: center; gap: var(--space-2); height: var(--control-md); margin: 0 var(--space-2) var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-lg); background: var(--fill-hover); box-shadow: inset 0 0 0 1px var(--bd-subtle); color: var(--tx-muted); transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.filter { display: flex; align-items: center; gap: var(--space-2); height: var(--control-md); margin: 0 var(--space-2) var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-control); background: var(--fill-hover); box-shadow: inset 0 0 0 1px var(--bd-subtle); color: var(--tx-muted); transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .filter:hover { box-shadow: inset 0 0 0 1px var(--bd-default); }
 .filter:focus-within { outline: 1px solid var(--bd-focus); outline-offset: -1px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 22%, transparent); color: var(--tx-secondary); }
 .filterIcon { display: inline-flex; flex: none; }
@@ -18,7 +18,7 @@
 .sectionLabel { flex: 1; min-width: 0; font-size: var(--fs-2xs); font-weight: var(--weight-medium); color: var(--tx-muted); }
 .sectionActions { display: flex; align-items: center; gap: var(--space-0-5); }
 
-.row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-2); min-height: var(--row-1); padding: 0 var(--space-1-5); border-radius: var(--radius-lg); color: var(--tx-secondary); font-size: var(--fs-sm); cursor: default; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-2); min-height: var(--row-1); padding: 0 var(--space-1-5); border-radius: var(--radius-md); color: var(--tx-secondary); font-size: var(--fs-sm); cursor: default; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
 .row[role='button'] { cursor: pointer; }
 .row:hover { background: var(--fill-hover); color: var(--tx-primary); }
 .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

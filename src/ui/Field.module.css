@@ -11,7 +11,7 @@
   width: 100%;
   min-width: 0;
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: var(--surface-base);
   color: var(--tx-primary);
   font: inherit;

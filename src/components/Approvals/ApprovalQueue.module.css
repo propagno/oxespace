@@ -17,7 +17,7 @@
   height: min(100%, 720px);
   overflow: hidden;
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-dialog);
   background: var(--surface-raised);
   color: var(--tx-primary);
 }
@@ -74,7 +74,7 @@
   min-width: 0;
   min-height: 0;
   padding: var(--space-4);
-  border-right: 1px solid var(--bd-subtle);
+  border-right: 1px solid transparent;
   background: var(--surface-canvas, var(--surface-base));
   overflow-y: auto;
 }
@@ -149,7 +149,7 @@
   grid-template-columns: minmax(0, 1fr);
   padding: var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: transparent;
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);

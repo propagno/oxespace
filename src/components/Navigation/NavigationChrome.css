@@ -1,12 +1,12 @@
 /* Shared desktop chrome. Mode-specific content stays in each feature. */
 .sidebar.sidebar-redesign, .thread-navigation { box-shadow: none; background: var(--surface-chrome); background-image: none; border-right: 0; }
-/* Sidebars sit on calm Minimal chrome separated from the work canvas by a 1px hairline divider. */
-.app-shell > :is(.sidebar.sidebar-redesign, .thread-navigation) { border: 0; border-right: 1px solid var(--bd-subtle); border-radius: 0; overflow: visible; background: var(--surface-chrome); }
+/* The work surface owns the shared edge, including at narrow widths. */
+.app-shell > :is(.sidebar.sidebar-redesign, .thread-navigation) { border: 0; border-radius: 0; overflow: visible; background: var(--surface-chrome); }
 .app-shell.first-run-shell { grid-template-columns: minmax(0, 1fr); } .app-shell.first-run-shell > aside { display: none; }
 .app-shell.first-run-shell > .workspace-surface { grid-column: 1 / -1; }
 .desktop-search svg { flex-shrink: 0; }
 
-.sidebar .desktop-search, .thread-navigation .desktop-search, .settings-center .desktop-search { display: flex; align-items: center; gap: var(--space-2); position: relative; height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-lg); color: var(--tx-muted); background: color-mix(in srgb, var(--surface-base) 50%, var(--surface-chrome)); box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard); }
+.sidebar .desktop-search, .thread-navigation .desktop-search, .settings-center .desktop-search { display: flex; align-items: center; gap: var(--space-2); position: relative; height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-control); color: var(--tx-muted); background: color-mix(in srgb, var(--surface-base) 50%, var(--surface-chrome)); box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard); }
 .sidebar .desktop-search:hover, .thread-navigation .desktop-search:hover, .settings-center .desktop-search:hover { border-color: var(--bd-default); }
 .desktop-search input, .sidebar .desktop-search input, .thread-navigation .desktop-search input, .settings-center .desktop-search input { flex: 1; width: 0; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--tx-primary); font-family: inherit; font-size: var(--fs-sm); font-weight: var(--weight-regular); outline: none; box-shadow: none; }
 .desktop-search input::placeholder { color: var(--tx-muted); }

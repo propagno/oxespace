@@ -1533,6 +1533,11 @@ object OxeRadius {
     val lg = 8.dp
     val xl = 12.dp
     val full = 999.dp
+    val control = 12.dp
+    val group = 16.dp
+    val prompt = 16.dp
+    val composer = 20.dp
+    val sheet = 24.dp
 }
 
 /** Type sizes, weights and leading of the desktop scale. */

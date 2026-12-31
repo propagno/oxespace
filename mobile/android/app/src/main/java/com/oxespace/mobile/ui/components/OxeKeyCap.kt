@@ -26,7 +26,7 @@ import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeSpace
 
-/** A high-contrast keycap (`MobileLayout.control`) centered inside a 48 dp minimum touch target. */
+/** A high-contrast keycap (`MobileLayout.keyCap`) centered inside a 48 dp minimum touch target. */
 @Composable
 fun OxeKeyCap(
     label: String,
@@ -38,7 +38,7 @@ fun OxeKeyCap(
     fontFamily: FontFamily? = OxeFonts.mono,
 ) {
     val haptic = LocalHapticFeedback.current
-    val shape = MobileLayout.control
+    val shape = MobileLayout.keyCap
     val c = Oxe.colors
     val bg = if (active) c.surfaceInverse else c.surfaceRaised
     val stroke = if (active) c.surfaceInverse else c.borderControl

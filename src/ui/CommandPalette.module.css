@@ -9,7 +9,7 @@
   background: var(--surface-overlay);
   color: var(--tx-primary);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-dialog);
   box-shadow: var(--elevation-4);
   outline: none;
 }

@@ -51,7 +51,7 @@
   margin-block: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--tx-primary);
   font-size: var(--fs-sm);
@@ -93,7 +93,7 @@
 .thread-markdown tbody tr:last-child td { border-bottom: 0; }
 .thread-markdown tbody tr:hover { background: color-mix(in srgb, var(--fill-hover) 70%, transparent); }
 /* SCROLL-PERF-FIX: keep code toolbars static inside virtualized scrollers so Chromium stays on GPU-composited scroll without tracking N nested sticky boxes. */
-.thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--bd-subtle) 62%, transparent); border-radius: var(--radius-lg); }
+.thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); border-radius: var(--radius-panel); }
 .thread-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: color-mix(in srgb, var(--surface-chrome) 92%, var(--surface-raised)); border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-code-block:not(.thread-diagram-block) .thread-code-toolbar > button:last-child { margin-left: auto; }
 .thread-code-toolbar { flex-wrap: wrap; }

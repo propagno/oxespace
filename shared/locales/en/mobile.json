@@ -130,7 +130,7 @@
     "delegations": "Delegations",
     "channels": "Channels (beta)",
     "channel": {
-      "readOnly": "Read only. Write in this channel on the desktop.",
+      "readOnly": "Send messages from the desktop.",
       "lead": "lead",
       "busy": "working",
       "openTasks_one": "{{count}} open task",

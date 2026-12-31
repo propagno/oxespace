@@ -6,14 +6,14 @@
 .settings-center-title { display: flex; align-items: center; gap: var(--space-2); height: var(--chrome-h); min-height: var(--chrome-h); margin: 0 -12px; padding: 0 var(--chrome-inset); font-size: var(--fs-sm); font-weight: var(--weight-semibold); letter-spacing: -.15px; }
 .settings-center-title > h2 { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font: inherit; letter-spacing: inherit; }
 .settings-center-title svg { color: var(--tx-muted); }
-.settings-search { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base); }
+.settings-search { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-control); color: var(--tx-muted); background: var(--surface-base); }
 .settings-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: none; color: var(--tx-primary); background: transparent; font-size: var(--fs-xs); }
 .settings-search input::placeholder { color: var(--tx-muted); }
 .settings-search:focus-within { border-color: var(--bd-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 22%, transparent); }
 .settings-search kbd { flex-shrink: 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .settings-scope { display: grid; gap: 7px; margin: 0; color: var(--tx-muted); font-size: var(--fs-2xs); }
 .settings-center-nav > nav { display: flex; flex-direction: column; gap: var(--space-0-5); min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bd-default) transparent; }
-.settings-center-nav > nav button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: var(--row-1); min-height: var(--row-1); flex-shrink: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); text-align: left; background: transparent; color: var(--tx-secondary); font-size: var(--fs-xs); cursor: pointer; }
+.settings-center-nav > nav button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: var(--row-1); min-height: var(--row-1); flex-shrink: 0; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); text-align: left; background: transparent; color: var(--tx-secondary); font-size: var(--fs-xs); cursor: pointer; }
 .settings-center-nav > nav button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-center-nav > nav button svg { color: var(--tx-muted); flex-shrink: 0; }
 .settings-center-nav > nav button:hover { background: color-mix(in srgb, var(--tx-primary) 4%, transparent); color: var(--tx-primary); }

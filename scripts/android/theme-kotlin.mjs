@@ -53,7 +53,7 @@ const dp = value => {
 export const ANDROID_COLOR_SCHEMES = ['mandacaru', 'xingo', 'terracota', 'atalaia', 'xilogravura']
 
 /**
- * @param {{ colorRoles: (mode: 'light' | 'dark') => Record<string, string>, schemeColorRoles?: (scheme: string, mode: 'light' | 'dark', surface?: 'default' | 'pure') => Record<string, string>, IDENTITY: { provider: Record<string, string>, avatar: readonly string[] }, SPACE: Record<string, string>, RADIUS: Record<string, string>, TEXT: Record<string, number>, WEIGHT: Record<string, number>, LEADING: Record<string, number>, MOTION: Record<string, string>, REDUCED_MOTION: Record<string, string> }} tokens
+ * @param {{ colorRoles: (mode: 'light' | 'dark') => Record<string, string>, schemeColorRoles?: (scheme: string, mode: 'light' | 'dark', surface?: 'default' | 'pure') => Record<string, string>, IDENTITY: { provider: Record<string, string>, avatar: readonly string[] }, SPACE: Record<string, string>, RADIUS: Record<string, string>, MOBILE_RADII: Record<string, number>, TEXT: Record<string, number>, WEIGHT: Record<string, number>, LEADING: Record<string, number>, MOTION: Record<string, string>, REDUCED_MOTION: Record<string, string> }} tokens
  */
 export function themeKotlin(tokens) {
   const light = tokens.colorRoles('light')
@@ -121,6 +121,7 @@ export function themeKotlin(tokens) {
 
   out.push('object OxeRadius {')
   for (const [name, value] of Object.entries(tokens.RADIUS)) out.push(`    val ${camelName(name)} = ${dp(value)}`)
+  for (const [name, value] of Object.entries(tokens.MOBILE_RADII)) out.push(`    val ${camelName(name)} = ${value}.dp`)
   out.push('}', '')
 
   out.push('/** Type sizes, weights and leading of the desktop scale. */', 'object OxeType {')

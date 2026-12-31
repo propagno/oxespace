@@ -9,8 +9,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   padding: var(--space-1);
-  cursor: pointer;
-}
+  cursor: pointer; border-radius: var(--radius-md); }
 .indicator:hover { color: var(--tx-primary); background: var(--fill-hover); }
 .indicator:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 [data-dialog-body]:has(> .monitor) { scrollbar-gutter: stable; overscroll-behavior: contain; }

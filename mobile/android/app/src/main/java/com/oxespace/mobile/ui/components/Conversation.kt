@@ -127,7 +127,7 @@ fun StepsSummary(summary: String, failed: Boolean, open: Boolean, onToggle: () -
     val colors = Oxe.colors
     val description = stringResource(if (open) R.string.thread_step_expanded else R.string.thread_step_collapsed)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.lg))
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(OxeRadius.prompt))
             .background(if (failed) colors.intentDangerBg else colors.surfaceRaised)
             .clickable(role = Role.Button, onClick = onToggle)
             .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space2)

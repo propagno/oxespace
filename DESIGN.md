@@ -48,3 +48,23 @@ Before adding any animation, pass all four gates:
 - **Tabular numerals**: all live clocks, counters, countdowns, and metrics use `font-variant-numeric: tabular-nums`.
 - **No squished avatars/icons**: apply `flex: none` / `flex-shrink: 0`.
 - **Bilingual parity**: every signature theme subtitle (`subtitle` / `subtitleEn`) and Easter egg (`pt` / `en`) respects the active UI language.
+
+## 4. Geometry and hierarchy
+
+The desktop geometry lives in [scales.ts](src/design/tokens/scales.ts). The [CSS generator](src/design/tokens/css.ts) emits the shapes beside the unlayered base tokens. Keep decorative rules in the legacy atmosphere layer. A normal declaration in that layer loses to an unlayered declaration on the same element, even with a more specific selector.
+
+| CSS radius | Role | Mandacaru compact / comfortable |
+| --- | --- | --- |
+| `--radius-sm` | Nested detail | 4 / 6 px |
+| `--radius-md` | Selected list row | 6 / 8 px |
+| `--radius-control` | Field or button | 8 / 10 px |
+| `--radius-lg` | Prompt or request | 12 / 14 px |
+| `--radius-panel` | Exposed perimeter of a pane | 12 / 16 px |
+| `--radius-menu` | Floating menu | 12 / 16 px |
+| `--radius-xl` | Conversation composer | 16 / 20 px |
+| `--radius-dialog` | Modal surface | 18 / 22 px |
+
+- Use one outside gutter per group. Keep adjoining cells, editor gutters, diffs and terminal rows flush. At narrow widths remove the outer gutter before shrinking controls. Leave room for the focus ring and splitter hit area.
+- Reserve full rounding for mode segments, pills, circular indicators and actions. Keep provider marks, Ramo and the Factory gate independent of theme curvature. Preserve semantic feedback for active controls and high-risk decisions.
+- `MOBILE_RADII` drives the named dp values in `OxeRadius`. Compose groups and sheets use `MobileLayout`. Retain the 48 dp minimum touch target and keep the docked edge of a sheet square.
+- Run `npm run tokens` and `npm run android:generate` after editing the scales. Both outputs should be stable on a second run. Check the catalog, the geometry tests, the brand contract and Android snapshot differences before changing a reference.

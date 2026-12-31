@@ -312,7 +312,7 @@ fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands:
                     )
                 }
                 if (showingConversation) {
-                    val bannerShape = RoundedCornerShape(OxeRadius.xl)
+                    val bannerShape = RoundedCornerShape(OxeRadius.group)
                     Column(
                         Modifier
                             .fillMaxWidth()

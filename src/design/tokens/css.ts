@@ -6,7 +6,7 @@
 import { IDENTITY, LOGO, type Mode } from './palette'
 import { COLOR_SCHEMES, schemeTokenDiff, type ColorScheme } from './schemes'
 import { colorRoles, elevations, surfaceColorRoles, type SurfaceStyle } from './semantic'
-import { BAR, CHROME, CONTROL, FONT, LAYER, LEADING, MOTION, RADIUS, REDUCED_MOTION, ROW, SPACE, STRETCH, TARGET_MIN, TEXT, WEIGHT } from './scales'
+import { BAR, CHROME, CONTROL, DESKTOP_RADII, FONT, LAYER, LEADING, MOTION, RADIUS, REDUCED_MOTION, ROW, SPACE, STRETCH, TARGET_MIN, TEXT, WEIGHT } from './scales'
 
 /**
  * OXE-137 (T18): the CSS carries the short canonical names of the type sizes (--fs-*), text colors (--tx-*) and borders
@@ -49,7 +49,8 @@ function staticTokens(): Record<string, string | number> {
   for (const [name, value] of Object.entries(TEXT)) out[`text-${name}`] = `${value}px`
   for (const [name, value] of Object.entries(WEIGHT)) out[`weight-${name}`] = value
   for (const [name, value] of Object.entries(LEADING)) out[`leading-${name}`] = value
-  for (const [name, value] of Object.entries(RADIUS)) out[`radius-${name}`] = value
+  out['radius-full'] = RADIUS.full
+  Object.assign(out, radii(DESKTOP_RADII.default.compact))
   for (const [name, value] of Object.entries(CONTROL.compact)) out[`control-${name}`] = `${value}px`
   for (const [name, value] of Object.entries(BAR.compact)) out[`bar-${name}`] = `${value}px`
   for (const [name, value] of Object.entries(ROW.compact)) out[`row-${name}`] = `${value}px`
@@ -61,6 +62,23 @@ function staticTokens(): Record<string, string | number> {
   for (const [name, value] of Object.entries(IDENTITY.provider)) out[`provider-${name}`] = value
   IDENTITY.avatar.forEach((value, index) => { out[`avatar-${index + 1}`] = value })
   return out
+}
+
+function radii(values: Record<string, number>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [`radius-${key}`, `${value}px`]))
+}
+
+// Shapes are emitted outside the legacy layer, alongside the base tokens.
+// A scoped preview can select a scheme without changing the application.
+function shapeBlocks(): string[] {
+  return Object.entries(DESKTOP_RADII).flatMap(([scheme, sizes]) => {
+    // A classic preview nested inside a regional theme must reset the inherited shape.
+    const scope = scheme === 'default' ? '[data-scheme]' : `[data-scheme='${scheme}']`
+    return [
+      block(scope, radii(sizes.compact)),
+      block(`:root[data-density='comfortable']${scope}, :root[data-density='comfortable'] ${scope}`, radii(sizes.comfortable))
+    ]
+  })
 }
 
 function schemeBlocks(): string[] {
@@ -82,7 +100,7 @@ function schemeBlocks(): string[] {
 }
 
 export function tokensCss(): string {
-  const comfortable: Record<string, string> = {}
+  const comfortable: Record<string, string> = radii(DESKTOP_RADII.default.comfortable)
   for (const [name, value] of Object.entries(TEXT)) if (name !== 'xl' && name !== 'display') comfortable[`text-${name}`] = `${value + 1}px`
   for (const [name, value] of Object.entries(CONTROL.comfortable)) comfortable[`control-${name}`] = `${value}px`
   for (const [name, value] of Object.entries(BAR.comfortable)) comfortable[`bar-${name}`] = `${value}px`
@@ -100,6 +118,7 @@ export function tokensCss(): string {
     block(":root[data-mode='dark'][data-surface='pure'], [data-mode='dark'][data-surface='pure']", modeTokens('dark', 'pure'), ['color-scheme: dark;']),
     // Official kepano/obsidian-minimal color schemes (compact diff-only overrides).
     ...schemeBlocks(),
+    ...shapeBlocks(),
     block(":root[data-density='comfortable']", comfortable),
     `@media (prefers-contrast: more) {\n${[
       block(":root, [data-mode='light']", moreContrastTokens('light')),

@@ -59,7 +59,7 @@
   height: var(--control-sm);
   padding: 0 var(--space-2);
   border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--surface-base);
   color: var(--tx-primary);
   font-family: var(--font-ui);
@@ -433,7 +433,7 @@
   flex-direction: column;
   margin-left: auto;
   border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-dialog);
   width: auto;
   max-width: 380px;
   max-height: 70%;

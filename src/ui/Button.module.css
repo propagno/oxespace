@@ -8,7 +8,7 @@
   min-width: var(--button-h);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   font: inherit;
   /* 1.5.2 scale: text in controls is 12/500 at sm and md; lg (dialog footers, a page's primary) keeps 13. */
   font-size: var(--fs-xs);

@@ -8,6 +8,19 @@ import org.junit.Test
 
 class MobileSurfaceTest {
     @Test
+    fun shapesDoNotShrinkTargetsOrRoundTheDockedEdge() {
+        assertTrue(MobileLayout.target.value >= 48f)
+        assertTrue(MobileLayout.keyCap != MobileLayout.control)
+        assertTrue(OxeRadius.lg < OxeRadius.control)
+        assertTrue(OxeRadius.control < OxeRadius.group)
+        assertTrue(OxeRadius.group < OxeRadius.composer)
+        assertTrue(OxeRadius.composer < OxeRadius.sheet)
+        assertEquals(MobileLayout.sheet.topStart, MobileLayout.sheet.topEnd)
+        assertTrue(MobileLayout.sheet.bottomEnd != MobileLayout.sheet.topEnd)
+        assertTrue(MobileLayout.prompt.topEnd != MobileLayout.prompt.bottomEnd)
+    }
+
+    @Test
     fun aFilteredSectionKeepsBothEndsRoundedEvenWithOnlyOneResult() {
         val single = MobileLayout.sectionRow(0, 0)
         val first = MobileLayout.sectionRow(0, 2)

@@ -122,7 +122,7 @@ fun OxeActionRow(
     HorizontalDivider(color = c.borderSubtle)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clip(MobileLayout.group)
+            .clip(MobileLayout.control)
             .then(
                 if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
                 else Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),

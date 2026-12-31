@@ -7,7 +7,7 @@
   block-size: var(--search-h);
   padding-inline: var(--space-2) var(--space-0-5);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: var(--surface-base);
   color: var(--tx-primary);
   transition: border-color var(--duration-fast) var(--ease-standard);

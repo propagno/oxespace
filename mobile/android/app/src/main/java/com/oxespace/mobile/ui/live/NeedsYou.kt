@@ -314,7 +314,7 @@ private fun NeedsYouHeader(request: RemotePendingRequest, critical: Boolean, que
         val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum")
         Column(Modifier.weight(1f)) {
             Row(
-                Modifier.background(bg, RoundedCornerShape(OxeRadius.xl))
+                Modifier.background(bg, RoundedCornerShape(OxeRadius.group))
                     .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                 horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                 verticalAlignment = Alignment.CenterVertically,

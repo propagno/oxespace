@@ -78,7 +78,7 @@ fun OxeButton(
             },
         enabled = enabled,
         interactionSource = interaction,
-        shape = MobileLayout.group,
+        shape = MobileLayout.control,
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.container,
             contentColor = colors.content,

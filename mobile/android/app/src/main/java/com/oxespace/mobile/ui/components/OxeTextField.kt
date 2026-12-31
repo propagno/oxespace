@@ -63,7 +63,7 @@ fun OxeTextField(
         maxLines = maxLines,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        shape = MobileLayout.group,
+        shape = MobileLayout.control,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = c.textPrimary,
             unfocusedTextColor = c.textPrimary,

@@ -1,5 +1,7 @@
 /* Keep the mode selector distinct from the surrounding title bar. */
 .switch {
+  /* Scope the pill to the whole switch and its segments, including the hover surface. */
+  --radius-md: var(--radius-full);
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -7,7 +9,7 @@
   justify-self: center;
   height: var(--bar-md);
   gap: var(--space-0-5);
-  padding: 0;
+  padding-inline: var(--space-1);
   border-radius: var(--radius-md);
   background: var(--surface-canvas);
   box-shadow: 0 0 0 1px var(--bd-subtle);
@@ -23,10 +25,10 @@
 /* Floating raised sliding capsule measured via ResizeObserver; snaps cleanly under reduced motion. */
 .indicator {
   position: absolute;
-  inset-block: var(--space-1);
+  inset-block: var(--space-0-5);
   left: 0;
   border-radius: var(--radius-md);
-  background: var(--fill-selected);
+  background: var(--fill-selected-strong);
   box-shadow: none;
   pointer-events: none;
   opacity: 0;

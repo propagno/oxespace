@@ -144,7 +144,7 @@ function ShapeSection({ surface, scheme }: { surface: SurfaceStyle; scheme: Colo
     <h2 className={styles.sectionTitle}>Spacing</h2>
     <div className={styles.stack}>{Object.entries(SPACE).filter(([key]) => key !== '0').map(([key, value]) => <div key={key} className={styles.measure}><code>--space-{key} · {value}</code><span className={styles.bar} style={{ width: value }} /></div>)}</div>
     <h2 className={styles.sectionTitle}>Radius</h2>
-    <div className={styles.row}>{Object.entries(RADIUS).map(([key, value]) => <div key={key} className={styles.stack}><span className={styles.box} style={{ borderRadius: value }} /><code>--radius-{key}</code></div>)}</div>
+    <div className={styles.row} data-scheme={scheme}>{[...Object.keys(RADIUS), 'control', 'panel', 'menu', 'dialog'].map(key => <div key={key} className={styles.stack}><span className={styles.box} style={{ borderRadius: `var(--radius-${key})` }} /><code>--radius-{key}</code></div>)}</div>
     <h2 className={styles.sectionTitle}>Elevation</h2>
     <BothModes surface={surface} scheme={scheme}>{() => <div className={styles.row}>{[1, 2, 3, 4].map(level => <div key={level} className={styles.stack}><span className={styles.box} style={{ boxShadow: `var(--elevation-${level})`, borderRadius: 'var(--radius-md)' }} /><code>--elevation-{level}</code></div>)}</div>}</BothModes>
   </>
