@@ -15,12 +15,10 @@ jobs:
         include:
           - os: windows-2022
             platform: windows-x64
-            flag: --win
           - os: ubuntu-24.04
             platform: linux-x64
-            flag: --linux
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 70
+    timeout-minutes: 65
     defaults:
       run:
         shell: bash
@@ -38,7 +36,7 @@ jobs:
       - uses: ./.github/actions/setup-oxespace
         with:
           electron: 'true'
-          native: both
+          native: electron
           npm-cache: 'false'
           scrub-live-env: 'true'
       - uses: ./.github/actions/build-oxespace
@@ -49,17 +47,14 @@ jobs:
           platform-label: ${{ matrix.platform }}
           upload-build: 'false'
           rebuild-native-node: 'false'
-      - name: Inspection package
-        id: stable
-        uses: ./.github/actions/package-electron
-        with:
-          platform-flag: ${{ matrix.flag }}
-          dir-only: 'true'
-          prepare-inspect-copy: 'true'
-
-
-
-          inspect-copy-name: stable-qa
+      - name: Cold chat B
+        id: probeB
+        continue-on-error: true
+        run: |
+          echo "CHAT B"
+          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 PERF-cold-chat.spec.ts)
+          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+          grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.PRODUCT_SHA }}
@@ -80,34 +75,19 @@ jobs:
       - name: Restore Linux native binary mode
         if: runner.os == 'Linux'
         run: chmod +x out/native/oxe-pty-daemon
-      - name: Inspection package
-        id: pkg
-        uses: ./.github/actions/package-electron
-        with:
-          platform-flag: ${{ matrix.flag }}
-          dir-only: 'true'
-          prepare-inspect-copy: 'true'
-
-
-
-          inspect-copy-name: candidate-qa
       - name: Confirm candidate artifact identity
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api repos/propagno/oxespace/actions/runs/52967211859 --jq '.display_title' | grep -F "$PRODUCT_SHA"
-      - name: Alternate real boot measurements with fresh profiles
-        env:
-          STABLE: ${{ steps.stable.outputs.executable-path }}
-          CANDIDATE: ${{ steps.pkg.outputs.executable-path }}
-          OXE_BOOT_PAINT: '1'
-          OXESPACE_PTY_HOST: rust-daemon
-          OXESPACE_DISABLE_AUTO_UPDATE: '1'
+      - name: Cold chat C
+        id: probeC
+        continue-on-error: true
         run: |
-          test -n "$STABLE" && test -n "$CANDIDATE"
-          for side in B C C B B C C B B C C B B C; do
-            echo "PROBE $side"
-            if [[ "$side" == B ]]; then export OXESPACE_PACKAGED_EXECUTABLE="$STABLE"; else export OXESPACE_PACKAGED_EXECUTABLE="$CANDIDATE"; fi
-            run=(node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 workspace-startup.spec.ts)
-            if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
-          done
+          echo "CHAT C"
+          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 PERF-cold-chat.spec.ts)
+          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+          grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
+      - name: Verify both probes
+        if: steps.probeB.outcome != 'success' || steps.probeC.outcome != 'success'
+        run: exit 1
