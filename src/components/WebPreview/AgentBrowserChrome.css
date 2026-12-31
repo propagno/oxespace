@@ -318,7 +318,9 @@
 .agent-browser-network-row:has(details[open]) { flex-wrap: wrap; }
 .agent-browser-network-row:has(details[open]) details { order: 1; flex-basis: 100%; }
 .agent-browser-network-row:has(details[open]) summary { line-height: var(--leading-normal); }
-.agent-browser-network-row:has(details[open]) details + * { margin-inline-start: auto; }
+/* The status badge directly follows the URL. Combining :has() with a
+   universal sibling here forces unrelated xterm glyphs to recalculate style. */
+.agent-browser-network-row > .agent-browser-network-url[open] + span { margin-inline-start: auto; }
 
 .agent-browser-console-loc {
   flex: 1;
