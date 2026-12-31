@@ -138,7 +138,8 @@
   grid-template-rows: minmax(calc(var(--control-lg) + var(--space-5)), auto) auto;
   align-items: center;
   gap: var(--space-2) var(--space-1);
-  padding: var(--space-3) var(--space-4) var(--space-2-5);
+  /* Include the shell's 1px border in the horizontal inset. */
+  padding: var(--space-3) calc(var(--space-4) - 1px) var(--space-2-5);
 }
 /* Keep the toolbar wash behind both rows on narrow layouts without changing
    field sizing or clipping menus, focus rings or attachment previews. */
