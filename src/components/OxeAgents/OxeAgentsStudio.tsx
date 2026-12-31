@@ -12,8 +12,19 @@ import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
 import { AgentIdentityCard } from './AgentIdentityCard'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { OxeAgentConfigTabs, type OxeAgentConfigTab } from './OxeAgentConfigTabs'
-import { DEFAULT_STARTER_PROMPTS, deriveAgentStarterPrompts, formatRelativeTimePt } from './agentPresentation'
+import { DEFAULT_STARTER_PROMPTS, deriveAgentStarterPrompts } from './agentPresentation'
 import styles from './OxeAgentsStudio.module.css'
+
+export function formatRelativeTimePt(timestampMs: number, nowMs = Date.now()): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000))
+  if (diffSec < 60) return 'agora'
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  return `${days}d`
+}
 
 export interface OxeAgentsStudioProps {
   active?: boolean

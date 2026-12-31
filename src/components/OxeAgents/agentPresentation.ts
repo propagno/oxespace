@@ -6,17 +6,6 @@ export const DEFAULT_STARTER_PROMPTS: readonly string[] = [
   'Escrever um rascunho'
 ]
 
-export function formatRelativeTimePt(timestampMs: number, nowMs = Date.now()): string {
-  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000))
-  if (diffSec < 60) return 'agora'
-  const mins = Math.floor(diffSec / 60)
-  if (mins < 60) return `${mins}m`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  return `${days}d`
-}
-
 export function deriveAgentStarterPrompts(
   agent: Pick<OxePersonalAgentView, 'brief'>,
   skills: readonly OxeAgentSkillDetail[]
