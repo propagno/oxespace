@@ -24,11 +24,11 @@ let guard: CloseGuard | null = null
 let target: BrowserWindow | null = null
 let probeIdle: (() => boolean) | undefined
 
-export function setCloseIdleProbe(probe: () => boolean): void {
+export function setBackgroundIdleProbe(probe: () => boolean): void {
   probeIdle = probe
 }
 
-function mainIdle(): boolean {
+function backgroundIdle(): boolean {
   try { return probeIdle?.() === true } catch { return false }
 }
 
@@ -124,9 +124,9 @@ function createGuard(): CloseGuard {
           try { contents.send(IPC_CHANNELS.app.closeRequested, pending) } catch { /* original deadline still applies */ }
         })
       } else {
-        if (mainIdle()) idleRequest = request.requestId
+        if (backgroundIdle()) idleRequest = request.requestId
         quitMark(idleRequest ? 'guard-idle' : 'guard-lookup')
-        contents.send(IPC_CHANNELS.app.closeRequested, idleRequest ? { ...request, mainIdle: true } : request)
+        contents.send(IPC_CHANNELS.app.closeRequested, idleRequest ? { ...request, backgroundIdle: true } : request)
       }
       return true
     },
@@ -149,8 +149,8 @@ function createGuard(): CloseGuard {
     if (idleRequest === answer.requestId) {
       idleRequest = undefined
       const pending = created.current()
-      if (answer.answer === 'proceed' && pending?.requestId === answer.requestId && !mainIdle()) {
-        // Work arrived during the round trip. Ask once without the hint, keeping
+      if (answer.answer === 'proceed' && pending?.requestId === answer.requestId && !backgroundIdle()) {
+        // A job arrived during the round trip. Ask once without the hint, keeping
         // the original deadline. A hold or cancellation always wins.
         quitMark('guard-recheck')
         target.webContents.send(IPC_CHANNELS.app.closeRequested, pending)

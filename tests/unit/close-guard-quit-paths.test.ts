@@ -136,14 +136,14 @@ describe('the before-quit gate', () => {
   it('rechecks an idle snapshot and asks for a fresh lookup if work started before the reply', async () => {
     const window = await fakeWindow()
     const idle = vi.fn(() => true)
-    binding.setCloseIdleProbe(idle)
+    binding.setBackgroundIdleProbe(idle)
     binding.installCloseGuard(window as never)
     const { all } = quitListeners()
     fakes.app.quit()
     const event = { sender: window.webContents }
     const answer = fakes.handlers.get('app:close-answer')!
     const request = window.webContents.send.mock.calls[0][1] as CloseRequest
-    expect(request.mainIdle).toBe(true)
+    expect(request.backgroundIdle).toBe(true)
     idle.mockReturnValue(false)
     answer(event, { requestId: 'stale', answer: 'proceed' })
     expect(idle).toHaveBeenCalledTimes(1)
@@ -158,10 +158,10 @@ describe('the before-quit gate', () => {
 
   it('never treats an unavailable snapshot as proof of inactivity', async () => {
     const window = await fakeWindow()
-    binding.setCloseIdleProbe(() => { throw new Error('unavailable') })
+    binding.setBackgroundIdleProbe(() => { throw new Error('unavailable') })
     binding.installCloseGuard(window as never)
     expect(window.userClose()).toBe(false)
-    expect(window.webContents.send.mock.calls[0][1]).not.toHaveProperty('mainIdle')
+    expect(window.webContents.send.mock.calls[0][1]).not.toHaveProperty('backgroundIdle')
   })
 
   it('waits for the document to subscribe, delivers the upgraded quit once and respects cancel', async () => {

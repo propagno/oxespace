@@ -118,7 +118,7 @@ export async function handleCloseRequest(request: CloseRequest): Promise<void> {
   if (unsaved) await answer(request.requestId, 'hold')
   // Always query live turns and terminal agents. Only skip the per-workspace job
   // lists if Main verified idleness and can recheck before accepting proceed.
-  const running = await runningTurns(request.mainIdle === true && !unsaved)
+  const running = await runningTurns(request.backgroundIdle === true && !unsaved)
   if (!unsaved && !running.length) { pendingId = null; await answer(request.requestId, 'proceed'); return }
   if (!unsaved) await answer(request.requestId, 'hold')
   let decision: CloseAnswer

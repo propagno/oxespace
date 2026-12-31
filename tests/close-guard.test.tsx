@@ -57,7 +57,7 @@ describe('close guard', () => {
     window.oxe = { ...previous, background: { ...previous.background, list }, thread: { ...previous.thread, runningForClose } }
     useWorkspaceStore.setState({ workspaces: [{ id: 'w', panes: [] } as unknown as Workspace] })
     try {
-      const pending = handleCloseRequest({ reason: 'quit', requestId: 'idle', mainIdle: true })
+      const pending = handleCloseRequest({ reason: 'quit', requestId: 'idle', backgroundIdle: true })
       expect(await screen.findByTestId('unsaved-work-dialog')).toHaveTextContent('Live conversation')
       expect(list).not.toHaveBeenCalled()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
