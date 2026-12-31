@@ -1,4 +1,5 @@
 // @vitest-environment node
+import * as fs from 'node:fs'
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +27,7 @@ it('rolls back both a replacement and a new file if the last rename fails', () =
     writeFileSync(join(root, 'BRIEF.md'), 'original')
     writeFileSync(join(root, 'agent.json'), '{}')
     failure.target = join(root, 'agent.json')
-    expect(() => writeAgentFiles([
+    expect(() => writeAgentFiles(fs, [
       [['BRIEF.md'], 'updated'], [['notes.md'], 'new'], [['agent.json'], 'updated']
     ], file)).toThrow('Simulated write failure')
     expect(readFileSync(join(root, 'BRIEF.md'), 'utf8')).toBe('original')

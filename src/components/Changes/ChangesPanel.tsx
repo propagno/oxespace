@@ -550,7 +550,7 @@ function BranchChanges({ gitPanel, prDraft, onExpand, workspaceId, rootPath, thr
               {selected.oldPath && <small title={selected.oldPath}>{t('changes.renamedFrom', { path: selected.oldPath })}</small>}
               <Counts additions={selected.additions} deletions={selected.deletions} />
               <span className="changes-toolbar-spacer" />
-              <Button size="sm" variant="ghost" aria-label={t('changes.unified')} aria-pressed={unified} onClick={() => setUnified(value => !value)}
+              <Button size="sm" variant="ghost" aria-pressed={unified} onClick={() => setUnified(value => !value)}
                 title={t(unified ? 'changes.split' : 'changes.unified')}>{t(unified ? 'changes.unified' : 'changes.split')}</Button>
               <IconButton size="sm" variant={wordWrap ? 'secondary' : 'ghost'} label={t('changes.wordWrap')} title={t('changes.wordWrap')} aria-pressed={wordWrap} icon={<WrapText size={14} aria-hidden="true" />} onClick={() => setWordWrap(value => !value)} />
               <button type="button" className="changes-viewed" aria-label={t('changes.viewed')} title={t('changes.markViewed')} aria-pressed={viewed.has(signature(selected))} onClick={() => toggleViewed(selected)}>{viewed.has(signature(selected)) ? <CheckCircle2 size={14} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}<span className="changes-viewed-label">{t('changes.viewed')}</span></button>

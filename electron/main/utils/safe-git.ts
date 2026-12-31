@@ -36,8 +36,7 @@
  */
 import { execFile, execFileSync, type ExecFileException } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rmdir, unlink } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { devNull } from 'node:os'
 import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
 import { __forgetGitDirsForTests, baseConfigFiles, commonGitDir, gitDirsOf, gitDirsOfSync, sameFiles, stamp, stampOf, type GitDirs } from './git-dir'
 import { analyzeCommandRiskNative, redactSensitiveTextNative } from '../services/terminal/oxed-wave2-clients'
@@ -480,20 +479,14 @@ export async function withTemporaryGitIndex<T>(
   cwd: string,
   operation: (git: (args: readonly string[]) => Promise<string>) => Promise<T>
 ): Promise<T> {
-  const directory = await mkdtemp(resolvePath(tmpdir(), 'oxe-index-'))
-  const index = resolvePath(directory, 'index')
-  try {
+  const { withTemporaryIndexPath } = await import('../services/file-system.service')
+  return withTemporaryIndexPath(async index => {
     return await operation(async args => {
       const result = await execGit(cwd, args, { [privateIndex]: index, timeout: 20_000 })
       if (result.configChanged?.length) throw new Error('Git configuration changed while preparing review.')
       return result.stdout
     })
-  } finally {
-    for (const file of [index, index + '.lock']) {
-      await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
-    }
-    await rmdir(directory)
-  }
+  })
 }
 
 export interface RunGitOptions {

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { GitService, parseDiffOutput, parseGitControlStatus } from '../../electron/main/services/git.service'
 import { GitHubRepositoryService } from '../../electron/main/services/github/repository.service'
 import { removeTempDir } from '../helpers/removeTempDir'
@@ -40,6 +40,18 @@ it('keeps review paths and +/- content and unstages the full unborn index withou
     expect(diff[0]).toMatchObject({ path: 'a', additions: 1, deletions: 1 })
   } finally { await removeTempDir(root) }
 }, 30_000)
+
+it('pins the source and destination of an automation push without contacting a remote', async () => {
+  const runPersonGit = vi.fn(async () => '')
+  const service = new GitHubRepositoryService({ runPersonGit } as unknown as ConstructorParameters<typeof GitHubRepositoryService>[0])
+  const sha = 'a'.repeat(40)
+  const person = { reason: 'git-panel:automation-push' } as const
+  await expect(service.pushReviewedAutomation('/w', 'main', sha, person)).rejects.toThrow()
+  await expect(service.pushReviewedAutomation('/w', 'automation/test', 'HEAD', person)).rejects.toThrow()
+  expect(runPersonGit).not.toHaveBeenCalled()
+  await service.pushReviewedAutomation('/w', 'automation/test', sha, person)
+  expect(runPersonGit).toHaveBeenCalledWith(['push', 'origin', sha + ':refs/heads/automation/test'], '/w', person)
+})
 
 it('caps the original by UTF-8 bytes and preserves complete code points', async () => {
   const max = 2 * 1024 * 1024

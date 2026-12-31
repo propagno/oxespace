@@ -57,7 +57,7 @@ describe.skipIf(!rustBin && process.env.OXESPACE_REQUIRE_RUST_DAEMON !== '1')('n
     const parent = spawn(NODE_EXECUTABLE, ['-e', `
       setTimeout(() => process.exit(0), 20000)
       process.stdin.once('data', () => {
-        require('node:child_process').spawn(process.execPath, ['-e',
+        require('node:child_process').spawn(${JSON.stringify(NODE_EXECUTABLE)}, ['-e',
           'console.log(process.pid); setTimeout(() => process.exit(0), 15000)'], { stdio: ['ignore', 'inherit', 'ignore'], windowsHide: true })
       })
     `], { windowsHide: true, stdio: 'pipe' })

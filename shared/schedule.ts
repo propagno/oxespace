@@ -161,7 +161,7 @@ export interface ReviewQueueSummary {
 
 export interface ReviewRunDiff {
   /** Null for incomplete or unavailable previews. The Main verifies it again before applying or publishing. */
-  reviewKey?: string | null
+  reviewKey: string | null
   runId: string
   scheduleId: string
   scheduleName: string

@@ -255,7 +255,6 @@ export class Scheduler {
     if (current.worktreePath) {
       try {
         const diff = await collectAutomationDiff(current.worktreePath, current.baseSha)
-        if (diff.reviewKey) this.reviewKeys.set(runId, diff.reviewKey)
         filesChanged = diff.filesChanged
         additions = diff.additions
         deletions = diff.deletions
@@ -349,13 +348,13 @@ export class Scheduler {
       throw new ScheduleRefused('notReviewable')
     }
     const current = this.reviewKeys.get(run.id)
-    if (!current || (key !== undefined && key !== current)) throw new ScheduleRefused('staleReview')
+    if (!current || key !== current) throw new ScheduleRefused('staleReview')
     this.deciding.add(run.id)
     return current
   }
 
   /** Pushes the automation branch and creates a Pull Request, marking the run `approved`. */
-  async createPrFromRun(runId: string, key?: string): Promise<ReviewActionResult> {
+  async createPrFromRun(runId: string, key: string): Promise<ReviewActionResult> {
     const run = this.deps.store.getRun(runId)
     if (!run) throw new ScheduleRefused('unknown')
     const schedule = this.deps.store.get(run.scheduleId)
@@ -392,7 +391,7 @@ export class Scheduler {
   }
 
   /** Applies automation worktree changes cleanly into the main checkout, marking the run `merged`. */
-  async applyRunToCheckout(runId: string, key?: string): Promise<ReviewActionResult> {
+  async applyRunToCheckout(runId: string, key: string): Promise<ReviewActionResult> {
     const run = this.deps.store.getRun(runId)
     if (!run) throw new ScheduleRefused('unknown')
     const schedule = this.deps.store.get(run.scheduleId)

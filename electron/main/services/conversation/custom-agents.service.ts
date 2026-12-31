@@ -242,7 +242,7 @@ function personalDefinition(agent: OxePersonalAgentRecord): CustomAgentDefinitio
 }
 
 /** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` > personal `~/.oxespace/agents` precedence. */
-export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}): CustomAgentDefinition[] {
+export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}, refresh = false): CustomAgentDefinition[] {
   const tiers: DiscoveryTier[] = []
   if (rootPath && isAbsolute(rootPath)) {
     const resolvedRoot = resolve(rootPath)
@@ -267,7 +267,7 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
   const stamp = `${tiers.map(t => dirStamp(t.dir)).join('|')}|${personalDir ? dirStamp(personalDir) + ':' + personalCatalogRevision(personalDir) : ''}`
   const now = Date.now()
   const cached = customAgentsCache.get(cacheKey)
-  if (cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
+  if (!refresh && cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
 
   const byId = new Map<string, CustomAgentDefinition>()
   for (const tier of tiers) {

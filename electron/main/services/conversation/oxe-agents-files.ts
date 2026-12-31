@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { constants, copyFileSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+type AgentFileIO = Pick<typeof import('node:fs'), 'constants' | 'copyFileSync' | 'existsSync' | 'renameSync' | 'rmSync' | 'writeFileSync'>
 import { MAX_CUSTOM_AGENT_BYTES } from '../../../../shared/types/custom-agents'
 
 export type AgentWrite = [segments: string[], content: string]
@@ -10,9 +10,11 @@ type Staged = { path: string; temp: string; backup?: string; installed: boolean 
  * rolls back installed files in reverse order. This is not a crash journal.
  */
 export function writeAgentFiles(
+  io: AgentFileIO,
   writes: AgentWrite[],
   target: (segments: string[]) => string
 ): void {
+  const { constants, copyFileSync, existsSync, renameSync, rmSync, writeFileSync } = io
   const keys = new Set<string>()
   for (const [segments, content] of writes) {
     const key = segments.join('/').toLowerCase()

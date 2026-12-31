@@ -32,7 +32,7 @@ function guessLanguage(filePath: string): string {
 }
 
 /** Parses a unified diff string into per-file original/modified strings suitable for MonacoDiff. */
-function parseUnifiedDiff(unifiedDiff: string): ParsedDiffFile[] {
+function parseUnifiedDiff(unifiedDiff: string, paths: string[]): ParsedDiffFile[] {
   if (!unifiedDiff.trim()) return []
   const chunks = unifiedDiff.split(/^diff --git /m).filter(Boolean)
   const files: ParsedDiffFile[] = []
@@ -65,7 +65,7 @@ function parseUnifiedDiff(unifiedDiff: string): ParsedDiffFile[] {
         continue
       }
     }
-    files.push({ path, original: orig.join('\n'), modified: mod.join('\n') })
+    files.push({ path: paths[files.length] ?? path, original: orig.join('\n'), modified: mod.join('\n') })
   }
 
   if (files.length === 0) {
@@ -150,7 +150,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
   }, [selected, selectedId, t])
 
   const parsedFiles = useMemo(
-    () => (diff?.unifiedDiff ? parseUnifiedDiff(diff.unifiedDiff) : []),
+    () => (diff?.unifiedDiff ? parseUnifiedDiff(diff.unifiedDiff, diff.files.map(file => file.path)) : []),
     [diff]
   )
 
@@ -164,13 +164,13 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
     [t]
   )
 
-  const unavailable = diffLoading || !diff || diff.runId !== selected?.run.id || diff.reviewKey === null
+  const unavailable = diffLoading || !diff || diff.runId !== selected?.run.id || !diff.reviewKey || parsedFiles.length !== diff.filesChanged
   const handleCreatePr = async (): Promise<void> => {
-    if (unavailable || !selected || !window.oxe?.schedules?.createPrFromRun) return
+    if (unavailable || !diff?.reviewKey || !selected || !window.oxe?.schedules?.createPrFromRun) return
     setBusyAction('pr')
     setError(null)
     try {
-      const answer = await window.oxe.schedules.createPrFromRun(selected.run.id, ...(diff.reviewKey ? [diff.reviewKey] : []))
+      const answer = await window.oxe.schedules.createPrFromRun(selected.run.id, diff.reviewKey)
       if (answer.ok) {
         toast({ intent: 'success', title: t('schedules.review.prCreated', { name: selected.scheduleName }) })
         await onRefresh()
@@ -185,11 +185,11 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
   }
 
   const handleApply = async (): Promise<void> => {
-    if (unavailable || !selected || !window.oxe?.schedules?.applyRunToCheckout) return
+    if (unavailable || !diff?.reviewKey || !selected || !window.oxe?.schedules?.applyRunToCheckout) return
     setBusyAction('apply')
     setError(null)
     try {
-      const answer = await window.oxe.schedules.applyRunToCheckout(selected.run.id, ...(diff.reviewKey ? [diff.reviewKey] : []))
+      const answer = await window.oxe.schedules.applyRunToCheckout(selected.run.id, diff.reviewKey)
       if (answer.ok) {
         toast({ intent: 'success', title: t('schedules.review.applied', { name: selected.scheduleName }) })
         await onRefresh()
@@ -326,7 +326,7 @@ export function ReviewQueuePanel({ items, loading, onRefresh, onOpenThread, onCl
           </div>
 
           {error && <Notice intent="danger">{error}</Notice>}
-          {diff?.reviewKey === null && <Notice intent="warning">{t('schedules.refusal.incompleteReview')}</Notice>}
+          {diff && (!diff.reviewKey || parsedFiles.length !== diff.filesChanged) && <Notice intent="warning">{t('schedules.refusal.incompleteReview')}</Notice>}
           {summary && <p className={styles.summaryBox}>{summary}</p>}
 
           {diffLoading ? (

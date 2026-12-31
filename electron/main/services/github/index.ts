@@ -186,6 +186,11 @@ export class GitHubService {
   generateCommitMessage(input: GitHubWorkspaceInput): Promise<GitHubMessageResult> {
     return this.repository.generateCommitMessage(input)
   }
+  pushReviewedAutomation(rootPath: string, branch: string, commit: string, person: PersonGit): Promise<void> {
+    return this.repository.pushReviewedAutomation(rootPath, branch, commit, person)
+      .finally(() => this.review.invalidatePullRequestStatus(rootPath))
+  }
+
   push(input: GitHubWorkspaceInput, person?: PersonGit): Promise<GitHubMessageResult> {
     return this.repository.push(input, person).finally(() => this.review.invalidatePullRequestStatus(input.rootPath))
   }

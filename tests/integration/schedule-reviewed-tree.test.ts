@@ -58,6 +58,20 @@ describe('reviewed automation tree', () => {
     expect(git(projectRoot, 'diff', '--cached', '--name-only').split('\n')).toHaveLength(201)
   })
 
+  it('passes only the commit corresponding to the reviewed tree to the network adapter', async () => {
+    writeFileSync(join(worktreePath, 'change.txt'), 'reviewed\n')
+    const diff = await collectAutomationDiff(worktreePath, baseSha)
+    const pushBranch = vi.fn()
+    const createPullRequest = vi.fn(async () => ({ url: 'https://example.invalid/42' }))
+    await createPrForAutomationRun({ pushBranch, createPullRequest } as unknown as AutomationWorktreeHost, {
+      projectRoot, worktreePath, branchName, baseSha, reviewKey: diff.reviewKey!, title: 'review', body: ''
+    })
+    const commit = git(worktreePath, 'rev-parse', 'HEAD')
+    expect(git(worktreePath, 'rev-parse', commit + '^{tree}')).toBe(diff.tree)
+    expect(pushBranch).toHaveBeenCalledWith({ rootPath: worktreePath, branch: branchName, commit })
+    expect(createPullRequest).toHaveBeenCalledOnce()
+  })
+
   it('enforces the UTF-8 byte ceiling, blocks partial PRs and leaves staged content untouched', async () => {
     writeFileSync(join(worktreePath, 'large.txt'), 'staged\n')
     git(worktreePath, 'add', 'large.txt')

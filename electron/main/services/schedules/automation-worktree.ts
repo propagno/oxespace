@@ -11,7 +11,7 @@ const MAX_DIFF_BYTES = 512 * 1024
 
 export interface AutomationWorktreeHost extends ThreadWorktreeHost {
   removeWorktree: NonNullable<ThreadWorktreeHost['removeWorktree']>
-  pushBranch?: (input: { rootPath: string; branch: string }) => Promise<void>
+  pushBranch?: (input: { rootPath: string; branch: string; commit: string }) => Promise<void>
   createPullRequest?: (input: { rootPath: string; title: string; body: string; head: string; base?: string }) => Promise<{ url: string }>
 }
 
@@ -244,8 +244,8 @@ export async function createPrForAutomationRun(
   if (!host.pushBranch || !host.createPullRequest) {
     throw new Error('Pull request integration is not configured.')
   }
-  await commitReviewedChanges(input, input.title)
-  await host.pushBranch({ rootPath: input.worktreePath, branch: input.branchName })
+  const commit = await commitReviewedChanges(input, input.title)
+  await host.pushBranch({ rootPath: input.worktreePath, branch: input.branchName, commit })
   const created = await host.createPullRequest({
     rootPath: input.worktreePath,
     title: input.title,

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Schedule, ScheduleTokenUsage } from '../../../../shared/schedule'
 import type { WorktreeProvisionReport } from '../../../../shared/types/repo-config'
 import type { ThreadOrchestrator } from '../conversation/thread-orchestrator'
+import { isDeepStrictEqual } from 'node:util'
+import { discoverCustomAgents } from '../conversation/custom-agents.service'
 import { MainRefusal } from '../main-refusal'
 import { provisionAutomationWorktree, type AutomationWorktreeHost } from './automation-worktree'
 import type { SchedulerDeps, StartRunContext, StartRunResult } from './scheduler'
@@ -143,6 +145,17 @@ export function scheduleThreadRunner(
         },
         service.read(threadId).thread.configurationRevision ?? 0
       )
+      runContext?.signal?.throwIfAborted()
+      const id = schedule.customAgentId
+      if (id && !id.startsWith('personal:')) {
+        // An isolated checkout may lack the selected Markdown agent or shadow it
+        // with another definition. Never run this scheduled request as another agent.
+        const read = (root: string) => discoverCustomAgents(root, {}, true).find(agent => agent.id === id)
+        const source = read(context.rootPath)
+        if (!source || (targetRoot !== context.rootPath && !isDeepStrictEqual(source, read(targetRoot)))) {
+          throw new Error('Scheduled agent is missing or differs in the execution checkout.')
+        }
+      }
       runContext?.signal?.throwIfAborted()
       await service.send(threadId, schedule.prompt)
       runContext?.signal?.throwIfAborted()

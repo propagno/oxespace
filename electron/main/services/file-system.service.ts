@@ -2,7 +2,7 @@ import { MAX_PROJECT_IMAGE_BYTES } from '../../../shared/types/filesystem'
 import { buildMediaUrl } from './media/media-url'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpath as realpathCallback, watch, type FSWatcher } from 'node:fs'
-import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, normalize, relative, resolve, sep } from 'node:path'
 import type {
@@ -321,6 +321,20 @@ export class FileSystemService {
 }
 
 /** Expands Windows 8.3 short paths (`RUNNER~1`) as well as symlinks, falling back to `fs/promises.realpath`. */
+// The index is private to one review. Remove only the files Git can create here.
+export async function withTemporaryIndexPath<T>(operation: (index: string) => Promise<T>): Promise<T> {
+  const directory = await mkdtemp(join(tmpdir(), 'oxe-index-'))
+  const index = join(directory, 'index')
+  try {
+    return await operation(index)
+  } finally {
+    for (const file of [index, index + '.lock']) {
+      await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
+    }
+    await rmdir(directory)
+  }
+}
+
 export function realpathNative(path: string): Promise<string> {
   if (typeof realpathCallback.native !== 'function') return realpath(path)
   return new Promise((res, rej) => {

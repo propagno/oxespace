@@ -19,7 +19,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import {
-  closeSync,
+  closeSync, constants, copyFileSync, writeFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -57,6 +57,7 @@ import { checkWorkspacePath } from './path-safety'
 
 export const OXE_AGENT_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,59}$/
 export const MAX_PERSONAL_AGENTS = MAX_CUSTOM_AGENTS
+const agentFileIO = { constants, copyFileSync, existsSync, renameSync, rmSync, writeFileSync }
 export const MAX_OXE_AGENT_FILE_BYTES = MAX_CUSTOM_AGENT_BYTES
 export const MAX_OXE_AGENT_MEMORY_NOTES = 200
 export const MAX_OXE_AGENT_MEMORY_NOTE_CHARS = 500
@@ -603,7 +604,7 @@ export class OxeAgentsService {
     mkdirSync(stagingDir)
     try {
       ensureContainedDir(root, [stage, 'skills'])
-      writeAgentFiles(writes, segments => boundedTarget(root, [stage, ...segments.slice(1)]))
+      writeAgentFiles(agentFileIO, writes, segments => boundedTarget(root, [stage, ...segments.slice(1)]))
       renameSync(stagingDir, join(root, slug))
     } catch (error) {
       rmSync(stagingDir, { recursive: true, force: true })
@@ -672,7 +673,7 @@ export class OxeAgentsService {
     })
 
     queue([existing.slug, 'agent.json'], `${JSON.stringify(updated, null, 2)}\n`)
-    writeAgentFiles(writes, segments => boundedTarget(this.rootDir, segments))
+    writeAgentFiles(agentFileIO, writes, segments => boundedTarget(this.rootDir, segments))
     this.invalidateCache(existing.slug)
     const reloaded = this.loadBySlug(existing.slug)
     if (!reloaded) throw new Error(`Failed to reload updated personal agent: ${existing.slug}`)
@@ -981,7 +982,7 @@ export class OxeAgentsService {
     if (!stored) throw new Error('Personal agent metadata is unreadable')
     stored.updatedAt = new Date().toISOString()
     writes.push([[slug, 'agent.json'], `${JSON.stringify(stored, null, 2)}\n`])
-    writeAgentFiles(writes, segments => boundedTarget(this.rootDir, segments))
+    writeAgentFiles(agentFileIO, writes, segments => boundedTarget(this.rootDir, segments))
     this.invalidateCache(slug)
   }
 }

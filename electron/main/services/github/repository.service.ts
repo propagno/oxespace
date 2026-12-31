@@ -203,6 +203,14 @@ export class GitHubRepositoryService {
     return ok(`${type}${area ? `(${area})` : ''}: ${summary || `update ${firstFile}`}`)
   }
 
+  async pushReviewedAutomation(rootPath: string, branch: string, commit: string, person: PersonGit): Promise<void> {
+    if (!/^automation\/[\w.-]+$/.test(branch) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) {
+      throw new Error('Invalid automation destination.')
+    }
+    // A new checkout or commit after review must not change the source of the push.
+    await this.network(['push', 'origin', commit + ':refs/heads/' + branch], rootPath, person)
+  }
+
   async push(input: GitHubWorkspaceInput, person?: PersonGit): Promise<GitHubMessageResult> {
     await this.network(['push'], input.rootPath, person)
     return withNotices(ok('Push complete.'), person ? [HOOKS_SKIPPED] : [])
