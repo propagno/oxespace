@@ -3586,6 +3586,7 @@
     "implementPlan": "Implementar em Agente"
   },
   "oxeAgents": {
+    "launchFailed": "Não foi possível aplicar as configurações do agente. Nenhuma mensagem foi enviada. Verifique o agente e tente novamente.",
     "title": "Meus Agentes",
     "openLabel": "Abrir Meus Agentes",
     "newAgent": "Novo agente",

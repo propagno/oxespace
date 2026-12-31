@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { catalogReader } from '../services/conversation/oxe-agents-reader'
 import type { CustomAgentMode } from '../../../shared/types/custom-agents'
 import {
   isMascotEyeStyle,
@@ -26,11 +27,11 @@ const ALLOWED_PROVIDERS = new Set(['claude', 'codex', 'antigravity'])
 const ALLOWED_MODES = new Set<CustomAgentMode>(['agent', 'plan', 'ask'])
 const CREATE_KEYS = new Set([
   'name', 'slug', 'role', 'instructions', 'brief', 'face', 'provider', 'accountId',
-  'model', 'mode', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'pinned', 'aboutYou', 'notes'
+  'model', 'mode', 'workspaceScope', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'pinned', 'aboutYou', 'notes'
 ])
 const UPDATE_KEYS = new Set([
   'name', 'role', 'instructions', 'brief', 'face', 'provider', 'accountId',
-  'model', 'mode', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'memory', 'pinned', 'archived', 'lastUsedAt'
+  'model', 'mode', 'workspaceScope', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'memory', 'pinned', 'archived', 'lastUsedAt'
 ])
 const FACE_KEYS = new Set(['shape', 'color', 'eyeStyle'])
 const MEMORY_PATCH_KEYS = new Set(['summary', 'facts', 'updatedAt', 'entryCount'])
@@ -155,6 +156,11 @@ function parseMemoryPatch(value: unknown): Partial<OxeAgentMemoryState> | undefi
   return out
 }
 
+function parseWorkspaceScope(value: unknown): 'active' | 'fixed' | 'personal' {
+  if (value === 'active' || value === 'fixed' || value === 'personal') return value
+  throw new Error('Invalid agent workspaceScope')
+}
+
 function parseCreateInput(raw: unknown): OxeAgentServiceCreateInput {
   const record = assertPlainObject(raw, CREATE_KEYS, 'create agent input')
   const name = assertBoundedString(record.name, 160, 'agent name', false).trim()
@@ -176,6 +182,7 @@ function parseCreateInput(raw: unknown): OxeAgentServiceCreateInput {
     ...(record.accountId !== undefined ? { accountId: parseOptionalString(record.accountId, 128, 'accountId', false) } : {}),
     ...(record.model !== undefined ? { model: parseOptionalString(record.model, 200, 'model', false) } : {}),
     ...(record.mode !== undefined ? { mode: parseMode(record.mode) } : {}),
+    ...(record.workspaceScope !== undefined ? { workspaceScope: parseWorkspaceScope(record.workspaceScope) } : {}),
     ...(record.defaultWorkspaceId !== undefined ? { defaultWorkspaceId: parseOptionalString(record.defaultWorkspaceId, 128, 'defaultWorkspaceId', false) } : {}),
     ...(record.workspaceIds !== undefined ? { workspaceIds: parseStringArray(record.workspaceIds, 20, 128, 'workspaceIds') } : {}),
     ...(record.skills !== undefined ? { skills: parseSkillSummaries(record.skills) } : {}),
@@ -199,6 +206,7 @@ function parseUpdateInput(raw: unknown): OxeAgentServiceUpdateInput {
   if (record.accountId !== undefined) out.accountId = parseNullableString(record.accountId, 128, 'accountId', false)
   if (record.model !== undefined) out.model = parseNullableString(record.model, 200, 'model', false)
   if (record.mode !== undefined) out.mode = parseMode(record.mode)
+  if (record.workspaceScope !== undefined) out.workspaceScope = parseWorkspaceScope(record.workspaceScope)
   if (record.defaultWorkspaceId !== undefined) out.defaultWorkspaceId = parseNullableString(record.defaultWorkspaceId, 128, 'defaultWorkspaceId', false)
   if (record.workspaceIds !== undefined) out.workspaceIds = parseStringArray(record.workspaceIds, 20, 128, 'workspaceIds')
   if (record.skills !== undefined) out.skills = parseSkillSummaries(record.skills)
@@ -241,7 +249,7 @@ function parseSkillSaveInput(raw: unknown): OxeAgentSkillSaveInput {
 export function registerOxeAgentsIpc(service?: OxeAgentsService): OxeAgentsService {
   const agents = service ?? new OxeAgentsService()
 
-  ipcMain.handle(IPC_CHANNELS.oxeAgents.list, () => agents.list())
+  ipcMain.handle(IPC_CHANNELS.oxeAgents.list, catalogReader(agents))
   ipcMain.handle(IPC_CHANNELS.oxeAgents.get, (_event, idOrSlug: unknown) => agents.get(requireAgentIdOrSlug(idOrSlug)))
   ipcMain.handle(IPC_CHANNELS.oxeAgents.create, (_event, rawInput: unknown) => agents.create(parseCreateInput(rawInput)))
   ipcMain.handle(IPC_CHANNELS.oxeAgents.update, (_event, idOrSlug: unknown, rawPatch: unknown) =>
