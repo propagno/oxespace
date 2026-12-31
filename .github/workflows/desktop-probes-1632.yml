@@ -1,4 +1,4 @@
-name: Desktop QA 1632 isolate expensive relational selectors
+name: Desktop QA 1632 verify adjacent network status selector
 on:
   push:
     branches: [qa/desktop-probes-1632]
@@ -102,37 +102,22 @@ jobs:
               if(el)measure('first',el)
               measure('body',document.body)
               measure('shadow',shadow)
-              const suspects=[]
-              const sheets=Array.from(document.styleSheets)
-              for(const sheet of sheets){
-                const walk=parent=>{
-                  for(let i=parent.cssRules.length-1;i>=0;i--){
-                    const r=parent.cssRules[i]
-                    if(r.selectorText?.includes(':has(')){suspects.push([r.selectorText,r.cssText]);parent.deleteRule(i)}
-                    else if(r.cssRules&&r.deleteRule)walk(r)
+              const targets=[]
+              for(const sheet of document.styleSheets){
+                function walk(parent){
+                  for(const r of parent.cssRules){
+                    if(r.selectorText?.includes('.agent-browser-network-row:has(')&&r.selectorText.includes('+')) targets.push([r,r.selectorText])
+                    else if(r.cssRules)walk(r)
                   }
                 }
                 try{walk(sheet)}catch{}
               }
-              const select=items=>{
-                style.textContent=items.map(x=>x[1]).join('\\n')
-                measure('probe',document.body)
-                return result.probe[0]
+              result.target=targets.map(x=>x[1])
+              for(let i=0;i<3;i++){
+                for(const [r,old] of targets)r.selectorText=i===1?old:'.agent-browser-network-row > .agent-browser-network-url[open] + span'
+                if(active)measure('active'+i,active)
+                measure('body'+i,document.body)
               }
-              const heavy=[]
-              const find=items=>{
-                const cost=select(items)
-                if(cost<35)return
-                if(items.length===1){heavy.push([cost,items[0][0].slice(0,180)]);return}
-                const split=Math.floor(items.length/2)
-                find(items.slice(0,split))
-                find(items.slice(split))
-              }
-              result.without=select([])
-              result.full=select(suspects)
-              find(suspects)
-              result.heavy=heavy
-              result.rest=select(suspects.filter(([s])=>!heavy.some(([ms,k])=>s.startsWith(k))))
               return result
             })))
           `+end)
@@ -149,7 +134,7 @@ jobs:
           OXE_QUIT_ROLES: '1'
         run: |
           status=0
-          for force in 0; do
+          for force in 0 0; do
             echo "CONTROL $force"
             FORCE_DOM="$force" node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 qa-quitting.spec.ts --grep '16 confirmed' --repeat-each=1 || status=1
           done
