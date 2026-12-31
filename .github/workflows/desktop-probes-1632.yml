@@ -5,15 +5,17 @@ on:
     paths: ['.github/workflows/desktop-probes-1632.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
+  idle:
     if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15-intel]
+        os: [windows-2022]
+        state: [HiddenWindow, Minimized]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -27,82 +29,27 @@ jobs:
           ref: ${{ env.PRODUCT_SHA }}
           persist-credentials: false
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
-      - uses: ./.github/actions/setup-oxespace
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          electron: 'true'
-          native: both
-          npm-cache: 'false'
-          scrub-live-env: 'true'
-      - uses: ./.github/actions/build-oxespace
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        with:
-          mode: build
-          platform-label: ${{ matrix.os }}
-          upload-build: 'true'
-          rebuild-native-node: 'false'
-  desktop:
-    needs: build
-    if: always() && !cancelled() && needs.build.result == 'success'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    env:
-      PRODUCT_SHA: 5b918fcc054aa21c000fca09d559a164d05aedec
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      CARGO_BUILD_JOBS: '2'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ env.PRODUCT_SHA }}
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
+          run-id: '52959962048'
+          name: app-build-windows-x64
+          github-token: ${{ github.token }}
+          path: out
       - uses: ./.github/actions/setup-oxespace
         with:
           electron: 'true'
           native: electron
           npm-cache: 'false'
           scrub-live-env: 'true'
-      - uses: ./.github/actions/build-oxespace
+      - name: Isolated idle session
+        shell: pwsh
+        run: ./scripts/qualify-resource-idle.ps1 -Minutes 150 -${{ matrix.state }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
-          mode: download
-          platform-label: ${{ matrix.os }}
-      - name: Prepare a private short path for the PTY socket
-        run: |
-          vm_stat
-          chmod +x out/native/oxe-pty-daemon
-          mkdir -p reports
-          node -p '"default socket bytes "+Buffer.byteLength(require("fs").realpathSync(require("os").tmpdir())+"/oxe-quit-ladder-XXXXXX/user-data/oxespace-pty.sock")'
-          short=$(mktemp -d /tmp/oxe.XXXXXX)
-          echo "TMPDIR=$short" >> "$GITHUB_ENV"
-      - name: Terminal lifecycle
-        if: ${{ !cancelled() && hashFiles('out/main/index.js') != '' }}
-        env:
-          OXE_QUIT_LADDER: '1'
-          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
-          OXESPACE_PTY_HOST: rust-daemon
-        run: |
-          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
-          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed'
-      - name: Terminal baseline and ladder
-        if: ${{ !cancelled() && hashFiles('out/main/index.js') != '' }}
-        env:
-          OXE_QUIT_LADDER: '1'
-          OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
-          OXESPACE_PTY_HOST: rust-daemon
-        run: |
-          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
-          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g 'quit ladder|quit baseline'
-      - name: OxeChat streaming
-        if: "!cancelled() && hashFiles('out/main/index.js') != ''"
-        env:
-          OXE_CHAT_BENCH: '1'
-          OXE_CHAT_RUNS: '30'
-          OXE_CHAT_REPORT: '1'
-        run: node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 oxechat-stream-perf.spec.ts
+          name: idle-${{ matrix.state }}
+          retention-days: 7
+          path: |
+            dist/qual/idle-*-status.json
+            dist/qual/idle-*/**/idle.jsonl
+            dist/qual/idle-*/**/lifecycle.jsonl
