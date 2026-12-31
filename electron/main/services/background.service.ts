@@ -243,7 +243,7 @@ export class BackgroundManager {
       throw new Error('The selected conversation directory is unavailable for this background job.')
     }
     // A reviewed command must never silently fall back to a different working directory.
-    if (reviewed && (realpathSync(workspaceRoot) !== reviewed.root || realpathSync(cwd) !== reviewed.cwd)) {
+    if (reviewed && (realpathSync.native(workspaceRoot) !== reviewed.root || realpathSync.native(cwd) !== reviewed.cwd)) {
       throw new Error('The approved workspace or working directory has changed.')
     }
     const label = input.label?.trim() || deriveLabel(input.command)

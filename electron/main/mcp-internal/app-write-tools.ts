@@ -57,11 +57,15 @@ function github(ctx: ToolContext) { return service(ctx, 'github') }
 
 // ---- git ------------------------------------------------------------------
 
-const GIT_CHANGE = domainTool('oxespace_git_change', 'Change the Git state of your project (the directory you run in). Local changes run directly; anything that leaves this machine or moves other terminals to another branch is approved by a person.', {
+const GIT_CHANGE = domainTool('oxespace_git_change', 'Change the Git state of your project (the directory you run in). Bulk unstaging needs approval. Other local changes run directly; anything that leaves this machine or moves other terminals to another branch is approved by a person.', {
   stage: { level: 'write', description: 'Stage one file.', properties: { path: { type: 'string', maxLength: 1024, description: 'Path relative to the repository root.' } }, required: ['path'],
     run: (args, scope, ctx) => github(ctx).stageFile(parsed(() => parseGitHubFileInput({ ...workspaceInput(scope), path: args.path }))) },
   stage_all: { level: 'write', description: 'Stage every change.', run: (_a, scope, ctx) => github(ctx).stageAll(workspaceInput(scope)) },
-  unstage_all: { level: 'write', description: 'Unstage the whole index without modifying worktree files.', run: (_a, scope, ctx) => github(ctx).unstageAll(workspaceInput(scope)) },
+  unstage_all: {
+    level: 'confirm', description: 'Unstage the whole index without modifying worktree files.',
+    confirm: (_a, scope) => ({ summary: 'unstage all changes in ' + scope.name, text: 'git reset -- :/\nin ' + scope.rootPath }),
+    run: (_a, scope, ctx) => github(ctx).unstageAll(workspaceInput(scope))
+  },
   unstage: { level: 'write', description: 'Unstage one file (its changes stay in the work tree).', required: ['path'],
     run: (args, scope, ctx) => github(ctx).unstageFile(parsed(() => parseGitHubFileInput({ ...workspaceInput(scope), path: args.path }))) },
   commit: { level: 'write', description: 'Commit what is staged, locally.', properties: { message: { type: 'string', minLength: 1, maxLength: 5000 } }, required: ['message'],
