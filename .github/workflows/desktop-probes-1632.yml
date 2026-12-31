@@ -6,12 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
-  desktop:
+  build:
     if: github.repository == 'propagno/oxespace' && github.actor == 'propagno' && github.triggering_actor == 'propagno'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel]
+        os: [macos-15, macos-15-intel, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -39,22 +39,65 @@ jobs:
         with:
           mode: build
           platform-label: ${{ matrix.os }}
-          upload-build: 'false'
+          upload-build: 'true'
           rebuild-native-node: 'false'
-      - name: Desktop regression
-        run: |
-          node -p 'process.platform + " " + process.arch'
-          node scripts/test-electron.mjs --maxWorkers=1 tests/unit/terminal-pagehide.test.ts tests/close-guard.test.tsx tests/thread-context.test.ts tests/webgl-creation-queue.test.ts tests/thread-navigation-status.test.ts tests/thread-work-center.test.tsx
-      - name: Measure 16 live shells independently of the extended package ladder
+  desktop:
+    needs: build
+    if: always() && !cancelled() && needs.build.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PRODUCT_SHA: 9aeb6023d9ff0fdcc5f748e65275f9669d086dc6
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
+      - uses: ./.github/actions/setup-oxespace
+        with:
+          electron: 'true'
+          native: electron
+          npm-cache: 'false'
+          scrub-live-env: 'true'
+      - uses: ./.github/actions/build-oxespace
+        with:
+          mode: download
+          platform-label: ${{ matrix.os }}
+      - name: Restore executable mode on macOS
+        if: runner.os == 'macOS'
+        run: chmod +x out/native/oxe-pty-daemon
+      - name: Windows inspection package
+        id: pkg
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/package-electron
+        with:
+          platform-flag: '--win'
+          dir-only: 'true'
+          prepare-inspect-copy: 'true'
+      - name: Real shell teardown on a fresh host
         env:
+          OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
           OXE_QUIT_LADDER: '1'
           OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
           OXE_QUIT_ROLES: '1'
           OXESPACE_PTY_HOST: rust-daemon
-        run: node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=5
+        run: |
+          node -p 'process.arch+" free MiB "+Math.round(require("os").freemem()/1048576)'
+          node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g '16 confirmed' --repeat-each=5
       - name: Windows graphics diagnostic
-        if: runner.os == 'Windows' && !cancelled() && hashFiles('out/main/index.js') != ''
+        if: runner.os == 'Windows' && !cancelled() && steps.pkg.outcome == 'success'
         env:
+          OXESPACE_PACKAGED_EXECUTABLE: ${{ steps.pkg.outputs.executable-path }}
           OXE_QUIT_GPU_DIAG: '1'
           OXE_QUIT_ROLES: '1'
           OXE_QUIT_REQUIRE_DAEMON_REPLY: '1'
@@ -62,4 +105,8 @@ jobs:
         run: node node_modules/@playwright/test/cli.js test --config playwright.tools.config.ts --workers=1 --retries=0 quit-many-shells.spec.ts -g 'diagnostic quit without GPU' --repeat-each=5
       - name: OxeChat streaming
         if: runner.os == 'macOS' && !cancelled() && hashFiles('out/main/index.js') != ''
+        env:
+          OXE_CHAT_BENCH: '1'
+          OXE_CHAT_RUNS: '30'
+          OXE_CHAT_REPORT: '1'
         run: node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 oxechat-stream-perf.spec.ts
