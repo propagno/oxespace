@@ -306,6 +306,14 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
         // A round trip is indivisible. Starting a switch near the cutoff used to strand the
         // next round in beta, with parked panes delivering only background notifications.
         if (!ATTACHED_ONLY && loaded()) {
+          const profile = process.platform === 'win32' && round === 1
+          if (profile) await app.evaluate(async ({BrowserWindow}) => {
+            const client = BrowserWindow.getAllWindows().find(w=>w.isVisible())!.webContents.debugger
+            client.attach('1.3')
+            await client.sendCommand('Profiler.enable')
+            await client.sendCommand('Profiler.setSamplingInterval',{interval:4000})
+            await client.sendCommand('Profiler.start')
+          })
           for (const label of ['beta-repo', 'alpha-repo']) {
             if (!loaded()) break
             await measure(page, 'workspace switch → grid', 'ms', async () => {
@@ -316,6 +324,22 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
               return await readInputTimer(page, 5_000)
             })
           }
+          if (profile) console.log('[LOAD] profile', await app.evaluate(async ({BrowserWindow}) => {
+            const client = BrowserWindow.getAllWindows().find(w=>w.isVisible())!.webContents.debugger
+            try {
+              const {profile} = await client.sendCommand('Profiler.stop')
+              type Node = { id:number; hitCount:number; children?:number[]; callFrame:{url:string; functionName:string; lineNumber:number;columnNumber:number} }
+              const nodes: Node[] = profile.nodes
+              const parents = new Map<number,Node>()
+              for (const n of nodes) for (const c of n.children ?? []) parents.set(c,n)
+              const loc = (n:Node) => n.callFrame.url.split('/').pop()?.split('?')[0].slice(-35)+'@'+(n.callFrame.lineNumber+1)+':'+(n.callFrame.columnNumber+1)+' '+n.callFrame.functionName.slice(0,40)
+              return nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,15).map(n=>{
+                const chain = [loc(n)]
+                for (let p=parents.get(n.id); p && chain.length<6;p=parents.get(p.id)) chain.push(loc(p))
+                return n.hitCount+' '+chain.join(' < ')
+              })
+            } finally {client.detach()}
+          }))
           // Recovery is deliberately outside the timed samples.
           if (!(await host.locator(`[data-testid="terminal-pane"][data-pane-id="${idle}"]`).isVisible())) await workspaceButton('alpha-repo').click()
           await expect(host.getByTestId('terminal-pane')).toHaveCount(10)
