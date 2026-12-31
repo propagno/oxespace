@@ -147,7 +147,7 @@ for (const appearance of ['dark', 'light'] as const) {
         })
       })
       await openDemoWorkspace(page, workspaceRoot)
-      const trigger = page.getByRole('button', { name: pt ? 'Recursos do OXESpace' : 'OXESpace resources', exact: true })
+      const trigger = page.getByRole('button', { name: pt ? /^Recursos do OXESpace · .+ PID$/ : /^OXESpace resources · .+ PID$/ })
       await trigger.press('Enter', { timeout: 18_000 })
       const dialog = page.getByTestId('resource-monitor')
       const search = dialog.getByRole('searchbox')

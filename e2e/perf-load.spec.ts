@@ -221,6 +221,26 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
       const app = await launchForPerf(launchEnv)
       launched = app
       const page = await app.firstWindow()
+      console.log('[LOAD] graphics', await app.evaluate(({ app }) => app.getGPUFeatureStatus()))
+      // Record event timing only. Capturing input text, terminal output or a full trace
+      // would interfere with the load and could disclose commands.
+      await page.evaluate(() => {
+        const marks: string[] = []
+        const mark = (event: string, at = performance.now()) => {
+          if (marks.length < 120) marks.push(Math.round(at) + '/' + event)
+        }
+        for (const kind of ['pointerdown', 'pointerup', 'click']) {
+          document.addEventListener(kind, event => {
+            if (!(event.target instanceof Element) || !event.target.closest('[data-testid="sidebar-workspace-select"]')) return
+            mark(kind)
+            if (kind === 'click') requestAnimationFrame(() => mark('frame'))
+          }, true)
+        }
+        new PerformanceObserver(list => {
+          for (const item of list.getEntries()) if (item.duration > 150) mark('busy-' + Math.round(item.duration), item.startTime)
+        }).observe({ type: 'longtask' })
+        Object.assign(window, { __oxeSwitchMarks: marks })
+      })
       // The second workspace first: the measured one (10 panes) is then the active one.
       await createWorkspace(page, join(root, 'beta-repo'), 1)
       await createWorkspace(page, join(root, 'alpha-repo'), 10)
@@ -305,6 +325,10 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
         // Keep the original input timing window. Allow backpressured generators to drain
         // before starting another round and report this time separately.
         const deadline = startedAt + (LOAD_SECONDS + 70) * 1000
+        console.log('[LOAD] switch timeline', await page.evaluate(() => {
+          const marks = (window as unknown as { __oxeSwitchMarks: string[] }).__oxeSwitchMarks
+          return marks.splice(0).join(' ')
+        }))
         let last = -1, now = await readBytes(page)
         const finished = () => loaders.every((_, i) => existsSync(`${flag}.${i}.done`))
         while (Date.now() < deadline && (!finished() || now.panes.some(bytes => bytes < LOAD_BYTES * 0.9) || now.raw !== last)) {
