@@ -32,96 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ env.STABLE_SHA }}
-          persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$STABLE_SHA" && git rev-parse HEAD
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          run-id: '52978420019'
-          name: app-build-${{ matrix.platform }}
-          github-token: ${{ github.token }}
-          path: out
-      - uses: ./.github/actions/setup-oxespace
-        with:
-          electron: 'true'
-          native: electron
-          npm-cache: 'false'
-          scrub-live-env: 'true'
-      - name: Restore Linux native binary mode
-        if: runner.os == 'Linux'
-        run: chmod +x out/native/oxe-pty-daemon
-      - name: Confirm candidate artifact identity
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api repos/propagno/oxespace/actions/runs/52978420019 --jq '.display_title' | grep -F "$STABLE_SHA"
-      - name: Count synchronous timeline reads in a separate diagnostic spec
-        run: |
-          node <<'JS'
-          const fs = require('node:fs')
-          const path = 'e2e/acceptance/PERF-cold-chat.spec.ts'
-          let text = fs.readFileSync(path,'utf8')
-          const start = 'await armColdTimer(page)'
-          const end = 'await page.waitForTimeout(cdp ? 3_000 : 6_000)'
-          if ([start,end].some(m => text.split(m).length !== 2)) throw Error('Probe contract changed')
-          text = text.replace(start, start + `
-            const perfSession = await page.context().newCDPSession(page)
-            await perfSession.send('Performance.enable')
-            const readLayout = async () => Object.fromEntries((await perfSession.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]))
-            const beforeLayout = await readLayout()
-            await page.evaluate(() => {
-              const stats = {}
-              const original = Element.prototype.getBoundingClientRect
-              const record = (label, time) => {
-                const phase = window.__coldSwitch?.content == null ? 'open' : 'settle'
-                const entry = stats[phase + '.' + label] ??= { count: 0, ms: 0, max: 0 }
-                entry.count++; entry.ms += time; entry.max = Math.max(entry.max, time)
-              }
-              Element.prototype.getBoundingClientRect = function() {
-                const start = performance.now()
-                const box = original.call(this)
-                const duration = performance.now() - start
-                record(this.classList.contains('thread-virtual-row') ? 'row' : this.hasAttribute('data-turn-id') ? 'turn' : this.classList.contains('thread-timeline') ? 'timeline' : 'other', duration)
-                return box
-              }
-              const resets = []
-              for (const key of ['clientHeight','scrollHeight','scrollTop','clientWidth']) {
-                const desc = Object.getOwnPropertyDescriptor(Element.prototype,key)
-                if (!desc?.get) continue
-                Object.defineProperty(Element.prototype,key, { ...desc, get() {
-                  const start = performance.now()
-                  const value = desc.get.call(this)
-                  const duration = performance.now() - start
-                  if(this.classList.contains('thread-timeline')) record(key,duration)
-                  return value
-                }})
-                resets.push(() => Object.defineProperty(Element.prototype,key,desc))
-              }
-              window.finishGlyphStats = () => {
-                Element.prototype.getBoundingClientRect = original
-                for (const reset of resets) reset()
-                return stats
-              }
-            })
-          `).replace(end, end + `
-            const glyphs = await page.evaluate(() => window.finishGlyphStats())
-            const afterLayout = await readLayout()
-            await perfSession.detach()
-            console.log('ENGINE', JSON.stringify({section, count: afterLayout.LayoutCount - beforeLayout.LayoutCount, layoutMs: 1000 * (afterLayout.LayoutDuration - beforeLayout.LayoutDuration), styleMs: 1000 * (afterLayout.RecalcStyleDuration - beforeLayout.RecalcStyleDuration)}))
-            console.log('LAYOUT', JSON.stringify({ section, ...glyphs }))
-          `)
-          fs.writeFileSync('e2e/acceptance/QA-layout.spec.ts', text)
-          JS
-      - name: Cold chat B
-        id: probeB
-        continue-on-error: true
-        run: |
-          echo "CHAT B"
-          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 QA-layout.spec.ts)
-          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
-          grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
           ref: ${{ env.PRODUCT_SHA }}
           persist-credentials: false
       - run: test "$(git rev-parse HEAD)" = "$PRODUCT_SHA" && git rev-parse HEAD
@@ -214,6 +124,96 @@ jobs:
         run: |
           run=(node node_modules/@playwright/test/cli.js test --workers=1 --retries=0 thread-jitter.spec.ts)
           if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.STABLE_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$STABLE_SHA" && git rev-parse HEAD
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: '52978420019'
+          name: app-build-${{ matrix.platform }}
+          github-token: ${{ github.token }}
+          path: out
+      - uses: ./.github/actions/setup-oxespace
+        with:
+          electron: 'true'
+          native: electron
+          npm-cache: 'false'
+          scrub-live-env: 'true'
+      - name: Restore Linux native binary mode
+        if: runner.os == 'Linux'
+        run: chmod +x out/native/oxe-pty-daemon
+      - name: Confirm candidate artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/propagno/oxespace/actions/runs/52978420019 --jq '.display_title' | grep -F "$STABLE_SHA"
+      - name: Count synchronous timeline reads in a separate diagnostic spec
+        run: |
+          node <<'JS'
+          const fs = require('node:fs')
+          const path = 'e2e/acceptance/PERF-cold-chat.spec.ts'
+          let text = fs.readFileSync(path,'utf8')
+          const start = 'await armColdTimer(page)'
+          const end = 'await page.waitForTimeout(cdp ? 3_000 : 6_000)'
+          if ([start,end].some(m => text.split(m).length !== 2)) throw Error('Probe contract changed')
+          text = text.replace(start, start + `
+            const perfSession = await page.context().newCDPSession(page)
+            await perfSession.send('Performance.enable')
+            const readLayout = async () => Object.fromEntries((await perfSession.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]))
+            const beforeLayout = await readLayout()
+            await page.evaluate(() => {
+              const stats = {}
+              const original = Element.prototype.getBoundingClientRect
+              const record = (label, time) => {
+                const phase = window.__coldSwitch?.content == null ? 'open' : 'settle'
+                const entry = stats[phase + '.' + label] ??= { count: 0, ms: 0, max: 0 }
+                entry.count++; entry.ms += time; entry.max = Math.max(entry.max, time)
+              }
+              Element.prototype.getBoundingClientRect = function() {
+                const start = performance.now()
+                const box = original.call(this)
+                const duration = performance.now() - start
+                record(this.classList.contains('thread-virtual-row') ? 'row' : this.hasAttribute('data-turn-id') ? 'turn' : this.classList.contains('thread-timeline') ? 'timeline' : 'other', duration)
+                return box
+              }
+              const resets = []
+              for (const key of ['clientHeight','scrollHeight','scrollTop','clientWidth']) {
+                const desc = Object.getOwnPropertyDescriptor(Element.prototype,key)
+                if (!desc?.get) continue
+                Object.defineProperty(Element.prototype,key, { ...desc, get() {
+                  const start = performance.now()
+                  const value = desc.get.call(this)
+                  const duration = performance.now() - start
+                  if(this.classList.contains('thread-timeline')) record(key,duration)
+                  return value
+                }})
+                resets.push(() => Object.defineProperty(Element.prototype,key,desc))
+              }
+              window.finishGlyphStats = () => {
+                Element.prototype.getBoundingClientRect = original
+                for (const reset of resets) reset()
+                return stats
+              }
+            })
+          `).replace(end, end + `
+            const glyphs = await page.evaluate(() => window.finishGlyphStats())
+            const afterLayout = await readLayout()
+            await perfSession.detach()
+            console.log('ENGINE', JSON.stringify({section, count: afterLayout.LayoutCount - beforeLayout.LayoutCount, layoutMs: 1000 * (afterLayout.LayoutDuration - beforeLayout.LayoutDuration), styleMs: 1000 * (afterLayout.RecalcStyleDuration - beforeLayout.RecalcStyleDuration)}))
+            console.log('LAYOUT', JSON.stringify({ section, ...glyphs }))
+          `)
+          fs.writeFileSync('e2e/acceptance/QA-layout.spec.ts', text)
+          JS
+      - name: Cold chat B
+        id: probeB
+        continue-on-error: true
+        run: |
+          echo "CHAT B"
+          run=(node node_modules/@playwright/test/cli.js test --config playwright.acceptance.config.ts --workers=1 --retries=0 QA-layout.spec.ts)
+          if [[ "$RUNNER_OS" == Linux ]]; then bash scripts/run-with-xvfb.sh "${run[@]}"; else "${run[@]}"; fi
+          grep -q '^\[COLD\] cold first switch | click → first content' test-results/perf-cold-chat/results.txt
       - name: Verify both probes
         if: steps.probeB.outcome != 'success' || steps.probeC.outcome != 'success'
         run: exit 1
