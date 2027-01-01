@@ -650,6 +650,7 @@
 .thread-account-heading>.agent-provider-icon { flex: 0 0 28px; }
 .thread-account-heading>div:not(.agent-provider-icon) { flex: 1; min-width: 0; }
 .thread-accounts-body .thread-account-note { padding: 10px 12px; margin: 12px 0 0; border: 1px solid var(--bd-default); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-canvas); }
+.thread-compact-switch { display: none; }
 @media (max-width: 1000px) { .thread-grid.is-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 1px; } .thread-grid.is-split > .thread-split-handle { display: none; } }
 
 .thread-project-selection { display: grid; gap: 8px; min-width: 0; }
@@ -843,3 +844,23 @@
 .thread-timing-toggle { background: none; border: 0; color: inherit; font: inherit; padding: var(--space-1); cursor: pointer; }
 .thread-timing-toggle:hover { text-decoration: underline; }
 .thread-timing-toggle:focus-visible { outline: 2px solid var(--focus-ring); }
+
+/* Keep both drafts mounted when a stacked pair cannot fit the history and composer. */
+@media (max-width: 1000px) and (max-height: 840px) {
+  .thread-grid.is-split { grid-template-rows: auto minmax(0, 1fr); }
+  .thread-grid.is-split > .thread-cell:not(.is-active) { display: none; }
+  .thread-compact-switch {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    min-width: 0;
+    background: var(--surface-canvas);
+  }
+  .thread-compact-switch > button { flex: 1; min-width: 0; }
+  .thread-compact-switch > button[aria-pressed=true] { background: var(--fill-selected); color: var(--tx-primary); }
+  .thread-compact-switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread-grid.is-split .thread-composer .thread-composer-input-row:not([data-expanded='true']) textarea {
+    max-height: min(144px, 16vh);
+    overflow-y: auto;
+  }
+}

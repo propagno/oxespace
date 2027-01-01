@@ -174,3 +174,13 @@
 @container (max-width: 19rem) {
   .tabs { grid-template-columns:repeat(2, minmax(0,1fr)); }
 }
+
+.runSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+.runSummary b { margin-inline-end: auto; }
+.runSummary .badge { padding-inline: var(--space-1); }

@@ -115,6 +115,7 @@
     "treeFailed": "Não foi possível listar os arquivos",
     "treeWidth": "Largura da árvore de arquivos",
     "noFile": "Nenhum arquivo selecionado",
+    "backToChat": "Voltar à conversa",
     "selectFile": "Selecione um arquivo",
     "compare": "Comparar este arquivo em {{panel}}",
     "compareTitle": "Comparar este arquivo com outra branch em {{panel}}",
@@ -2703,6 +2704,12 @@
     "blocked": "Bloqueada: {{objective}} falhou",
     "timelineTitle": "Linha do tempo e recibos",
     "timeline": {
+      "toAgent": "Coordenador → {{agent}}",
+      "toOrigin": "{{agent}} → Coordenador",
+      "recorded": "Registrada · #{{cursor}}",
+      "submitted": "Enviada · aguardando registro",
+      "acknowledged": "Recebimento confirmado pelo destino",
+      "deliveryHint": "Tarefa {{id}} · O registro da mensagem não confirma a leitura.",
       "receipt": "Recibo",
       "kinds": {
         "created": "Criada",
@@ -3101,6 +3108,9 @@
     "error": "Não foi possível ler o registro HTTP"
   },
   "agentBrowser": {
+    "backgroundHint": "Permite ao agente ler esta aba enquanto você usa outro chat.",
+    "localFill": "Preencher campos locais em segundo plano",
+    "fillHint": "Somente com acesso total. Permite preencher campos de texto e pesquisa nesta página local sem trocar de conversa.",
     "qa": "QA descartável por aba",
     "ignorePopup": "Ignorar",
     "openPopup": "Abrir aba",

@@ -18,6 +18,7 @@ import { NativeHistoryWorkerClient } from './native-history-worker-client'
 import { enableJournalLane } from './journal-compaction'
 import { CodexStateReader } from './codex-state-reader'
 import { ThreadModelService } from './thread-models'
+import { bindBridgeTools } from './thread-mcp-scope'
 import { antigravityMcpServers, bindThreadMcp, codexBridgeApprovals, deniedMcpTools, threadMcpAccess, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
 import { effectiveAdapterConfiguration } from './custom-agents.service'
 import { evaluatePolicy } from '../../../../shared/policy'
@@ -191,6 +192,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       if (adapter instanceof ClaudeConversationAdapter || adapter instanceof AntigravityConversationAdapter) {
         releaseCatalog = commands.bindSession(thread.id, () => adapter.capabilities.sessionCommands)
       }
+      bindBridgeTools(adapter, [...tools, ...Object.values(enableable).flat()])
       return bindThreadMcp(adapter, () => { releaseCatalog?.(); mcp.end(thread.id, executionId) }, config)
     } catch (error) { releaseCatalog?.(); if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {

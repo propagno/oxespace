@@ -27,6 +27,10 @@ export interface AgentActor {
   projectRoot?: string
   /** Who the person sees asking, from the execution's owner (B10); derived from `label` when absent. */
   requester?: ApprovalRequester
+  /** Bound by main to one authenticated invocation. Missing authority always requires review. */
+  verify?: () => 'automatic' | 'review'
+  signal?: AbortSignal
+  onApproval?: (approvalId: string) => void
 }
 
 export interface GatewayDeps {
@@ -43,6 +47,7 @@ export interface GatewayDeps {
   broker: ApprovalBroker
   audit: AuditLog
   /** Organization policy for `db:<connection name>`; the message to show when it blocks, or nothing. */
+  writeBlocked?(connection: OxeQueryConnection, projectRoot?: string): boolean
   policyBlock?(connectionName: string, projectRoot?: string): string | undefined
   now?: () => number
   /** Per-call time limit; the statement is cancelled when it passes. */
@@ -78,8 +83,8 @@ function bounded(value: unknown, fallback: number, min: number, max: number): nu
  * nothing else (a `confirmed` or `readOnly` flag from it does not exist).
  *
  *   off   no tool sees the connection
- *   read  metadata freely; data only with a person's approval of the exact text
- *   write writes too, each one approved; never on a production connection
+ *   read  metadata and reads subject to the execution's authority
+ *   write writes too, never on a production connection
  */
 export class AgentGateway {
   private readonly calls = new Map<string, number[]>()
@@ -111,6 +116,13 @@ export class AgentGateway {
     return match
   }
 
+  /** The saved setting remains editable even when a stricter limit applies. Never resolve secrets for a list. */
+  connectionAccess(info: OxeQueryConnection, root?: string): AgentAccess | 'blocked-by-policy' {
+    if (this.deps.policyBlock?.(info.name, root)) return 'blocked-by-policy'
+    const granted = effectiveAgentAccess(info.agentAccess, this.deps.ceiling?.(info.environment) ?? 'write')
+    return granted === 'write' && (info.environment === 'prod' || info.readOnly || this.deps.writeBlocked?.(info, root)) ? 'read' : granted
+  }
+
   private access(connection: OxeQueryConnection, need: 'read' | 'write', actor: AgentActor): void {
     const blocked = this.deps.policyBlock?.(connection.name, actor.projectRoot)
     if (blocked) throw new AgentToolError(blocked, 'policy')
@@ -123,8 +135,33 @@ export class AgentGateway {
     if (need === 'write') {
       if (granted !== 'write') throw new AgentToolError(`"${connection.name}" allows agents to read only.`, 'access-read-only')
       if (connection.environment === 'prod') throw new AgentToolError('Agents cannot change data on a production connection.', 'prod-write')
+      if (this.deps.writeBlocked?.(connection, actor.projectRoot)) throw new AgentToolError('Write blocked by policy.', 'policy')
       if (connection.readOnly) throw new AgentToolError(`"${connection.name}" is read-only.`, 'read-only')
     }
+  }
+
+  private resolveAgent(info: OxeQueryConnection, need: 'read' | 'write'): ResolvedConnection {
+    const resolved = this.deps.resolve(info.id)
+    if (resolved.id !== info.id || resolved.engine !== info.engine || (resolved.environment && resolved.environment !== info.environment)) {
+      throw new AgentToolError('Connection changed.', 'denied')
+    }
+    if (need === 'write' && resolved.readOnly) throw new AgentToolError('This connection is read-only.', 'read-only')
+    if ((info.hasPassword && !resolved.password) || (info.hasCa && !resolved.tls?.ca) ||
+        (info.hasClientCert && !(resolved.tls?.cert && resolved.tls.key)) ||
+        (info.ssh?.hasSecret && !(resolved.ssh?.password || resolved.ssh?.privateKey))) {
+      throw new AgentToolError('A required credential is unavailable.', 'credential-unavailable')
+    }
+    return { ...resolved, readOnly: need === 'read' || resolved.readOnly, role: 'agent' }
+  }
+
+  /** A broker wait can span a new session, a policy edit or a different target under the same id. */
+  private revalidate(actor: AgentActor, info: OxeQueryConnection, need: 'read' | 'write'): ResolvedConnection {
+    actor.verify?.()
+    const current = this.deps.list().find(item => item.id === info.id)
+    if (!current || current.updatedAt !== info.updatedAt || current.name !== info.name ||
+        current.engine !== info.engine || current.environment !== info.environment) throw new AgentToolError('Connection changed.', 'denied')
+    this.access(current, need, actor)
+    return this.resolveAgent(current, need)
   }
 
   private log(actor: AgentActor, connection: OxeQueryConnection | undefined, tool: string, entry: Partial<AuditRecord> & Pick<AuditRecord, 'decision' | 'outcome'>): void {
@@ -144,17 +181,25 @@ export class AgentGateway {
     try { return await task } finally { this.busy.delete(connectionId) }
   }
 
-  private async withTimeout<T>(connection: ResolvedConnection, run: () => Promise<T>, customLimitMs?: number): Promise<T> {
-    const limit = customLimitMs ?? this.deps.timeoutMs ?? AGENT_TIMEOUT_MS
+  private async withTimeout<T>(connection: ResolvedConnection, run: () => Promise<T>, customLimitMs?: number, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) throw new AgentToolError('Query cancelled.', 'cancelled')
+    const limit = Math.min(customLimitMs ?? this.deps.timeoutMs ?? AGENT_TIMEOUT_MS, connection.statementTimeoutMs ?? Infinity)
+    let abort: (() => void) | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     const guard = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+      const cancel = (reason: AgentToolError) => {
         // The agent's own statement only: the connection carries role 'agent', so the person's session is not touched.
         void this.deps.call(connection.engine === 'mongodb' ? 'mongo.cancel' : 'sql.cancel', connection).catch(() => undefined)
-        reject(new AgentToolError(`The call took longer than ${Math.round(limit / 1000)}s and was cancelled.`, 'timeout'))
-      }, limit)
+        reject(reason)
+      }
+      abort = () => cancel(new AgentToolError('Query cancelled.', 'cancelled'))
+      signal?.addEventListener('abort', abort, { once: true })
+      timer = setTimeout(() => cancel(new AgentToolError(`The call took longer than ${Math.round(limit / 1000)}s and was cancelled.`, 'timeout')), limit)
     })
-    try { return await Promise.race([run(), guard]) } finally { clearTimeout(timer) }
+    try { return await Promise.race([run(), guard]) } finally {
+      clearTimeout(timer)
+      if (abort) signal?.removeEventListener('abort', abort)
+    }
   }
 
   private safe(error: unknown): AgentToolError {
@@ -175,6 +220,15 @@ export class AgentGateway {
     if (!requester) throw new AgentToolError('This tool needs an agent running inside OXESpace.', 'no-execution')
     const production = connection.environment === 'prod'
     const isContainer = connection.id.startsWith('container:')
+    // Only ordinary database operations qualify. Keep mandatory confirmation for destructive SQL,
+    // document deletion and container controls. No grant is created or shared with another call.
+    if (!isContainer && risk !== 'action' && level !== 'critical' && level !== 'high' && actor.verify?.() === 'automatic') {
+      // This broker predicate excludes ended executions, pending reviews, outstanding grants and exact denials.
+      if (!this.deps.broker.canReportUnchanged(actor.key, connection.id, tool, textHash(body))) {
+        throw new AgentToolError('Automatic authorization unavailable for this request.', 'denied')
+      }
+      return 'auto'
+    }
     const state = await this.deps.broker.require(actor.key, connection.id, {
       actor: actor.label, tool, risk, text: body, kind: 'oxequery', requester, level,
       ...(isContainer ? {} : { environment: { kind: connection.environment, name: connection.name, production } }),
@@ -182,7 +236,7 @@ export class AgentGateway {
       target: isContainer ? connection.name : `${connection.name} · ${connection.engine} · ${connection.environment}`,
       notes: [...(production ? [mainMessage('approvals.note.production', {})] : []), ...notes]
     // PQ-07·7 (OXE-220): the request now waits; the badge of this connection turns to waiting at once.
-    }, undefined, () => { try { auditWritten.notify?.({ connectionId: connection.id }) } catch { /* a push never blocks the ask */ } })
+    }, undefined, approvalId => { try { actor.onApproval?.(approvalId); auditWritten.notify?.({ connectionId: connection.id }) } catch { /* a push never blocks the ask */ } })
     if (state.state === 'approved') return state.via === 'session' ? 'approved-session' : 'approved'
     if (state.state === 'denied') throw new AgentToolError('The person declined this request. Do not retry it unchanged.', 'denied')
     if (state.state === 'refused') throw new AgentToolError(englishText(state.refusal), refusalCode(state.refusal))
@@ -197,6 +251,7 @@ export class AgentGateway {
   async handle(tool: string, rawArgs: unknown, actor: AgentActor): Promise<unknown> {
     const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Args
     this.limit(actor)
+    actor.verify?.()
     switch (tool) {
       case 'oxespace_db_connections': return this.connections(actor)
       case 'oxespace_db_describe': return this.describe(args, actor)
@@ -219,7 +274,7 @@ export class AgentGateway {
       schemaVersion: 1,
       connections: this.deps.list().map(item => ({
         id: item.id, name: item.name, engine: item.engine, environment: item.environment, readOnly: item.readOnly,
-        agentAccess: this.deps.policyBlock?.(item.name, actor.projectRoot) ? 'blocked-by-policy' : item.agentAccess
+        agentAccess: this.connectionAccess(item, actor.projectRoot)
       }))
     }
   }
@@ -227,7 +282,7 @@ export class AgentGateway {
   private async describe(args: Args, actor: AgentActor): Promise<unknown> {
     const info = this.find(args.connection)
     this.access(info, 'read', actor)
-    const connection: ResolvedConnection = { ...this.deps.resolve(info.id), readOnly: true, role: 'agent' }
+    const connection = this.resolveAgent(info, 'read')
     const started = this.now()
     try {
       const value = await this.serial(info.id, () => this.withTimeout(connection, async () => {
@@ -245,7 +300,7 @@ export class AgentGateway {
         if (!collection) return { database, collections: (await this.deps.call<{ name: string; type: string }[]>('mongo.collections', connection, { database })).slice(0, 300) }
         const schema = await this.deps.call<{ sampled: number; fields: unknown[] }>('mongo.schema', connection, { database, collection, sampleSize: 50 })
         return { database, collection, sampled: schema.sampled, fields: schema.fields.slice(0, 100) }
-      }))
+      }, undefined, actor.signal))
       this.log(actor, info, 'oxespace_db_describe', { decision: 'auto', outcome: 'ok', durationMs: this.now() - started })
       return { schemaVersion: 1, connection: info.name, ...(value as object) }
     } catch (error) {
@@ -268,10 +323,10 @@ export class AgentGateway {
       this.log(actor, info, tool, { decision: 'refused', outcome: 'skipped', textHash: hash, text: redactStatement(sql), errorCode: 'not-read' })
       throw new AgentToolError('Only a single statement that reads data can be explained here.', 'not-read')
     }
-    const connection: ResolvedConnection = { ...this.deps.resolve(info.id), readOnly: true, role: 'agent' }
+    const connection = this.resolveAgent(info, 'read')
     const started = this.now()
     try {
-      const plan = await this.serial(info.id, () => this.withTimeout(connection, () => this.deps.call<unknown>('sql.explain', connection, { sql, analyze: false })))
+      const plan = await this.serial(info.id, () => this.withTimeout(connection, () => this.deps.call<unknown>('sql.explain', connection, { sql, analyze: false }), undefined, actor.signal))
       this.log(actor, info, tool, { decision: 'auto', outcome: 'ok', textHash: hash, text: redactStatement(sql), durationMs: this.now() - started })
       const body = JSON.stringify(plan)
       return { schemaVersion: 1, connection: info.name, plan: body.length > 30_000 ? { truncated: true, text: body.slice(0, 30_000) } : plan }
@@ -298,13 +353,13 @@ export class AgentGateway {
     const hash = textHash(sql)
     if (verdict.kind !== 'read' || verdict.statements !== 1) {
       this.log(actor, info, tool, { decision: 'refused', outcome: 'skipped', textHash: hash, text: redactStatement(sql), errorCode: 'not-read' })
-      throw new AgentToolError('Only a single statement that reads data is allowed here. Use oxespace_db_execute to change data (it needs approval).', 'not-read')
+      throw new AgentToolError('Only a single statement that reads data is allowed here. Use oxespace_db_execute to change data.', 'not-read')
     }
     return this.read(actor, info, tool, sql, hash, redactStatement(sql), [], async connection => {
       const result = await this.deps.call<{ columns: { name: string }[]; rows: unknown[][]; truncated: boolean; durationMs: number }>('sql.run', connection, {
-        sql, maxRows: bounded(args.maxRows, DEFAULT_ROWS, 1, MAX_ROWS), confirmed: false
+        sql, maxRows: Math.min(bounded(args.maxRows, DEFAULT_ROWS, 1, MAX_ROWS), connection.maxRows ?? MAX_ROWS), confirmed: false
       })
-      const shaped = shapeRows(result.columns.map(column => column.name), result.rows, { maxRows: bounded(args.maxRows, DEFAULT_ROWS, 1, MAX_ROWS), extraPatterns: compilePatterns(info.maskPatterns) })
+      const shaped = shapeRows(result.columns.map(column => column.name), result.rows, { maxRows: Math.min(bounded(args.maxRows, DEFAULT_ROWS, 1, MAX_ROWS), connection.maxRows ?? MAX_ROWS), extraPatterns: compilePatterns(info.maskPatterns) })
       return { rows: shaped.rowCount, body: { ...shaped, truncated: shaped.truncated || result.truncated, durationMs: result.durationMs } }
     })
   }
@@ -322,8 +377,9 @@ export class AgentGateway {
       : { database, collection, pipeline: text(args.pipeline, 'pipeline', 65_536), limit }
     const body = `${database}.${collection} ${kind}\n${JSON.stringify(request, null, 2)}`
     return this.read(actor, info, tool, body, textHash(body), redactDocument(JSON.stringify(request)), [], async connection => {
-      const result = await this.deps.call<{ documents: string[]; truncated: boolean; durationMs: number }>(kind === 'find' ? 'mongo.find' : 'mongo.aggregate', connection, request)
-      const shaped = shapeDocuments(result.documents, { maxDocs: limit, extraPatterns: compilePatterns(info.maskPatterns) })
+      const maxDocs = Math.min(limit, connection.maxRows ?? MAX_ROWS)
+      const result = await this.deps.call<{ documents: string[]; truncated: boolean; durationMs: number }>(kind === 'find' ? 'mongo.find' : 'mongo.aggregate', connection, { ...request, limit: maxDocs })
+      const shaped = shapeDocuments(result.documents, { maxDocs, extraPatterns: compilePatterns(info.maskPatterns) })
       return { rows: shaped.count, body: { ...shaped, truncated: shaped.truncated || result.truncated, durationMs: result.durationMs } }
     })
   }
@@ -337,13 +393,13 @@ export class AgentGateway {
     try { decision = await this.approve(actor, info, tool, 'read', approvedText, notes, riskFromSql('read', info.environment === 'prod')) }
     catch (error) {
       const failure = this.safe(error)
-      this.log(actor, info, tool, { decision: failure.code === 'denied' ? 'denied' : 'pending', outcome: 'skipped', textHash: hash, text: loggedText, errorCode: failure.code })
+      this.log(actor, info, tool, { decision: failure.code === 'denied' ? 'denied' : failure.code === 'approval-pending' ? 'pending' : 'refused', outcome: 'skipped', textHash: hash, text: loggedText, errorCode: failure.code })
       throw failure
     }
     const started = this.now()
-    const connection: ResolvedConnection = { ...this.deps.resolve(info.id), readOnly: true, role: 'agent' }
     try {
-      const result = await this.serial(info.id, () => this.withTimeout(connection, () => run(connection)))
+      const connection = this.revalidate(actor, info, 'read')
+      const result = await this.serial(info.id, () => this.withTimeout(connection, () => run(connection), undefined, actor.signal))
       this.log(actor, info, tool, { decision, outcome: 'ok', textHash: hash, text: loggedText, rows: result.rows, durationMs: this.now() - started })
       return { schemaVersion: 1, untrusted: true, notice: UNTRUSTED_NOTICE, connection: info.name, environment: info.environment, ...result.body }
     } catch (error) {
@@ -368,7 +424,7 @@ export class AgentGateway {
     if (verdict.kind === 'empty' || verdict.statements !== 1) throw new AgentToolError('Send exactly one statement.', 'invalid')
     if (verdict.kind === 'read') throw new AgentToolError('This statement only reads. Use oxespace_db_query.', 'invalid')
     return this.write(actor, info, tool, sql, hash, redactStatement(sql), sqlNotes(verdict), sqlRisk(verdict, info.environment === 'prod'), async connection => {
-      const result = await this.deps.call<{ affectedRows?: number; command?: string; rowCount: number }>('sql.run', connection, { sql, maxRows: 10, confirmed: true })
+      const result = await this.deps.call<{ affectedRows?: number; command?: string; rowCount: number }>('sql.run', connection, { sql, maxRows: Math.min(10, connection.maxRows ?? 10), confirmed: true })
       return { rows: result.affectedRows ?? result.rowCount, body: { command: result.command ?? null, affectedRows: result.affectedRows ?? null } }
     })
   }
@@ -406,13 +462,13 @@ export class AgentGateway {
     try { decision = await this.approve(actor, info, tool, 'write', approvedText, notes, level) }
     catch (error) {
       const failure = this.safe(error)
-      this.log(actor, info, tool, { decision: failure.code === 'denied' ? 'denied' : 'pending', outcome: 'skipped', textHash: hash, text: loggedText, errorCode: failure.code })
+      this.log(actor, info, tool, { decision: failure.code === 'denied' ? 'denied' : failure.code === 'approval-pending' ? 'pending' : 'refused', outcome: 'skipped', textHash: hash, text: loggedText, errorCode: failure.code })
       throw failure
     }
     const started = this.now()
-    const connection: ResolvedConnection = { ...this.deps.resolve(info.id), role: 'agent' }
     try {
-      const result = await this.serial(info.id, () => this.withTimeout(connection, () => run(connection)))
+      const connection = this.revalidate(actor, info, 'write')
+      const result = await this.serial(info.id, () => this.withTimeout(connection, () => run(connection), undefined, actor.signal))
       this.log(actor, info, tool, { decision, outcome: 'ok', textHash: hash, text: loggedText, rows: result.rows, durationMs: this.now() - started })
       return { schemaVersion: 1, connection: info.name, environment: info.environment, ...result.body }
     } catch (error) {
@@ -480,7 +536,7 @@ export class AgentGateway {
     try { decision = await this.approve(actor, pseudo, tool, 'action', body, [], 'medium') }
     catch (error) {
       const failure = this.safe(error)
-      this.log(actor, undefined, tool, { decision: failure.code === 'denied' ? 'denied' : 'pending', outcome: 'skipped', textHash: hash, text: body, errorCode: failure.code })
+      this.log(actor, undefined, tool, { decision: failure.code === 'denied' ? 'denied' : failure.code === 'approval-pending' ? 'pending' : 'refused', outcome: 'skipped', textHash: hash, text: body, errorCode: failure.code })
       throw failure
     }
     try {
@@ -495,7 +551,7 @@ export class AgentGateway {
 
   async previewWrite(reference: string, statement: string, options: { productionCount?: boolean } = {}): Promise<DatabaseWritePreview> {
     const info = this.find(reference)
-    const connection: ResolvedConnection = { ...this.deps.resolve(info.id), readOnly: true, role: 'agent' }
+    const connection = this.resolveAgent(info, 'read')
     if (info.engine === 'mongodb') {
       let parsed: Record<string, unknown>
       try {

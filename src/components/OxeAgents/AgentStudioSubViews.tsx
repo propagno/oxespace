@@ -200,7 +200,16 @@ export function AgentCreateCanvas({
   }
 
   return (
-    <div className={styles.container} data-testid="agent-create-canvas">
+    <div
+      className={styles.container}
+      data-testid="agent-create-canvas"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || submitting || !onCancel) return
+        event.preventDefault()
+        event.stopPropagation()
+        onCancel()
+      }}
+    >
       <header className={styles.headerCard}>
         <div className={styles.headerIdentity}>
           <div className={styles.mascotHalo}>

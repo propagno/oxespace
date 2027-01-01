@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import type { FactoryNode, FactorySnapshot } from '../../../shared/types/factory'
-import { Card, StatusSignal } from '../../ui'
+import { Button, Card, StatusSignal } from '../../ui'
 import { Boxes, Braces, ClipboardCheck, GitBranch, GitMerge, GitPullRequest, ListChecks, UploadCloud, Workflow } from 'lucide-react'
 import { levels } from './levels'
 import { useCopy } from './labels'
@@ -87,8 +87,26 @@ export const FactoryRunGraph = memo(function FactoryRunGraph({ run, selected, ch
   }, [columns])
   const byId = new Map(run.nodes.map(n => [n.id,n]))
   const headings = [t('factory.isolate'),t('factory.build'),t('factory.phaseCheck'),t('factory.localGate'),t('factory.deliver')]
+  const cursor = useRef<string | undefined>(undefined)
+  const issues = run.nodes.filter(node => {
+    const state = run.gates.find(gate => gate.id === node.id)?.state ?? node.state
+    return state === 'failed' || state === 'blocked'
+  })
+  const locateNext = () => {
+    const index = issues.findIndex(node => node.id === (selected ?? cursor.current))
+    const next = issues[(index + 1) % issues.length]
+    cursor.current = next.id
+    choose(next.id)
+    const target = [...(ref.current?.querySelectorAll<HTMLElement>('[data-node]') ?? [])].find(el => el.dataset.node === next.id)
+    const group = target?.closest('details')
+    if (group) group.open = true
+    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
   if (!columns.length) return <p>{t('factory.flowUnavailable')}</p>
   return <>
+    {issues.length > 0 && <Button size="sm" variant="ghost" onClick={locateNext}>
+      {t('factory.nextIssue', { total: issues.length })}
+    </Button>}
     <div className={s.scroll}><div className={s.graph} ref={ref}>
       <svg data-links="" aria-hidden="true">{run.nodes.flatMap(n => n.dependsOn.map(id =>
         <path key={JSON.stringify([id,n.id])} data-from={id} data-to={n.id} data-state={byId.get(id)?.state} strokeDasharray={n.codeDependencies?.includes(id) ? undefined : '4 3'} />))}</svg>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, MessageSquare, Play, Plus } from 'lucide-react'
 import type { CustomAgentDefinition } from '../../../shared/types/custom-agents'
@@ -81,8 +81,15 @@ export function AgentStudioCanvas({
 
   const workspaceAgents = useCustomAgents(activeRootPath)
 
+  const tabId = useId()
+  const tabBar = useRef<HTMLDivElement>(null)
   const [activeTab, setActiveTab] = useState<AgentStudioTab>('identity')
   const [showConversations, setShowConversations] = useState(false)
+  useEffect(() => {
+    const selected = tabBar.current?.querySelector<HTMLElement>('[aria-selected=true]')
+    selected?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [activeTab, showConversations, studioTarget])
+
   const [routines, setRoutines] = useState<Schedule[]>([])
   const [startingChat, setStartingChat] = useState(false)
 
@@ -231,7 +238,10 @@ export function AgentStudioCanvas({
               setStudioTarget({ kind: 'personal', id: created.id })
               setActiveTab('identity')
             }}
-            onCancel={agents.length > 0 ? () => setStudioTarget({ kind: 'personal', id: selectedId ?? agents[0].id }) : undefined}
+            onCancel={agents.length > 0 ? () => {
+              setStudioTarget({ kind: 'personal', id: selectedId ?? agents[0].id })
+              document.querySelector<HTMLButtonElement>('[data-agent-create-launcher]')?.focus()
+            } : undefined}
           />
         </div>
       </section>
@@ -358,12 +368,29 @@ export function AgentStudioCanvas({
           </div>
 
           {!showConversations && (
-            <div className={styles.tabBar} role="tablist" aria-label={t('oxeAgents.canvas.tabsLabel')}>
-              {tabs.map(tab => (
+            <div ref={tabBar} className={styles.tabBar} role="tablist" aria-label={t('oxeAgents.canvas.tabsLabel')}>
+              {tabs.map((tab, index) => (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
+                  id={`${tabId}-${tab.id}`}
+                  aria-controls={`${tabId}-panel`}
+                  tabIndex={activeTab === tab.id ? 0 : -1}
+                  onKeyDown={event => {
+                    if (event.altKey || event.ctrlKey || event.metaKey) return
+                    let next: number
+                    switch (event.key) {
+                      case 'ArrowRight': next = (index + 1) % tabs.length; break
+                      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break
+                      case 'Home': next = 0; break
+                      case 'End': next = tabs.length - 1; break
+                      default: return
+                    }
+                    event.preventDefault()
+                    setActiveTab(tabs[next].id)
+                    tabBar.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus()
+                  }}
                   aria-selected={activeTab === tab.id}
                   className={styles.tabBtn}
                   data-testid={`studio-tab-${tab.id}`}
@@ -383,7 +410,12 @@ export function AgentStudioCanvas({
       </header>
 
       <div className={styles.scrollArea}>
-        <div className={styles.container}>
+        <div
+          className={styles.container}
+          role={showConversations ? undefined : 'tabpanel'}
+          id={showConversations ? undefined : `${tabId}-panel`}
+          aria-labelledby={showConversations ? undefined : `${tabId}-${activeTab}`}
+        >
           {showConversations ? (
             <AgentConversationsList
               agent={activePersonalAgent}

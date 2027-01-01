@@ -164,3 +164,10 @@ export function useResolvedTerminalPrefs(workspaceId: string): TerminalPrefs {
     useShallow((s) => ({ ...s.global, ...(s.overrides[workspaceId] ?? {}) }))
   )
 }
+
+/** Keep terminal preferences and zoom limits together in the on-demand Code module. */
+export function adjustTerminalZoom(delta: 1 | -1 | 0): void {
+  const store = useTerminalPrefsStore.getState()
+  const next = delta === 0 ? TERMINAL_PREFS_DEFAULTS.fontSize : store.global.fontSize + delta
+  store.setGlobal({ fontSize: Math.max(FONT_SIZE_MIN, Math.min(FONT_SIZE_MAX, next)) })
+}

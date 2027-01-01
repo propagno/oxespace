@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionDialog } from '../src/components/OxeQuery/ConnectionDialog'
 import { useOxeQueryStore } from '../src/components/OxeQuery/oxequery.store'
 import { connection, installFakeOxeQuery, type FakeOxeQuery } from './helpers/oxequery-api'
@@ -15,6 +15,38 @@ afterEach(() => { cleanup(); act(() => useOxeQueryStore.setState({ dialog: { ope
 const openDialog = (editing: ReturnType<typeof connection> | null = null): void => { act(() => useOxeQueryStore.getState().openDialog(editing)) }
 
 describe('ConnectionDialog', () => {
+  it('keeps the focused environment in view on resize and cancels without saving', async () => {
+    const observers = new Set<() => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      readonly resize: () => void
+      constructor(callback: ResizeObserverCallback) {
+        this.resize = () => callback([], this as unknown as ResizeObserver)
+      }
+      observe(element: Element) {
+        if (element.matches('[data-dialog-body]')) observers.add(this.resize)
+      }
+      unobserve() { observers.delete(this.resize) }
+      disconnect() { observers.delete(this.resize) }
+    })
+    try {
+      render(<ConnectionDialog />)
+      openDialog(connection({ environment: 'local' }))
+      const group = document.querySelector<HTMLElement>('.oq-environment')!
+      const reveal = vi.fn()
+      group.scrollIntoView = reveal
+      const production = await within(group).findByRole('radio', { name: 'Production' })
+      fireEvent.click(production)
+      production.focus()
+      expect(production).toHaveFocus()
+      act(() => { observers.forEach(resize => resize()) })
+      expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(api.callsOf('connections.save')).toHaveLength(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('saves the group, color, favorite, masked names and keep-alive with the connection', async () => {
     api.on('connections.save', (input: Record<string, unknown>) => connection({ id: 'new', name: String(input.name) }))
     render(<ConnectionDialog />)

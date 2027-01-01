@@ -83,6 +83,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   // A lower ceiling (the environment's, after a change in settings) takes the editor's choice down with it.
   const maxRows = Math.min(chosenRows, safety.maxRowsCeiling)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [discard, setDiscard] = useState<{ id: string; title: string } | null>(null)
   const [typedName, setTypedName] = useState('')
   const [paramsAsk, setParamsAsk] = useState<ParamsAsk | null>(null)
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({})
@@ -375,11 +376,21 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   // eslint-disable-next-line react-hooks/exhaustive-deps -- addTab reads the current tabs; the request is the trigger
   }, [loaded, editorRequest, connection.id])
 
-  const closeTab = (id: string): void => {
-    if (protectsRows(id)) return
+  const closeTab = (id: string, confirmed = false): void => {
+    const tab = tabs.find(item => item.id === id)
+    if (!tab || protectsRows(id)) return
+    const sql = active.id === id ? editor.current?.getValue() ?? tab.sql : tab.sql
+    if (!confirmed && sql.trim() && sql !== tab.savedSql) {
+      setDiscard({ id, title: tab.title })
+      return
+    }
     setSelectedRows(previous => { const next = { ...previous }; delete next[id]; return next })
     navigation.focusAfterClose()
-    if (tabs.length === 1) { patch(id, { outputs: [], outputIndex: 0, browse: null, details: null, explain: null }); replaceText(id, ''); return }
+    if (tabs.length === 1) {
+      const empty = newTab()
+      setTabs([empty]); setActiveId(empty.id); setCell(null)
+      return
+    }
     const index = tabs.findIndex(tab => tab.id === id)
     const next = tabs.filter(tab => tab.id !== id)
     setTabs(next)
@@ -486,10 +497,10 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
         <IconButton size="sm" variant="ghost" className="oq-qtab-add" data-oq-action="newQuery" label={t('workbench.newQuery')} title={t('workbench.newQueryTitle')} disabled={tabs.length >= MAX_TABS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => addTab('')} />
         <span className="oq-spacer" />
         <AgentActivityBadge connectionId={connection.id} />
-        <span className="oq-badge" data-readonly={safety.readOnly} data-policy={safety.readOnlyBy === 'policy' ? 'true' : undefined} title={safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicyTitle') : safety.readOnly ? t('workbench.readOnlyTitle') : t('workbench.readWriteTitle')}>{safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicy') : safety.readOnly ? t('common.readOnly') : t('common.readWrite')}</span>
       </div>
       <div className="oq-editor-toolbar" ref={toolbar}>
         <div className="oq-tb-group" role="group" aria-label={t('common.run')}>
+          <span className="oq-badge" data-readonly={safety.readOnly} data-policy={safety.readOnlyBy === 'policy' ? 'true' : undefined} title={safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicyTitle') : safety.readOnly ? t('workbench.readOnlyTitle') : t('workbench.readWriteTitle')}>{safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicy') : safety.readOnly ? t('common.readOnly') : t('common.readWrite')}</span>
           <Button size="sm" variant="primary" icon={<Play size={13} aria-hidden="true" />} onClick={runCurrent} disabled={running} title={t('workbench.runTitle')}>{t('common.run')}<span className="oq-run-key" aria-hidden="true"><Kbd>{formatChord('Mod+Enter')}</Kbd></span></Button>
           <Button size="sm" data-oq-action="runAll" onClick={runAll} disabled={running} title={t('workbench.runAllTitle')}>{t('workbench.runAll')}</Button>
           {running && <Button size="sm" icon={<Square size={13} aria-hidden="true" />} onClick={cancel} title={t('workbench.cancelTitle')}>{t('common.cancel')}</Button>}
@@ -506,7 +517,8 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
         <span className="oq-badge" data-oq-timeout title={t('workbench.timeoutTitle', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}>{t('workbench.timeout', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}</span>
         <div className="oq-tb-group oq-tb-end">
         {!safety.readOnly && <TxBar state={tx} busy={running} onAction={action => void txAction(action)} />}
-        <LibraryMenu connection={connection} currentSql={active.sql} refreshKey={libraryTick} onPick={sql => replaceText(active.id, sql)} />
+        <LibraryMenu connection={connection} currentSql={active.sql} refreshKey={libraryTick} onPick={sql => { replaceText(active.id, sql); patch(active.id, { savedSql: sql }) }}
+          onSaved={sql => patch(active.id, { savedSql: sql })} />
         <AskAgent hasError={Boolean(error)} hasPlan={Boolean(active.explain)} context={{
           connectionName: connection.name, engine: 'postgres', environment: connection.environment, sql: active.sql,
           ...(error ? { errorMessage: error.message, ...(error.sqlState ? { sqlState: error.sqlState } : {}) } : {}), explain: active.explain,
@@ -538,6 +550,9 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
       {paramsAsk && <ParamsBar names={paramsAsk.names} values={paramValues}
         onChange={(name, value) => setParamValues(current => ({ ...current, [name]: value }))}
         onRun={() => { const ask = paramsAsk; setParamsAsk(null); void run(ask.text, ask.base, ask.confirmed) }} onCancel={() => setParamsAsk(null)} />}
+      {discard && <ConfirmDialog danger title={t('workbench.discardTitle', { name: discard.title })}
+        description={t('workbench.discardBody')} confirmLabel={t('workbench.discardChanges')} cancelLabel={t('common.cancel')}
+        onCancel={() => setDiscard(null)} onConfirm={() => { setDiscard(null); closeTab(discard.id, true) }} />}
       {pending && <ConfirmDialog danger title={pending.explain ? t('workbench.confirm.analyzeTitle') : pending.destructive ? t('workbench.confirm.destructiveTitle') : t('workbench.confirm.typedTitle')} testId="oxequery-confirm"
         confirmLabel={pending.explain ? t('workbench.confirm.analyzeAnyway') : pending.typed ? t('workbench.confirm.runOnProduction') : t('workbench.confirm.runAnyway')} cancelLabel={t('common.cancel')}
         confirmDisabled={pending.typed === true && !nameMatches(typedName, connection.name)}

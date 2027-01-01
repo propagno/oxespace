@@ -6,7 +6,8 @@ import { fullAccessPolicy, mcpToolName } from './kernel/permission-policy'
 import type { ThreadPermissionStore } from './thread-permissions'
 import { policyBlockedMessage } from '../../../../shared/policy'
 import { policyStore } from '../policy'
-import { OXESPACE_BRIDGE_KEY } from './read-only-mcp-tools'
+import { isCodexMcpConfirmation } from './codex-conversation-helpers'
+import { DELEGATED_WORKER_COORDINATION_TOOLS, OXESPACE_BRIDGE_KEY } from './read-only-mcp-tools'
 import { activeHostDecision } from '../approvals/agent-permissions'
 import { requestImpact } from '../approvals/request-impact'
 import { alwaysAllowOffer } from '../approvals/always-allow'
@@ -15,34 +16,9 @@ import { ThreadSessionGrants } from './thread-session-grants'
 
 const BRIDGE_PREFIX = `mcp__${OXESPACE_BRIDGE_KEY}__`
 
-/**
- * Delegated worker coordination tools auto-approved ONLY when the thread itself is a delegated worker
- * (`delegations.destinationThreadId = threadId`), avoiding a step-0 approval deadlock without loosening generic threads.
- */
-const DELEGATED_WORKER_COORDINATION_TOOLS = new Set([
-  'oxespace_delegation_context',
-  'oxespace_delegation_update',
-  'oxespace_delegation_checkpoint',
-  'oxespace_delegation_inbox',
-  'oxespace_delegation_acknowledge',
-  'oxespace_delegation_message'
-])
+const coordination = new Set<string>(DELEGATED_WORKER_COORDINATION_TOOLS)
 
-interface DelegationLookupDb {
-  prepare(sql: string): { get(...params: unknown[]): unknown }
-}
-
-function defaultIsDelegatedWorker(permissions: ThreadPermissionStore): (threadId: string) => boolean {
-  return (threadId: string): boolean => {
-    try {
-      const db = (permissions as unknown as { db?: DelegationLookupDb }).db
-      if (!db || typeof db.prepare !== 'function') return false
-      return Boolean(db.prepare("SELECT 1 FROM delegations WHERE json_extract(payload, '$.destinationThreadId') = ? LIMIT 1").get(threadId))
-    } catch {
-      return false
-    }
-  }
-}
+type McpScope = (server: string, tool: string) => boolean
 
 type AuditInput = Omit<ThreadAuditEntry, 'id' | 'at' | 'threadId' | 'projectRoot'>
 
@@ -60,17 +36,32 @@ export function requestSubject(request: ThreadRequest): string {
 export class ThreadPolicy {
   /** OXE-531: what each conversation allowed for its session, in memory only (thread-session-grants.ts). */
   private readonly sessionGrants = new ThreadSessionGrants()
+  // Recheck the live principal and rules in the delivery microtask. Never persist this authority.
+  private readonly rechecks = new WeakMap<ThreadRequest, (id: string) => ThreadRequestPolicy | undefined>()
   constructor(
     private readonly permissions: ThreadPermissionStore,
     /** The project root of a conversation; throws for one that does not exist. */
     private readonly rootOf: (id: string) => string,
     private readonly resolve: (id: string, requestId: string, generation: number, response: ThreadRequestResponse, beforeSend?: () => void) => Promise<unknown>,
     private readonly hostDecisionFor: (rootPath: string, host: string) => AgentHostDecision = activeHostDecision,
-    private readonly isDelegatedWorker: (threadId: string) => boolean = defaultIsDelegatedWorker(permissions)
+    private readonly isDelegatedWorker: (threadId: string) => boolean = id => permissions.isDelegatedWorker(id)
   ) {}
 
   /** The rules' answer to a request, combined with the conversation's access level and what `threadId` allowed for its session. */
-  evaluate(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access'], threadId?: string) {
+  evaluate(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access'], threadId?: string, scope?: McpScope): ThreadRequestPolicy | undefined {
+    const result = this.decide(rootPath, request, access, threadId, scope)
+    if (result?.decision === 'allow' && mcpToolName(request.toolName)) {
+      const { toolName, generation, id } = request
+      this.rechecks.set(request, owner => {
+        if ((threadId && owner !== threadId) || this.rootOf(owner) !== rootPath || request.toolName !== toolName ||
+            request.id !== id || request.generation !== generation) return
+        return this.decide(rootPath, request, access, threadId, scope)
+      })
+    }
+    return result
+  }
+
+  private decide(rootPath: string, request: ThreadRequest, access?: ThreadConfiguration['access'], threadId?: string, scope?: McpScope): ThreadRequestPolicy | undefined {
     if (request.kind === 'approval' && !request.impact) {
       request.impact = requestImpact(request, { root: rootPath })
     }
@@ -84,6 +75,9 @@ export class ThreadPolicy {
     const names = request.toolName ? [request.toolName, ...(request.toolName.startsWith(BRIDGE_PREFIX) ? [`mcp__oxespace__${request.toolName.slice(BRIDGE_PREFIX.length)}`] : [])] : []
     const store = names.length ? policyStore() : null
     const mcpCall = mcpToolName(request.toolName)
+    if (mcpCall && scope && !scope(mcpCall.server, mcpCall.tool)) {
+      return { decision: 'deny', reasons: ['MCP tool unavailable for this execution.'] }
+    }
     if (store && mcpCall) {
       const servers = mcpCall.server === OXESPACE_BRIDGE_KEY ? [mcpCall.server, 'oxespace'] : [mcpCall.server]
       for (const server of servers) {
@@ -109,20 +103,26 @@ export class ThreadPolicy {
     }
 
     let policy: ThreadRequestPolicy | undefined
-    const approval = access === 'full-access' && request.kind === 'elicitation' &&
-      request.nativeMethod === 'mcpServer/elicitation/request' && mcpCall
+    const confirmation = mcpCall && isCodexMcpConfirmation(request)
+    const approval = confirmation
       ? { ...request, kind: 'approval' as const, nativeMethod: 'codex/mcpToolApproval', schema: undefined }
       : request
     try { policy = this.permissions.evaluate(rootPath, approval, access === 'full-access') } catch { policy = undefined }
     const combined = fullAccessPolicy(approval, policy, access)
     if (combined?.decision === 'deny') return combined
-    if (request.artifactReview) return { ...combined, decision: 'ask' as const, reasons: combined?.reasons ?? [] }
-    if (threadId && request.kind === 'approval' && combined?.decision !== 'allow' && !combined?.guarded) {
-      const mcp = mcpToolName(request.toolName)
-      if (mcp && mcp.server === OXESPACE_BRIDGE_KEY && DELEGATED_WORKER_COORDINATION_TOOLS.has(mcp.tool) && this.isDelegatedWorker(threadId)) {
-        return { decision: 'allow' as const, reasons: ['Delegated worker coordination tool on its assigned task.'] }
-      }
+    if (mcpCall && approval.kind === 'approval' && !confirmation &&
+        (scope || request.nativeMethod) && request.nativeMethod !== 'can_use_tool:' + request.toolName &&
+        request.nativeMethod !== 'session/request_permission') {
+      return { decision: 'ask', guarded: true, reasons: ['Review the unrecognized MCP approval.'] }
     }
+    if (request.artifactReview) return { ...combined, decision: 'ask' as const, reasons: combined?.reasons ?? [] }
+    // Only native tool confirmations are normalized. Forms and URLs retain their original kind.
+    if (access && threadId && approval.kind === 'approval' && combined && !combined.guarded &&
+        mcpCall?.server === OXESPACE_BRIDGE_KEY && coordination.has(mcpCall.tool) && this.isDelegatedWorker(threadId)) {
+      return { decision: 'allow', reasons: ['Delegated worker coordination tool on its assigned task.'] }
+    }
+    // Preserve the existing restricted-mode behavior for other Codex elicitations, even with a saved allow.
+    if (confirmation && access !== 'full-access') return undefined
     if (hostMustAsk) {
       return {
         ...(combined ?? { reasons: [] }),
@@ -157,10 +157,19 @@ export class ThreadPolicy {
 
   /** Answers a request the permission rules decided; on any failure the person still sees the prompt. */
   async apply(id: string, request: ThreadRequest): Promise<void> {
-    const policy = request.policy!, allow = policy.decision === 'allow', decision = allow ? 'accept' as const : 'decline' as const
+    let policy = request.policy!
+    if (policy.decision === 'allow' && mcpToolName(request.toolName)) {
+      let current: ThreadRequestPolicy | undefined
+      try { current = this.rechecks.get(request)?.(id) } catch { /* Revalidation failed closed. */ }
+      if (current?.decision !== 'allow') {
+        policy = current?.decision === 'deny' ? current : { decision: 'deny', reasons: ['MCP approval is no longer current.'] }
+        request.policy = policy
+      }
+    }
+    const allow = policy.decision === 'allow', decision = allow ? 'accept' as const : 'decline' as const
     if (request.availableDecisions && !request.availableDecisions.includes(decision)) return
     try {
-      const entry = { action: 'policy', actor: 'policy', summary: (allow ? 'Allowed ' : 'Declined ') + requestSubject(request), detail: policy.reasons.join('\n') } as const
+      const entry = { action: 'policy', actor: 'policy', summary: (allow ? 'Allowed ' : 'Declined ') + requestSubject(request), detail: (mcpToolName(request.toolName) ? 'Provider MCP ' + request.kind + '\n' : '') + policy.reasons.join('\n') } as const
       let confirm: (() => void) | undefined
       const response = allow ? { decision, ...(request.kind === 'elicitation' ? { content: {} } : {}) } : { decision, reason: ('Blocked by an OXESpace permission rule. ' + policy.reasons.join(' ')).trim() }
       await this.resolve(id, request.id, request.generation, response,

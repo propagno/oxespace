@@ -1,6 +1,7 @@
 import type { BrowserWindow, WebContentsView } from 'electron'
 import type { DebuggerLease } from './debugger-broker'
 import { previewOperations } from './preview-operations'
+import { parkDocument } from './background-access'
 import type { LoginWatch } from './session-login'
 
 export interface BrowserTab {
@@ -66,6 +67,9 @@ export function disposeGuest(tab: BrowserTab, windowClosed: boolean): void {
 /** A renderer unmount releases a lease. An explicit tab close has no lease
  * and always disposes the guest, even when it was already parked. */
 export class ParkedTabs {
+  // Background observation is bounded independently from the ordinary MRU.
+  // A passive preview must not evict an agent's live document.
+  private readonly observed = new Set<string>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor(
@@ -81,17 +85,22 @@ export class ParkedTabs {
   cancel(key: string): void {
     clearTimeout(this.timers.get(key))
     this.timers.delete(key)
+    this.observed.delete(key)
   }
 
-  release(key: string, tab: BrowserTab, lease?: string): boolean {
+  release(key: string, tab: BrowserTab, lease?: string, observe = false): boolean {
+    if (lease && (lease !== tab.lease || this.has(key))) return true
     this.cancel(key)
     if (!lease || !tab.threadId || tab.window.isDestroyed() || tab.view.webContents.isDestroyed()) return false
     tab.visible = false
-    tab.backgroundActive = false
-    tab.agentAccess = false
-    tab.loginWatch?.enable(false)
+    tab.backgroundActive = observe && tab.agentAccess
+    if (tab.backgroundActive) this.observed.add(key)
+    else {
+      tab.agentAccess = false
+      tab.loginWatch?.enable(false)
+    }
     tab.view.setVisible(false)
-    previewOperations.invalidate(tab.view.webContents)
+    parkDocument(tab)
     if (![...this.tabs.values()].some(other => other.ownerKey === tab.ownerKey && other.agentAccess)) {
       this.endSession(tab.ownerKey)
     }
@@ -100,11 +109,11 @@ export class ParkedTabs {
       if (this.timers.get(key) !== timer) return
       this.cancel(key)
       if (this.tabs.get(key) === tab && lease === tab.lease) this.close(tab)
-    }, 10 * 60_000)
+    }, (tab.backgroundActive ? 15 : 10) * 60_000)
     this.timers.set(key, timer)
-    if (this.timers.size > 4) {
-      const oldest = this.timers.keys().next().value
-      const victim = oldest && this.tabs.get(oldest)
+    const queue = [...this.timers.keys()].filter(id => this.observed.has(id) === tab.backgroundActive)
+    if (queue.length > (tab.backgroundActive ? 5 : 4)) {
+      const victim = this.tabs.get(queue[0])
       if (victim) this.close(victim)
     }
     return true

@@ -112,6 +112,7 @@
     "treeFailed": "Could not list the files",
     "treeWidth": "File tree width",
     "noFile": "No file selected",
+    "backToChat": "Back to chat",
     "selectFile": "Select a file",
     "compare": "Compare this file in {{panel}}",
     "compareTitle": "Compare this file with another branch in {{panel}}",
@@ -2626,6 +2627,12 @@
     "blocked": "Blocked: {{objective}} failed",
     "timelineTitle": "Timeline & receipts",
     "timeline": {
+      "toAgent": "Coordinator → {{agent}}",
+      "toOrigin": "{{agent}} → Coordinator",
+      "recorded": "Recorded · #{{cursor}}",
+      "submitted": "Sent · awaiting record",
+      "acknowledged": "Acknowledged by recipient",
+      "deliveryHint": "Task {{id}} · A recorded message does not confirm it was read.",
       "receipt": "Receipt",
       "kinds": {
         "created": "Created",
@@ -3021,6 +3028,9 @@
     "error": "Couldn't read the HTTP log"
   },
   "agentBrowser": {
+    "backgroundHint": "Allow the agent to read this tab while you use another chat.",
+    "localFill": "Fill local fields in background",
+    "fillHint": "Full access only. Allows the agent to fill text and search fields on this local page without switching chats.",
     "qa": "Disposable QA per tab",
     "ignorePopup": "Dismiss",
     "openPopup": "Open tab",

@@ -44,6 +44,8 @@ export interface BrowserPreviewSessionState {
   routineSites?: { origin: string; expiresAt: number }[]
   savedOrigins?: string[]
   observeBackground?: boolean
+  /** Separate, local-only permission for a bound text input. Absent means disabled. */
+  allowBackgroundFill?: boolean
   mode?: 'assisted' | 'autonomous'
   paused?: boolean
   sessionId: string
@@ -160,7 +162,7 @@ export interface BrowserPreviewApi {
   bounds(input: BrowserPreviewBounds): Promise<void>
   /** `grant` only when the person confirms access (T43): without it, main can keep or lower agent access but never raise it. */
   /** `autoVerify`: with access on, the agent is told with each message to check this page after it edits; false turns that off. */
-  setAccess(input: {observeBackground?:boolean;mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
+  setAccess(input: {observeBackground?:boolean;allowBackgroundFill?:boolean;mode?:'assisted'|'autonomous';paused?:boolean;ownerKey:string;tabId:string;agentAccess:boolean;allowExternal:boolean;grant?:boolean;autoVerify?:boolean}): Promise<{agentAccess:boolean}>
   /** `keep`: the picker stays on after each pick, for several elements in a row. */
   designMode(input: {ownerKey:string;tabId:string;enabled:boolean;keep?:boolean}): Promise<void>
   setZoom(input: {ownerKey:string;tabId:string;zoom:number}): Promise<void>

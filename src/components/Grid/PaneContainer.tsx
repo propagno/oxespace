@@ -669,7 +669,7 @@ export function PaneContainer({ agentProfile, autoStart, hasPreviousPane = true,
       <div style={{ display: 'contents' }}>
         <PaneContent pane={pane} workspaceId={workspace.id} workspaceRootPath={workspace.rootPath} autoStart={autoStart} />
       </div>
-      {detailsOpen && <Dialog size="md" title={tc('paneMenu.detailsTitle')} description={tc('paneMenu.detailsDescription')} onClose={() => setDetailsOpen(false)}>
+      {detailsOpen && <Dialog size="md" title={tc('paneMenu.detailsTitle')} description={tc('paneMenu.detailsDescription')} returnFocusTo={() => menuButtonRef.current} onClose={() => setDetailsOpen(false)}>
         <div className="terminal-details-shell">
           <section className="terminal-session-hero" data-testid="pane-agent-session">
             <header className="terminal-session-hero-head">

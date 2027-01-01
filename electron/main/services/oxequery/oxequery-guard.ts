@@ -25,9 +25,9 @@ const DEFAULT_ROWS = 500
 const DEFAULT_TIMEOUT_MS = 60_000
 
 /** The `db.write` decision for this connection when it denies writes, else nothing. Policy only ever restricts. */
-export function writeDenied(environment: ResolvedConnection['environment'], name: string, policy: PolicyReader | null): PolicyDecision | undefined {
+export function writeDenied(environment: ResolvedConnection['environment'], name: string, policy: PolicyReader | null, projectRoot?: string): PolicyDecision | undefined {
   if (!policy) return undefined
-  const decision = policy.decide('db.write', dbWriteResource(environment ?? 'local', name))
+  const decision = policy.decide('db.write', dbWriteResource(environment ?? 'local', name), projectRoot)
   return decision.allowed ? undefined : decision
 }
 

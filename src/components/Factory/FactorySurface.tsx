@@ -38,6 +38,14 @@ function ProjectSurface({ api, initial, initialRun, close, returnFocusTo, catalo
   const { t } = useCopy()
   const [workspace, select] = useState(initial)
   const [id, open] = useState<string | undefined>(initialRun)
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const draftKey = JSON.stringify([workspace, id])
+  const setDraft = (draft?: Draft) => setDrafts(previous => {
+    const next = { ...previous }
+    if (draft) next[draftKey] = draft
+    else delete next[draftKey]
+    return next
+  })
   const [selected, choose] = useState<string>()
   const [queueOpen, setQueueOpen] = useState(false)
   const workspaces = useWorkspaceStore(state => state.workspaces)
@@ -71,16 +79,16 @@ function ProjectSurface({ api, initial, initialRun, close, returnFocusTo, catalo
       {queueOpen && api && <Dialog size="md" title={t('factory.runQueue')} onClose={() => setQueueOpen(false)}>
         <div className={s.sheet}><Runs api={api} workspace={workspace} activeId={id}
           open={value => { if (value!==id) {open(value); choose(undefined)}; setQueueOpen(false) }}
-          close={close} choose={choose} back={back}/></div>
+          close={close} choose={choose} back={back} setDraft={setDraft}/></div>
       </Dialog>}
       {!api ? <p>{t('factory.factoryUnavailableReconnectTheOriginalSession')}</p> :
         workspace && <Runs key={JSON.stringify([workspace,id])} api={api} workspace={workspace} id={id} open={open} close={close}
-          selected={selected} choose={value => { previous.current = document.activeElement as HTMLElement; choose(value) }} back={back} />}
+          draft={drafts[draftKey]} setDraft={setDraft} selected={selected} choose={value => { previous.current = document.activeElement as HTMLElement; choose(value) }} back={back} />}
     </div>
   </Dialog>
 }
 
-type Detail = { api: FactoryApi; close(): void; selected?: string; choose(id:string): void; back(): void }
+type Detail = { draft?: Draft; setDraft(draft?: Draft): void; api: FactoryApi; close(): void; selected?: string; choose(id:string): void; back(): void }
 
 function status(run: FactorySnapshot) {
   return run.state === 'merged' && (run.delivery?.merge !== 'merged' || !run.delivery.mergeSha) ? 'unknown' : run.state
@@ -93,12 +101,22 @@ function Runs({ workspace, id, open, activeId, ...props }: Detail & { workspace:
   if (!items) return <ErrorState compact title={label('unknown')} onRetry={reload} retryLabel={label('retry')}/>
   if (!items.length) return <p>{t('factory.noRunsInThisProjectAsk')}</p>
   if (id) return <Run {...props} run={items[0]} reload={reload} />
+  const actionName = (run: FactorySnapshot) => {
+    const verb = run.state === 'proposed' ? t('factory.reviewPlan') : t('factory.track')
+    const peers = items.filter(item => (item.state === 'proposed') === (run.state === 'proposed'))
+    if (peers.length === 1) return verb
+    const duplicates = peers.filter(item => item.title === run.title)
+    if (duplicates.length === 1) return verb + ' · ' + run.title
+    const suffix = run.runId.slice(-8)
+    const duplicateSuffix = duplicates.some(item => item !== run && item.runId.endsWith(suffix))
+    return verb + ' · ' + run.title + ' · ' + (duplicateSuffix ? run.runId : suffix)
+  }
   return <div className={s.stack}>
-    <div className={s.row}><b>{t('factory.runs')}</b>{['running','queued','blocked','merged'].map(k =>
-      <span className={s.badge} key={k}>{label(k)} · {items.filter(r => status(r) === k).length}</span>)}</div>
+    <header className={s.runSummary}><b>{t('factory.runs')}</b>{['running','queued','blocked','merged'].map(k =>
+      <span className={s.badge} key={k}>{label(k)} · {items.filter(r => status(r) === k).length}</span>)}</header>
     {items.map(r => <Card key={r.runId} aria-current={r.runId === activeId} className={s.runCard}>
       <div className={s.row}><b>{r.title}</b><span className={s.badge} data-tone={deliveryStage(r)}>{label(deliveryStage(r))}</span> {r.baseRef} · v{r.planRevision}
-        <Button size="sm" onClick={() => open(r.runId)}>{r.state === 'proposed' ? t('factory.reviewPlan') : t('factory.track')}</Button>
+        <Button size="sm" aria-label={actionName(r)} onClick={() => open(r.runId)}>{r.state === 'proposed' ? t('factory.reviewPlan') : t('factory.track')}</Button>
       </div>
       <p>{r.roles.map(role => role.purpose).join(' · ')} · {r.nodes.filter(n => ['check','review'].includes(n.kind)).length} {t('factory.checks')}</p>
       {r.queue.reasonCode && label(r.queue.reasonCode) !== label(deliveryStage(r)) && label(r.queue.reasonCode)}
@@ -106,7 +124,7 @@ function Runs({ workspace, id, open, activeId, ...props }: Detail & { workspace:
   </div>
 }
 
-function Run({ run, api, reload, selected, choose, back, close }: Detail & { run:FactorySnapshot; reload():void }) {
+function Run({ run, api, reload, selected, choose, back, close, draft, setDraft }: Detail & { run:FactorySnapshot; reload():void }) {
   const { t, label, date } = useCopy()
   const [tab, show] = useState(run.state === 'proposed' ? 1 : 0)
   const [width, resize] = useState(282)
@@ -123,7 +141,6 @@ function Run({ run, api, reload, selected, choose, back, close }: Detail & { run
     observer.observe(root)
     return () => observer.disconnect()
   }, [])
-  const [draft, setDraft] = useState<Draft>()
   const edits = draft?.edits ?? []
   const conflict = draft && run.revision !== draft.revision
   const node = run.nodes.find(n => n.id === selected)
@@ -189,7 +206,7 @@ function Run({ run, api, reload, selected, choose, back, close }: Detail & { run
         </>}
         {tab === 1 && <>
           <FactoryProposal run={run} edits={edits}
-            edit={(id,field,value) => setDraft(previous => updateDraft(run,previous,id,field,value))}/>
+            edit={(id,field,value) => setDraft(updateDraft(run,draft,id,field,value))}/>
           <FactoryTemplate key={run.revision} run={run} api={api} dirty={!!draft}/>
         </>}
         {tab === 2 && <>

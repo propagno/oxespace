@@ -124,11 +124,11 @@ export function registerWorkspaceIpc(
   })
 
   handle(IPC_CHANNELS.workspace.createPane, (_event, input: unknown) => {
-    const { workspaceId } = (input ?? {}) as { workspaceId?: unknown }
+    const { workspaceId, sourcePaneId } = (input ?? {}) as { workspaceId?: unknown; sourcePaneId?: unknown }
     if (typeof workspaceId !== 'string' || !workspaceId.trim()) {
       throw new Error('workspace:create-pane requires a workspaceId string')
     }
-    return workspaceService.createPane(workspaceId)
+    return workspaceService.createPane(workspaceId, sourcePaneId === undefined ? undefined : parseId(sourcePaneId, 'sourcePaneId'))
   })
   handle(IPC_CHANNELS.workspace.updatePaneType, (_event, input: unknown) => {
     const { paneId, type } = parseUpdatePaneTypeInput(input)

@@ -7,14 +7,17 @@ import { optimistic } from './optimistic'
 import { usePaneLayoutStore } from './pane-layout.store'
 import { useUIStore } from './ui.store'
 
+// Only remember terminal ids for the current session. A closed or hidden pane is never reactivated.
+const lastTerminalByWorkspace = new Map<string, string>()
+
 /** Keeps the UI store's active pane aligned with the grid's focus when a workspace loads or switches. */
 function syncActivePane(workspace: Workspace | undefined): void {
   if (!workspace) return
   const currentPaneId = useUIStore.getState().activePaneId
   if (currentPaneId && workspace.panes.some((pane) => pane.id === currentPaneId)) return
-  const firstPane =
-    workspace.panes.find((pane) => pane.type === 'terminal' && pane.rowIndex >= 0 && pane.columnIndex >= 0) ??
-    workspace.panes[0]
+  const remembered = lastTerminalByWorkspace.get(workspace.id)
+  const terminals = workspace.panes.filter(p => p.type === 'terminal' && p.rowIndex >= 0 && p.columnIndex >= 0)
+  const firstPane = terminals.find(p => p.id === remembered) ?? terminals[0] ?? workspace.panes[0]
   if (firstPane) useUIStore.getState().setActivePane(firstPane.id)
 }
 
@@ -33,7 +36,7 @@ interface WorkspaceState {
   relinkWorkspace: (workspaceId: string, rootPath: string) => Promise<void>
   closePane: (id: string) => Promise<void>
   splitPane: (paneId: string, direction: 'vertical' | 'horizontal') => Promise<void>
-  createPane: (workspaceId: string) => Promise<string>
+  createPane: (workspaceId: string, sourcePaneId?: string) => Promise<string>
   /** A workspace the main process changed on its own (see workspace.onChanged). */
   applyWorkspace: (workspace: import('../../shared/types/workspace').Workspace) => void
   updatePaneType: (paneId: string, type: Workspace['panes'][number]['type']) => Promise<void>
@@ -83,6 +86,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const [workspaces, shellProfiles] = await Promise.all([window.oxe.workspace.list(), window.oxe.workspace.shellProfiles()])
       const activeWorkspace = workspaces.find((workspace) => workspace.isActive) ?? workspaces[0]
+      lastTerminalByWorkspace.clear()
       loadedFromDisk = workspaces
       set({
         workspaces,
@@ -135,6 +139,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // restart picks the right active workspace) but the UI doesn't wait.
     const previousActiveId = get().activeWorkspaceId
     if (previousActiveId === id) return
+    const pane = useUIStore.getState().activePaneId
+    if (previousActiveId && pane) lastTerminalByWorkspace.set(previousActiveId, pane)
     const targetWorkspace = get().workspaces.find((workspace) => workspace.id === id)
     set({
       activeWorkspaceId: id,
@@ -148,7 +154,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // App + every mounted WorkspaceSurface render after each switch.
       await window.oxe.workspace.setActive(id)
     } catch (err) {
-      // Rollback the optimistic flip so the UI doesn't lie about state.
+      // A later selection may already own focus.
+      if (get().activeWorkspaceId !== id) return
+      syncActivePane(get().workspaces.find(workspace => workspace.id === previousActiveId))
       set({
         activeWorkspaceId: previousActiveId,
         error: humanizeError(err, i18n.t('failures.workspace.switch'))
@@ -157,6 +165,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   closeWorkspace: async (id) => {
+    lastTerminalByWorkspace.delete(id)
     // The workspace leaves the sidebar at once; a failed delete puts it back with a toast.
     await optimistic(set, get, (state) => {
       const remaining = state.workspaces.filter((workspace) => workspace.id !== id)
@@ -209,8 +218,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (workspace.id === get().activeWorkspaceId) syncActivePane(workspace)
   },
 
-  createPane: async (workspaceId) => {
-    const { workspace, paneId } = await window.oxe.workspace.createPane({ workspaceId })
+  createPane: async (workspaceId, sourcePaneId) => {
+    const input = sourcePaneId === undefined ? { workspaceId } : { workspaceId, sourcePaneId }
+    const { workspace, paneId } = await window.oxe.workspace.createPane(input)
     set(withSaved(workspace))
     return paneId
   },

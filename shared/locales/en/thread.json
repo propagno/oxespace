@@ -91,6 +91,7 @@
     "dependencies": "Dependencies",
     "project": "Project",
     "chooseProject": "Choose project",
+    "nextIssue": "Next issue · {{total}}",
     "runQueue": "Run queue",
     "factoryUnavailableReconnectTheOriginalSession": "Factory unavailable. Reconnect the original session.",
     "loading": "Loading…",
@@ -1348,6 +1349,8 @@
     }
   },
   "grid": {
+    "compactPane": "Conversation {{number}} · {{name}}",
+    "pane": "Conversation {{number}} · {{name}}",
     "resize": "Resize the columns",
     "split": "Side-by-side conversations",
     "single": "Conversation"
@@ -2128,6 +2131,7 @@
     }
   },
   "sidebar": {
+    "filterResult": "{{shown}} of {{total}} conversations",
     "newParallel": "New parallel conversation",
     "age": {
       "now": "now",
@@ -3520,6 +3524,7 @@
       "myAgents": "My Agents",
       "workspaceAgents": "Workspace",
       "emptyPersonal": "No personal agents created yet",
+      "draftSaveFailed": "Save failed. Your draft is still available.",
       "refreshPersonal": "Refresh personal agents",
       "loadFailed": "Could not load personal agents.",
       "missingPersonal": "Agent conversations are saved, but no personal agents were found. Restore the agent files and refresh this list.",

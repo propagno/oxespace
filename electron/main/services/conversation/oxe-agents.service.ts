@@ -51,7 +51,7 @@ import {
   type OxeAgentWorkspaceScope,
   type OxePersonalAgent
 } from '../../../../shared/types/oxe-agents'
-import { writeAgentFiles, type AgentWrite } from './oxe-agents-files'
+import { nextAgentTimestamp, writeAgentFiles, type AgentRevision, type AgentWrite } from './oxe-agents-files'
 import { formatAgentPrompt } from './oxe-agents-prompt'
 import { checkWorkspacePath } from './path-safety'
 
@@ -115,6 +115,7 @@ export interface OxeAgentServiceCreateInput extends OxeAgentCreateInput {
 }
 
 export interface OxeAgentServiceUpdateInput extends OxeAgentUpdateInput {
+  expectedRevision?: AgentRevision
   brief?: string
   accountId?: string | null
   mode?: CustomAgentMode
@@ -129,6 +130,7 @@ export interface OxeAgentMemorySaveInput {
 }
 
 export interface OxeAgentSkillSaveInput {
+  expectedRevision?: AgentRevision
   slug?: string
   name: string
   description: string
@@ -622,6 +624,7 @@ export class OxeAgentsService {
     if (patch.skills !== undefined) throw new Error('Use saveSkill or deleteSkill to change personal agent skills')
     const rawStored = this.readStoredAgentJson(existing.slug)
     if (!rawStored) throw new Error(`Personal agent metadata is unreadable: ${id}`)
+    const updatedAt = nextAgentTimestamp(rawStored, patch.expectedRevision)
 
     const writes: AgentWrite[] = []
     const queue = (path: string[], value: string) => writes.push([path, value])
@@ -664,7 +667,7 @@ export class OxeAgentsService {
       pinned: patch.pinned !== undefined ? Boolean(patch.pinned) : rawStored.pinned,
       archived: patch.archived !== undefined ? Boolean(patch.archived) : rawStored.archived,
       createdAt: rawStored.createdAt,
-      updatedAt: new Date().toISOString(),
+      updatedAt,
       lastUsedAt: patch.lastUsedAt === null
         ? null
         : patch.lastUsedAt !== undefined
@@ -789,7 +792,7 @@ export class OxeAgentsService {
     this.touchUpdatedAt(existing.slug, [[
       [existing.slug, 'skills', skillSlug, 'SKILL.md'],
       serializeSkillMarkdown({ name, description, body, enabled })
-    ]])
+    ]], input.expectedRevision)
 
     return { id: skillSlug, slug: skillSlug, name, description, enabled, source: 'custom', body, relativePath: `skills/${skillSlug}/SKILL.md` }
   }
@@ -977,10 +980,10 @@ export class OxeAgentsService {
     return structuredClone(record)
   }
 
-  private touchUpdatedAt(slug: string, writes: AgentWrite[] = []): void {
+  private touchUpdatedAt(slug: string, writes: AgentWrite[] = [], expected?: AgentRevision): void {
     const stored = this.readStoredAgentJson(slug)
     if (!stored) throw new Error('Personal agent metadata is unreadable')
-    stored.updatedAt = new Date().toISOString()
+    stored.updatedAt = nextAgentTimestamp(stored, expected)
     writes.push([[slug, 'agent.json'], `${JSON.stringify(stored, null, 2)}\n`])
     writeAgentFiles(agentFileIO, writes, segments => boundedTarget(this.rootDir, segments))
     this.invalidateCache(slug)

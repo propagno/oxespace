@@ -12,6 +12,7 @@ import { ActivityPanel } from './ActivityPanel'
 import { useOxeQueryCatalog } from './catalog'
 import { useOxeQueryStore, type OxeQueryTab } from './oxequery.store'
 import { useWorkspaceSqliteFiles } from './useWorkspaceSqliteFiles'
+import { agentAccessLabel } from './agentAccessLabel'
 import { useQueryTabs } from './useQueryTabs'
 import './OxeQuery.css'
 
@@ -87,7 +88,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
         </span>)}
       </div>
       {activeConnection && <div className="oq-view-meta">
-        <span>{t(`form.agentsHint.${activeConnection.agentAccess}`)}</span>
+        <span>{t(agentAccessLabel(activeConnection))}</span>
         <span className="oq-env-pill" data-env={activeConnection.environment}>{t(`environment.short.${activeConnection.environment}`)}</span>
       </div>}
     </div>}

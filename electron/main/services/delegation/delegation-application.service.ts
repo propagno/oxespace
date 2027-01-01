@@ -112,7 +112,7 @@ export class DelegationApplicationService {
       task => this.gitProvisioner.includesApprovedCode(task))
     this.gitPlanner = new DelegationGitPlanner(deps.git, (cwd, args) => this.git(cwd, args))
     this.gitProvisioner = new DelegationGitProvisioner(deps.git, this.repository, (cwd, args) => this.git(cwd, args), (task, remote) => this.fetchForPerson(task, remote))
-    this.coordinator = new TaskCoordinator(db, deps.workspace, deps.executions)
+    this.coordinator = new TaskCoordinator(db, deps.workspace, deps.executions, task => this.notifyParticipants(task))
     this.repository.settleRunningUnknown(
       new MainMessageError(mainMessage('delegation.operationUnconfirmed', {}), 'OXESpace restarted before the operation result was confirmed.').message
     )
@@ -182,8 +182,12 @@ export class DelegationApplicationService {
     }
     if (changed) { this.save(task); this.event(task, 'session-observed', 'Native conversation binding updated') }
   }
-  private event(task: DelegationTask, kind: string, text: string): void {
-    this.db.prepare('INSERT INTO delegation_events(task_id,kind,text,created_at) VALUES(?,?,?,?)').run(task.id, kind, text, Date.now())
+  private event(task: DelegationTask, kind: string, text: string): number {
+    const result = this.db.prepare('INSERT INTO delegation_events(task_id,kind,text,created_at) VALUES(?,?,?,?)').run(task.id, kind, text, Date.now())
+    this.notifyParticipants(task)
+    return Number(result.lastInsertRowid)
+  }
+  private notifyParticipants(task: DelegationTask): void {
     this.deps.changed(task.workspaceId, task.id)
     if (task.originWorkspaceId && task.originWorkspaceId !== task.workspaceId) this.deps.changed(task.originWorkspaceId, task.id)
   }
@@ -593,13 +597,20 @@ export class DelegationApplicationService {
       this.event(t, nextState, text)
     })()
   }
-  async message(execution: AgentExecution, id: string, text: string): Promise<void> {
+  async message(execution: AgentExecution, id: string, text: string, eventId?: string) {
     let t = await this.authorize(execution,id)
     if (t.originWorkspaceId) await this.coordinator.authorize(t, execution, 'message')
     t = this.get(id)
     validateBoundedMessage(text)
-    t.lastMessage = text; this.save(t)
-    this.event(t, execution.id === t.originExecutionId ? 'origin-message' : 'agent-message', text)
+    this.deps.executions.authenticate(execution.id, execution.token, execution.workspaceId)
+    if (execution.id !== t.originExecutionId && execution.id !== t.destinationExecutionId) throw new Error('Delegation is outside this execution scope')
+    const append = () => {
+      t.lastMessage = text
+      this.save(t)
+      return this.event(t, execution.id === t.originExecutionId ? 'origin-message' : 'agent-message', text)
+    }
+    if (eventId !== undefined) return this.coordinator.deliverOnce(t, execution, eventId, text, append)
+    append()
   }
   async checkpoint(execution: AgentExecution, id: string, text: string): Promise<void> {
     let task = await this.authorize(execution, id)
@@ -827,6 +838,13 @@ export class DelegationApplicationService {
     const events = (this.db.prepare(
       'SELECT cursor, task_id AS taskId, kind, text, created_at AS createdAt FROM delegation_events WHERE task_id = ? ORDER BY cursor DESC LIMIT 100'
     ).all(taskId) as DelegationEvent[]).reverse()
+    // (taskId, cursor) matches the MCP receipt. Never expose the sender's retry key.
+    const executorCursor = this.coordinator.cursor(task, 'executor')
+    const requesterCursor = this.coordinator.cursor(task, 'requester')
+    for (const event of events) {
+      if (event.kind === 'origin-message') event.consumed = executorCursor >= event.cursor
+      if (event.kind === 'agent-message') event.consumed = requesterCursor >= event.cursor
+    }
     const checkpoints = this.db.prepare(
       "SELECT cursor, text, created_at AS createdAt FROM delegation_events WHERE task_id = ? AND kind = 'checkpoint' ORDER BY cursor DESC LIMIT 50"
     ).all(taskId) as DelegationCheckpoint[]

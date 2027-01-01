@@ -36,3 +36,13 @@ const AUTO = new Set<string>(AUTO_APPROVED_LOOKUPS)
 export function isOxespaceReadOnlyTool(server: string, tool: string): boolean {
   return server === OXESPACE_BRIDGE_KEY && AUTO.has(tool)
 }
+
+/** Coordination tools a delegated worker may call even in read-only (`analysis`) mode without altering THREAD_READ_ONLY_MCP_TOOLS. */
+export const DELEGATED_WORKER_COORDINATION_TOOLS = [
+  'oxespace_delegation_context',
+  'oxespace_delegation_update',
+  'oxespace_delegation_checkpoint',
+  'oxespace_delegation_message',
+  'oxespace_delegation_inbox',
+  'oxespace_delegation_acknowledge'
+] as const

@@ -155,7 +155,7 @@ export interface ToolEntry {
 const TOOL_GROUP_PURPOSES = {
   factory: 'inspect capabilities, propose and request a decision, run approved delegations and monitor human merges',
   orchestration: 'start other agents and conversations, delegate and follow Work runs',
-  data: 'databases and containers through OxeQuery; every data read and change is approved by a person',
+  data: 'databases and containers through OxeQuery, subject to execution and connection permissions',
   docs: 'documentation tools (none today; the previews are in preview)',
   preview: 'Web Preview and Android devices: open, capture and drive a preview, take a device screenshot; on from the start',
   android: 'Android emulators and apps: start an AVD, install an APK, launch an app and tail logcat; mutating actions ask first',

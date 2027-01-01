@@ -101,6 +101,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
   const [savedProfile,setSavedProfile] = useState(false)
   const [clearRequested,setClearRequested] = useState(false)
   const [observeBackground,setObserveBackground] = useState(false)
+  // A missing flag is never a write grant. Only a session snapshot can confirm it.
+  const [backgroundFill,setBackgroundFill] = useState<boolean>()
   const [controlMode,setControlMode] = useState<'assisted'|'autonomous'>('autonomous')
   const [consentOpen, setConsentOpen] = useState(false)
   // Checking after an edit: with access on, the agent is told to look at this page after it edits (on unless turned off
@@ -146,6 +148,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
     setSites([])
     setClearRequested(false)
     setObserveBackground(false)
+    setBackgroundFill(undefined)
     setConsentOpen(false)
     setAutoVerifyChoiceState(restored.autoVerifyChoice)
     setProblems(NO_PREVIEW_PROBLEMS)
@@ -199,6 +202,8 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
       site.origin === previous[i].origin && site.expiresAt === previous[i].expiresAt) ? previous : sites)
     setClearRequested(false)
     setObserveBackground(session.observeBackground === true)
+    const fill = 'allowBackgroundFill' in session ? session.allowBackgroundFill : undefined
+    setBackgroundFill(typeof fill === 'boolean' ? fill : undefined)
     setControlMode(session.mode ?? 'autonomous')
     setAutomationPaused(session.paused === true)
     if (session.activeTabId && (session.paused || !session.agentAccess)) {
@@ -766,7 +771,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
               automationNotice ? tc(`agentBrowser.activity.${automationNotice.state}` as const, { action: tc(`agentBrowser.operations.${automationNotice.action}` as const), time: automationNotice.elapsedMs }) :
               tc('agentBrowser.readyFor', { agent:agentName })}
           </span>
-          {observeBackground && !automationPaused && <small>{tc('agentBrowser.background')}</small>}
+          {observeBackground && !automationPaused && <small title={tc(backgroundFill ? 'agentBrowser.fillHint' : 'agentBrowser.backgroundHint')}>{tc(backgroundFill ? 'agentBrowser.localFill' : 'agentBrowser.background')}</small>}
           {automationNotice?.executionMs && !automationPaused ? <small>{tc('agentBrowser.times', {approval:automationNotice.approvalMs ?? 0,run:automationNotice.executionMs})}</small> : null}
           <span className="agent-browser-strip-spacer" />
           <Button variant="secondary" size="sm" onClick={()=>void togglePause()}>
@@ -852,11 +857,29 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
           </Button>}
         {agentAutomation && activeTab.url && (
           <label className="web-preview-external-toggle">
-            <input type="checkbox" checked={observeBackground} onChange={event => {
+            <input type="checkbox" title={tc('agentBrowser.backgroundHint')} aria-description={tc('agentBrowser.backgroundHint')} checked={observeBackground} onChange={event => {
               const next = event.currentTarget.checked
               void window.oxe.browserPreview.setAccess({ownerKey:previewKey,tabId:activeTabId,agentAccess:true,allowExternal,observeBackground:next})
                 .catch(() => setPauseError(true))
             }} />{tc('agentBrowser.background')}
+          </label>
+        )}
+        {threadId && agentAutomation && observeBackground && !automationPaused && controlMode === 'autonomous' &&
+          activeTab.url && normalizePreviewUrl(activeTab.url) && (
+          <label className="web-preview-external-toggle" title={tc('agentBrowser.fillHint')}>
+            <input type="checkbox" checked={backgroundFill === true} disabled={activeTab.loading}
+              aria-description={tc('agentBrowser.fillHint')} onChange={event => {
+                const input = { ownerKey: previewKey, tabId: activeTabId, agentAccess: true, allowExternal,
+                  allowBackgroundFill: event.currentTarget.checked }
+                void window.oxe.browserPreview.setAccess(input).then(async () => {
+                  if (activeOwnerRef.current !== previewKey || !input.allowBackgroundFill) return
+                  const state = await window.oxe.browserPreview.session({ ownerKey: previewKey, action: 'open' })
+                  if (activeOwnerRef.current === previewKey && state.activeTabId === input.tabId &&
+                    !('allowBackgroundFill' in state && state.allowBackgroundFill === true)) setPauseError(true)
+                }).catch(() => {
+                  if (activeOwnerRef.current === previewKey) setPauseError(true)
+                })
+              }} />{tc('agentBrowser.localFill')}
           </label>
         )}
         {agentAutomation && threadId ? (
@@ -908,7 +931,7 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
                 <span>{deviceFrame ? t('deviceEmulation.activeLabel', { name: activeDevice.name, width: deviceChoice.rotated ? activeDevice.height : activeDevice.width, height: deviceChoice.rotated ? activeDevice.width : activeDevice.height }) : t('deviceEmulation.desktop')}</span>
                 <code>{tab.url}</code>
               </div>
-              <NativePreviewHost key={tab.id} mount={{ownerKey:previewKey,workspaceId:workspace.id,threadId,tabId:tab.id,url:tab.url,allowExternal,agentAccess:agentAutomation}} active={tab.id === activeTabId} zoom={zoom} device={deviceChoice} />
+              <NativePreviewHost key={tab.id} observeBackground={observeBackground && !automationPaused && backgroundFill === undefined} mount={{ownerKey:previewKey,workspaceId:workspace.id,threadId,tabId:tab.id,url:tab.url,allowExternal,agentAccess:agentAutomation}} active={tab.id === activeTabId} zoom={zoom} device={deviceChoice} />
             </div>
           </div>)}
         {(!url || externalPageBlocked || pageError) && (

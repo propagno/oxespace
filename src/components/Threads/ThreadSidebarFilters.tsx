@@ -21,7 +21,7 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
   search: Ref<HTMLInputElement>
   query: string
   setQuery: (value: string) => void
-  stateCounts: Record<SidebarStateFilter, number>
+  stateCounts: Record<SidebarStateFilter, number> & { total: number; shown: number }
   navStateFilter: SidebarStateFilter
   stateFilter: StateFilter | null
   setStateFilter: Dispatch<SetStateAction<StateFilter | null>>
@@ -56,6 +56,9 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
           aria-description={filterSummary}
           data-active={hasStateFilter || undefined} onClick={() => setFiltersOpen(open => !open)}
           icon={<ListFilter size={15} aria-hidden="true" />} />} />
+      {(query || hasStateFilter) && <span role="status" className={styles.resultCount}>
+        {t('sidebar.filterResult', { shown: stateCounts.shown, total: stateCounts.total })}
+      </span>}
       {filtersOpen &&
         <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
           options={NAV_STATE_FILTERS.map(value => {

@@ -192,6 +192,9 @@ export function evaluateAntigravityPermission(ctx: AntigravityPermissionContext)
   if (storeVerdict?.guarded || requestTouchesProtected(request)) {
     return { action: 'ask', guarded: true }
   }
+  // MCP grants go through the live thread's tool plan, denials and audit.
+  // A local session rule must not select allow_always before that check.
+  if (mcpToolName(request.toolName)) return { action: 'ask', guarded: false }
   if (storeVerdict?.decision === 'allow') {
     if (!storeVerdict.safeList) {
       const optionId = pickOption(options, 'allow_always', 'allow_once')

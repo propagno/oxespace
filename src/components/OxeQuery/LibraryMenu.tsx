@@ -14,12 +14,13 @@ import { toast } from '../../ui/Toast'
 import { formatDateTime } from '../../utils/formatTime'
 
 /** Saved queries and history for one connection; both live in the app database, not in the page. */
-export function LibraryMenu({ connection, currentSql, refreshKey, onPick, describe = text => text.replace(/\s+/g, ' ') }: {
+export function LibraryMenu({ connection, currentSql, refreshKey, onPick, onSaved, describe = text => text.replace(/\s+/g, ' ') }: {
   connection: OxeQueryConnection
   currentSql: string
   /** Changes after every run so a reopened menu is current. */
   refreshKey: number
   onPick: (sql: string) => void
+  onSaved?: (sql: string) => void
   /** What a list shows for an entry; defaults to the text on one line. */
   describe?: (sql: string) => string
 }): ReactElement {
@@ -44,6 +45,7 @@ export function LibraryMenu({ connection, currentSql, refreshKey, onPick, descri
   const save = async (): Promise<void> => {
     try {
       const created = await oq('library.save', { connectionId: connection.id, name, sql: currentSql })
+      onSaved?.(created.sql)
       setSaved(current => [...current.filter(item => item.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name)))
       setName(''); setError('')
       toast({ title: t('library.saved'), description: created.name, intent: 'success' })

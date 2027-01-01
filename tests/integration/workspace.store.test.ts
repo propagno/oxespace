@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ShellProfile, Workspace } from '../../shared/types/workspace'
+import { useUIStore } from '../../src/store/ui.store'
 import { useWorkspaceStore } from '../../src/store/workspace.store'
 
 const shellProfiles: ShellProfile[] = [
@@ -76,6 +77,28 @@ describe('workspace.store', () => {
       tasks: {} as never,
       fs: {} as never
     }
+  })
+
+  test('restores the last active terminal per workspace and skips a removed terminal', async () => {
+    const extra = { ...workspace.panes[0], id: 'other-terminal', columnIndex: 1 }
+    const first = { ...workspace, panes: [...workspace.panes, extra] }
+    useWorkspaceStore.setState({ workspaces: [first, workspaceTwo], activeWorkspaceId: first.id })
+    useUIStore.getState().setActivePane(extra.id)
+    const { setActiveWorkspace } = useWorkspaceStore.getState()
+    await setActiveWorkspace(workspaceTwo.id)
+    await setActiveWorkspace(first.id)
+    expect(useUIStore.getState().activePaneId).toBe(extra.id)
+    await setActiveWorkspace(workspaceTwo.id)
+    useWorkspaceStore.setState({ workspaces: [workspace, workspaceTwo] })
+    await setActiveWorkspace(first.id)
+    expect(useUIStore.getState().activePaneId).toBe(workspace.panes[0].id)
+  })
+
+  test('omits the source when the new terminal has no split anchor', async () => {
+    const createPane = vi.fn().mockResolvedValue({ workspace, paneId: 'standalone' })
+    window.oxe.workspace.createPane = createPane
+    await useWorkspaceStore.getState().createPane(workspace.id)
+    expect(createPane.mock.calls).toStrictEqual([[{ workspaceId: workspace.id }]])
   })
 
   test('bootstraps workspaces and shell profiles', async () => {

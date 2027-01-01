@@ -28,6 +28,7 @@ import { settleUnconfirmedSends, settleUnfinishedTools, settleVolatileThreadSnap
 import type { ThreadSessionSupervisor } from './thread-session-supervisor'
 import type { ThreadPortableService } from './thread-portable'
 import type { ThreadCheckpointService } from './thread-checkpoints'
+import { mcpRequestScope } from './thread-mcp-scope'
 import { requestSubject, type ThreadPolicy } from './thread-policy'
 import { attachPolicy, type ThreadRequestRegistry } from './thread-request-registry'
 import { turnSteps, type ThreadUsageLedger } from './thread-usage'
@@ -418,8 +419,12 @@ export function prepareRequestEvent(params: { id: string; snapshot: ThreadSnapsh
   const { id, snapshot, event, adapter, policy, requests, emitEvent } = params
   if (event.type === 'request') {
     event.request.generation = snapshot.thread.generation ?? 1
-    const evaluated = policy.evaluate(snapshot.thread.rootPath, event.request, snapshot.thread.approvalPolicy === 'untrusted' ? undefined : effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access, id)
+    const thread = snapshot.thread
+    const access = thread.approvalPolicy === 'untrusted' || thread.mode === 'ask' || thread.mode === 'plan' ? undefined
+      : effectiveAdapterConfiguration(thread, { access: thread.access, mode: thread.mode, customAgentId: thread.customAgentId }).access
+    const evaluated = policy.evaluate(thread.rootPath, event.request, access, id, mcpRequestScope(adapter, thread))
     if (evaluated) attachPolicy(event.request, evaluated)
+    else delete event.request.policy
     if (adapter?.respondRequest) requests.register(id, event.request, response => adapter.respondRequest!(event.id, response), expired => {
       try { emitEvent(id, { type: 'request-resolved', id: expired.id, state: 'expired', resolution: 'unknown', resolvedAt: expired.resolvedAt }, expired.generation) }
       catch { /* The conversation may have been deleted while the timer was pending. */ }

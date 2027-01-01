@@ -248,6 +248,12 @@
     "extraHostsHint": "one host:port per line",
     "direct": "Connect directly to this host (skip replica-set discovery)",
     "limits": "Limits and agents",
+    "effectiveAgents": {
+      "off": "Agent access off",
+      "read": "Agent access · read only",
+      "write": "Agent access · read and write",
+      "blocked-by-policy": "Agents blocked by policy"
+    },
     "agentsHint": {
       "off": "Agents: off",
       "read": "Agents: read only",
@@ -611,6 +617,9 @@
     "treeWidth": "Table list width",
     "queries": "Queries",
     "newQuery": "New query",
+    "discardTitle": "Discard changes to {{name}}?",
+    "discardBody": "Closing this tab will discard the SQL you edited.",
+    "discardChanges": "Discard changes",
     "newQueryTitle": "New query tab",
     "readOnlyTitle": "The server refuses statements that change data",
     "readWriteTitle": "This connection can change data",

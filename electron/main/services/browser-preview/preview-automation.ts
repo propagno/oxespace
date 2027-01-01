@@ -2,6 +2,7 @@ import { BrowserEvidence, checkAccount, networkEvidence } from './preview-qa'
 import { inspectScript } from './inspect-script'
 import { guestCanGoBack, guestCanGoForward } from './guest-history'
 import { routineContext } from './preview-dom'
+import { mayFill, backgroundFillScript } from './background-access'
 import { isWindowPresented } from './guest-lifetime'
 import { previewOperations as ops } from './preview-operations'
 import { runExtended, verifyExpected } from './preview-extended'
@@ -300,7 +301,7 @@ export class PreviewAutomation {
     verify()
     await this.uncovered(workspaceId, owner)
     const target = await this.target(workspaceId, owner)
-    if (browserPreviewService.activeFor(workspaceId, owner)?.visible === false && !['inspect','status','console','network','downloads'].includes(operation)) throw Error('Preview is in the background')
+    if (browserPreviewService.activeFor(workspaceId, owner)?.visible === false && !['inspect','status','console','network','downloads','wait','fill'].includes(operation)) throw Error('Preview is in the background')
     if (this.locks.has(target.guest.id) || ops.busy(target.guest)) throw new Error('Preview is busy; retry after the current operation')
     this.locks.add(target.guest.id)
     const generation = ops.signal(target.guest)
@@ -308,7 +309,7 @@ export class PreviewAutomation {
       verify(true)
       const result = await fn(target.guest, target.window, target.external, target.tabId, target.ownerKey)
       const current = await this.target(workspaceId, owner)
-      if ((!allowNavigation && generation.aborted) || current.guest.id !== target.guest.id) throw new Error('Preview tab changed during the operation; inspect again')
+      if (executionSignal(owner)?.aborted || (!allowNavigation && generation.aborted) || current.guest !== target.guest || current.tabId !== target.tabId) throw new Error('Preview tab changed during the operation; inspect again')
       verify(true)
       return result
     }
@@ -411,7 +412,8 @@ export class PreviewAutomation {
           const current = verify(true)
           if (!current || current.access !== authority.access || (preferred && !sitePreference())) throw Error('Preview authorization changed')
           const active=browserPreviewService.activeFor(workspaceId,owner)
-          if (!active || active.guest!==guest || active.external!==external || active.tabId!==tabId || active.visible!==true ||
+          if (!active || active.guest!==guest || active.external!==external || active.tabId!==tabId ||
+            (!active.visible && (!extensionRead(input.action) || policy !== 'allow' || !browserPreviewService.allowsBackground(window,ownerKey))) ||
             activeHostDecision(authority.rootPath,host)!==policy) throw Error('Preview stale_target. Inspect again.')
           if (this.locks.has(guest.id)) throw Error('Preview busy. Retry after the current operation.')
         }
@@ -432,6 +434,8 @@ export class PreviewAutomation {
         return decisions.includes('ask') ? 'ask' : 'allow'
       }
       const policy = hostPolicy()
+      if (policy === 'ask' && browserPreviewService.activeFor(workspaceId,owner)?.visible === false)
+        throw Error('Preview background access requires an allowed site')
       if (!['inspect','status','console','network','downloads','wait'].includes(input.action)) this.evidence.assertAccount(guest,owner)
       const evidence = this.evidence.begin(guest, generation, owner)
       const profile = browserPreviewService.profileSlot?.(window,ownerKey)
@@ -524,6 +528,30 @@ export class PreviewAutomation {
         })`)
         await this.assertAccess(workspaceId, verify, owner)
         return { sessionId: this.sessionId(workspaceId, owner), tabId, found, url: safePageUrl(guest.getURL()) }
+      }
+      if (input.action === 'fill' && browserPreviewService.activeFor(workspaceId,owner)?.visible === false) {
+        const requirePermission = () => {
+          const active = browserPreviewService.activeFor(workspaceId,owner)
+          const fresh = verify(true)
+          if (!owner || owner.kind !== 'thread' || !timing || !input.ref || !input.targetToken || input.frameUrl ||
+              input.selector || input.x !== undefined || input.y !== undefined || generation.aborted || executionSignal(owner)?.aborted ||
+              !active || active.visible || active.guest !== guest || active.tabId !== tabId || !mayFill(guest) ||
+              !browserPreviewService.allowsBackground(window,ownerKey) || browserPreviewService.isAssisted(window,ownerKey) ||
+              !fresh || fresh.access !== 'full-access' || hostPolicy() !== 'allow') throw Error('Preview is in the background')
+          ops.check({guest,execution:owner,windowId:window.id,tabId,sessionId:active.sessionId},input.targetToken)
+        }
+        requirePermission()
+        const sessionId = this.sessionId(workspaceId,owner)
+        const allowed = await previewGrants.authorize({previewSessionId:sessionId,action:'fill',url:initialUrl,
+          principal:ops.principal(owner!)+'/'+window.id+'/control',fullAccess:true,confirmOnce:true,ask:async()=>false})
+        if (!allowed) throw Error('Background fill refused')
+        requirePermission()
+        const code = backgroundFillScript(input.targetToken!,input.ref!,input.text!)
+        timing!.armed = true
+        const applied = await ops.dispatch(guest,()=>this.checkedScript<boolean>(guest,code),3000,executionSignal(owner))
+        requirePermission()
+        if (!applied) throw Error('Background fill not confirmed')
+        return {sessionId,tabId,dispatched:true,verificationRequired:true}
       }
       const resolvedSelector = this.resolveTargetSelector(guest.id, input)
       let uploadTarget: { absPath: string; relPath: string } | null = null

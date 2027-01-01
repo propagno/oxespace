@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { BrowserPreviewBounds, BrowserPreviewMount, BrowserPreviewMountResult } from '../../../shared/types/browser-preview'
+import { reclaimPreview, retainPreview } from './threadPreviewLease'
 import { useTranslation } from 'react-i18next'
 import { dialogSelector, observePreviewLayout, overlays, retryPreviewLayout, switchSelector } from './previewLayout'
 
@@ -9,14 +10,14 @@ const BOUNDS_COALESCE_MS = 48
 const MAX_REFUSED_RETRIES = 5
 let layoutSequence = 0
 
-type HostProps = { mount: BrowserPreviewMount; active: boolean; zoom: number; device?: { deviceId: string | null; rotated: boolean } }
+type HostProps = { observeBackground?: boolean; mount: BrowserPreviewMount; active: boolean; zoom: number; device?: { deviceId: string | null; rotated: boolean } }
 
 export function NativePreviewHost(props: HostProps): ReactElement {
   const { ownerKey, workspaceId, threadId, tabId } = props.mount
   return <LeasedPreview key={JSON.stringify([ownerKey, workspaceId, threadId, tabId])} {...props} />
 }
 
-function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement {
+function LeasedPreview({ mount, active, zoom, device, observeBackground }: HostProps): ReactElement {
   const { t } = useTranslation('code')
   const ref = useRef<HTMLDivElement>(null)
   const leasePromise = useRef<Promise<BrowserPreviewMountResult> | null>(null)
@@ -24,10 +25,15 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
   const lastDevice = useRef<string | null>(null)
   const [mounted, setMounted] = useState(false)
   const {ownerKey,tabId,url,workspaceId,threadId,allowExternal,agentAccess} = mount
+  const allowBackground = useRef(false)
+  useLayoutEffect(() => {
+    allowBackground.current = Boolean(observeBackground && active && agentAccess && mounted)
+  }, [observeBackground, active, agentAccess, mounted])
   const deviceId = device?.deviceId ?? null
   const deviceRotated = deviceId === null ? false : device?.rotated === true
   useEffect(() => {
     let cancelled = false
+    if (threadId) reclaimPreview(ownerKey)
     const promise = window.oxe.browserPreview.mount({ownerKey,tabId,url,workspaceId,threadId,allowExternal,agentAccess})
     leasePromise.current = promise
     void promise.then(() => { if (!cancelled) setMounted(true) }).catch(() => { if (!cancelled) setMounted(false) })
@@ -37,8 +43,10 @@ function LeasedPreview({ mount, active, zoom, device }: HostProps): ReactElement
     lastZoom.current = null
     lastDevice.current = null
     const promise = leasePromise.current
+    if (promise && threadId && allowBackground.current &&
+        retainPreview({ownerKey, threadId, tabId, mounted: promise}, () => ++layoutSequence)) return
     if (promise) void promise.then(({lease}) => window.oxe.browserPreview.close({ownerKey,tabId,lease})).catch(() => {})
-  },[ownerKey,tabId])
+  },[ownerKey,tabId,threadId])
   useEffect(() => {
     if (!mounted) { lastZoom.current = null; return }
     const signature = `${ownerKey}\0${tabId}\0${zoom}`

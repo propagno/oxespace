@@ -323,3 +323,10 @@
 /* Indent the third level once, leaving space for actions on narrow sidebars. */
 .childGroup .childGroup { padding-inline-start: var(--space-3); }
 .childGroup .childGroup .childGroup { padding-inline-start: 0; }
+
+.title:has(.titleEnd) { display: flex; }
+.titleStart, .titleEnd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.titleEnd { flex: none; max-width: 45%; }
+.titleDetail { flex: 0 1 auto; min-width: 1em; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.title:has(.titleDetail) .titleStart { flex-shrink: 0; max-width: 65%; }
+.resultCount { color: var(--tx-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding-inline: var(--space-2); }

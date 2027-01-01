@@ -8,7 +8,7 @@ import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView 
 import { INACTIVE_SNAPSHOT_BYTES, retainThreadSnapshots } from '../../store/threadSnapshotCache'
 import { useThreadStore } from '../../store/thread.store'
 import { ViewSkeleton } from '../Navigation/ModeViews'
-import { Splitter } from '../../ui'
+import { Button, Splitter } from '../../ui'
 import { deriveAgentStarterPrompts } from '../OxeAgents/agentPresentation'
 import { startLiveText } from './threadLiveText'
 import { ThreadView, type ThreadStandaloneAgent } from './ThreadView'
@@ -203,6 +203,16 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   const style = split ? { '--thread-split': `${splitRatio}%` } as CSSProperties : undefined
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
+    {secondaryId && <div className="thread-compact-switch" role="group" aria-label={t('grid.split')}>
+      {([primary, secondary] as const).map((thread, index) => {
+        const label = t('grid.compactPane', { number: index + 1, name: thread?.title || t('grid.single') })
+        return <Button key={index} size="sm" variant="ghost" title={label} aria-label={label}
+          aria-pressed={activeCell === (index ? 'secondary' : 'primary')}
+          onClick={index ? activateSecondary : activatePrimary}>
+          <span>{index + 1} · {thread?.title || t('grid.single')}</span>
+        </Button>
+      })}
+    </div>}
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
       {opening ? <ViewSkeleton name="Chat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView gridStream threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
     </div>

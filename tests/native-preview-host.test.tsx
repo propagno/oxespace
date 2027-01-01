@@ -1,5 +1,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useThreadStore } from '../src/store/thread.store'
+import { useThreadWorkbenchStore } from '../src/store/thread-workbench.store'
 import { NativePreviewHost } from '../src/components/WebPreview/NativePreviewHost'
 
 /**
@@ -82,3 +84,39 @@ describe('the native preview reports its visibility without animation frames', (
   })
 })
 
+
+describe('thread preview when navigating away', () => {
+  it.each(['off', 'no access', 'close', 'expire', 'return'] as const)('honors opt-in and lease lifetime (%s)', async reason => {
+    const initial = useThreadStore.getState()
+    const workbench = useThreadWorkbenchStore.getState()
+    const close = vi.spyOn(window.oxe.browserPreview, 'close')
+    const mount = { ownerKey: 'thread:a', threadId: 'a', workspaceId: 'ws', tabId: 'tab',
+      agentAccess: reason !== 'no access', allowExternal: false, url: 'http://localhost:1/' }
+    try {
+      useThreadStore.setState({ selectedId: 'a', threads: [{ id: 'a' } as typeof initial.threads[number]] })
+      useThreadWorkbenchStore.setState({ views: { a: { panel: 'preview' } } })
+      const ui = render(<NativePreviewHost mount={mount} active zoom={100} observeBackground={reason !== 'off'} />)
+      await act(async () => { await Promise.resolve() })
+      await act(async () => { vi.advanceTimersByTime(150) })
+      expect(lastVisible()).toBe(true)
+      useThreadStore.setState({ selectedId: 'b' })
+      ui.unmount()
+      await Promise.resolve()
+      if (reason !== 'off' && reason !== 'no access') {
+        expect(close).not.toHaveBeenCalled()
+        const reports = vi.mocked(window.oxe.browserPreview.bounds).mock.calls
+        expect(reports.at(-1)?.[0]).toMatchObject({ ownerKey: 'thread:a', visible: false, backgroundActive: true })
+        expect(reports.at(-1)?.[0].sequence).toBeGreaterThan(reports.at(-2)?.[0].sequence ?? 0)
+        if (reason === 'expire') vi.advanceTimersByTime(600_000)
+        if (reason === 'return') useThreadStore.setState({ selectedId: 'a' })
+        if (reason === 'close') useThreadWorkbenchStore.setState({ views: {} })
+        await Promise.resolve()
+      }
+      expect(close).toHaveBeenCalledTimes(1)
+      expect(close).toHaveBeenCalledWith({ ownerKey: 'thread:a', tabId: 'tab', lease: 'l' })
+    } finally {
+      useThreadStore.setState(initial)
+      useThreadWorkbenchStore.setState(workbench)
+    }
+  })
+})

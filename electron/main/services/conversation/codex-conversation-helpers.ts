@@ -336,18 +336,35 @@ function reviewEvidence(params: Record<string, unknown>): ThreadRequest['artifac
   return { itemId: text(params.itemId) || undefined, version: hash.digest('hex'), artifacts, preview, truncated }
 }
 
+// This main-only symbol survives object spread through the live adapter but
+// cannot be supplied by a JSON-RPC caller or restored from conversation history.
+const confirmationTool = Symbol('codexMcpConfirmation')
+
+export function isCodexMcpConfirmation(request: ThreadRequest): boolean {
+  const verified = (request as ThreadRequest & { [confirmationTool]?: string })[confirmationTool]
+  return !!verified && verified === request.toolName && request.kind === 'elicitation' &&
+    request.nativeMethod === 'mcpServer/elicitation/request' && request.url === undefined &&
+    emptyConfirmationSchema(record(request.schema))
+}
+
 // Codex also transports native tool confirmations as elicitations. Preserve
 // the original wire kind for the answer. Never infer a grant from prose alone.
 function codexMcpConfirmation(params: Record<string, unknown>): string | undefined {
   if (params.mode !== 'form' || params.url != null || record(params._meta).codex_approval_kind !== 'mcp_tool_call') return
-  const schema = record(params.requestedSchema)
-  if (schema.type !== 'object' || !schema.properties || typeof schema.properties !== 'object' ||
-      Array.isArray(schema.properties) || Object.keys(schema.properties).length ||
-      Object.keys(schema).some(k => !['type', 'properties', 'required', 'additionalProperties'].includes(k)) ||
-      (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.length))) return
+  if (!emptyConfirmationSchema(record(params.requestedSchema))) return
+  if (params.command != null || params.reason != null || params.questions != null || params.permissions != null) return
   const match = text(params.message).match(/^Allow the ([\w.-]{1,128}) MCP server to run tool "([\w.-]{1,128})"\?$/)
   if (!match || match[1] !== params.serverName || match[1].includes('__') || match[2].includes('__')) return
   return 'mcp__' + match[1] + '__' + match[2]
+}
+
+function emptyConfirmationSchema(schema: Record<string, unknown>): boolean {
+  if (schema.type !== 'object' || !schema.properties || typeof schema.properties !== 'object' ||
+      Array.isArray(schema.properties) || Object.keys(schema.properties).length ||
+      Object.keys(schema).some(k => !['type', 'properties', 'required', 'additionalProperties'].includes(k)) ||
+      (schema.additionalProperties !== undefined && schema.additionalProperties !== false) ||
+      (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.length))) return false
+  return true
 }
 
 export function toCodexThreadRequest(id: string, method: string, params: Record<string, unknown>): ThreadRequest {
@@ -374,7 +391,7 @@ export function toCodexThreadRequest(id: string, method: string, params: Record<
   }
   if (method === 'mcpServer/elicitation/request') {
     const toolName = codexMcpConfirmation(params)
-    return { id, nativeId: id, nativeMethod: method, kind: 'elicitation', ...(toolName ? { toolName } : {}), title: text(params.serverName) || 'MCP input required', detail, generation: 0, createdAt: Date.now(), state: 'pending', turnId: text(params.turnId), schema: record(params.requestedSchema), url: text(params.url) || undefined }
+    return { id, nativeId: id, nativeMethod: method, kind: 'elicitation', ...(toolName ? { toolName, [confirmationTool]: toolName } : {}), title: text(params.serverName) || 'MCP input required', detail, generation: 0, createdAt: Date.now(), state: 'pending', turnId: text(params.turnId), schema: record(params.requestedSchema), url: text(params.url) || undefined }
   }
   type RequestDecision = NonNullable<ThreadRequest['availableDecisions']>[number]
   const available = (Array.isArray(params.availableDecisions) ? params.availableDecisions : []).filter((value): value is RequestDecision => typeof value === 'string' && ['accept', 'acceptForSession', 'decline', 'cancel'].includes(value))

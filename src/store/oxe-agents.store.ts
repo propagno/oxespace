@@ -54,7 +54,9 @@ export interface OxeAgentStoreCreateInput extends OxeAgentCreateInput {
   notes?: string[]
 }
 
-export interface OxeAgentStoreUpdateInput extends OxeAgentUpdateInput {
+type RevisionGuard = { expectedRevision?: { agentId: string; updatedAt: string } }
+
+export interface OxeAgentStoreUpdateInput extends OxeAgentUpdateInput, RevisionGuard {
   brief?: string
   accountId?: string | null
   mode?: CustomAgentMode
@@ -68,7 +70,7 @@ export interface OxeAgentMemorySaveInput {
   aboutYou?: string
 }
 
-export interface OxeAgentSkillSaveInput {
+export interface OxeAgentSkillSaveInput extends RevisionGuard {
   slug?: string
   name: string
   description: string
@@ -92,6 +94,25 @@ export interface OxeAgentsBridgeApi {
   saveSkill?(idOrSlug: string, skill: OxeAgentSkillSaveInput): Promise<OxeAgentSkillDetail>
   deleteSkill?(idOrSlug: string, skillSlug: string): Promise<boolean>
   onOpenAgent?(listener: (request: OxeAgentOpenRequest) => void): () => void
+}
+
+// Older main processes reject the field during input validation, before any write.
+// Only that exact rejection can take the compatibility path. Never retry conflicts.
+export async function writeAgentDraft<T extends RevisionGuard, R>(
+  bridge: Pick<OxeAgentsBridgeApi, 'list'>, id: string, input: T, write: (payload: T) => Promise<R>
+): Promise<R> {
+  try {
+    return await write(input)
+  } catch (error) {
+    const revision = input.expectedRevision
+    if (!revision || revision.agentId !== id || !(error instanceof Error) ||
+      !/(?:^|: )Unknown (?:update agent|save skill) input field: expectedRevision$/.test(error.message)) throw error
+    const current = (await bridge.list()).find(agent => agent.id === id)
+    if (!current?.updatedAt || current.updatedAt !== revision.updatedAt) throw error
+    const legacy = { ...input }
+    delete legacy.expectedRevision
+    return write(legacy)
+  }
 }
 
 function getOxeAgentsBridge(): OxeAgentsBridgeApi | null {
@@ -355,7 +376,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     if (!bridge?.update) return null
     set({ error: null })
     try {
-      const updated = normalizeAgent(await bridge.update(id, patch))
+      const updated = normalizeAgent(await writeAgentDraft(bridge, id, patch, input => bridge.update(id, input)))
       set(state => ({
         catalogRevision: state.catalogRevision + 1,
         agents: state.agents.map(agent => (agent.id === id ? updated : agent)),
@@ -491,7 +512,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     if (!bridge?.saveSkill) return null
     set({ error: null })
     try {
-      const saved = normalizeSkill(await bridge.saveSkill(id, skill))
+      const saved = normalizeSkill(await writeAgentDraft(bridge, id, skill, input => bridge.saveSkill!(id, input)))
       set(state => {
         const current = state.skillsByAgent[id] ?? []
         const exists = current.some(item => item.slug === saved.slug)

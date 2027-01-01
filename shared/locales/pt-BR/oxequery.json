@@ -254,6 +254,12 @@
     "extraHostsHint": "um host:porta por linha",
     "direct": "Conectar direto a este host (sem descobrir o replica set)",
     "limits": "Limites e agentes",
+    "effectiveAgents": {
+      "off": "Agentes sem acesso",
+      "read": "Acesso dos agentes · só leitura",
+      "write": "Acesso dos agentes · leitura e escrita",
+      "blocked-by-policy": "Agentes bloqueados por política"
+    },
     "agentsHint": {
       "off": "Agentes: desligados",
       "read": "Agentes: só leitura",
@@ -636,6 +642,9 @@
     "treeWidth": "Largura da lista de tabelas",
     "queries": "Consultas",
     "newQuery": "Nova consulta",
+    "discardTitle": "Descartar alterações de {{name}}?",
+    "discardBody": "Fechar esta aba descartará o SQL editado.",
+    "discardChanges": "Descartar alterações",
     "newQueryTitle": "Nova aba de consulta",
     "readOnlyTitle": "O servidor recusa instruções que alteram dados",
     "readWriteTitle": "Esta conexão pode alterar dados",

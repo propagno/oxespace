@@ -25,7 +25,7 @@ import { ThreadRail } from './ThreadRail'
 import { useThreadProjectIndexes } from './useThreadProjectIndexes'
 import { ThreadSidebarRow } from './ThreadSidebarRow'
 import { useNavigationSearch } from '../Navigation/useNavigationSearch'
-import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs, type SidebarStateFilter } from '../../store/navigation-prefs.store'
+import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { resolveDensity } from '../../design/density'
 import { useBackgroundExpiry } from './useBackgroundExpiry'
@@ -300,21 +300,23 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     return matched ? `${matched.name} ${personalSpaceLabel}` : `${slug} ${personalSpaceLabel}`
   }, [personalAgents, personalSpaceLabel])
   const stateCounts = useMemo(() => {
-    const counts: Record<SidebarStateFilter, number> = { all: 0, 'needs-you': 0, working: 0 }
+    const counts = { all: 0, 'needs-you': 0, working: 0, total: 0, shown: 0 }
     const names = new Map(projects.map(p => [p.projectId, p.displayName]))
     for (const thread of threads) {
       if (thread.archived || hiddenProjects.includes(thread.projectId)) continue
       const isPersonal = isStandaloneAgentThread(thread)
       if (!isPersonal && !names.has(thread.projectId)) continue
+      counts.total += 1
       const searchableName = isPersonal ? personalAgentNameFor(thread) : names.get(thread.projectId)!
       if (!textMatches(thread, searchableName)) continue
+      if (matchesSelectedStates(thread)) counts.shown += 1
       counts.all += 1
       const kind = threadNavigationKind(thread)
       if (kind === 'attention') counts['needs-you'] += 1
       else if (kind === 'running') counts.working += 1
     }
     return counts
-  }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor])
+  }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor, matchesSelectedStates])
 
   const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
   const { arrange, place, unsaved, dismissWarning } = useConversationOrder()

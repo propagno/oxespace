@@ -74,6 +74,32 @@ function setup(): {
   return { workspaceService, lifecycle, calls }
 }
 
+test('a split keeps its Code workspace and terminal identity and refuses a stale source', async () => {
+  const { openInMemoryDatabase } = await import('../../electron/main/db')
+  const { WorkspaceService } = await import('../../electron/main/services/workspace.service')
+  const db = openInMemoryDatabase()
+  try {
+    for (const channel of ipcMain.channels()) ipcMain.removeHandler(channel)
+    const service = new WorkspaceService(db)
+    registerWorkspaceIpc(db, undefined, { workspaceService: service })
+    const a = service.create({ rootPath: 'C:/synthetic/a', layoutPreset: 2, autoStart: false })
+    const b = service.create({ rootPath: 'C:/synthetic/b', layoutPreset: 1, autoStart: false })
+    const input = { workspaceId: a.id, sourcePaneId: a.panes[1].id }
+    const created = await ipcMain.invoke('workspace:create-pane', input) as ReturnType<WorkspaceService['createPane']>
+    expect(created.workspace.id).toBe(a.id)
+    expect(created.workspace.panes).toHaveLength(3)
+    expect(created.workspace.panes.find(pane => pane.id === created.paneId)).toMatchObject({ type: 'terminal' })
+    expect(a.panes.map(pane => pane.id)).not.toContain(created.paneId)
+    await expect(ipcMain.invoke('workspace:create-pane', { ...input, workspaceId: b.id })).rejects.toThrow()
+    await expect(ipcMain.invoke('workspace:create-pane', { ...input, sourcePaneId: null })).rejects.toThrow()
+    service.closePane(input.sourcePaneId)
+    await expect(ipcMain.invoke('workspace:create-pane', input)).rejects.toThrow()
+    await expect(ipcMain.invoke('workspace:split-pane', { paneId: input.sourcePaneId, direction: 'vertical' })).rejects.toThrow()
+    expect(service.get(a.id)?.panes).toHaveLength(2)
+    expect(service.get(b.id)?.panes).toHaveLength(1)
+  } finally { db.close() }
+})
+
 describe('workspace IPC adapter', () => {
   let ctx: ReturnType<typeof setup>
 

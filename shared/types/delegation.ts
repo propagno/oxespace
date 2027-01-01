@@ -122,7 +122,7 @@ export interface DelegationTask extends DelegationInput {
   provisionReport?: import('./repo-config').WorktreeProvisionReport
   provisionNotices?: import('../messages').MainMessage[]
 }
-export interface DelegationEvent { cursor: number; taskId: string; kind: string; text: string; createdAt: number }
+export interface DelegationEvent { consumed?: boolean; cursor: number; taskId: string; kind: string; text: string; createdAt: number }
 export interface DelegationCheckpoint { cursor: number; text: string; createdAt: number }
 export interface DelegationReceipt { stage: string; createdAt: number }
 export interface DelegationDiffSummary { filesChanged: number; insertions: number; deletions: number; summary: string }

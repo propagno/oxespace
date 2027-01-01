@@ -519,7 +519,7 @@ export interface WorkspaceApi {
   delete(id: string): Promise<void>
   closePane(id: string): Promise<Workspace | null>
   splitPane(input: SplitPaneInput): Promise<Workspace>
-  createPane(input: { workspaceId: string }): Promise<{ workspace: Workspace; paneId: string }>
+  createPane(input: { workspaceId: string; sourcePaneId?: string }): Promise<{ workspace: Workspace; paneId: string }>
   updatePaneType(input: UpdatePaneTypeInput): Promise<Workspace>
   updatePaneName(input: UpdatePaneNameInput): Promise<Workspace>
   setPaneAgent(input: { paneId: string; agentProfileId: string | null; preserveSession?: boolean }): Promise<Workspace>

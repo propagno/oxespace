@@ -46,6 +46,8 @@ export function PanelScopeBadge({ scope, workspaceId }: PanelScopeBadgeProps): R
       aria-pressed={pinned}
       aria-label={`${pinned ? tc('workspace.scope.followAction') : tc('workspace.scope.pinAction')}: ${label}`}
       title={title}
+      aria-description={scope.rootPath}
+      data-truncate-tip
       data-testid="panel-scope-badge"
     >
       {scope.isWorktree ? <FolderTree size={12} aria-hidden="true" /> : null}

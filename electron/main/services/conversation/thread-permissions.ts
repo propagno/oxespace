@@ -84,6 +84,14 @@ export class ThreadPermissionStore {
     void warmShellParser()
   }
 
+  /** A historical destination is not sufficient to authorize worker coordination. */
+  isDelegatedWorker(threadId: string): boolean {
+    try {
+      return !!this.db.prepare(`SELECT 1 FROM delegations WHERE json_extract(payload, '$.destinationThreadId') = ?
+        AND json_extract(payload, '$.state') IN ('starting', 'accepted', 'blocked') LIMIT 1`).get(threadId)
+    } catch { return false }
+  }
+
   /** Rules that apply to a project: its own plus the global ones. */
   rules(projectRoot: string): ThreadPermissionRule[] {
     return (this.db.prepare('SELECT * FROM permission_rules WHERE project_root IS NULL OR project_root = ? ORDER BY created_at').all(projectRoot) as RuleRow[]).map(toRule)

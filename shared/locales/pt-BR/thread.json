@@ -91,6 +91,7 @@
     "dependencies": "Dependências",
     "project": "Projeto",
     "chooseProject": "Escolha o projeto",
+    "nextIssue": "Próxima pendência · {{total}}",
     "runQueue": "Fila de execuções",
     "factoryUnavailableReconnectTheOriginalSession": "Factory indisponível. Reconecte a sessão de origem.",
     "loading": "Carregando…",
@@ -1384,6 +1385,7 @@
     }
   },
   "grid": {
+    "compactPane": "Conversa {{number}} · {{name}}",
     "resize": "Redimensionar as colunas",
     "split": "Conversas lado a lado",
     "single": "Conversa"
@@ -2185,6 +2187,7 @@
     }
   },
   "sidebar": {
+    "filterResult": "{{shown}} de {{total}} conversas",
     "newParallel": "Nova conversa paralela",
     "age": {
       "now": "agora",
@@ -3619,6 +3622,7 @@
       "myAgents": "Meus Agentes",
       "workspaceAgents": "Workspace",
       "emptyPersonal": "Nenhum agente pessoal criado",
+      "draftSaveFailed": "Falha ao salvar. Seu rascunho foi preservado.",
       "refreshPersonal": "Atualizar agentes pessoais",
       "loadFailed": "Não foi possível carregar os agentes pessoais.",
       "missingPersonal": "As conversas de agentes estão salvas, mas nenhum agente pessoal foi encontrado. Restaure os arquivos dos agentes e atualize a lista.",

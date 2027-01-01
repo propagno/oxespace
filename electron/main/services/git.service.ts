@@ -1,12 +1,28 @@
 import { existsSync, promises as fsp, watch as fsWatch, type FSWatcher } from 'node:fs'
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
+import { MAIN_MESSAGE_PARAM_LIMITS } from '../../../shared/messages'
+import { redactSecrets } from '../../../shared/secrets'
 import { prepareGit, runGit } from '../utils/safe-git'
 import { measureGit } from './perf/perf-journal'
 import { getActivePtyDaemonClient } from './terminal/daemon-pty'
 import { gitMergeBaseNative, showGitCommitNative, worktreeDiffSummaryNative } from './terminal/oxed-domain-clients'
 import { listGitWorktreesNative } from './terminal/oxed-wave3-clients'
 import type { GitBranchStatus, GitCompareMode, GitControlFile, GitControlStatus, GitDiff, GitDiffFile, GitDiffInput, GitDiffSummary, GitDiffSummaryFile, GitFileOriginal, GitSummaryStatus } from '../../../shared/types/git'
+
+function comparisonDetail(text: string, fallback: string): string {
+  // Git may include absolute paths, URLs or several lines of command output in stderr.
+  if (!text.trim() || /[\\/\r\n]/.test(text.trim())) return fallback
+  return redactSecrets(text.trim()).slice(0, MAIN_MESSAGE_PARAM_LIMITS.textLength)
+}
+
+function unresolvedBase(ref: string, missingRef = false) {
+  const base = redactSecrets(ref).slice(0, MAIN_MESSAGE_PARAM_LIMITS.textLength)
+  return {
+    error: missingRef ? `“${base}” could not be resolved.` : `Base “${base}” could not be resolved or has no common ancestor with HEAD.`,
+    messageCode: { code: 'git.base.unresolved' as const, params: { base } }
+  }
+}
 
 export interface SpawnGitResult {
   stdout: string
@@ -590,7 +606,7 @@ export class GitService {
 
     // An unknown ref used to come back as an empty diff, which reads as "no changes".
     const failed = committedRaw.status !== 0 ? committedRaw : uncommittedRaw.status !== 0 ? uncommittedRaw : null
-    if (failed) { await log; throw new Error(failed.stderr.trim() || `Git could not compare ${range.join(' ')}.`) }
+    if (failed) { await log; throw new Error(comparisonDetail(failed.stderr, 'Git could not compare the selected revisions.')) }
     const committedFiles = parseDiffOutput(committedRaw.stdout)
     const uncommittedFiles = includeUncommitted ? parseDiffOutput(uncommittedRaw.stdout) : []
     let files = includeUncommitted ? mergeFiles(committedFiles, uncommittedFiles) : committedFiles
@@ -668,12 +684,10 @@ export class GitService {
       includeUncommitted ? this.untrackedPaths(rootPath) : Promise.resolve([]),
       this.spawnGit([...SUMMARY_DIFF, '--merge-base', base, ...(includeUncommitted ? [] : ['HEAD']), '--'], rootPath)
     ])
-    if (!from) {
-      return { ...empty, error: `Base “${base}” could not be resolved or has no common ancestor with HEAD.`, messageCode: { code: 'git.base.unresolved', params: { base } } }
-    }
+    if (!from) return { ...empty, ...unresolvedBase(base) }
     const range = [from, ...(includeUncommitted ? [] : ['HEAD'])]
     const changes = together.status === 0 ? together : await this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath)
-    if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    if (changes.status !== 0) return { ...empty, mergeBase: from, error: comparisonDetail(changes.stderr, 'Git diff is unavailable.') }
     if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (includeUncommitted) {
@@ -696,16 +710,21 @@ export class GitService {
   private async getComparisonSummary(rootPath: string, base: string, includeUncommitted: boolean, head: string | undefined, mode: GitCompareMode): Promise<GitDiffSummary> {
     const worktreeSide = !head
     const empty = { files: [], additions: 0, deletions: 0, base, mergeBase: null as string | null, includeUncommitted: worktreeSide && includeUncommitted, head, mode, compiledAt: Date.now() }
-    if (head && !(await this.resolveCommit(rootPath, head))) return { ...empty, error: `“${head}” could not be resolved.` }
+    if (head && !(await this.resolveCommit(rootPath, head))) return { ...empty, error: `“${redactSecrets(head).slice(0, MAIN_MESSAGE_PARAM_LIMITS.textLength)}” could not be resolved.` }
     const from = await this.compareFrom(rootPath, base, head ?? 'HEAD', mode)
-    if (!from) return { ...empty, error: mode === 'direct' ? `“${base}” could not be resolved.` : `“${base}” and “${head ?? 'HEAD'}” have no common ancestor, or one of them could not be resolved.` }
+    if (!from) {
+      if (mode === 'direct' || !head || head === 'HEAD') return { ...empty, ...unresolvedBase(base, mode === 'direct') }
+      // The localized message mentions HEAD. Do not blame it for two unrelated explicit refs.
+      if (!(await this.resolveCommit(rootPath, base))) return { ...empty, ...unresolvedBase(base, true) }
+      return { ...empty, error: 'The selected revisions have no common ancestor.' }
+    }
     const range = head ? [from, head] : [from, ...(includeUncommitted ? [] : ['HEAD'])]
     const withUntracked = worktreeSide && includeUncommitted
     const [changes, untracked] = await Promise.all([
       this.spawnGit([...SUMMARY_DIFF, ...range, '--'], rootPath),
       withUntracked ? this.untrackedPaths(rootPath) : Promise.resolve([])
     ])
-    if (changes.status !== 0) return { ...empty, mergeBase: from, error: changes.stderr || 'Git diff is unavailable.' }
+    if (changes.status !== 0) return { ...empty, mergeBase: from, error: comparisonDetail(changes.stderr, 'Git diff is unavailable.') }
     if (typeof untracked === 'string') return { ...empty, mergeBase: from, error: untracked }
     const files = buildDiffSummaryFilesFromRaw(changes.stdout)
     if (withUntracked) {
@@ -734,7 +753,8 @@ export class GitService {
       this.spawnGit([...common, '--name-status', '--'], rootPath),
       this.spawnGit([...common, '--numstat', '--'], rootPath)
     ])
-    if (names.status !== 0) return { ...empty, error: names.stderr || 'Git diff is unavailable.' }
+    const failed = names.status !== 0 ? names : numbers.status !== 0 ? numbers : null
+    if (failed) return { ...empty, error: comparisonDetail(failed.stderr, 'Git staged diff is unavailable.') }
     const files = buildDiffSummaryFiles(names.stdout, numbers.stdout)
     return {
       ...empty,
@@ -767,7 +787,7 @@ export class GitService {
   /** Untracked, non-ignored files (`ls-files --others`), as git lists them. */
   private async untrackedPaths(rootPath: string): Promise<string[] | string> {
     const listed = await this.spawnGit(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'], rootPath)
-    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : listed.stderr || 'Git could not list untracked files.'
+    return listed.status === 0 ? listed.stdout.split('\0').filter(Boolean) : comparisonDetail(listed.stderr, 'Git could not list untracked files.')
   }
 
   /**

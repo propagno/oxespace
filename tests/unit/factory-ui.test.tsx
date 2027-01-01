@@ -38,6 +38,39 @@ it.each(Object.entries(f))('opens %s only from the supplied workspace', async (_
   expect(off).toHaveBeenCalledTimes(2)
 })
 
+it('preserves responsibility by run when the queue switches between identical titles', async () => {
+  const a = structuredClone(f.proposed)
+  a.allowedActions = [{ action:'revise', targetId:a.runId, available:true, confirmationRequired:true }]
+  const b = { ...a, runId:'second' }
+  const { api } = setup(a)
+  api.list = async () => ({items:[a,b]})
+  api.get = async ({runId}) => runId === a.runId ? a : b
+  render(<FactorySurface api={api} initial="test" initialRun={a.runId} close={vi.fn()}/>)
+  const field = async () => (await screen.findAllByDisplayValue('author')).find(element => element.tagName === 'INPUT')!
+  fireEvent.change(await field(), {target:{ value:'local edit' }})
+  const switchTo = async (id:string) => {
+    fireEvent.click(screen.getByRole('button', { name:/run queue/i }))
+    fireEvent.click(await screen.findByRole('button', { name:new RegExp('Review plan.*' + id + '$') }))
+    await screen.findByRole('heading', { name:a.title })
+  }
+  await switchTo(b.runId)
+  expect(screen.queryByDisplayValue('local edit')).toBeNull()
+  await switchTo(a.runId)
+  expect(await screen.findByDisplayValue('local edit')).toBeTruthy()
+  expect(api.command).not.toHaveBeenCalled()
+})
+
+it('advances through issues even when details were dismissed', async () => {
+  const { api } = setup(f.failedGate)
+  render(<FactorySurface api={api} initial="test" initialRun={f.failedGate.runId} close={vi.fn()}/>)
+  for (const id of ['architecture','local','architecture']) {
+    fireEvent.click(await screen.findByRole('button', {name:/Next issue/}))
+    expect(document.querySelector('[data-node][aria-pressed=true]')?.getAttribute('data-node')).toBe(id)
+    fireEvent.keyDown(document.activeElement ?? document.body, {key:'Escape'})
+    expect(document.querySelector('[data-node][aria-pressed=true]')).toBeNull()
+  }
+})
+
 it('reconciles a gap during initial read and discards old and foreign changes', async () => {
   const { api, off } = setup(f.proposed)
   let notify!: (event:FactoryChanged) => void

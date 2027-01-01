@@ -62,6 +62,9 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
   const descriptionId = useId()
   const status = threadNavigationStatus(thread)
   const title = displayThreadTitle(thread.title)
+  // Keep a numbered subject visible even when the shared description is much longer.
+  const numbered = title.match(/^(.+?)( #?\d+)( [·|/–—-] .+)$/u)
+  const tail = numbered?.[2] ?? (title.length > 22 ? Array.from(title).slice(-8).join('') : '')
   const branch = thread.ownedWorktree?.branch
   const changed = !!changes && (changes.additions > 0 || changes.deletions > 0)
   useBackgroundExpiry(thread)
@@ -123,7 +126,13 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
     <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={() => { if (!selected) threadTiming?.beginOpen(thread.id); onSelect() }}
       aria-keyshortcuts={onShift ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined}
       lead={agentGrouped ? <span className={styles.agentThreadBullet} aria-hidden="true" /> : thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />}
-      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={branch && listed ? [title, branch].join(' · ') : title} className={cx('thread-session-title', styles.title)}>{title}</span></span></>}
+      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={branch && listed ? [title, branch].join(' · ') : title} className={cx('thread-session-title', styles.title)}>{tail
+        ? <>
+            <span className={styles.titleStart}>{numbered?.[1] ?? title.slice(0, -tail.length)}</span>
+            <span className={styles.titleEnd}>{tail}</span>
+            {numbered && <span className={styles.titleDetail}>{numbered[3]}</span>}
+          </>
+        : title}</span></span></>}
       meta={<span className={styles.rowMetaRight}>{thread.linkedPrs?.length ? <ThreadPrBadge threadId={thread.id} prs={thread.linkedPrs} /> : null}<small className={styles.time}>{thread.pinned && <Pin size={11} className={styles.pin} data-ui="row-pin" aria-label={t('sidebar.pinned')} />}{glyph}{showAge && time}</small></span>}
       detail={parts.length ? <span data-ui="row-meta" className={cx('thread-session-meta', styles.meta)}>{line2}</span> : undefined} />
     {request ? <ThreadRowAttention request={request} onOpen={onOpenRequest} onAnswered={onAnswered} /> : null}

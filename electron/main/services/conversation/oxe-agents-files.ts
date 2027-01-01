@@ -2,6 +2,16 @@ import { randomUUID } from 'node:crypto'
 type AgentFileIO = Pick<typeof import('node:fs'), 'constants' | 'copyFileSync' | 'existsSync' | 'renameSync' | 'rmSync' | 'writeFileSync'>
 import { MAX_CUSTOM_AGENT_BYTES } from '../../../../shared/types/custom-agents'
 
+export interface AgentRevision { agentId: string; updatedAt: string }
+
+/** Compare the persisted record before a synchronous edit, including edits in the same clock tick. */
+export function nextAgentTimestamp(current: { id: string; updatedAt: string }, expected?: AgentRevision): string {
+  if (expected !== undefined && (expected.agentId !== current.id || expected.updatedAt !== current.updatedAt)) {
+    throw new Error('STALE_REVISION')
+  }
+  return new Date(Math.max(Date.now(), Date.parse(current.updatedAt) + 1)).toISOString()
+}
+
 export type AgentWrite = [segments: string[], content: string]
 type Staged = { path: string; temp: string; backup?: string; installed: boolean }
 

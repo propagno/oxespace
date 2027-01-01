@@ -24,6 +24,16 @@ function declaredActionIds(): Set<string> {
 const flat = (nodes: AppMenuNode[]): AppMenuNode[] => nodes.flatMap(node => node.kind === 'submenu' ? [node, ...flat(node.children)] : [node])
 
 describe('application menus', () => {
+  it('identifies the Code terminal targeted from another mode', () => {
+    const actions = MENU_ACTION_IDS.map(id => ({ id, title: id, category: 'Test', run: vi.fn() }))
+    for (const applicationView of ['code', 'thread', 'data'] as const) {
+      const menus = buildAppMenus({ actions, applicationView, codeTarget: 'T2', setApplicationView: vi.fn(),
+        openSettings: vi.fn(), addThreadProject: vi.fn(), openCommandMenu: vi.fn() })
+      const target = menus.flatMap(menu => menu.items).find(node => node.id === 'split-vertical')
+      expect(target?.label).toBe(applicationView === 'code' ? 'split-vertical' : 'split-vertical · Code / T2')
+    }
+  })
+
   it('point only to palette actions that exist, so no item disappears silently', () => {
     const ids = declaredActionIds()
     expect(MENU_ACTION_IDS.filter(id => !ids.has(id))).toEqual([])

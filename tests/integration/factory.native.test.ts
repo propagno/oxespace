@@ -11,6 +11,35 @@ import type { FactoryReceipt, FactoryEvidence } from '../../shared/types/factory
 
 const origin = { workspaceId: 'ws', root: 'root', owner: 'thread:1', user: false }
 const proposal = { action: 'propose', requestId: 'r1', workspaceId: 'ws', plan: factoryPlan }
+test('role revisions are scoped to the selected project and run, even with identical role ids', () => {
+  const db = new Database(':memory:')
+  try {
+    db.exec(readFileSync('electron/main/db/migrations/124_factory.sql', 'utf8'))
+    const changed = vi.fn()
+    const service = new FactoryService(db, () => true, changed)
+    const propose = (requestId: string) => service.call(origin, 'command', { ...proposal, requestId }) as FactoryReceipt
+    const first = propose('first')
+    const second = propose('second')
+    const key = { workspaceId: origin.workspaceId, runId: first.runId }
+    const edit = (requestId: string, responsibility: string) => ({
+      ...key, action: 'revise', requestId, expectedRevision: first.revision, planRevision: first.planRevision,
+      plan: { ...factoryPlan, roles: factoryPlan.roles.map(role => role.id === 'author' ? { ...role, responsibility } : role) }
+    })
+    const winner = service.call(origin, 'command', edit('one', 'review orders')) as FactoryReceipt
+    const stale = edit('two', 'obsolete')
+    expect(() => service.call(origin, 'command', stale)).toThrow('STALE_REVISION')
+    expect(() => service.call(origin, 'command', { ...stale, expectedRevision: winner.revision })).toThrow('STALE_REVISION')
+    expect(() => service.call({ ...origin, workspaceId: 'other' }, 'command', { ...stale, workspaceId: 'other' })).toThrow('RUN_NOT_FOUND')
+    expect(service.call(origin, 'get', key)).toMatchObject({
+      revision: 2, planRevision: 2, roles: expect.arrayContaining([expect.objectContaining({ id: 'author', responsibility: 'review orders' })])
+    })
+    expect(service.call(origin, 'get', { ...key, runId: second.runId })).toMatchObject({
+      revision: 1, planRevision: 1, roles: factoryPlan.roles
+    })
+    expect(changed).toHaveBeenCalledTimes(3)
+  } finally { db.close() }
+})
+
 test('SQLite replay across service restart, scope, decision and stale revisions', async () => {
   const db = new Database(':memory:')
   try {

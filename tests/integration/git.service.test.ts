@@ -9,6 +9,61 @@ function result(stdout = '', status = 0, stderr = ''): SpawnGitResult {
 }
 
 describe('GitService', () => {
+  test('a late unresolved comparison stays separate from a successful retry and a clean tree', async () => {
+    let release!: (value: SpawnGitResult) => void
+    const pending = new Promise<SpawnGitResult>(resolve => { release = resolve })
+    let first = true
+    const service = new GitService({ spawnGit: async args => {
+      if (args[0] === 'merge-base') {
+        if (first) { first = false; return pending }
+        return result('a'.repeat(40))
+      }
+      if (args.includes('diff') && args.includes('main')) {
+        return result(':100644 100644 aaaaaaa bbbbbbb M\0file.ts\0' + '1\t0\tfile.ts\0')
+      }
+      return result()
+    } })
+    const late = service.getDiffSummary('repo', 'main', false)
+    const retry = await service.getDiffSummary('repo', 'main', false)
+    expect(retry.error).toBeUndefined()
+    expect(retry.files).toMatchObject([{ path: 'file.ts', additions: 1 }])
+    release(result('', 128, 'private detail'))
+    expect(await late).toMatchObject({ error: expect.any(String), messageCode: { code: 'git.base.unresolved', params: { base: 'main' } } })
+    const clean = await service.getDiffSummary('repo', 'HEAD', false)
+    expect(clean.files).toEqual([])
+    expect(clean.error).toBeUndefined()
+    expect(clean.messageCode).toBeUndefined()
+  })
+
+  test('direct comparison reports an unresolved base without exposing stderr', async () => {
+    const service = new GitService({ spawnGit: async () => result('', 128, 'private detail') })
+    const summary = await service.getDiffSummary('repo', 'absent', true, undefined, 'direct')
+    expect(summary.messageCode).toEqual({ code: 'git.base.unresolved', params: { base: 'absent' } })
+    expect(summary.error).toContain('absent')
+    expect(summary.error).not.toContain('private detail')
+  })
+
+  test('an explicit side B distinguishes a missing base from unrelated histories', async () => {
+    const service = new GitService({ spawnGit: async args =>
+      args[0] === 'merge-base' || args.includes('absent^{commit}') ? result('', 1) : result('a'.repeat(40))
+    })
+    const missing = await service.getDiffSummary('repo', 'absent', false, 'feature')
+    expect(missing.messageCode).toEqual({ code: 'git.base.unresolved', params: { base: 'absent' } })
+    expect(missing.head).toBe('feature')
+    const unrelated = await service.getDiffSummary('repo', 'main', false, 'feature')
+    expect(unrelated.error).toContain('no common ancestor')
+    expect(unrelated.messageCode).toBeUndefined()
+  })
+
+  test('failed staged counts cannot give an empty success or leak diagnostics', async () => {
+    const service = new GitService({ spawnGit: async args =>
+      args.includes('--numstat') ? result('', 1, 'fatal: /home/private/repo') : result()
+    })
+    const summary = await service.getDiffSummary('repo', 'HEAD', false, undefined, 'staged')
+    expect(summary.error).toBeTruthy()
+    expect(summary.error).not.toContain('/home/private')
+  })
+
   test('returns untracked files beyond the 500-file RPC batch size', async () => {
     const root = mkdtempSync(join(tmpdir(), 'oxe-untracked-'))
     try {

@@ -1,5 +1,6 @@
+import { agentAccessLabel } from './agentAccessLabel'
 import { prepareWorkbench } from './workbenchChunks'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { ErrorState, Notice } from '../../ui/Display'
 import { formatMs } from './catalog'
@@ -167,6 +168,23 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
   const [error, setError] = useState('')
   const [outcome, setOutcome] = useState<Outcome>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  // The portal can mount after the dialog component's first effect.
+  const attachForm = useCallback((form: HTMLFormElement | null) => {
+    formRef.current = form
+    const body = form?.closest('[data-dialog-body]')
+    if (!form || !body || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      const focused = document.activeElement
+      if (!focused || !form.contains(focused)) return
+      const field = focused.closest('.oq-environment') ?? focused
+      field.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    })
+    observer.observe(body)
+    return () => {
+      observer.disconnect()
+      formRef.current = null
+    }
+  }, [])
 
   const applyUrl = (text: string): void => {
     setUrl(text)
@@ -316,7 +334,7 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
       // The form submits itself, so the browser still checks the required fields.
       primary: { label: editing ? t('common.save') : t('form.saveOpen'), disabled: busy, onClick: () => formRef.current?.requestSubmit() }
     }}>
-    <form ref={formRef} id="oq-connection-form" className="oq-scope oq-dialog-form" onSubmit={event => void submit(event)}>
+    <form ref={attachForm} id="oq-connection-form" className="oq-scope oq-dialog-form" onSubmit={event => void submit(event)}>
       {!editing && (
         <div className="oq-dialog-top-row">
           <ContainerPicker
@@ -491,7 +509,7 @@ function ConnectionForm({ editing, draft }: { editing: OxeQueryConnection | null
         </div>
       </Section>}
 
-      <Section title={t('form.limits')} hint={t(`form.agentsHint.${agentAccess}`)} open={open.limits} onToggle={() => toggle('limits')}>
+      <Section title={t('form.limits')} hint={editing ? t(agentAccessLabel(editing, agentAccess)) : t(`form.agentsHint.${agentAccess}`)} open={open.limits} onToggle={() => toggle('limits')}>
         <div className="oq-form">
           <label>{t('form.timeout')}<input type="number" min={1} max={3600} value={timeoutSeconds} onChange={event => setTimeoutSeconds(event.target.value)} /></label>
           <label>{t('form.maxRows')}<input type="number" min={1} max={100000} value={maxRows} onChange={event => setMaxRows(event.target.value)} /></label>

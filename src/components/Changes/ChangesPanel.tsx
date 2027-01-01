@@ -19,6 +19,7 @@ import { resolveRequestedRef, useChangesRequestStore } from '../../store/changes
 import './ChangesPanel.css'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '../../i18n'
+import { formatMainMessage } from '../../i18n/mainMessage'
 import { Button, ConfirmDialog, TextField, EmptyState, ErrorState, IconButton, LoadingState, Menu, Skeleton, Spinner } from '../../ui'
 import { humanizeError } from '../../utils/humanizeError'
 import { chunk, lazyFrom } from '../../lib/chunk'
@@ -315,7 +316,8 @@ function BranchChanges({ gitPanel, prDraft, onExpand, workspaceId, rootPath, thr
         : await window.oxe.git.getDiffSummary({ workspaceId, rootPath: diffRoot, base: effectiveBase, includeUncommitted: requestMode !== 'staged', head: headRef, mode: requestMode })
       if (id !== request.current) return
       if (defaultComparison && !value.error) rememberedBase.set(rootPath, effectiveBase)
-      setSummary(value); setError(value.error ?? '')
+      setSummary(value.error ? null : value)
+      setError(value.error && value.messageCode ? formatMainMessage(value.messageCode) : (value.error ?? ''))
     } catch (cause) {
       if (id === request.current) setError(humanizeError(cause))
     } finally { if (id === request.current) setLoading(false); listsGate.current?.() }
@@ -541,9 +543,9 @@ function BranchChanges({ gitPanel, prDraft, onExpand, workspaceId, rootPath, thr
     <div className="changes-body" data-tool={activeTool ?? undefined}>
       <div className="changes-diff">
         {/* OXE-365 / BRD-15: show a skeleton while reading branches or fetching the diff so 'No changes' never flashes early. */}
-        {!error && ((!summary && (!ready || loading || Boolean(effectiveBase))) || (loading && !selected))
+        {error ? null : ((!summary && (!ready || loading || Boolean(effectiveBase))) || (loading && !selected))
           ? <div data-testid="changes-loading" role="status" aria-busy="true" aria-label={t('changes.loading')}><Skeleton lines={6} decorative delay={300} /></div>
-          : !selected ? <div className="changes-state"><EmptyState icon={<FileDiff size={16} />} title={summary?.files.length ? t('changes.noMatch') : scope === 'last-turn' ? t('changes.noLastTurn') : t('changes.none')}>{summary?.files.length ? t('changes.noMatchHint') : scope === 'last-turn' ? t('changes.noLastTurnHint') : t('changes.noneHint', { base: effectiveBase ?? t('changes.theBase') })}</EmptyState></div>
+          : !summary ? null : !selected ? <div className="changes-state"><EmptyState icon={<FileDiff size={16} />} title={summary?.files.length ? t('changes.noMatch') : scope === 'last-turn' ? t('changes.noLastTurn') : t('changes.none')}>{summary?.files.length ? t('changes.noMatchHint') : scope === 'last-turn' ? t('changes.noLastTurnHint') : t('changes.noneHint', { base: effectiveBase ?? t('changes.theBase') })}</EmptyState></div>
           : <>
             <div className="changes-file-header">
               <StatusIcon file={selected} /><span className="changes-file-path" title={selected.path}><span>{name!.directory}</span><strong>{name!.name}</strong></span>

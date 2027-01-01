@@ -18,8 +18,21 @@ export function useQueryTabs(activeIndex: number, sharedPanel = false) {
   })
 
   useLayoutEffect(() => {
-    list.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.parentElement
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    const bar = list.current
+    if (!bar) return
+    const reveal = () => {
+      const tab = bar.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.parentElement
+      if (!tab || !bar.clientWidth) return
+      const bounds = bar.getBoundingClientRect()
+      const item = tab.getBoundingClientRect()
+      if (item.left < bounds.left) bar.scrollLeft += item.left - bounds.left
+      else if (item.right > bounds.right) bar.scrollLeft += item.right - bounds.right
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(bar)
+    return () => observer.disconnect()
   }, [activeIndex])
 
   return {

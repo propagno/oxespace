@@ -2,7 +2,7 @@ import { agentMcpArguments } from '../agent-launch.service'
 import { bridgePlanFlags } from '../../mcp-internal/bridge-plan'
 import { claudeMcpEntries, codexMcpArguments, type ManagedMcp } from './thread-managed-mcp'
 import { matchesResource } from '../../../../shared/policy'
-import { AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS, isOxespaceReadOnlyTool } from './read-only-mcp-tools'
+import { DELEGATED_WORKER_COORDINATION_TOOLS, AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS, isOxespaceReadOnlyTool } from './read-only-mcp-tools'
 import { isBridgeTool } from './kernel/permission-policy'
 import type { ConversationThread, AgentConversationAdapter, ThreadConfiguration, ThreadEvent, ThreadPermissionRule, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { AntigravityMcpServer } from './antigravity-conversation'
@@ -148,9 +148,9 @@ export interface DeniedMcpTool { server: string; tool: string }
 
 /** Deny rules of kind `tool` (`server/tool` or `server/*`) as launch exclusions. */
 export function deniedMcpTools(rules: Pick<ThreadPermissionRule, 'kind' | 'decision' | 'pattern'>[]): DeniedMcpTool[] {
-  return rules.filter(rule => rule.kind === 'tool' && rule.decision === 'deny').map(rule => {
+  return rules.filter(rule => rule.kind === 'tool' && rule.decision === 'deny').flatMap(rule => {
     const [server, tool] = rule.pattern.split('/')
-    return { server, tool }
+    return server === 'oxespace' ? [{ server, tool }, { server: OXESPACE_BRIDGE_KEY, tool }] : [{ server, tool }]
   }).filter(rule => rule.server && rule.tool)
 }
 
@@ -198,16 +198,6 @@ function policyExclusions(deniedTools: readonly string[], tools: readonly string
   }
   return { builtIn, mcp }
 }
-
-/** Coordination tools a delegated worker may call even in read-only (`analysis`) mode without altering THREAD_READ_ONLY_MCP_TOOLS. */
-const DELEGATED_WORKER_COORDINATION_TOOLS = [
-  'oxespace_delegation_context',
-  'oxespace_delegation_update',
-  'oxespace_delegation_checkpoint',
-  'oxespace_delegation_message',
-  'oxespace_delegation_inbox',
-  'oxespace_delegation_acknowledge'
-] as const
 
 /** Read-only substitutes inherit group membership without advertising the mutable tool. */
 export const READ_ONLY_SUBSTITUTES: ReadonlyMap<string, string> = new Map([

@@ -31,12 +31,13 @@ const CREATE_KEYS = new Set([
 ])
 const UPDATE_KEYS = new Set([
   'name', 'role', 'instructions', 'brief', 'face', 'provider', 'accountId',
-  'model', 'mode', 'workspaceScope', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'memory', 'pinned', 'archived', 'lastUsedAt'
+  'model', 'mode', 'workspaceScope', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'memory', 'pinned', 'archived', 'lastUsedAt', 'expectedRevision'
 ])
 const FACE_KEYS = new Set(['shape', 'color', 'eyeStyle'])
 const MEMORY_PATCH_KEYS = new Set(['summary', 'facts', 'updatedAt', 'entryCount'])
 const MEMORY_SAVE_KEYS = new Set(['rawNotes', 'aboutYou'])
-const SKILL_SAVE_KEYS = new Set(['slug', 'name', 'description', 'body', 'enabled'])
+const SKILL_SAVE_KEYS = new Set(['slug', 'name', 'description', 'body', 'enabled', 'expectedRevision'])
+const REVISION_KEYS = new Set(['agentId', 'updatedAt'])
 const SKILL_SUMMARY_KEYS = new Set(['id', 'name', 'description', 'enabled', 'source'])
 
 function assertPlainObject(value: unknown, allowedKeys: ReadonlySet<string>, label: string): Record<string, unknown> {
@@ -192,11 +193,20 @@ function parseCreateInput(raw: unknown): OxeAgentServiceCreateInput {
   }
 }
 
+function parseRevision(value: unknown) {
+  const revision = assertPlainObject(value, REVISION_KEYS, 'agent revision')
+  const agentId = requireAgentIdOrSlug(revision.agentId)
+  const updatedAt = assertBoundedString(revision.updatedAt, 64, 'agent revision timestamp', false)
+  if (!Number.isFinite(Date.parse(updatedAt))) throw new Error('Invalid agent revision timestamp')
+  return { agentId, updatedAt }
+}
+
 function parseUpdateInput(raw: unknown): OxeAgentServiceUpdateInput {
   const record = assertPlainObject(raw, UPDATE_KEYS, 'update agent input')
   if (record.pinned !== undefined && typeof record.pinned !== 'boolean') throw new Error('Invalid pinned flag')
   if (record.archived !== undefined && typeof record.archived !== 'boolean') throw new Error('Invalid archived flag')
   const out: OxeAgentServiceUpdateInput = {}
+  if (record.expectedRevision !== undefined) out.expectedRevision = parseRevision(record.expectedRevision)
   if (record.name !== undefined) out.name = assertBoundedString(record.name, 160, 'agent name', false)
   if (record.role !== undefined) out.role = assertBoundedString(record.role, 320, 'agent role')
   if (record.instructions !== undefined) out.instructions = assertBoundedString(record.instructions, MAX_OXE_AGENT_FILE_BYTES, 'agent instructions')
@@ -238,6 +248,7 @@ function parseSkillSaveInput(raw: unknown): OxeAgentSkillSaveInput {
   if (record.enabled !== undefined && typeof record.enabled !== 'boolean') throw new Error('Invalid skill enabled flag')
   return {
     ...(slug ? { slug } : {}),
+    ...(record.expectedRevision !== undefined ? { expectedRevision: parseRevision(record.expectedRevision) } : {}),
     name,
     description,
     body,
