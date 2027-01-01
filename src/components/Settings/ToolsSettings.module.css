@@ -91,6 +91,10 @@
   color: var(--tx-secondary);
   user-select: none;
 }
+.rulesSummary[data-custom], .origin[data-source='project'] {
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
+}
 .rulesSummary::-webkit-details-marker { display: none; }
 .rulesSummary:hover { color: var(--tx-primary); }
 .rulesSummary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { ArrowLeft, ArrowUp, ChevronDown, Plus, Settings, X } from 'lucide-react'
 import type { AgentFaceConfig, MascotState, OxePersonalAgent } from '../../../shared/types/oxe-agents'
@@ -118,6 +119,7 @@ export function OxeAgentsStudio({
   onAccounts,
   onClose
 }: OxeAgentsStudioProps): ReactElement {
+  const { t, i18n } = useTranslation('thread')
   const agents = useOxeAgentsStore(state => state.agents)
   const loading = useOxeAgentsStore(state => state.loading)
   const loaded = useOxeAgentsStore(state => state.loaded)
@@ -223,8 +225,8 @@ export function OxeAgentsStudio({
   )
 
   const starterPrompts = useMemo(
-    () => (activeAgent ? deriveAgentStarterPrompts(activeAgent, activeAgentSkills) : [...DEFAULT_STARTER_PROMPTS]),
-    [activeAgent, activeAgentSkills]
+    () => (activeAgent ? deriveAgentStarterPrompts(activeAgent, activeAgentSkills, i18n.language) : [...DEFAULT_STARTER_PROMPTS]),
+    [activeAgent, activeAgentSkills, i18n.language]
   )
 
   const standaloneAgentMeta = useMemo(
@@ -845,7 +847,7 @@ export function OxeAgentsStudio({
                           : activeAgent.brief.trim()}
                       </p>
                     )}
-                    <div className={styles.starterPills} role="group" aria-label="Sugestões para começar">
+                    {starterPrompts.length > 0 && <div className={styles.starterPills} role="group" aria-label={t('standaloneEmpty.startersLabel')}>
                       {starterPrompts.map(prompt => (
                         <Button
                           key={prompt}
@@ -858,7 +860,7 @@ export function OxeAgentsStudio({
                           {prompt}
                         </Button>
                       ))}
-                    </div>
+                    </div>}
                   </div>
                 </div>
 

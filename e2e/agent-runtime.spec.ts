@@ -48,6 +48,10 @@ test('Agent picker changes one direct conversation through native IPC and restor
       const states = await page.evaluate(async ({ id, untouched }) => Promise.all([id, untouched].map(conversationId =>
         window.oxe.agentRuntime!.getRuntime({ kind: 'direct', conversationId }))), created)
       expect(states.map(s => s.active.provider)).toEqual(['claude', 'codex'])
+      const opening = page.getByTestId('standalone-agent-empty')
+      await expect(opening.getByText('Review the opening of the script')).toBeVisible()
+      await expect(opening).not.toContainText('technical priorities')
+      await expect(page.locator('.agent-bar')).not.toContainText('codex')
       await page.screenshot({ path: test.info().outputPath('agent-runtime.png') })
     } finally { await quitReal(app) }
     const reopened = await launchReal(fixture, 'agent')

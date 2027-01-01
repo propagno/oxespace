@@ -67,6 +67,9 @@ for (const pt of [true, false]) test('Agent · ' + (pt ? 'pt-BR' : 'en-US') + ' 
     const input = workspace.locator('textarea:visible').first()
     await input.fill('Rascunho do assunto')
     await expect(workspace.locator('.agent-runtime-marker')).toHaveCount(1)
+    const header = workspace.locator('[data-ui="chat-header"]')
+    await expect(header.locator('.agent-bar')).toHaveCount(1)
+    await expect(header.locator('[data-testid="thread-header-agent-pill"]')).toHaveCount(0)
     await shot('02-agent')
     await workspace.getByRole('button', { name: pt ? 'Histórico de conversas' : 'Conversation history' }).click()
     await expect(workspace.locator('.agent-panel')).toContainText('Versão inicial')
@@ -81,6 +84,7 @@ for (const pt of [true, false]) test('Agent · ' + (pt ? 'pt-BR' : 'en-US') + ' 
     await mode('agent').click()
     await expect(input).toHaveValue('Rascunho do assunto')
     await layoutAtWidth(app, page, 960, 760)
+    expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     await shot('04-compact')
   } finally { await app.close() }
 })

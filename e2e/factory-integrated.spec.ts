@@ -67,6 +67,7 @@ for (const locale of ['en', 'pt-BR']) test('Factory decisions through Chat and n
     await panel.locator('[data-node="write"]').press('Space')
     await page.keyboard.press('Escape')
     await expect(panel.locator('[data-node="write"]')).toBeFocused()
+    await page.screenshot({ path: test.info().outputPath('factory-flow.png') })
     await panel.getByRole('button', { name: pt ? 'Solicitar aprovação' : 'Request approval', exact: true }).click()
     await expect.poll(async () => (await read()).state).toBe('awaiting_approval')
     const approve = pt ? 'Aprovar plano' : 'Approve plan'

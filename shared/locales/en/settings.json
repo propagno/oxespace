@@ -1212,6 +1212,7 @@
     },
     "rules": {
       "intro": "Each group also lists its tools: run without asking, ask you (the default), or block. Blocking holds everywhere; running without asking holds in Chat conversations.",
+      "manage": "Rules per tool",
       "summary_one": "Rules per tool · {{count}} set",
       "summary_other": "Rules per tool · {{count}} set",
       "listLabel": "Rules for the tools of {{group}}",

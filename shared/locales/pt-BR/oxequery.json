@@ -703,6 +703,7 @@
       "markdown": "Tabela Markdown",
       "insert": "Instruções INSERT"
     },
+    "readyHint": "Execute a consulta para ver os resultados",
     "emptyHint": "Escreva uma consulta ou abra uma tabela",
     "runCurrentShortcut": "Executar instrução atual",
     "runScriptShortcut": "Executar script",

@@ -676,6 +676,7 @@
       "markdown": "Markdown table",
       "insert": "INSERT statements"
     },
+    "readyHint": "Run the query to see results",
     "emptyHint": "Write a query or open a table",
     "runCurrentShortcut": "Run current statement",
     "runScriptShortcut": "Run script",

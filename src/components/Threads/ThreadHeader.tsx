@@ -1,5 +1,6 @@
 import { ParallelAgents } from './ParallelAgents'
-import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { ConversationHeaderSlot } from './ConversationHeaderSlot'
+import { memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Archive, ChevronDown, Code, Download, ExternalLink, GitBranch, GitFork, Info, MoreHorizontal, PanelsTopLeft, Pencil, Pin, Plug, Trash2, Type, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton, Menu, type MenuEntry } from '../../ui'
@@ -413,14 +414,16 @@ export const ThreadHeader = memo(function ThreadHeader({
   }
 
   // A conversation gets its title from its first message; until then its title is empty and the heading said nothing.
+  const hostControls = useContext(ConversationHeaderSlot)
   const heading = thread?.title?.trim() || (thread ? t('view.newConversation') : workspace ? t('header.projectConversations') : 'Chat')
 
   return (
     <header className="thread-heading" data-ui="chat-header" {...(workspace ? workspaceColorAttrs(workspace) : {})}>
+      {hostControls}
       <div className="thread-heading-identity">
         <div className="thread-heading-title-row" data-empty={!thread || undefined}>
           <div className="thread-heading-title-main">
-            {linkedPersonalAgent ? (
+            {hostControls ? null : linkedPersonalAgent ? (
               <>
                 <Button
                   variant="ghost"

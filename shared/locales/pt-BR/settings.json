@@ -1238,6 +1238,7 @@
     },
     "rules": {
       "intro": "Cada grupo também lista as suas ferramentas: executar sem perguntar, perguntar a você (o padrão) ou bloquear. O bloqueio vale em todo lugar; executar sem perguntar vale nas conversas do Chat.",
+      "manage": "Regras por ferramenta",
       "summary_one": "Regras por ferramenta ({{count}})",
       "summary_other": "Regras por ferramenta ({{count}})",
       "summary_many": "Regras por ferramenta ({{count}})",

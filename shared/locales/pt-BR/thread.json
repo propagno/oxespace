@@ -1791,6 +1791,7 @@
       }
     },
     "modelLabel": "Modelo",
+    "modelShort": "Padrão",
     "modelDefault": "Padrão do provedor",
     "modelNoCatalog": "A lista de modelos aparece depois da primeira conversa com este agente."
   },

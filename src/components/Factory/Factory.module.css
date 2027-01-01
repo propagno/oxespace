@@ -20,7 +20,6 @@
 .hero { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-3); margin-block:var(--space-2) 0; }
 .hero > h2 { flex: 1 1 22rem; min-width:0; }
 .hero h2 { font-size: var(--fs-xl); font-weight: var(--weight-semibold); letter-spacing: -0.025em; line-height:1.25; }
-@container (min-width: 1150px) { .hero h2 { font-size: var(--fs-display); } }
 .disclosure { padding-block:var(--space-1);font-size:var(--fs-xs); }
 .meta[data-remote=true] {
   position:sticky;
@@ -81,7 +80,7 @@
 .proof small,.column small { font-size:var(--fs-xs); }
 .stack { margin-block:var(--space-3); }
 .stack > div { gap:var(--space-2); }
-.runCard[aria-current=true] { border-color:var(--accent); }
+.runCard[aria-current=true] { background:var(--fill-selected); border-color:var(--bd-default); }
 .runCard b { flex:1 1 16rem; font-size:var(--fs-md); }
 .runCard p { color:var(--tx-secondary); }
 .scroll { overflow:auto; border-radius: var(--radius-panel); border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); background-color:var(--surface-sunken);
@@ -111,7 +110,13 @@
 .column button[data-state=blocked] { border-color:var(--attn); }
 .column button[data-state=failed] { border-color:var(--intent-danger-solid); background:var(--intent-danger-bg); }
 .column button[data-state=failed] :is(.state,b,b svg,small) { color:var(--intent-danger-fg); }
-.column button[aria-pressed=true] { box-shadow:0 0 0 2px var(--surface-raised),0 0 0 4px var(--accent); }
+.column button[aria-pressed=true] {
+  box-shadow: inset var(--space-1) 0 var(--accent);
+}
+.column button:focus-visible, .surface summary:focus-visible, .sheet summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 .surface :focus-visible,.sheet :focus-visible { outline:2px solid var(--accent);outline-offset:3px; }
 .column[data-stage="3"] button { justify-items:center; background:var(--surface-sunken);border-color:transparent;padding:var(--space-1); }
 .gate { display:grid;place-items:center;width:4.2rem;aspect-ratio:1;background:var(--accent);color:var(--tx-on-accent);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }

@@ -23,9 +23,13 @@ describe('Agent conversations', () => {
     sessionStorage.clear()
   })
   test('generates suggestions in the active language', async () => {
-    expect(deriveAgentStarterPrompts({ brief: 'review' }, [])[0]).toBe('Revisar prioridades técnicas do dia')
+    expect(deriveAgentStarterPrompts({ brief: 'review' }, [])[0]).toBe('Revisar o material')
+    expect(deriveAgentStarterPrompts({ brief: 'Revisar introduções' }, [])).toEqual(['Revisar a abertura do roteiro', 'Sugerir duas primeiras frases'])
+    expect(deriveAgentStarterPrompts({ brief: '' }, [])).toEqual([])
     await changeLanguage('en')
-    expect(deriveAgentStarterPrompts({ brief: 'review' }, [])[0]).toBe('Review today’s technical priorities')
+    expect(deriveAgentStarterPrompts({ brief: 'Review short introductions' }, [])).toEqual(['Review the opening of the script', 'Suggest two opening lines'])
+    expect(deriveAgentStarterPrompts({ brief: 'Code review' }, [])).toContain('Identify missing tests')
+    expect(deriveAgentStarterPrompts({ brief: 'review' }, [])[0]).toBe('Review the material')
   })
   test('keeps project personas in Chat and restores the selected subject per agent', () => {
     const rows = [

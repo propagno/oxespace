@@ -74,9 +74,10 @@ test.each(cases)('GAP-UX-020 · $lang · $mode · fit the open Window submenu on
 test.each(cases)('GAP-UX-021 · $lang · $mode · one active view and keyboard selection', async locale => {
   const { menu, setApplicationView } = await openMenu(locale, locale.view)
   const items = within(menu).getAllByRole('menuitemradio')
-  expect(items).toHaveLength(3)
+  expect(items).toHaveLength(4)
+  expect(items[3]).toHaveAccessibleName(/^Agent/)
   expect(within(menu).queryByRole('menuitemcheckbox')).toBeNull()
-  expect(items.map(item => item.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
+  expect(items.map(item => item.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false'])
   items[0].focus()
   await userEvent.keyboard('{ArrowDown}')
   await waitFor(() => expect(items[1]).toHaveFocus())

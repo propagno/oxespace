@@ -1,3 +1,4 @@
+import { ConversationHeaderSlot } from '../Threads/ConversationHeaderSlot'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, BookOpen, Clock3, Hash, PanelLeft, Plus, Settings2, X } from 'lucide-react'
@@ -9,7 +10,7 @@ import { useThreadStore } from '../../store/thread.store'
 import { useUIStore } from '../../store/ui.store'
 import { useWorkspaceStore } from '../../store/workspace.store'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
-import { Button, IconButton, Notice, SearchInput } from '../../ui'
+import { Button, EmptyState, IconButton, LoadingState, Notice, SearchInput } from '../../ui'
 import { ThreadGrid } from '../Threads/ThreadGrid'
 import { AgentStudioCanvas } from '../OxeAgents/AgentStudioCanvas'
 import { AgentStudioRail, derivePersonalAgentLiveState } from '../OxeAgents/AgentStudioRail'
@@ -215,14 +216,14 @@ function Workspace({ mode }: { mode: AgentModeProps }) {
     const recent = visible.find(row => row.id === current) ?? visible.find(row => row.id === lastId)
     return (pending ? visible : [recent ?? visible[0]]).map(item => {
       const needs = item?.status === 'approval'
-      return <button className="agent-row" type="button" key={item?.id ?? person.id} disabled={busy}
+      return <Button variant="ghost" className="agent-row" type="button" key={item?.id ?? person.id} disabled={busy}
         aria-current={!channel && !editing && (pending ? item.id === current : agent?.id === person.id) ? 'true' : undefined}
         title={person.name} onClick={() => choose(person, item)}>
         <SergipeMascot size={28} decorative face={person.face} state={derivePersonalAgentLiveState(person, items)} />
         <span className="agent-copy"><strong>{person.name}</strong><small data-attention={needs}>
-          {needs ? t('status.attention') + ' · ' : item?.status === 'running' ? t('status.running') + ' · ' : ''}{item?.title || person.role || item?.provider || person.provider}
+          {needs ? t('status.attention') + ' · ' : item?.status === 'running' ? t('status.running') + ' · ' : ''}{item?.title || person.role || t('agentMode.new')}
         </small></span>{item && <time>{time.format(item.updatedAt)}</time>}
-      </button>
+      </Button>
     })
   })
   const sidebar = <aside className="agent-rail" aria-label={t('oxeAgents.sidebar.agentsTab')}>
@@ -243,15 +244,32 @@ function Workspace({ mode }: { mode: AgentModeProps }) {
       {!pending && channels && <>
         {heading(t('channels.title'), <IconButton size="sm" label={t('channels.newName')} icon={<Plus size={14}/>} onClick={() => dispatchOpenChannels({ focusCreate: true })}/>)}
         {channels.filter(row => keyOf(row.name).includes(search)).map(row =>
-          <button key={row.id} type="button" className="agent-row" aria-current={channelId === row.id && !editing} onClick={() => {
+          <Button variant="ghost" key={row.id} type="button" className="agent-row" aria-current={channelId === row.id && !editing} onClick={() => {
             clean()
             setChannelId(row.id)
             rememberSelection(null, undefined, row.id)
-          }}><Hash size={16}/><span className="agent-copy"><strong>{row.name}</strong><small>{row.purpose}</small></span></button>)}
+          }}><Hash size={16}/><span className="agent-copy"><strong>{row.name}</strong><small>{row.purpose}</small></span></Button>)}
       </>}
     </div>
   </aside>
   const back = () => { clean(); requestAnimationFrame(() => origin.current?.focus()) }
+  const controls = <div className="agent-bar">
+    <IconButton size="sm" label={t('agentMode.sidebar')} icon={<PanelLeft size={16}/>} onClick={() => setCollapsed(!collapsed)}/>
+    {editing ? <Button variant="ghost" size="sm" icon={<ArrowLeft size={15}/>} onClick={back}>{t('agentMode.back')}</Button>
+    : channel ? <strong>#{channel.name}</strong> : agent && <>
+      <SergipeMascot size={28} face={agent.face} decorative state={derivePersonalAgentLiveState(agent, history.get(agent.id) ?? [])}/>
+      <span className="agent-copy"><strong>{agent.name}</strong>{agent.role && <small>{agent.role}</small>}</span>
+      <IconButton label={t('agentMode.history')} icon={<Clock3 size={16}/>} onClick={() => toggle('history')}/>
+      <IconButton label={t('agentMode.new')} disabled={busy} icon={<Plus size={16}/>} onClick={() => void create(agent)}/>
+      <IconButton label={t('agentMode.context')} icon={<BookOpen size={16}/>} onClick={() => toggle('context')}/>
+      <IconButton label={t('agentMode.configure')} icon={<Settings2 size={16}/>} onClick={() => {
+        origin.current = document.activeElement as HTMLElement
+        setPanel(null)
+        useOxeAgentsStore.getState().select(agent.id)
+        useUIStore.getState().openAgentInStudio({ kind: 'personal', id: agent.id })
+      }}/>
+    </>}
+  </div>
   return <div ref={space} className="agent-space" data-testid="agent-mode" data-collapsed={collapsed} onKeyDown={event => {
     if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[aria-modal=true]')) {
       if (panel) closePanel()
@@ -262,28 +280,14 @@ function Workspace({ mode }: { mode: AgentModeProps }) {
     {showRail && <IconButton className="agent-rail-dismiss" label={t('common.close')} icon={<X size={16}/>} onClick={() => setCollapsed(true)}/>}
     {showRail && (editing ? <aside className="agent-rail"><AgentStudioRail activeRootPath={mode.root}/></aside> : sidebar)}
     <section className="agent-main">
-      <header className="agent-bar">
-        <IconButton size="sm" label={t('agentMode.sidebar')} icon={<PanelLeft size={16}/>} onClick={() => setCollapsed(!collapsed)}/>
-        {editing ? <Button variant="ghost" size="sm" icon={<ArrowLeft size={15}/>} onClick={back}>{t('agentMode.back')}</Button>
-        : channel ? <strong>#{channel.name}</strong> : agent && <>
-          <SergipeMascot size={28} face={agent.face} decorative state={derivePersonalAgentLiveState(agent, history.get(agent.id) ?? [])}/>
-          <span className="agent-copy"><strong>{agent.name}</strong><small>{agent.role || active?.provider}</small></span>
-          <IconButton label={t('agentMode.history')} icon={<Clock3 size={16}/>} onClick={() => toggle('history')}/>
-          <IconButton label={t('agentMode.new')} disabled={busy} icon={<Plus size={16}/>} onClick={() => void create(agent)}/>
-          <IconButton label={t('agentMode.context')} icon={<BookOpen size={16}/>} onClick={() => toggle('context')}/>
-          <IconButton label={t('agentMode.configure')} icon={<Settings2 size={16}/>} onClick={() => {
-            origin.current = document.activeElement as HTMLElement
-            setPanel(null)
-            useOxeAgentsStore.getState().select(agent.id)
-            useUIStore.getState().openAgentInStudio({ kind: 'personal', id: agent.id })
-          }}/>
-        </>}
-      </header>
+      {!canShow && <header>{controls}</header>}
       {(failure || error) && <Notice intent="danger">{failure || error}</Notice>}
       {editing ? <Studio mode={mode} created={person => void create(person)} /> : channel ? <EmbeddedChannel key={channel.id} channelId={channel.id} />
-        : canShow ? <ThreadGrid agentView onAccounts={mode.onAccounts} onDelegations={mode.onDelegations} onNewThread={() => void create(agent)}/>
-        : <div className="agent-empty">{!ready || !loaded || busy ? t('common.loading') :
-          <Button onClick={() => agent ? void create(agent) : useUIStore.getState().openAgentInStudio({ kind: 'create' })}>{agent ? t('agentMode.new') : t('agentMode.create')}</Button>}</div>}
+        : canShow ? <ConversationHeaderSlot.Provider value={controls}><ThreadGrid agentView onAccounts={mode.onAccounts} onDelegations={mode.onDelegations} onNewThread={() => void create(agent)}/></ConversationHeaderSlot.Provider>
+        : <div className="agent-start">{!ready || !loaded || busy ? <LoadingState label={t('common.loading')} /> :
+          <EmptyState compact title={agent?.name || t('agentMode.sidebar')} actions={
+            <Button onClick={() => agent ? void create(agent) : useUIStore.getState().openAgentInStudio({ kind: 'create' })}>{agent ? t('agentMode.new') : t('agentMode.create')}</Button>
+          } />}</div>}
     </section>
     {panel && agent && !editing && <aside className="agent-panel" onKeyDownCapture={event => {
       if (event.key !== 'Escape' || document.querySelector('[aria-modal=true]')) return
@@ -293,8 +297,8 @@ function Workspace({ mode }: { mode: AgentModeProps }) {
       <header><strong>{t(panel === 'history' ? 'agentMode.history' : 'agentMode.context')}</strong><IconButton autoFocus label={t('common.close')} icon={<X size={16}/>} onClick={closePanel}/></header>
       {panel === 'history' ? <>
         <Button variant="secondary" size="sm" onClick={() => void create(agent)}>{t('agentMode.new')}</Button>
-        {history.get(agent.id)?.map(item => <button className="agent-row" type="button" aria-current={item.id === current} key={item.id}
-          onClick={() => choose(agent,item)}><span className="agent-copy"><strong>{item.title}</strong><small>{new Date(item.updatedAt).toLocaleString(i18n.language)} · {item.provider}</small></span></button>)}
+        {history.get(agent.id)?.map(item => <Button variant="ghost" className="agent-row" type="button" aria-current={item.id === current} key={item.id}
+          onClick={() => choose(agent,item)}><span className="agent-copy"><strong>{item.title}</strong><small>{new Date(item.updatedAt).toLocaleString(i18n.language)} · {item.provider}</small></span></Button>)}
       </> : <AgentContext agent={agent} thread={active}/>}
     </aside>}
   </div>

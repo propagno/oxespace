@@ -381,6 +381,15 @@ export function ApprovalQueue({
   const selectedOffer = selected && sorted.filter(item => item.request.id === selected.request.id).length === 1
     ? selected.request.alwaysAllow : undefined
   // The main allow's weight, shared with the panels that answer the center's records inline (approvalButtons).
+  const commandFirst = selectedImpact?.kind === 'command' && selected?.request.nativeMethod !== 'can_use_tool:ExitPlanMode'
+  const exactPreview = selectedImpact && (
+    <section className={sharedStyles.sectionBlock}>
+      <h4 className={sharedStyles.sectionHeading}>{t('f7.preview.exactHeading')}</h4>
+      <pre className={sharedStyles.codeBlock}>
+        <code>{selectedImpact.text}</code>
+      </pre>
+    </section>
+  )
   const approveStyle = mainAllowStyle(selectedImpact)
   const isCriticalIrreversible = approveStyle === 'hold'
 
@@ -565,6 +574,8 @@ export function ApprovalQueue({
 
             {selectedImpact?.why ? <p className={styles.previewWhy}>{selectedImpact.why}</p> : null}
 
+            {commandFirst && exactPreview}
+
             {selectedImpact ? (
               <ImpactFacts
                 impact={selectedImpact}
@@ -616,12 +627,7 @@ export function ApprovalQueue({
                 <div className={sharedStyles.planBlock} tabIndex={0} role="region" aria-label={t('approvalDetails.plan')} data-testid="queue-plan"><ThreadMarkdown text={selectedImpact.text} /></div>
               </section>
             ) : selectedImpact ? (
-              <section className={sharedStyles.sectionBlock}>
-                <h4 className={sharedStyles.sectionHeading}>{t('f7.preview.exactHeading')}</h4>
-                <pre className={sharedStyles.codeBlock}>
-                  <code>{selectedImpact.text}</code>
-                </pre>
-              </section>
+              !commandFirst && exactPreview
             ) : selected.request.command || selected.request.detail ? (
               <pre className={sharedStyles.codeBlock}>
                 <code>{selected.request.command ?? selected.request.detail}</code>

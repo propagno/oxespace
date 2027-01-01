@@ -69,7 +69,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   .oq-workbench > .oq-workbench-main { flex: 1 0 480px; }
 }
 .oq-editor { position: relative; flex: none; min-height: 80px; overflow: hidden; border-top: 1px solid var(--bd-subtle); }
-.oq-badge { padding: 1px 8px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-full, 999px); font-size: var(--fs-2xs); background: var(--surface-sunken); }
+.oq-badge { padding: 1px 8px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); font-size: var(--fs-2xs); background: var(--surface-sunken); }
 /* The shortcut beside Run: the one action people repeat, so its key is always in sight. */
 .oq-run-key { display: inline-flex; margin-left: 6px; opacity: .85; }
 .oq-run-key kbd { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; }
@@ -436,8 +436,6 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   .oq-results-paging button > svg { display: block; }
   .oq-results-paging button, .oq-result-actions .oq-export > button { padding-inline: var(--space-1); }
   .oq-results-paging button span, .oq-result-actions .oq-export > button span { display: none; }
-  .oq-editor-toolbar .oq-plan-controls { display: none; }
-  .oq-editor-toolbar .oq-plan-menu { display: inline-flex; }
 }
 .oq-extras > :has(> [aria-expanded='true']), .oq-extras > form:has(select, input), .oq-extras > :has(.oq-edit-form), .oq-extras > :has(.oq-staged) { flex-basis: 100%; }
 .oq-extras .oq-disclosure { margin: 4px 0; }
@@ -550,7 +548,17 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-editor-toolbar { flex-wrap: wrap; min-height: var(--bar-lg); row-gap: var(--space-2); }
 .oq-tb-group { display: inline-flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; min-width: 0; }
 .oq-tb-end { margin-left: auto; gap: var(--space-2); }
-.oq-editor-toolbar [data-oq-timeout] { font-variant-numeric: tabular-nums; }
+.oq-editor-toolbar [data-oq-timeout] {
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+  color: var(--tx-secondary);
+}
+@container query-editor (max-width: 78rem) {
+  .oq-editor-toolbar .oq-plan-controls { display: none; }
+  .oq-editor-toolbar .oq-plan-menu { display: inline-flex; }
+}
 @container query-editor (max-width: 64rem) {
   .oq-editor-toolbar .oq-run-key { display: none; }
   .oq-editor-toolbar, .oq-editor-toolbar .oq-tb-end { gap: var(--space-1); }
@@ -624,13 +632,11 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-welcome { flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; gap: var(--space-2); padding: var(--space-6); }
 
 /* ── G12 Cockpit visual parity: active connection card, env pills, tab bar & SQL workbench chrome ── */
-.oq-active-conn { display: grid; gap: 4px; margin: 0 4px; padding: 8px 10px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); }
-.oq-active-conn-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.oq-active-conn { display: flex; align-items: center; min-width: 0; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .oq-status-dot { width: 7px; height: 7px; flex: none; border-radius: var(--radius-full); background: var(--intent-success-fg); }
 .oq-status-dot[data-env='dev'] { background: var(--intent-warning-fg); }
 .oq-status-dot[data-env='prod'] { background: var(--intent-danger-fg); }
-.oq-active-conn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-primary); }
-.oq-active-conn-sub { padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
+.oq-active-conn-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
 
 .oq-env-pill { display: inline-flex; align-items: center; flex: none; padding: 1px 7px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: var(--surface-sunken); color: var(--tx-secondary); font-family: var(--font-ui); font-size: var(--fs-2xs); font-weight: var(--weight-medium); line-height: 16px; }
 .oq-env-pill[data-env='local'] { border-color: var(--intent-success-border); background: var(--intent-success-bg); color: var(--intent-success-fg); }

@@ -623,7 +623,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
             : result && !error ? <div className="oq-placeholder"><EmptyState compact title={commandSummary(result)} /></div>
               : !error && <div className="oq-placeholder oq-start">
                 {running ? <LoadingState label={t('workbench.running')} /> : <div>
-                  <strong>{t('workbench.emptyHint')}</strong>
+                  <strong>{active.sql.trim() ? t('workbench.readyHint') : t('workbench.emptyHint')}</strong>
                   <dl>
                     <div><dt>{t('workbench.runCurrentShortcut')}</dt><dd><Kbd>{formatChord('Mod+Enter')}</Kbd></dd></div>
                     <div><dt>{t('workbench.runScriptShortcut')}</dt><dd><Kbd>{formatChord('Mod+Shift+Enter')}</Kbd></dd></div>

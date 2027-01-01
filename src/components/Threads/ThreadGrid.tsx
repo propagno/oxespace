@@ -76,7 +76,8 @@ function summarizeAgentBrief(agent: Pick<OxePersonalAgentView, 'role' | 'brief'>
 function resolveStandaloneAgent(
   thread: ConversationThread | undefined,
   agents: readonly OxePersonalAgentView[],
-  skillsByAgent: Record<string, OxeAgentSkillDetail[]>
+  skillsByAgent: Record<string, OxeAgentSkillDetail[]>,
+  language: string
 ): ThreadStandaloneAgent | undefined {
   if (!thread || !thread.projectId.startsWith('oxeagent:')) return undefined
   const slug = thread.projectId.slice('oxeagent:'.length)
@@ -94,12 +95,12 @@ function resolveStandaloneAgent(
     provider: thread.provider,
     model: thread.model ?? undefined,
     face: matched.face,
-    starters: deriveAgentStarterPrompts(matched, skills)
+    starters: deriveAgentStarterPrompts(matched, skills, language)
   }
 }
 
 export function ThreadGrid({ onNewThread, onAccounts, onDelegations, agentView }: { agentView?: boolean; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
-  const { t } = useTranslation('thread')
+  const { t, i18n: language } = useTranslation('thread')
   // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
@@ -145,12 +146,12 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations, agentView }
     if (hasPersonalOpen && !personalAgentsLoaded && !personalAgentsLoading) void loadPersonalAgents()
   }, [hasPersonalOpen, personalAgentsLoaded, personalAgentsLoading, loadPersonalAgents])
   const primaryStandalone = useMemo(
-    () => resolveStandaloneAgent(primary, personalAgents, skillsByAgent),
-    [primary, personalAgents, skillsByAgent]
+    () => resolveStandaloneAgent(primary, personalAgents, skillsByAgent, language.language),
+    [primary, personalAgents, skillsByAgent, language.language]
   )
   const secondaryStandalone = useMemo(
-    () => resolveStandaloneAgent(secondary, personalAgents, skillsByAgent),
-    [secondary, personalAgents, skillsByAgent]
+    () => resolveStandaloneAgent(secondary, personalAgents, skillsByAgent, language.language),
+    [secondary, personalAgents, skillsByAgent, language.language]
   )
   const primaryName = primary?.projectId.startsWith('oxeagent:')
     ? (primaryStandalone?.name ?? t('sidebar.personalSpace'))

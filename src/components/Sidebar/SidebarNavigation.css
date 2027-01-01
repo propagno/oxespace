@@ -40,4 +40,5 @@
   .sidebar-redesign .sidebar-state-filter [role="radio"] { padding-inline: var(--space-1); }
 }
 .sidebar-redesign .sidebar-state-count { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
+.sidebar-redesign .sidebar-state-count[data-empty] { position: absolute; clip-path: inset(50%); }
 .sidebar-redesign .sidebar-state-count[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }

@@ -1751,6 +1751,7 @@
       }
     },
     "modelLabel": "Model",
+    "modelShort": "Default",
     "modelDefault": "Provider default",
     "modelNoCatalog": "The list of models appears after the first conversation with this agent."
   },

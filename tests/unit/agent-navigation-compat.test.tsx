@@ -21,6 +21,8 @@ for (const enabled of [true, false]) {
     const { ModeSwitch } = await import('../../src/components/Navigation/ModeSwitch')
     const expected = enabled ? ['code', 'thread', 'data', 'agent'] : ['code', 'thread', 'data']
     expect(APP_VIEWS).toEqual(expected)
+    expect(initialAppView(null)).toBe('thread')
+    for (const mode of expected) expect(initialAppView(mode)).toBe(mode)
     expect(initialAppView('agent')).toBe(enabled ? 'agent' : 'thread')
     for (const previous of ['pods', 'agora', 'agents', 'post']) expect(initialAppView(previous)).toBe('thread')
     expect(KEYBINDINGS.find(binding => binding.id === 'view.agent')?.chords).toEqual(enabled ? ['Mod+4'] : [])

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -23,7 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeColors
-import com.oxespace.mobile.ui.theme.OxeRadius
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.OxeSpace
 
 /** One accessible target for the entire option, including its description. */
@@ -37,7 +36,7 @@ fun OxeChoiceRow(
     modifier: Modifier = Modifier,
 ) {
     val c = Oxe.colors
-    val optionShape = RoundedCornerShape(OxeRadius.xl)
+    val optionShape = MobileLayout.control
     Row(
         modifier
             .fillMaxWidth()
@@ -60,7 +59,7 @@ fun OxeChoiceRow(
                 style = MaterialTheme.typography.bodyLarge,
                 color = c.textPrimary,
             )
-            description?.let {
+            description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,

@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
@@ -29,14 +30,14 @@ fun OxeStatusPill(
 ) {
     val c = Oxe.colors
     val (fill, ink) = when (tone) {
-        StatusTone.Neutral -> c.fillSelected to c.textPrimary
+        StatusTone.Neutral -> Color.Transparent to c.textSecondary
         StatusTone.Warning -> c.intentWarningBg to c.intentWarningFg
         StatusTone.Failure -> c.intentDangerBg to c.intentDangerFg
     }
     Row(
         modifier
-            .background(fill, RoundedCornerShape(OxeRadius.xl))
-            .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space0_5),
+            .background(fill, RoundedCornerShape(OxeRadius.sm))
+            .padding(horizontal = if (tone == StatusTone.Neutral) OxeSpace.space0_5 else OxeSpace.space2, vertical = OxeSpace.space0_5),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
     ) {

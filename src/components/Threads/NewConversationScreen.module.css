@@ -187,11 +187,15 @@
   box-shadow: none;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
-/* Custom agent prompts can span several lines and retain card grouping. */
+.starters.agentStarters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 65ch;
+  gap: var(--space-1);
+}
 .starters.agentStarters .starter {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  background: var(--surface-chrome);
+  padding: var(--space-2);
+  justify-content: space-between;
 }
 .starters .starter:is(:hover, :focus-visible):not(:disabled) {
   background: var(--fill-hover);
@@ -211,9 +215,6 @@
   color: var(--tx-secondary);
   font-size: var(--fs-sm);
   line-height: var(--leading-normal);
-}
-.agentStarters > .starter:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
 }
 :global(:root[data-motion='reduce']) .starters .starter,
 :global(:root[data-motion='reduce']) .cockpit,

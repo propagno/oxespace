@@ -7,7 +7,7 @@ const START_VIEW = 'oxe.start-view'
 /**
  * OxeChat ('thread') is the cold-start home screen and fallback for removed
  * views ('post', 'pods', 'agora', 'agents'), while valid top-level views
- * ('code' | 'thread' | 'data') are respected.
+ * ('code' | 'thread' | 'data' | 'agent' when enabled) are respected.
  */
 export function initialAppView(remembered: string | null): AppView {
   if (remembered === 'code' || remembered === 'thread' || remembered === 'data' || (remembered === 'agent' && agentModeEnabled)) return remembered

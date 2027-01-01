@@ -667,12 +667,11 @@ export function WebPreviewPanel({ embedded = false, onClose, onOpenFile, onSendT
 
   const content = (
     <>
-      {/* A plain bar, not a <header>: inside the dock the DockPanel's header is the panel's one header (BRD-15). */}
-      <DockPanelHeader className="web-preview-header" icon={<MonitorPlay size={14} />}
+      {!embedded && <DockPanelHeader className="web-preview-header" icon={<MonitorPlay size={14} />}
         title={t('panels.browser')} count={<span title={workspace.name}>{workspace.name}</span>}
-        close={!embedded && <IconButton size="sm" variant="ghost" label={t('preview.close')} onClick={onClose} icon={<X size={14} />} />} />
-
+        close={<IconButton size="sm" variant="ghost" label={t('preview.close')} onClick={onClose} icon={<X size={14} />} />} />}
       <div className="web-preview-tabs" role="group" aria-label={t('preview.tabs')}>
+        {embedded && <span className="web-preview-project" title={workspace.name}>{workspace.name}</span>}
         {tabs.map((tab, index) => {
           const name = tabName(tab)
           return <div className="web-preview-tab" key={tab.id} data-browser-tab-id={tab.id} data-active={tab.id === activeTabId} data-loading={tab.loading} data-error={Boolean(tab.error)}>

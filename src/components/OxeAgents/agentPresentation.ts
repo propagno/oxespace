@@ -9,9 +9,10 @@ export const DEFAULT_STARTER_PROMPTS: readonly string[] = [
 
 export function deriveAgentStarterPrompts(
   agent: Pick<OxePersonalAgentView, 'brief'>,
-  skills: readonly OxeAgentSkillDetail[]
+  skills: readonly OxeAgentSkillDetail[],
+  language = i18n.language
 ): string[] {
-  const pt = i18n.language?.startsWith('pt')
+  const pt = language?.startsWith('pt')
   const prompts: string[] = []
   const seen = new Set<string>()
   const pushUnique = (value: string): void => {
@@ -28,21 +29,21 @@ export function deriveAgentStarterPrompts(
     if (prompts.length >= 3) break
   }
 
-  const briefLower = agent.brief.trim().toLowerCase()
-  if (prompts.length < 3 && briefLower) {
-    if (/\b(pr|pull request|revis[aã]o|c[oó]digo|review|qa|teste)\b/.test(briefLower)) {
-      pushUnique(pt ? 'Revisar prioridades técnicas do dia' : 'Review today’s technical priorities')
-    } else if (/\b(manh[aã]|briefing|resumo|agenda|rotina)\b/.test(briefLower)) {
-      pushUnique(pt ? 'Preparar o briefing de hoje' : 'Prepare today’s briefing')
-    } else if (/\b(texto|escrever|documento|relat[oó]rio|rascunho|email)\b/.test(briefLower)) {
-      pushUnique(pt ? 'Redigir um primeiro rascunho' : 'Write a first draft')
-    }
+  const brief = agent.brief.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (/\b(introductions?|intros?|aberturas?|introducao|introducoes|roteiros?|scripts? de video|gancho|shorts?)\b/.test(brief)) {
+    pushUnique(pt ? 'Revisar a abertura do roteiro' : 'Review the opening of the script')
+    pushUnique(pt ? 'Sugerir duas primeiras frases' : 'Suggest two opening lines')
+  } else if (/\b(pr|pull request|codigo|code|qa|testes?|tests?|diff)\b/.test(brief)) {
+    pushUnique(pt ? 'Revisar as alterações' : 'Review the changes')
+    pushUnique(pt ? 'Identificar testes que faltam' : 'Identify missing tests')
+  } else if (/\b(manha|briefing|resumo|agenda|rotina|priorities|prioridades)\b/.test(brief)) {
+    pushUnique(pt ? 'Preparar o briefing de hoje' : 'Prepare today’s briefing')
+    pushUnique(pt ? 'Ordenar as prioridades da manhã' : 'Rank this morning’s priorities')
+    pushUnique(pt ? 'Listar pendências para amanhã' : 'List items to carry over to tomorrow')
+  } else if (/\b(texto|escrever|documento|relatorio|rascunho|email|draft|writing)\b/.test(brief)) {
+    pushUnique(pt ? 'Redigir um primeiro rascunho' : 'Write a first draft')
+  } else if (/\b(review|revisao|revisar)\b/.test(brief)) {
+    pushUnique(pt ? 'Revisar o material' : 'Review the material')
   }
-
-  for (const fallback of pt ? DEFAULT_STARTER_PROMPTS : ['Plan the next delivery', 'Summarize today’s priorities', 'Write a draft']) {
-    pushUnique(fallback)
-    if (prompts.length >= 3) break
-  }
-
   return prompts
 }

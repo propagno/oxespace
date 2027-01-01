@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, FolderGit2, GitBranch, Shield, Sparkles } from 'lucide-react'
+import { ArrowRight, Bot, FolderGit2, GitBranch, Shield, Cpu } from 'lucide-react'
 import { threadAgentName } from '../../../shared/threadProviders'
 import { useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -77,7 +77,7 @@ export function ThreadEmptyState({ thread, branch, onStarter }: { thread: Conver
       <li data-ui="context-picker" className={styles.picker} title={thread.rootPath}><FolderGit2 size={13} aria-hidden="true" />{folder}</li>
       {branch && <li data-ui="context-picker" className={styles.picker}><GitBranch size={13} aria-hidden="true" />{branch}</li>}
       <li data-ui="context-picker" className={styles.picker}><Shield size={13} aria-hidden="true" />{t(`opening.access.${thread.access ?? 'read-only'}`)}</li>
-      {thread.model && <li data-ui="context-picker" className={styles.picker}><Sparkles size={13} aria-hidden="true" />{thread.model}</li>}
+      {thread.model && <li data-ui="context-picker" className={styles.picker}><Cpu size={13} aria-hidden="true" />{thread.model}</li>}
     </ul>
     <WorktreeCreationNotices notices={notices} report={dismissed ? null : thread.ownedWorktree?.report ?? null} onDismiss={dismiss} />
     <div className={cx("thread-opening-starters", styles.starters)} role="group" aria-label={t('opening.starters')}>
@@ -91,7 +91,7 @@ export function ThreadEmptyState({ thread, branch, onStarter }: { thread: Conver
 /**
  * Opening stage for a personal agent conversation (`oxeagent:<slug>`), aligned visually with
  * ThreadEmptyState & NewConversationScreen: medallion + SergipeMascot, editorial hero title,
- * calm 65ch brief, context metadata chips, and lightweight icon-anchored starter cards.
+ * calm 65ch brief, context metadata chips, and contextual starter actions.
  */
 export function StandaloneAgentEmptyState({
   agent,
@@ -103,20 +103,12 @@ export function StandaloneAgentEmptyState({
   onStarter: (prompt: string) => void
 }): ReactElement {
   const { t } = useTranslation('thread')
-  const domScheme = useColorScheme()
-  const storeScheme = useSettingsStore(state => state.colorScheme)
-  const activeScheme = domScheme !== 'default' ? domScheme : storeScheme
   const provider = (thread.provider ?? agent.provider) as ThreadProvider | undefined
   const model = thread.model ?? (thread.provider === agent.provider ? agent.model : undefined)
-  const starters = (
-    agent.starters && agent.starters.length > 0
-      ? agent.starters
-      : DEFAULT_AGENT_STARTER_KEYS.map(key => t(key))
-  ).slice(0, 4)
+  const starters = (agent.starters ?? DEFAULT_AGENT_STARTER_KEYS.map(key => t(key))).slice(0, 4)
 
   return (
-    <section className="thread-opening" aria-label={agent.name} data-testid="standalone-agent-empty">
-      {isSignatureTheme(activeScheme) && <ThemeSignatureGlyph scheme={activeScheme} size={148} className="thread-theme-watermark" />}
+    <section className="thread-opening agent-intro" aria-label={agent.name} data-testid="standalone-agent-empty">
       <div className="thread-opening-hero">
         <span className="thread-opening-medallion" aria-hidden="true">
           {agent.face?.shape ? (
@@ -143,12 +135,12 @@ export function StandaloneAgentEmptyState({
         </li>
         {model && (
           <li data-ui="context-picker" className={styles.picker}>
-            <Sparkles size={13} aria-hidden="true" />
+            <Cpu size={13} aria-hidden="true" />
             {model}
           </li>
         )}
       </ul>
-      <div className={cx(styles.starters, styles.agentStarters)} role="group" aria-label={t('standaloneEmpty.startersLabel')}>
+      {starters.length > 0 && <div className={cx(styles.starters, styles.agentStarters)} role="group" aria-label={t('standaloneEmpty.startersLabel')}>
         {starters.map((starter, index) => (
           <Button
             key={`${index}-${starter}`}
@@ -157,16 +149,13 @@ export function StandaloneAgentEmptyState({
             title={starter}
             onClick={() => onStarter(starter)}
           >
-            <span className={styles.starterIcon} aria-hidden="true">
-              <Sparkles size={14} />
-            </span>
             <span className={styles.starterCopy}>
               <strong>{starter}</strong>
             </span>
             <ArrowRight size={14} className={styles.starterArrow} aria-hidden="true" />
           </Button>
         ))}
-      </div>
+      </div>}
     </section>
   )
 }

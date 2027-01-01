@@ -31,17 +31,18 @@
 .agent-space small, .agent-row time, .agent-section, .agent-list p, .agent-caption { color:var(--tx-secondary); font-size:var(--fs-xs); }
 .agent-section { font-weight:var(--weight-semibold); margin:var(--space-4) var(--space-2) var(--space-2); }
 .agent-section:first-child { margin-top:var(--space-1); }
-.agent-row {
+.agent-row[data-ui="button"] {
+  height:auto; min-height:var(--control-md); justify-content:flex-start; white-space:normal;
   width:100%; display:flex; align-items:center; text-align:start; gap:var(--space-2); padding:var(--space-2);
   background:transparent; color:inherit; font:inherit; border:0; border-radius:var(--radius-md); cursor:pointer;
 }
 .agent-row:hover { background:var(--surface-raised); }
-.agent-row[aria-current=true], .agent-filters [aria-pressed=true] { background:var(--fill-selected); }
+.agent-row[data-ui="button"][aria-current=true], .agent-filters [aria-pressed=true] { background:var(--fill-selected); }
 .agent-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .agent-row strong { font-weight:var(--weight-semibold); }
 .agent-row [data-attention=true] { color:var(--attn-fg); }
 .agent-list { overflow:auto; min-height:0; flex:1; }
-.agent-empty { display:grid; place-items:center; flex:1; }
+.agent-start { display:grid; place-items:center; flex:1; }
 .agent-panel p { white-space:pre-wrap; margin:var(--space-1) 0; }
 .agent-choices { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
 .agent-choices .agent-row { border:1px solid var(--bd-subtle); padding:var(--space-3); }
@@ -62,10 +63,36 @@
   .agent-bar > .agent-copy { min-width:70px; }
 }
 .agent-space .agent-rail-dismiss { display:none; }
-.agent-space .thread-heading-agent-hero, .agent-space .thread-heading-agent-sep { display:none; }
 .agent-space .agent-channel .thread-chip-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @container (max-width: 730px) {
-  .agent-space .agent-rail-dismiss { display:flex; position:absolute; right:6px; top:8px; z-index:10; background:var(--surface-raised); }
-  .agent-space > .agent-rail { z-index:9; }
-  .agent-panel { z-index:11; }
+  .agent-space .agent-rail-dismiss { display:flex; position:absolute; right:var(--space-1-5); top:var(--space-2); z-index:var(--layer-sticky); background:var(--surface-raised); }
+  .agent-space > .agent-rail { z-index:var(--layer-raised); }
+  .agent-panel { z-index:var(--layer-dropdown); }
+}
+
+/* The agent and conversation share a header when the reading pane has room. */
+.agent-main .thread-heading:has(> .agent-bar) {
+  height: auto;
+  flex: none;
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding-block: var(--space-1);
+}
+.thread-heading > .agent-bar {
+  min-height: var(--bar-md);
+  border: 0;
+  flex: 1 1 21rem;
+  min-width: 0;
+  padding: 0;
+}
+.thread-heading > .agent-bar + .thread-heading-identity { flex: 2 1 27rem; }
+@container thread-heading (min-width: 50rem) {
+  .thread-heading > .agent-bar {
+    padding-inline-end: var(--space-3);
+    border-inline-end: 1px solid var(--bd-subtle);
+  }
+}
+@container thread-heading (max-width: 28rem) {
+  .thread-heading > .agent-bar { flex-wrap: wrap; gap: var(--space-1); }
 }

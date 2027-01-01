@@ -7,9 +7,9 @@
 // needs-you pill always shows ("Nothing waiting" at zero) and the command field is a Button of size sm (24).
 // Contract (pixels are the conformance scene's job, marca/conformidade; this file pins structure, words, behaviour and the
 // measures as data):
-// - ModeSwitch is the src/ui Tabs list: one [data-ui=tabs] role=tablist named t('nav.applicationView'), with exactly three
-//   role=tab, OxeCode, OxeChat and OxeQuery in that order (product names, never translated), each keeping its
-//   data-app-mode hook (code, thread, data); the shown mode is aria-selected="true", the others "false"; clicking another
+// - ModeSwitch is the src/ui Tabs list: one [data-ui=tabs] role=tablist named t('nav.applicationView'), with exactly four
+//   role=tab, Code, Chat, Query and Agent in that order (product names, never translated), each keeping its
+//   data-app-mode hook (code, thread, data, agent); the shown mode is aria-selected="true", the others "false"; clicking another
 //   tab calls onSelect with its mode. No role=tablist other than that one, and no aria-pressed on the tabs.
 // - Each tab carries the "precisa de você" count of its own mode (activity store, live needs-you entries), as text inside
 //   the tab: OxeCode the code count, OxeChat the thread count; no number at all when its count is 0, and never on OxeQuery.
@@ -103,22 +103,24 @@ describe('OXE-72 BRD-09 title bar (A24)', () => {
     expect(list).toHaveAttribute('data-ui', 'tabs')
     expect(list).toHaveAccessibleName(t('nav.applicationView'))
     const all = tabs()
-    expect(all.map(tab => tab.getAttribute('data-app-mode'))).toEqual(['code', 'thread', 'data'])
-    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['Code', 'Chat', 'Query'])
-    expect(all.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
+    expect(all.map(tab => tab.getAttribute('data-app-mode'))).toEqual(['code', 'thread', 'data', 'agent'])
+    expect(all.map(tab => (tab.textContent ?? '').trim())).toEqual(['Code', 'Chat', 'Query', 'Agent'])
+    expect(all.map(tab => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false'])
     for (const tab of all) expect(tab.hasAttribute('aria-pressed'), 'a tab is selected, never pressed').toBe(false)
     fireEvent.click(all[2])
     expect(onSelect).toHaveBeenCalledWith('data')
+    fireEvent.click(all[3])
+    expect(onSelect).toHaveBeenCalledWith('agent')
   })
 
   it('each tab carries its own mode\'s "precisa de você" count, and no number at zero or on OxeQuery', () => {
     waiting(2, 3)
     const view = render(<ModeSwitch mode="code" onSelect={() => {}} />)
-    expect(tabs().map(digits)).toEqual(['2', '3', ''])
+    expect(tabs().map(digits)).toEqual(['2', '3', '', ''])
     view.unmount()
     waiting(0, 0)
     render(<ModeSwitch mode="code" onSelect={() => {}} />)
-    expect(tabs().map(digits)).toEqual(['', '', ''])
+    expect(tabs().map(digits)).toEqual(['', '', '', ''])
   })
 
   it.each(['en', 'pt-BR'])('the needs-you pill (%s) does not exist while nothing waits, and shows the count when something does', async locale => {

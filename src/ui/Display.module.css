@@ -5,8 +5,8 @@
   gap: var(--space-1);
   min-height: calc(var(--fs-2xs) + var(--space-2) + 2px);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
   background: var(--surface-sunken);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);

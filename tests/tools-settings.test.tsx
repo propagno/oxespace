@@ -216,7 +216,9 @@ describe('Settings › Tools', () => {
   it('T53: an auto-approved read says why, offers running or blocking, and is not counted as a rule set', async () => {
     mount({ rules: [{ server: 'oxespace-delegation', tool: 'oxespace_project_context', decision: 'allow', source: 'reads', editable: true, allowedDecisions: ['allow', 'deny'], confirmLevel: false, scope: 'oxechat' }] })
     const core = await panel('Core tools')
-    fireEvent.click(await within(core).findByText('Rules per tool · 0 set'))
+    const rules = await within(core).findByText('Rules per tool')
+    expect(rules.closest('summary')).toHaveAttribute('aria-label', 'Rules per tool · 0 set')
+    fireEvent.click(rules)
     const row = within(core).getByRole('combobox', { name: 'Rule for oxespace_project_context' })
     expect(row).toHaveValue('allow')
     expect(within(row).getByRole('option', { name: 'Run without asking' })).toBeInTheDocument()

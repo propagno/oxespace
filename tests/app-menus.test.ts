@@ -26,7 +26,7 @@ const flat = (nodes: AppMenuNode[]): AppMenuNode[] => nodes.flatMap(node => node
 describe('application menus', () => {
   it('identifies the Code terminal targeted from another mode', () => {
     const actions = MENU_ACTION_IDS.map(id => ({ id, title: id, category: 'Test', run: vi.fn() }))
-    for (const applicationView of ['code', 'thread', 'data'] as const) {
+    for (const applicationView of ['code', 'thread', 'data', 'agent'] as const) {
       const menus = buildAppMenus({ actions, applicationView, codeTarget: 'T2', setApplicationView: vi.fn(),
         openSettings: vi.fn(), addThreadProject: vi.fn(), openCommandMenu: vi.fn() })
       const target = menus.flatMap(menu => menu.items).find(node => node.id === 'split-vertical')

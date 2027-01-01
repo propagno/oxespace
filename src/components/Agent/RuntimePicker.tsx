@@ -143,7 +143,7 @@ export function RuntimePicker({ target, root, initial, member }: {
   }
   const title = member ? '@' + member : t('agentMode.provider')
   const account = options?.find(item => item.choice.provider === state?.active.provider && item.choice.accountRef === state?.active.accountRef)
-  const active = state ? [account?.label, labelChoice(state.active)].filter(Boolean).join(' · ') : title
+  const active = state ? [account?.label || threadProductName(state.active.provider), state.active.model, state.active.effort].filter(Boolean).join(' · ') : title
   const status = [phase, state?.pending && labelChoice(state.pending)].filter(Boolean).join(' · ')
   const frozen = state?.phase === 'applying' || state?.phase === 'outcomeUnknown'
   return <>
@@ -174,11 +174,11 @@ export function RuntimePicker({ target, root, initial, member }: {
           </div>
           {state?.revision !== preview.revision && <Notice intent="warning">{t('agentMode.refresh')}</Notice>}
         </> : !frozen && <>
-          {options?.map((item,i) => <button className="agent-row" key={i} type="button" disabled={busy || !item.enabled}
+          {options?.map((item,i) => <Button variant="ghost" className="agent-row" key={i} type="button" disabled={busy || !item.enabled}
             aria-current={item === option} onClick={() => { setModels([]); setOption(item); setChoice(item.choice) }}>
             <AgentProviderIcon provider={item.choice.provider} size={16}/>
             <span><strong>{item.label}</strong><small>{item.reason || labelChoice(item.choice)}</small></span>
-          </button>)}
+          </Button>)}
           {options?.length === 0 && <p>{t('agentMode.none')}</p>}
           {choice && <>
             {models.length > 0 && <label>{t('config.selectModel')} <select disabled={busy} value={choice.model ?? ''}

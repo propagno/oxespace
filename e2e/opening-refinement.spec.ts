@@ -59,6 +59,12 @@ for (const appearance of ['light', 'dark'] as const) {
         expect(inline.spread).toBeLessThanOrEqual(1)
         if (zoom === 1) {
           expect(await cockpit.evaluate(el => el.parentElement!.clientWidth)).toBeGreaterThan(800)
+          // A toolbar can fit its container and still lose the project, persona or provider name.
+          const clipped = await cockpit.locator('[data-ui="context-picker"], [data-ui="persona-picker"], [data-ui="new-conversation-model"]').evaluateAll(items =>
+            items.flatMap(item => Array.from(item.querySelectorAll('span')))
+              .filter(span => span.clientWidth > 0 && getComputedStyle(span).textOverflow === 'ellipsis' && span.scrollWidth > span.clientWidth + 1)
+              .map(span => span.textContent))
+          expect(clipped).toEqual([])
           const controls = await cockpit.locator('[data-ui="context-picker"], [data-ui="new-conversation-resume"], button[type=submit]').evaluateAll(elements =>
             elements.map(element => {
               const rect = element.getBoundingClientRect()
