@@ -40,7 +40,7 @@
   background: transparent;
   /* The pane owns elevation; this is content breathing room only. FitAddon
      reads the xterm padding, so the grid remains geometrically correct. */
-  padding: var(--space-3) 14px 10px;
+  padding: var(--space-3) 14px calc(10px + var(--terminal-gutter-offset, 0px));
 }
 .terminal-view .xterm-viewport {
   background-color: transparent !important;

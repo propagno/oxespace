@@ -90,7 +90,7 @@ test('resizing Code across horizontal gutter breakpoints preserves the terminal 
   const { app, page, workspaceRoot } = await launchApp({ appearance: 'dark', locale: 'en-US' })
   try {
     await openDemoWorkspace(page, workspaceRoot)
-    const terminal = page.getByTestId('terminal-pane').first().locator('.terminal-view').first()
+    const terminal = page.getByTestId('terminal-pane').first().getByTestId('terminal-view')
     await expect(terminal).toBeVisible()
     const cdp = await page.context().newCDPSession(page)
     const resize = async (width: number) => {
@@ -98,11 +98,16 @@ test('resizing Code across horizontal gutter breakpoints preserves the terminal 
       await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
     }
     await resize(1400)
-    const height = await terminal.evaluate(el => el.clientHeight)
+    // FitAddon uses the host height less the padding on xterm itself.
+    const gridHeight = () => terminal.locator('.xterm').evaluate(el => {
+      const css = getComputedStyle(el)
+      return el.parentElement!.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)
+    })
+    const height = await gridHeight()
     expect(height).toBeGreaterThan(0)
     for (const width of [1220, 1400, 1279, 1280, 961, 960, 1400]) {
       await resize(width)
-      await expect.poll(() => terminal.evaluate(el => el.clientHeight), { message: 'Code at width ' + width }).toBe(height)
+      await expect.poll(gridHeight, { message: 'Code at width ' + width }).toBe(height)
     }
   } finally {
     await app.close()
