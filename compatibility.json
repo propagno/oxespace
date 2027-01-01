@@ -1,0 +1,21 @@
+{
+  "checkedAt": "2027-01-01T13:28:30.458Z",
+  "ok": true,
+  "providers": {
+    "claude": {
+      "versions": {
+        "ubuntu-latest": "2.1.358",
+        "windows-latest": "2.1.358"
+      },
+      "ok": true
+    },
+    "codex": {
+      "versions": {
+        "ubuntu-latest": "0.180.0",
+        "windows-latest": "0.180.0"
+      },
+      "ok": true
+    }
+  },
+  "failures": []
+}
