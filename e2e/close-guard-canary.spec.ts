@@ -29,9 +29,11 @@ test('a stand-in turn confirms the real quit dialog and exits cleanly', async ()
   const child = app.process()
   try {
     await expect(page.locator('.app-shell')).toBeVisible()
+    // Exercise the real Main/preload binding before injecting the active turn.
+    expect(await page.evaluate(() => window.oxe.thread?.runningForClose?.())).toEqual([])
     await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('thread:list')
-      ipcMain.handle('thread:list', () => [{ id: 'stand-in', title: 'Fixture turn', status: 'running' }])
+      ipcMain.removeHandler('thread:running-for-close')
+      ipcMain.handle('thread:running-for-close', () => [{ id: 'stand-in', title: 'Fixture turn' }])
     })
     await page.evaluate(() => {
       document.addEventListener('click', event => {

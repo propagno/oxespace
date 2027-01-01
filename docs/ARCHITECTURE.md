@@ -30,6 +30,7 @@ local lifecycle, capture adapters and privacy limits are documented separately.
 
 | Subsystem | Responsibility | Important boundary |
 | --- | --- | --- |
+| [Factory](FACTORY.md) | Plans, delegation attempts, evidence and delivery in the main process | Chat uses the preload bridge. MCP and IPC share the same service. A plan decision grants no publication rights. |
 | Workspaces | Project roots, panes and settings | A workspace ID resolves to one authoritative root |
 | Terminal | PTY lifecycle and agent sessions | Main process owns native PTYs |
 | Files/editor | Tree, read, write and watch | Canonical paths must remain inside the resolved workspace root |

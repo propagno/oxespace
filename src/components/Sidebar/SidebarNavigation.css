@@ -32,12 +32,13 @@
 .sidebar-redesign .sidebar-state-filter [role="radio"][aria-checked='true']:not(:focus-visible) {
   outline-color: transparent;
 }
-.sidebar-redesign .sidebar-state-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-redesign .sidebar-state-label { min-width: 0; line-height: var(--leading-snug); overflow: hidden; text-overflow: ellipsis; }
 .sidebar-redesign .sidebar-state-short { display: none; }
-@container sidebar-state (max-width: 17.5rem) {
+@container sidebar-state (max-width: 21rem) {
   .sidebar-redesign .sidebar-state-long { position: absolute; clip-path: inset(50%); white-space: nowrap; }
   .sidebar-redesign .sidebar-state-short { display: inline; }
   .sidebar-redesign .sidebar-state-filter [role="radio"] { padding-inline: var(--space-1); }
 }
 .sidebar-redesign .sidebar-state-count { flex-shrink: 0; color: var(--tx-muted); font-variant-numeric: tabular-nums; }
+.sidebar-redesign .sidebar-state-count[data-empty] { position: absolute; clip-path: inset(50%); }
 .sidebar-redesign .sidebar-state-count[data-attention='true'] { color: var(--attn-fg); font-weight: var(--weight-medium); }

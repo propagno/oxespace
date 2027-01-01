@@ -1,3 +1,5 @@
+import { Bot } from 'lucide-react'
+import { agentModeEnabled } from '../../app/agentMode'
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cx } from '../../ui'
@@ -15,7 +17,8 @@ import { OxeQueryIcon } from '../../design/icons/OxeQueryIcon'
 const MODES: Array<{ mode: NavigationMode; label: string; Icon: (props: { size?: number; className?: string }) => ReactElement }> = [
   { mode: 'code', label: VIEW_NAMES.code, Icon: OxeCodeIcon },
   { mode: 'thread', label: VIEW_NAMES.thread, Icon: OxeChatIcon },
-  { mode: 'data', label: VIEW_NAMES.data, Icon: OxeQueryIcon }
+  { mode: 'data', label: VIEW_NAMES.data, Icon: OxeQueryIcon },
+  ...(agentModeEnabled ? [{ mode: 'agent' as const, label: VIEW_NAMES.agent, Icon: ({ size }: { size?: number }) => <Bot size={size} /> }] : [])
 ]
 
 const MOVE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End'])
@@ -35,7 +38,7 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
   const indicatorRef = useRef<HTMLSpanElement>(null)
   const shown = pending ?? mode
   const go = (next: NavigationMode) => () => { if (allowReselect || next !== shown) onSelect(next) }
-  useKeybindings({ 'view.code': go('code'), 'view.thread': go('thread'), 'view.data': go('data') })
+  useKeybindings({ 'view.code': go('code'), 'view.thread': go('thread'), 'view.data': go('data'), 'view.agent': go('agent') })
 
   const syncIndicator = useCallback(() => {
     const list = listRef.current
@@ -87,7 +90,7 @@ export function ModeSwitch({ mode, allowReselect, onSelect }: { mode: Navigation
         ? attention.code
         : item.mode === 'thread'
           ? attention.thread
-          : null
+          : item.mode === 'agent' ? attention.agents : null
       const attentionId = counts && counts.needsYou + counts.failed + counts.working > 0 ? `mode-attention-${item.mode}` : undefined
       const selected = shown === item.mode
       const ModeIcon = item.Icon

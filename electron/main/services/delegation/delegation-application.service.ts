@@ -93,7 +93,7 @@ export class DelegationApplicationService {
   async capabilities(execution: AgentExecution) {
     const project = await projectIdentity(execution.cwd)
     const child = this.repository.forExecution(execution.id).find(task => task.destinationExecutionId === execution.id || task.paneId === execution.paneId)
-    return buildCapabilitiesResult(this.enabled(project), child, this.repository.activeCount(project))
+    return buildCapabilitiesResult(this.enabled(project), child, this.repository.activeCount(project), this.repository.activeCount())
   }
   ownsPane(paneId: string): boolean { return Boolean(this.repository.forPane(paneId)) }
   private pending = new Map<string, Promise<void>>()
@@ -112,14 +112,15 @@ export class DelegationApplicationService {
       task => this.gitProvisioner.includesApprovedCode(task))
     this.gitPlanner = new DelegationGitPlanner(deps.git, (cwd, args) => this.git(cwd, args))
     this.gitProvisioner = new DelegationGitProvisioner(deps.git, this.repository, (cwd, args) => this.git(cwd, args), (task, remote) => this.fetchForPerson(task, remote))
-    this.coordinator = new TaskCoordinator(db, deps.workspace, deps.executions)
+    this.coordinator = new TaskCoordinator(db, deps.workspace, deps.executions, task => this.notifyParticipants(task))
     this.repository.settleRunningUnknown(
       new MainMessageError(mainMessage('delegation.operationUnconfirmed', {}), 'OXESpace restarted before the operation result was confirmed.').message
     )
     // A fresh application has no surviving managed PTYs. Never replay work on boot.
     for (const task of this.all()) if (isRestartInterruptibleState(task.state)) {
       if (task.admission && task.state === 'preparing') {
-        task.admission = { ...task.admission, phase: 'held', reason: 'authorization', revision: task.admission.revision + 1 }
+        task.admission = { ...task.admission, phase: 'held', revision: task.admission.revision + 1,
+          reason: this.repository.hasCancelledAncestor(task.id) ? 'unavailable' : 'authorization' }
         this.save(task)
         continue
       }
@@ -181,8 +182,12 @@ export class DelegationApplicationService {
     }
     if (changed) { this.save(task); this.event(task, 'session-observed', 'Native conversation binding updated') }
   }
-  private event(task: DelegationTask, kind: string, text: string): void {
-    this.db.prepare('INSERT INTO delegation_events(task_id,kind,text,created_at) VALUES(?,?,?,?)').run(task.id, kind, text, Date.now())
+  private event(task: DelegationTask, kind: string, text: string): number {
+    const result = this.db.prepare('INSERT INTO delegation_events(task_id,kind,text,created_at) VALUES(?,?,?,?)').run(task.id, kind, text, Date.now())
+    this.notifyParticipants(task)
+    return Number(result.lastInsertRowid)
+  }
+  private notifyParticipants(task: DelegationTask): void {
     this.deps.changed(task.workspaceId, task.id)
     if (task.originWorkspaceId && task.originWorkspaceId !== task.workspaceId) this.deps.changed(task.originWorkspaceId, task.id)
   }
@@ -592,13 +597,20 @@ export class DelegationApplicationService {
       this.event(t, nextState, text)
     })()
   }
-  async message(execution: AgentExecution, id: string, text: string): Promise<void> {
+  async message(execution: AgentExecution, id: string, text: string, eventId?: string) {
     let t = await this.authorize(execution,id)
     if (t.originWorkspaceId) await this.coordinator.authorize(t, execution, 'message')
     t = this.get(id)
     validateBoundedMessage(text)
-    t.lastMessage = text; this.save(t)
-    this.event(t, execution.id === t.originExecutionId ? 'origin-message' : 'agent-message', text)
+    this.deps.executions.authenticate(execution.id, execution.token, execution.workspaceId)
+    if (execution.id !== t.originExecutionId && execution.id !== t.destinationExecutionId) throw new Error('Delegation is outside this execution scope')
+    const append = () => {
+      t.lastMessage = text
+      this.save(t)
+      return this.event(t, execution.id === t.originExecutionId ? 'origin-message' : 'agent-message', text)
+    }
+    if (eventId !== undefined) return this.coordinator.deliverOnce(t, execution, eventId, text, append)
+    append()
   }
   async checkpoint(execution: AgentExecution, id: string, text: string): Promise<void> {
     let task = await this.authorize(execution, id)
@@ -616,24 +628,24 @@ export class DelegationApplicationService {
   async inbox(execution: AgentExecution, after?: number): Promise<DelegationEvent[]> {
     validateInboxCursor(after)
     this.deps.executions.authenticate(execution.id, execution.token, execution.workspaceId)
-    const permitted: string[] = []
-    const cursors = new Map<string, number>()
+    const permitted: Record<string, number> = Object.create(null)
     for (const task of this.repository.forExecution(execution.id)) {
       const role = task.originExecutionId === execution.id ? 'requester' : 'executor'
-      cursors.set(task.id, this.coordinator.cursor(task, role))
-      try { await this.authorize(execution, task.id); permitted.push(task.id) }
-      catch (error) {
+      const cursor = after ?? this.coordinator.cursor(task, role)
+      try {
+        await this.authorize(execution, task.id)
+        permitted[task.id] = cursor
+      } catch (error) {
         if (!isInboxAccessDenialError(error)) {
           throw new Error('DELEGATION_INBOX_UNAVAILABLE: could not verify project identity; retry when Git is available', { cause: error })
         }
       }
     }
-    return (this.db.prepare(`SELECT e.cursor, e.task_id AS taskId, e.kind, e.text, e.created_at AS createdAt
-      FROM delegation_events e JOIN delegations d ON d.id=e.task_id
-      WHERE e.cursor > ?
-      AND (d.origin_execution=? OR json_extract(d.payload, '$.destinationExecutionId')=?)
-      ORDER BY e.cursor`).all(after ?? 0, execution.id, execution.id) as DelegationEvent[])
-      .filter(event => permitted.includes(event.taskId) && (after !== undefined || event.cursor > (cursors.get(event.taskId) ?? 0))).slice(0,50)
+    return this.db.prepare(`SELECT e.cursor, e.task_id AS taskId, e.kind, e.text, e.created_at AS createdAt
+      FROM json_each(?) allowed JOIN delegation_events e ON e.task_id=allowed.key AND e.cursor>allowed.value
+      JOIN delegations d ON d.id=e.task_id
+      WHERE d.origin_execution=? OR json_extract(d.payload, '$.destinationExecutionId')=?
+      ORDER BY e.cursor LIMIT 50`).all(JSON.stringify(permitted), execution.id, execution.id) as DelegationEvent[]
   }
   async control(workspaceId: string, id: string, action: string): Promise<void> {
     if (!['resume', 'new-session'].includes(action)) return this.controlTask(workspaceId, id, action)
@@ -696,20 +708,7 @@ export class DelegationApplicationService {
       this.deps.executions.budget?.retryDelegation(id, replaceClosedPane)
       t.state = 'preparing'; t.destinationExecutionId = undefined; this.save(t); this.schedule(id)
     } else if (action === 'new-session') {
-      if (!isRecoverableDelegationState(t.state) || this.pending.has(id)) throw new Error('Task is not ready for a new session')
-      this.active(id)
-      if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT || this.repository.activeCount(t.project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw new Error('Delegation concurrency limit reached')
-      if (t.destinationThreadId && this.deps.threadHost) await this.deps.threadHost.stop(t)
-      t = this.active(id)
-      this.repository.journal(id, 'session-replaced', Date.now(), 'succeeded', { threadId: t.destinationThreadId, nativeSession: t.nativeSession })
-      this.deps.executions.revokeBranch?.('delegation:' + id)
-      t.destinationThreadId = undefined; t.destinationExecutionId = undefined; t.nativeSession = undefined
-      const bundle = this.knowledge.build(t, buildNewSessionRecoveryContext(t))
-      bundle.revision = (t.knowledgeBundle?.revision ?? 0) + 1
-      t.knowledgeBundle = bundle; t.context = bundle.context
-      this.deps.executions.budget?.retryDelegation(id, true)
-      t.state = 'preparing'; t.error = undefined
-      this.save(t); this.schedule(id)
+      t = await this.replaceSession(id)
     } else if (action === 'resume') {
       if (!isRecoverableDelegationState(t.state) || this.pending.has(id)) throw new Error('Task is not ready to resume')
       if (!this.deps.threadHost || t.surface !== 'thread' || !t.nativeSession?.resumable) throw new Error('This task has no resumable native Chat session')
@@ -755,6 +754,50 @@ export class DelegationApplicationService {
     } else throw new Error('Unknown control action')
     this.event(t, action, buildControlEventText(action))
   }
+  private async replaceSession(id: string): Promise<DelegationTask> {
+    // Preparing without an admission ticket counts as active. Claim the slot before awaiting
+    // the host, but keep the old binding for cancellation, crash recovery and a failed stop.
+    const previous = this.db.transaction(() => {
+      const task = this.active(id)
+      if (!isRecoverableDelegationState(task.state) || this.pending.has(id)) throw Error('Task is not ready for a new session')
+      if (this.repository.activeCount() >= GLOBAL_ACTIVE_DELEGATION_LIMIT ||
+        this.repository.activeCount(task.project) >= PROJECT_ACTIVE_DELEGATION_LIMIT) throw Error('Delegation concurrency limit reached')
+      this.save({ ...task, state: 'preparing' })
+      return task
+    }).immediate()
+    try {
+      if (previous.destinationThreadId) {
+        if (!this.deps.threadHost) throw Error('Chat is unavailable')
+        await this.deps.threadHost.stop(previous)
+      }
+      const task = this.active(id)
+      if (task.state !== 'preparing' || task.admission || task.destinationThreadId !== previous.destinationThreadId ||
+        task.destinationExecutionId !== previous.destinationExecutionId || task.originExecutionId !== previous.originExecutionId ||
+        task.nativeSession?.nativeSessionId !== previous.nativeSession?.nativeSessionId ||
+        task.nativeSession?.generation !== previous.nativeSession?.generation) throw Error('Delegation destination changed')
+      const receipt = { threadId: task.destinationThreadId, nativeSession: task.nativeSession }
+      task.destinationThreadId = undefined; task.destinationExecutionId = undefined; task.nativeSession = undefined
+      const bundle = this.knowledge.build(task, buildNewSessionRecoveryContext(task))
+      bundle.revision = (task.knowledgeBundle?.revision ?? 0) + 1
+      task.knowledgeBundle = bundle; task.context = bundle.context; task.error = undefined
+      this.deps.executions.revokeBranch?.('delegation:' + id)
+      this.deps.executions.budget?.retryDelegation(id, true)
+      this.db.transaction(() => {
+        this.repository.journal(id, 'session-replaced', Date.now(), 'succeeded', receipt)
+        this.save(task)
+      })()
+      this.schedule(id)
+      return task
+    } catch (error) {
+      const current = this.get(id)
+      if (current.state === 'preparing' && !current.admission) {
+        current.state = previous.state
+        this.save(current)
+        this.event(current, 'recovery-failed', 'Could not replace the delegated session.')
+      }
+      throw error
+    }
+  }
   async configureTarget(workspaceId: string, path: string, enabled: boolean, evidence: boolean): Promise<void> {
     await this.coordinator.configureTarget(workspaceId, path, enabled, evidence)
   }
@@ -764,13 +807,30 @@ export class DelegationApplicationService {
     if (!(await this.isOriginWorkspace(workspaceId, t))) throw new Error('Only the origin workspace can message this task')
     const latest = this.get(taskId)
     if (latest.destinationExecutionId !== t.destinationExecutionId || latest.destinationThreadId !== t.destinationThreadId) throw Error('Delegation destination changed')
-    t = latest
-    t.lastMessage = trimmed
-    this.save(t)
-    this.event(t, 'origin-message', trimmed)
-    if (t.surface === 'thread' && t.destinationThreadId && !TERMINAL_DELEGATION_STATES.has(t.state) && typeof this.deps.threadHost?.sendMessage === 'function') {
-      await this.deps.threadHost.sendMessage(t, trimmed).catch(() => {})
+    const chat = latest.surface === 'thread' && !TERMINAL_DELEGATION_STATES.has(latest.state)
+    if (chat) {
+      try {
+        if (!latest.destinationThreadId || !this.deps.threadHost || this.recoveries.has(taskId)) throw Error('Chat unavailable')
+        await this.deps.threadHost.sendMessage(latest, trimmed)
+      } catch {
+        // The UI retains the draft. Do not publish an undelivered instruction to the inbox
+        // or retry an ambiguous outcome automatically. Host acceptance is not a read receipt.
+        const reason = 'Chat delivery was not confirmed. Check the conversation before retrying.'
+        this.event(latest, 'message-delivery-failed', reason)
+        throw Error(reason)
+      }
     }
+    t = this.get(taskId)
+    if (t.destinationExecutionId !== latest.destinationExecutionId || t.destinationThreadId !== latest.destinationThreadId) {
+      this.event(latest, 'message-delivery-unknown', 'Delegation destination changed during submission.')
+      throw Error('Delegation destination changed. Check the previous conversation before retrying.')
+    }
+    this.db.transaction(() => {
+      t.lastMessage = trimmed
+      this.save(t)
+      this.event(t, 'origin-message', trimmed)
+      if (chat) this.event(t, 'message-submitted', 'Chat host accepted the message.')
+    })()
   }
   async readDetails(workspaceId: string, taskId: string): Promise<DelegationTaskDetails> {
     const task = this.get(taskId)
@@ -778,6 +838,13 @@ export class DelegationApplicationService {
     const events = (this.db.prepare(
       'SELECT cursor, task_id AS taskId, kind, text, created_at AS createdAt FROM delegation_events WHERE task_id = ? ORDER BY cursor DESC LIMIT 100'
     ).all(taskId) as DelegationEvent[]).reverse()
+    // (taskId, cursor) matches the MCP receipt. Never expose the sender's retry key.
+    const executorCursor = this.coordinator.cursor(task, 'executor')
+    const requesterCursor = this.coordinator.cursor(task, 'requester')
+    for (const event of events) {
+      if (event.kind === 'origin-message') event.consumed = executorCursor >= event.cursor
+      if (event.kind === 'agent-message') event.consumed = requesterCursor >= event.cursor
+    }
     const checkpoints = this.db.prepare(
       "SELECT cursor, text, created_at AS createdAt FROM delegation_events WHERE task_id = ? AND kind = 'checkpoint' ORDER BY cursor DESC LIMIT 50"
     ).all(taskId) as DelegationCheckpoint[]

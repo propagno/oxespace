@@ -79,7 +79,7 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
       {locked && group.configurable && <p className={styles.hint}>{t('tools.invalidYaml.modeLocked', { file: OXE_YAML })}</p>}
     </div>
     {unread && group.configurable ? <Badge intent="warning">{t('tools.invalidYaml.modeUnread')}</Badge>
-      : <span className={styles.origin} title={t(`tools.sourceHint.${group.source}`)}>{t(`tools.source.${group.source}`)}</span>}
+      : <span className={styles.origin} data-source={group.source} title={t(`tools.sourceHint.${group.source}`)}>{t(`tools.source.${group.source}`)}</span>}
     <span className={styles.toolCount}>{t('tools.toolCount', { count: group.tools.length })}</span>
     <details className={styles.breakdown}>
       <summary aria-label={fixed ? [t('tools.cost.label', { group: name }), t('tools.cost.claudeFixed'), summary].join(' · ') : undefined}
@@ -91,9 +91,10 @@ function GroupPanel({ group, rules, busy, unread = false, locked = false, onMode
       </dl>
     </details>
     {rules && <details className={styles.rules} onToggle={event => setRulesOpen(event.currentTarget.open)}>
-      <summary className={styles.rulesSummary}>
+      <summary className={styles.rulesSummary} data-custom={ruled > 0 || undefined}
+        aria-label={t('tools.rules.summary', { count: ruled })}>
         {rulesOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-        <span>{t('tools.rules.summary', { count: ruled })}</span>
+        <span>{ruled ? t('tools.rules.summary', { count: ruled }) : t('tools.rules.manage')}</span>
       </summary>
       <ul aria-label={t('tools.rules.listLabel', { group: name })}>{groupRules.map(rule => <RuleRow key={rule.tool} rule={rule} busy={busy} onChoose={onRule} />)}</ul>
     </details>}

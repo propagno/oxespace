@@ -63,7 +63,7 @@ describe('mode names in the interface copy', () => {
       expect(source, file).toContain('VIEW_NAMES')
       expect(source, file).not.toMatch(/'Oxe(?:Code|Chat|Query)'/)
     }
-    expect(VIEW_NAMES).toEqual({ code: 'Code', thread: 'Chat', data: 'Query' })
+    expect(VIEW_NAMES).toEqual({ code: 'Code', thread: 'Chat', data: 'Query', agent: 'Agent' })
     expect(SCOPE_LABELS.code).toBe('Code')
     expect(SCOPE_LABELS.thread).toBe('Chat')
     expect(SCOPE_LABELS.oxequery).toBe('Query')

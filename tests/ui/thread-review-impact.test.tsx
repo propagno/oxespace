@@ -1,3 +1,5 @@
+import { useApprovalsStore } from '../../src/components/Approvals/approvals.store'
+import { mockRequest } from '../../src/components/Approvals/approvalsMock'
 import { ApprovalQueueModal } from '../../src/components/Approvals/ApprovalQueue'
 import { ThreadChangesPanel } from '../../src/components/Threads/ThreadChangesPanel'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -52,4 +54,42 @@ it.each(['sidebar', 'dock', 'requests', 'queue'])('reviews a reversible critical
   await user.click(within(dialog).getByRole('button', { name: decision === 'accept' ? 'Approve' : 'Deny' }))
   await waitFor(() => expect(respond).toHaveBeenCalledWith('chat', 'req', { decision }))
   expect(respond).toHaveBeenCalledTimes(1)
+})
+
+it('routes a paginated request to the opened thread despite matching ids in another chat and the app', async () => {
+  const user = userEvent.setup()
+  const respondPending = vi.fn(async () => ({ ok: true }))
+  Object.defineProperty(window, 'oxe', { configurable: true, value: { thread: { respondPending } } })
+  const make = (id: string, generation: number): ThreadSnapshot => ({
+    thread: { id, workspaceId: 'ws', projectId: 'p', rootPath: '/repo', provider: 'codex',
+      title: id, pinned: false, nativeSessionId: null, status: 'approval', createdAt: 0, updatedAt: 1 },
+    events: [],
+    pendingRequests: [{ id: 'same', nativeId: '1', nativeMethod: 'command', kind: 'approval', state: 'pending',
+      title: 'Confirm ' + id, generation, createdAt: generation, command: 'npm test' }]
+  })
+  const first = make('One', 2)
+  const second = make('Two', 3)
+  const app = mockRequest({ id: 'same', allowDelayMs: 2000, risk: 'critical' })
+  useThreadStore.setState({ snapshot: first, snapshotCache: { Two: second }, refresh: vi.fn(async () => {}) })
+  useApprovalsStore.setState({ queue: [app] })
+  const close = vi.fn()
+  try {
+    render(<ApprovalQueueModal onClose={close} initialSelectedId="same" initialThreadId="Two" />)
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Confirm Two')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(respondPending).toHaveBeenCalledExactlyOnceWith({
+      threadId: 'Two', generation: 3, requestId: 'same', response: { decision: 'accept' }
+    })
+    await user.click(screen.getByRole('option', { name: /App/ }))
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    await user.keyboard('a')
+    expect(respondPending).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'Review in the original dialog' }))
+    expect(close).toHaveBeenCalledOnce()
+    expect(useApprovalsStore.getState().queue).toEqual([app])
+  } finally {
+    useApprovalsStore.getState().reset()
+    useThreadStore.setState({ snapshot: null, snapshotCache: {} })
+  }
 })

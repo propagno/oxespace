@@ -163,7 +163,9 @@ describe('OXE-504 · one WebGL context per task', () => {
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => { idle.push(cb); return idle.length })
     try {
       const element = { style: { display: '' } }
-      const renderService = { paused: false, _handleIntersectionChange(entry: { isIntersecting: boolean }) { this.paused = !entry.isIntersecting } }
+      const draw = vi.fn()
+      const dom = { _widthCache: {}, renderRows: draw }
+      const renderService = { _renderer: { value: dom }, _needsFullRefresh: false, paused: false, _handleIntersectionChange(entry: { isIntersecting: boolean }) { this.paused = !entry.isIntersecting } }
       const pausedAtLoad: boolean[] = []
       const state = { hidden: false }
       const shownAgain = vi.fn()
@@ -178,10 +180,16 @@ describe('OXE-504 · one WebGL context per task', () => {
       controller.release({ pause: true })
       expect([element.style.display, renderService.paused, controller.isCollapsed(), controller.isRendererPaused()]).toEqual(['', true, false, true])
 
+      // A queued selection redraw bypasses the paused service in xterm 6.
+      dom.renderRows(0, 23)
+      expect(draw).not.toHaveBeenCalled()
+      expect(renderService._needsFullRefresh).toBe(true)
+
       // Shown again as a non-active pane: paused, it has nothing on screen, so it does not wait for idle.
       state.hidden = false
       vi.runAllTimers()
       controller.load(true)
+      expect(dom.renderRows).toBe(draw)
       expect(idle).toHaveLength(0)
       // WebGL went in while still paused; the renderer resumed after it, once.
       expect(pausedAtLoad.at(-1)).toBe(true)

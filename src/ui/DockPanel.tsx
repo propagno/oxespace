@@ -2,6 +2,24 @@ import type { ReactElement, ReactNode } from 'react'
 import styles from './DockPanel.module.css'
 import { cx } from './cx'
 
+export function DockPanelHeader({ icon, title, count, actions, close, className }: {
+  icon?: ReactNode
+  title: ReactNode
+  count?: ReactNode
+  actions?: ReactNode
+  close?: ReactNode
+  className?: string
+}): ReactElement {
+  return <header className={cx(styles.header, className)}>
+      {icon ? <span className={styles.icon} aria-hidden="true">{icon}</span> : null}
+      <h2 className={styles.title}>{title}</h2>
+      {count ? <span className={styles.count}>{count}</span> : null}
+      <span className={styles.spacer} />
+      {actions ? <span className={styles.actions}>{actions}</span> : null}
+      {close}
+    </header>
+}
+
 /**
  * One anatomy for every docked panel beside the workspace (1.5.2; OxeCode's Changes, Browser, Commit and pull
  * request, Files, Find in files, Worktrees, HTTP calls, Android device, Containers): a header bar (icon, title,
@@ -26,14 +44,7 @@ export function DockPanel({ icon, title, count, actions, close, toolbar, footer,
   children: ReactNode
 }): ReactElement {
   return <section data-ui="dock-panel" data-testid={testId} className={cx(styles.panel, className)} aria-label={label ?? (typeof title === 'string' ? title : undefined)}>
-    <header className={styles.header}>
-      {icon ? <span className={styles.icon} aria-hidden="true">{icon}</span> : null}
-      <h2 className={styles.title}>{title}</h2>
-      {count ? <span className={styles.count}>{count}</span> : null}
-      <span className={styles.spacer} />
-      {actions ? <span className={styles.actions}>{actions}</span> : null}
-      {close}
-    </header>
+    <DockPanelHeader icon={icon} title={title} count={count} actions={actions} close={close} />
     {toolbar ? <div className={styles.toolbar}>{toolbar}</div> : null}
     <div className={styles.body}>{children}</div>
     {footer ? <footer className={styles.footer}>{footer}</footer> : null}

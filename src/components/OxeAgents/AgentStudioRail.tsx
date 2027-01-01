@@ -29,6 +29,10 @@ const SOURCE_LABELS: Record<CustomAgentSource, string> = {
   personal: 'pessoal'
 }
 
+function searchKey(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ')
+}
+
 function providerLabel(provider?: string): string {
   return (provider && PROVIDER_LABELS[provider]) || 'Claude'
 }
@@ -96,7 +100,7 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
     [allCustomAgents]
   )
 
-  const trimmed = query.trim().toLowerCase()
+  const trimmed = searchKey(query)
   const refreshLabel = t('oxeAgents.sidebar.refreshPersonal')
   function emptyLabel(): string {
     if (trimmed && agents.length > 0) return t('oxeAgents.sidebar.emptyFiltered')
@@ -110,14 +114,14 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
   const filteredPersonal = useMemo(() => {
     if (!trimmed) return agents
     return agents.filter(agent =>
-      `${agent.name} ${agent.role} ${agent.provider ?? ''} ${agent.slug}`.toLowerCase().includes(trimmed)
+      searchKey(`${agent.name} ${agent.role} ${agent.provider ?? ''} ${agent.slug}`).includes(trimmed)
     )
   }, [agents, trimmed])
 
   const filteredWorkspace = useMemo(() => {
     if (!trimmed) return workspaceAgents
     return workspaceAgents.filter(agent =>
-      `${agent.name} ${agent.description} ${agent.source} ${agent.id}`.toLowerCase().includes(trimmed)
+      searchKey(`${agent.name} ${agent.description} ${agent.source} ${agent.id}`).includes(trimmed)
     )
   }, [workspaceAgents, trimmed])
 
@@ -179,6 +183,9 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
                       : liveState === 'done'
                         ? 'done'
                         : 'idle'
+                const status = dotTone === 'needs-you' ? t('status.attention')
+                  : dotTone === 'working' ? t('status.running')
+                    : dotTone === 'done' ? t('status.completed') : ''
                 const sublabel = `${providerLabel(agent.provider)} · ${resolveScopeSublabel(agent)}`
 
                 return (
@@ -200,8 +207,11 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
                       )}
                     </span>
                     <span className={styles.rowCopy}>
-                      <span className={styles.rowName}>{agent.name}</span>
-                      <span className={styles.rowSub}>{sublabel}</span>
+                      <span className={styles.rowName} title={agent.name}>{agent.name}</span>
+                      <span className={styles.agentMeta}>
+                        {status && <span className={styles.stateWord} data-tone={dotTone}>{status}</span>}
+                        <span className={styles.rowSub} title={sublabel}>{sublabel}</span>
+                      </span>
                     </span>
                   </button>
                 )
@@ -240,8 +250,8 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
                           <Bot size={15} aria-hidden="true" />
                         </span>
                         <span className={styles.rowCopy}>
-                          <span className={styles.rowName}>{agent.name}</span>
-                          {agent.description && <span className={styles.rowSub}>{agent.description}</span>}
+                          <span className={styles.rowName} title={agent.name}>{agent.name}</span>
+                          {agent.description && <span className={styles.rowSub} title={agent.description}>{agent.description}</span>}
                         </span>
                         <Badge intent="neutral" className={styles.sourceTag}>
                           {SOURCE_LABELS[agent.source]}
@@ -261,6 +271,7 @@ export function AgentStudioRail({ activeRootPath }: AgentStudioRailProps): React
           variant="secondary"
           size="sm"
           className={styles.newBtn}
+          data-agent-create-launcher=""
           data-testid="rail-new-agent-button"
           icon={<Plus size={14} aria-hidden="true" />}
           onClick={() => setStudioTarget({ kind: 'create' })}

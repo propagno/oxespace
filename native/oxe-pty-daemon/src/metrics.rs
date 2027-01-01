@@ -250,6 +250,7 @@ impl ResourceCollector {
             total_processes,
             groups: group_results,
             samples,
+            timings: None,
         }
     }
 }

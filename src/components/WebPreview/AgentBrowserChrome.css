@@ -107,6 +107,10 @@
 
 .agent-browser-chips {
   display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
   align-items: center;
   gap: var(--space-1);
   margin-left: auto;
@@ -119,13 +123,15 @@
   gap: var(--space-1);
   min-height: var(--control-sm);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--bd-default);
-  background: var(--surface-base);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--tx-secondary);
   font-size: var(--fs-xs);
   cursor: pointer;
 }
+
+.agent-browser-chip:hover { color: var(--tx-primary); background: var(--fill-hover); }
 
 .agent-browser-chip[aria-pressed='true'] {
   background: var(--fill-selected);
@@ -292,10 +298,29 @@
 .agent-browser-network-url {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+.agent-browser-network-url summary {
+  min-height: var(--control-sm);
+  line-height: var(--control-sm);
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-browser-network-url summary::marker { color: var(--tx-muted); }
+.agent-browser-network-url summary:focus-visible { outline-offset: -2px; }
+.agent-browser-network-url[open] summary {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: text;
+  color: var(--tx-primary);
+}
+.agent-browser-network-row:has(details[open]) { flex-wrap: wrap; }
+.agent-browser-network-row:has(details[open]) details { order: 1; flex-basis: 100%; }
+.agent-browser-network-row:has(details[open]) summary { line-height: var(--leading-normal); }
+/* The status badge directly follows the URL. Combining :has() with a
+   universal sibling here forces unrelated xterm glyphs to recalculate style. */
+.agent-browser-network-row > .agent-browser-network-url[open] + span { margin-inline-start: auto; }
 
 .agent-browser-console-loc {
   flex: 1;
@@ -335,4 +360,28 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+.web-preview-agent-access .browser-options > summary {
+  min-height: var(--control-sm);
+  display: list-item;
+  color: var(--tx-secondary);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+.web-preview-agent-access .browser-options > summary:hover { background: var(--fill-hover); }
+.web-preview-agent-access .browser-options > summary:focus-visible { outline-offset: -2px; }
+.web-preview-agent-access .browser-options[open] > div {
+  background: var(--surface-base);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+}
+@container web-preview (max-width: 29rem) {
+  .web-preview-agent-access { flex-wrap: wrap; row-gap: var(--space-1); }
+  .agent-browser-chip > svg { display: none; }
+  .agent-browser-footer { gap: var(--space-1); padding-inline: var(--space-2); flex-wrap: wrap; }
+  .agent-browser-steps { flex-basis: 10ch; }
+  .agent-browser-console-tools { flex-basis: 16ch; }
+  .agent-browser-strip-text { white-space: normal; overflow-wrap: anywhere; }
+  .agent-browser-scope-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }

@@ -13,6 +13,16 @@ describe('channel router', () => {
     expect(leadingMentions('@Ana @Ghost hi', members)).toEqual({ ids: ['a'], everyone: false, unknown: ['Ghost'] })
   })
 
+  it('combines leading and inline names in order and handles bilingual broadcasts anywhere', () => {
+    expect(routeMessage('@DevOps, peça a @Ana e @dev sobre @DEVOPS', members, [], null))
+      .toEqual({ kind: 'members', memberIds: ['o', 'a', 'd'], reason: 'mention' })
+    for (const text of ['@Ana @TODOS!', 'oi @todos, @Dev', '@Dev veja @everyone.', '@todos @everyone @Ana']) {
+      expect(routeMessage(text, members, [], null)).toEqual({ kind: 'members', memberIds: ['a', 'd', 'o'], reason: 'everyone' })
+    }
+    expect(leadingMentions('@todos @Ana', members)).toMatchObject({ everyone: true, ids: ['a'] })
+    expect(routeMessage('@Ana, email dev@todos.org ou @todos.dev', members, [], null)).toMatchObject({ memberIds: ['a'] })
+  })
+
   it('@everyone at the start reaches every member', () => {
     expect(routeMessage('@everyone stand-up', members, [], null)).toEqual({ kind: 'members', memberIds: ['a', 'd', 'o'], reason: 'everyone' })
   })

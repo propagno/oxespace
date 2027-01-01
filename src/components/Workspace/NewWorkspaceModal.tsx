@@ -328,6 +328,10 @@ export function NewWorkspaceModal({
           {!selectedExisting && <section className="new-workspace-section">
             <div className="new-workspace-section-title">
               <span>{t('newWorkspace.agents')}</span>
+              <span className="workspace-occupancy" aria-hidden="true">
+                {Array.from({ length: layoutPreset }, (_, slot) =>
+                  <span key={slot} data-filled={slot < totalSelected} />)}
+              </span>
               <span className="new-workspace-fleet-caption" data-testid="wizard-agent-counter">
                 <span>{t('newWorkspace.slots', { filled: totalSelected, total: layoutPreset })}</span>
                 {remaining > 0 ? (

@@ -19,6 +19,9 @@
   container-name: web-preview;
 }
 
+/* Keep the Browser title readable when a long project name needs to shrink. */
+.web-preview-header > h2 { flex-shrink: 0; }
+
 .web-preview-panel-embedded {
   /* Docked narrow, the toolbar's min-content width used to push the panel wider
      than its slot and everything got clipped. Let it shrink and scroll instead. */
@@ -33,45 +36,17 @@
   transition: none;
 }
 
-.web-preview-panel-embedded .web-preview-header {
-  display: none;
-}
-
-.web-preview-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--bd-default);
-}
-
-.web-preview-title {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+.web-preview-project {
+  flex: none;
+  align-self: center;
+  max-inline-size: min(24%, 16ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--tx-secondary);
-}
-
-.web-preview-title strong {
-  color: var(--tx-primary);
-  font-size: var(--fs-md);
-  font-weight: var(--weight-semibold);
-}
-
-.web-preview-title span {
-  padding: var(--space-0-5) 10px;
-  border-radius: var(--radius-full);
-  background: var(--ov-1);
-  color: var(--tx-secondary);
-  font-size: var(--fs-2xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.web-preview-actions {
-  display: inline-flex;
-  gap: var(--space-1);
+  font-size: var(--fs-xs);
+  padding-inline-end: var(--space-2);
+  border-inline-end: 1px solid var(--bd-subtle);
 }
 
 .web-preview-browserbar {
@@ -96,10 +71,10 @@
   height: var(--control-sm);
   padding: 0 var(--space-2);
   border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
+  border-radius: var(--radius-control);
+  background: var(--surface-base);
   color: var(--tx-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--fs-xs);
   font-weight: var(--weight-medium);
   text-overflow: ellipsis;
@@ -470,7 +445,7 @@
   flex-direction: column;
   margin-left: auto;
   border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-dialog);
   width: auto;
   max-width: 380px;
   max-height: 70%;

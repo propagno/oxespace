@@ -58,14 +58,45 @@ body {
   grid-row: 2;
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid var(--bd-subtle);
-  border-left: 1px solid var(--bd-subtle);
-  border-top-left-radius: var(--radius-lg);
   background: var(--surface-base);
+  border-radius: var(--radius-panel);
+  margin-inline-end: var(--space-2);
+  height: auto;
+}
+/* Fixed notices are siblings of the shell. Match the frame under the
+   status bar without measuring the footer or moving the dialog stack. */
+@media (width > 960px) and (height > 620px) {
+  .app-shell > .workspace-surface,
+  .app-shell:not(.first-run-shell, .agents-shell) ~ :is([data-ui='approval-toast'], [data-ui='toast-deck']) {
+    margin-block-end: var(--space-2);
+  }
+  .app-shell:not(.first-run-shell, .agents-shell) > .workspace-surface:not(:focus-visible) {
+    outline: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent);
+    outline-offset: -1px;
+  }
+}
+@media (max-width: 1279px) {
+  .app-shell > .workspace-surface {
+    margin-inline-end: var(--space-1);
+  }
+}
+@media (960px < width <= 1279px) and (height > 620px) {
+  .app-shell > .workspace-surface,
+  .app-shell:not(.first-run-shell, .agents-shell) ~ :is([data-ui='approval-toast'], [data-ui='toast-deck']) {
+    margin-block-end: var(--space-1);
+  }
+}
+@media (max-width: 960px), (max-height: 620px) {
+  .app-shell > .workspace-surface {
+    margin: 0;
+    border-radius: 0;
+    border-inline-start: 1px solid var(--bd-subtle);
+  }
 }
 .app-shell:is(.first-run-shell, .agents-shell) > .workspace-surface {
   border-left: 0;
-  border-top-left-radius: 0;
+  border-radius: 0;
+  margin: 0;
 }
 /* Reduced motion: data-motion='reduce' comes from Settings › Appearance (System follows the operating system).
    Busy indicators (any *spin* class) are left out: a frozen spinner reads as a hang. The one spin slows down through --duration-spin.

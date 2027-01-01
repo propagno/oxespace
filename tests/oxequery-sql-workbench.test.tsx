@@ -61,6 +61,39 @@ describe('SqlWorkbench', () => {
     expect(api.callsOf('sql.run')).toHaveLength(0)
   })
 
+  it.each([false,true])('protects edited SQL on the last tab even after execution (%s)', async executed => {
+    render(<SqlWorkbench connection={connection()} />)
+    await screen.findByLabelText('SQL editor')
+    type('SELECT id, name FROM users')
+    if (executed) {
+      run()
+      await screen.findByRole('gridcell', { name: 'alice' })
+    }
+    const close = () => fireEvent.click(screen.getByRole('tablist', {name:'Queries'}).querySelector('.oq-tab-close')!)
+    close()
+    fireEvent.click(await screen.findByRole('button', { name:'Cancel' }))
+    expect(screen.getByLabelText('SQL editor')).toHaveValue('SELECT id, name FROM users')
+    close()
+    fireEvent.click(await screen.findByRole('button', { name:'Discard changes' }))
+    expect(await screen.findByLabelText('SQL editor')).toHaveValue('')
+  })
+
+  it('protects an edited inactive tab and keeps access outside the tab strip', async () => {
+    render(<SqlWorkbench connection={connection()} />)
+    await screen.findByLabelText('SQL editor')
+    const list = screen.getByRole('tablist', { name:'Queries' })
+    expect(list.querySelector('[data-readonly]')).toBeNull()
+    expect(document.querySelector('.oq-editor-toolbar [data-readonly]')).toBeTruthy()
+    const add = within(list).getByRole('button', { name:'New query' })
+    fireEvent.click(add)
+    type('SELECT 42')
+    fireEvent.click(add)
+    fireEvent.click(within(list).getAllByRole('tab')[1].nextElementSibling!)
+    fireEvent.click(await screen.findByRole('button', {name:'Cancel'}))
+    fireEvent.click(within(list).getAllByRole('tab')[1])
+    expect(screen.getByLabelText('SQL editor')).toHaveValue('SELECT 42')
+  })
+
   it('runs the statement in the editor and shows its rows', async () => {
     render(<SqlWorkbench connection={connection()} />)
     await screen.findByLabelText('SQL editor') // Monaco loads with the first SQL tab, not with the view

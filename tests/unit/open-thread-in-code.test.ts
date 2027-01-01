@@ -195,7 +195,7 @@ describe('openThreadInCode', () => {
       host
     )
 
-    expect(createPane).toHaveBeenCalledWith({ workspaceId: 'ws-1' })
+    expect(createPane).toHaveBeenCalledWith({ workspaceId: 'ws-1', sourcePaneId: busyPane.id })
     expect(useTerminalStore.getState().pendingCommands['p-new']).toBe(`agy --resume ${AGY_SESSION}`)
     expect(useUIStore.getState().activePaneId).toBe('p-new')
     expect(setPaneAgent).toHaveBeenCalledWith({ paneId: 'p-new', agentProfileId: 'builtin-agy', preserveSession: true })

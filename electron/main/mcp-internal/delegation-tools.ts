@@ -149,7 +149,8 @@ function tool(name: string, description: string, properties: Record<string, unkn
             bundle: t.knowledgeBundle ? { version: t.knowledgeBundle.version, revision: t.knowledgeBundle.revision, sha256: t.knowledgeBundle.sha256, sources: t.knowledgeBundle.sources } : null }
           if (name === 'oxespace_delegation_update') await service.update(origin,t.id,a.state as string,a.text as string)
           if (name === 'oxespace_delegation_checkpoint') await service.checkpoint(origin,t.id,a.text as string)
-          if (name === 'oxespace_delegation_message' || name === 'oxespace_work_message') await service.message(origin,t.id,a.text as string)
+          if (name === 'oxespace_delegation_message') value = await service.message(origin, t.id, a.text as string, a.eventId as string | undefined)
+          if (name === 'oxespace_work_message') await service.message(origin, t.id, a.text as string)
           if (name === 'oxespace_delegation_acknowledge') service.coordinator.acknowledge(t, origin, a.cursor as number)
           if (name === 'oxespace_delegation_control' || name === 'oxespace_work_cancel') {
             if (origin.id !== t.originExecutionId) throw new Error('Only the origin can control this delegation')
@@ -197,7 +198,9 @@ export const DELEGATION_TOOLS: ToolEntry[] = [
   tool('oxespace_delegation_context','Read the task-specific handoff, evidence files and selected conversation snapshots. Verify historical claims against the checkout.',{taskId:string},['taskId']),
   tool('oxespace_delegation_update','Delegated agent: acknowledge with accepted, report blocked, or submit result and test evidence with review.',{taskId:string,state:{enum:['accepted','blocked','review'],type:'string'},text:string},['taskId','state','text']),
   tool('oxespace_delegation_checkpoint','Delegated agent: persist an append-only progress checkpoint that survives restart without changing task state.',{taskId:string,text:string},['taskId','text']),
-  tool('oxespace_delegation_message','Send a question, answer or clarification to the other participant. Does not type into terminals.',{taskId:string,text:string},['taskId','text']),
+  tool('oxespace_delegation_message','Message the other participant without waking it. Only the origin can relay between tasks. Reuse eventId on retry for one delivery. Cursor confirms delivery, consumed means acknowledged.', {
+    taskId: string, text: string, eventId: { type: 'string', pattern: '^[a-zA-Z0-9._:-]{1,96}$', maxLength: 96 }
+  }, ['taskId','text']),
   tool('oxespace_delegation_inbox','Read your delegation events after cursor. Check at milestones and while awaiting parallel work. Reads do not consume messages.',{after:{type:'integer',minimum:0}}),
   tool('oxespace_delegation_control','Requester control: resume an exact bound native Thread session, retry provisioning when no resumable session exists, explicitly start a new session from the latest handoff, cancel while preserving code, or approve a submitted result. If the creator execution changed, this explicit call securely reconnects a live session from the same original workspace, project and checkout. Never merges.',{taskId:string,action:{type:'string',enum:['resume','retry','new-session','cancel','approve']}},['taskId','action']),
   // R13: oxespace_work_* stay registered for one release as aliases that route to Delegation; they leave in 1.5.x.

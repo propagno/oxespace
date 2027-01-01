@@ -9,6 +9,7 @@
     "changesCountTitle": "Conta os arquivos que o git aponta como alterados em {{folder}}",
     "browser": "Navegador",
     "git": "Git",
+    "pr": "PR",
     "files": "Editor",
     "schedules": "Review Queue / Rotinas",
     "search": "Buscar nos arquivos",
@@ -114,6 +115,7 @@
     "treeFailed": "Não foi possível listar os arquivos",
     "treeWidth": "Largura da árvore de arquivos",
     "noFile": "Nenhum arquivo selecionado",
+    "backToChat": "Voltar à conversa",
     "selectFile": "Selecione um arquivo",
     "compare": "Comparar este arquivo em {{panel}}",
     "compareTitle": "Comparar este arquivo com outra branch em {{panel}}",
@@ -222,6 +224,12 @@
       "test": "Testes"
     },
     "missingRoot": "Processo original ausente da amostra",
+    "ascending": "Crescente",
+    "descending": "Decrescente",
+    "sortAscending": "Ordenar em ordem crescente",
+    "sortDescending": "Ordenar em ordem decrescente",
+    "sortColumns": "Ordenar grupos por coluna",
+    "resourceDetails": "Detalhes de memória e disco",
     "privateRam": "RAM privada",
     "idleSession": "Sessão do chat",
     "idleReason": {
@@ -620,6 +628,9 @@
     "openTerminal": "Abrir Terminal"
   },
   "changes": {
+    "unified": "Unificado",
+    "split": "Lado a lado",
+    "fromChat": "Preencher pela conversa",
     "status": {
       "added": "Adicionado",
       "modified": "Modificado",
@@ -2693,6 +2704,12 @@
     "blocked": "Bloqueada: {{objective}} falhou",
     "timelineTitle": "Linha do tempo e recibos",
     "timeline": {
+      "toAgent": "Coordenador → {{agent}}",
+      "toOrigin": "{{agent}} → Coordenador",
+      "recorded": "Registrada · #{{cursor}}",
+      "submitted": "Enviada · aguardando registro",
+      "acknowledged": "Recebimento confirmado pelo destino",
+      "deliveryHint": "Tarefa {{id}} · O registro da mensagem não confirma a leitura.",
       "receipt": "Recibo",
       "kinds": {
         "created": "Criada",
@@ -2916,6 +2933,7 @@
     "reopenNote": "Reabrir",
     "missingAnchor": "Sem correspondência única neste diff",
     "moveNote": "Mover para a linha {{line}}",
+    "reselectLines": "O diff mudou. Copie a nota e selecione as linhas novamente.",
     "checkNotes": "Confira as linhas alteradas antes de enviar",
     "reviewNotes": "Revisar comentários",
     "noteLimit": "Selecione até 200 linhas.",
@@ -3047,6 +3065,10 @@
     }
   },
   "agentPaste": {
+    "origin": "Origem",
+    "reviewSource": "Code · Revisão",
+    "browserSource": "Browser",
+    "querySource": "Query",
     "title": "Colar no terminal",
     "hint": "Revise o texto no terminal e pressione Enter para enviar.",
     "destination": "Terminal de destino",
@@ -3059,7 +3081,7 @@
     "uncertain": "Colagem não confirmada. Confira o terminal antes de tentar de novo.",
     "changed": "Destino indisponível ou alterado. Confira antes de tentar de novo.",
     "noTerminal": "Nenhum painel de terminal disponível para receber o prompt.",
-    "pasted": "Colado no agente — pressione Enter para enviar."
+    "pasted": "Texto colado no terminal. Revise e pressione Enter para enviar."
   },
   "reviewComments": {
     "delete": "Excluir comentário",
@@ -3086,6 +3108,9 @@
     "error": "Não foi possível ler o registro HTTP"
   },
   "agentBrowser": {
+    "backgroundHint": "Permite ao agente ler esta aba enquanto você usa outro chat.",
+    "localFill": "Preencher campos locais em segundo plano",
+    "fillHint": "Somente com acesso total. Permite preencher campos de texto e pesquisa nesta página local sem trocar de conversa.",
     "qa": "QA descartável por aba",
     "ignorePopup": "Ignorar",
     "openPopup": "Abrir aba",

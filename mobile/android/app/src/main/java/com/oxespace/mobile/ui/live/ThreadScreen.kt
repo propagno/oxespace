@@ -207,6 +207,7 @@ fun ThreadScreen(
     val responder = remember(context, commands) { RequestResponder(BiometricApprovalGate(context), commands::respondRequest) }
     var denying by remember { mutableStateOf(false) }
     fun deny(request: RemotePendingRequest) {
+        if (!connected || denying || request !in pending) return
         denying = true
         scope.launch {
             message = when (val outcome = responder.answer(request, "decline", null, null)) {
@@ -311,7 +312,7 @@ fun ThreadScreen(
         topBar = {
             Column {
             if (!landscapeEditor) TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceCanvas),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Oxe.colors.surfaceRaised),
                 title = {
                     Box {
                         Row(
@@ -334,7 +335,7 @@ fun ThreadScreen(
                             Text(
                                 title.orEmpty(),
                                 style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
+                                maxLines = if (LocalDensity.current.fontScale > 1.3f) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                             )
@@ -343,7 +344,7 @@ fun ThreadScreen(
                             expanded = menu,
                             onDismissRequest = { menu = false },
                             containerColor = Oxe.colors.surfaceOverlay,
-                            shape = RoundedCornerShape(OxeRadius.xl),
+                            shape = MobileLayout.group,
                         ) {
                             title?.let { fullTitle ->
                                 Text(fullTitle, Modifier.padding(MobileLayout.gutter), style = MaterialTheme.typography.titleMedium)
@@ -398,9 +399,18 @@ fun ThreadScreen(
                     val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(savedAt))
                     Notice(NoticeIntent.INFO, title = stringResource(R.string.thread_offline_copy, time), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
+                if (!connected && cachedAt == null) {
+                    Text(
+                        stringResource(R.string.thread_offline_draft),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Oxe.colors.textSecondary,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 header?.let { QueuedPreview(it.queuedPreview, it.queued) }
                 Composer(
                     threadId = threadId,
+                    destination = title,
                     running = running,
                     canSteer = header?.canSteer == true,
                     connected = connected,
@@ -408,9 +418,9 @@ fun ThreadScreen(
                     commands = commands,
                     presence = presence,
                     latestItem = latest?.seq,
-                    onDelivery = { update, manual ->
+                    onDelivery = { update ->
                         delivery = update
-                        if (manual && update != null && !update.confirmed) follow = true
+                        if (update != null && !update.confirmed) follow = true
                     },
                     onStop = { stopping = true },
                 )
@@ -426,7 +436,7 @@ fun ThreadScreen(
             Modifier.fillMaxSize(),
             state = list,
             contentPadding = PaddingValues(horizontal = MobileLayout.gutter, vertical = OxeSpace.space3),
-            verticalArrangement = Arrangement.spacedBy(MobileLayout.block),
+            verticalArrangement = Arrangement.spacedBy(OxeSpace.space3),
         ) {
             if (timeline.hasMore && entries.isNotEmpty()) {
                 item(key = "older") {
@@ -453,7 +463,7 @@ fun ThreadScreen(
                     is TimelineRow.Prompt -> PromptBlock(row.text, row.truncated)
                     // OXE-385: the agent's prose is selectable, as on the desktop.
                     is TimelineRow.Prose -> AgentReply(header?.provider) { SelectionContainer { MarkdownText(displaySafeBlock(row.text, RemoteTextLimits.ITEM_TEXT), truncated = row.truncated) } }
-                    is TimelineRow.Answer -> AgentReply(header?.provider) { AnswerCard(row.text, row.truncated) }
+                    is TimelineRow.Answer -> AnswerCard(header?.provider, row.text, row.truncated)
                     is TimelineRow.Step -> StepRow(row.tool)
                     is TimelineRow.StepGroup -> StepGroupRow(row.tools)
                     is TimelineRow.Plan -> PlanBlock(row.plan)
@@ -637,12 +647,25 @@ private fun PromptBlock(text: String, truncated: Boolean) {
 
 /** 1.5.2 A9 v3 (CR-F3-6): each agent reply under its author line, the provider's 18 dp avatar and its name. */
 @Composable
-private fun AgentReply(provider: String?, content: @Composable () -> Unit) {
+private fun AgentReply(provider: String?, action: @Composable (() -> Unit)? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space1)) {
-        if (provider != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                ProviderAvatar(provider)
-                Text(providerName(displaySafe(provider, PROVIDER_MAX)), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (provider != null || action != null) {
+            // Keep the text on the same baseline when streaming ends and Copy becomes available.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = MobileLayout.target),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
+            ) {
+                if (provider != null) {
+                    Box(Modifier.clearAndSetSemantics {}) { ProviderAvatar(provider) }
+                    Text(
+                        providerName(displaySafe(provider, PROVIDER_MAX)),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Oxe.colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else Spacer(Modifier.weight(1f))
+                action?.invoke()
             }
         }
         content()
@@ -651,7 +674,7 @@ private fun AgentReply(provider: String?, content: @Composable () -> Unit) {
 
 /** Editorial assistant prose: rendered directly on the canvas, selectable Markdown with a quiet Copy action row. */
 @Composable
-private fun AnswerCard(text: String, truncated: Boolean) {
+private fun AnswerCard(provider: String?, text: String, truncated: Boolean) {
     val shown = displaySafeBlock(text, RemoteTextLimits.ITEM_TEXT)
     val clipboard = LocalClipboard.current
     val haptic = LocalHapticFeedback.current
@@ -659,14 +682,11 @@ private fun AnswerCard(text: String, truncated: Boolean) {
     var copied by remember(shown) { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(COPIED_MS); copied = false } }
     val copyLabel = stringResource(if (copied) R.string.thread_copied else R.string.thread_copy)
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = OxeSpace.space1),
-        verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
-    ) {
-        SelectionContainer { MarkdownText(shown, truncated = truncated) }
+    AgentReply(provider, action = {
         OxeIconButton(
             icon = if (copied) OxeIcons.Check else OxeIcons.Copy,
             contentDescription = copyLabel,
+            subtle = true,
             variant = if (copied) OxeIconButtonVariant.Accent else OxeIconButtonVariant.Default,
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -674,6 +694,8 @@ private fun AnswerCard(text: String, truncated: Boolean) {
                 copied = true
             },
         )
+    }) {
+        SelectionContainer { MarkdownText(shown, truncated = truncated) }
     }
 }
 
@@ -792,6 +814,7 @@ private fun RunningRows(row: TimelineRow.Running, replying: Boolean) {
 @Composable
 private fun Composer(
     threadId: String,
+    destination: String?,
     running: Boolean,
     canSteer: Boolean,
     connected: Boolean,
@@ -800,7 +823,7 @@ private fun Composer(
     presence: PresenceGate,
     /** The newest timeline item; the line under a message sent while working stays until it changes. */
     latestItem: Long?,
-    onDelivery: (Delivery?, Boolean) -> Unit,
+    onDelivery: (Delivery?) -> Unit,
     onStop: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -819,27 +842,27 @@ private fun Composer(
     var staged by remember(threadId) { mutableStateOf(false) }
     var revision by remember(threadId) { mutableStateOf(0L) }
     var previous by remember(threadId) { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<Int?>(null) }
+    var message by rememberSaveable(threadId) { mutableStateOf<Int?>(null) }
     var unsentText by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     var unsentSteer by rememberSaveable(threadId) { mutableStateOf(false) }
     val unsent = unsentText?.let { Outgoing(it, unsentSteer) }
     val steer = ComposerControl.STEER in mode.controls
 
-    /** [ask] false for the resend after a reconnection: inside the window it goes, outside it waits for a tap on Send. */
-    suspend fun send(outgoing: Outgoing, ask: Boolean = true) {
-        if (busy || text != outgoing.text || text.isBlank()) return
+    // Reconnection refreshes the view. Only a tap can send or retry with the same clientId.
+    suspend fun send(outgoing: Outgoing) {
+        if (!connected || !enabled || busy || text != outgoing.text || text.isBlank()) return
         busy = true
         val originalRevision = revision
         val id = clientId
         val echo = if (running) null else Delivery(outgoing.text, latestItem)
         try {
-            val gated = presence.run(PresenceReason.SEND, ask) {
-                if (ask && revision == originalRevision) focus.clearFocus()
+            val gated = presence.run(PresenceReason.SEND, true) {
+                if (revision == originalRevision) focus.clearFocus()
                 sendingToQueue = running
                 staged = revision == originalRevision
                 message = null
                 previous = null
-                onDelivery(echo, ask)
+                onDelivery(echo)
                 if (outgoing.steer) commands.steer(RemoteThreadSteerArgs(threadId, outgoing.text, id))
                 else commands.send(RemoteThreadSendArgs(threadId, outgoing.text, id))
             }
@@ -853,7 +876,7 @@ private fun Composer(
                             R.string.composer_declined
                         else -> commandMessage(result)
                     }
-                    onDelivery(if (result is CommandResult.Done) echo?.copy(confirmed = true) else null, ask)
+                    onDelivery(if (result is CommandResult.Done) echo?.copy(confirmed = true) else null)
                     if (result is CommandResult.Done && running) {
                         val line = if (outgoing.steer) R.string.composer_read_after_step else R.string.composer_queued_line
                         sentWhileWorking = SentWhileWorking(outgoing.text, line, latestItem)
@@ -878,9 +901,6 @@ private fun Composer(
         }
     }
 
-    LaunchedEffect(connected) {
-        if (connected && !busy) resendOf(unsent, text)?.let { scope.launch { send(it, ask = false) } }
-    }
     val draft = if (staged) "" else text
     val typed = draft.isNotBlank()
     fun updateComposerText(next: String) {
@@ -949,6 +969,7 @@ private fun Composer(
         )
         OxeComposerField(
             value = draft,
+            inlineStop = stops && typed,
             onValueChange = ::updateComposerText,
             enabled = enabled,
             maxLines = if (landscape) 2 else if (enlarged) 3 else 5,
@@ -962,7 +983,6 @@ private fun Composer(
             leading = {
                 OxeIconButton(
                     icon = OxeIcons.Plus,
-                    modifier = Modifier.background(Oxe.colors.fillHover, CircleShape),
                     contentDescription = stringResource(R.string.composer_quick_actions),
                     enabled = enabled && !busy,
                     onClick = {
@@ -1031,12 +1051,14 @@ private fun Composer(
                             OxeIconButton(
                                 icon = ImageVector.vectorResource(R.drawable.ic_send),
                                 contentDescription = stringResource(desc),
+                                modifier = Modifier.semantics { if (!destination.isNullOrBlank()) stateDescription = destination },
                                 variant = OxeIconButtonVariant.Primary,
                                 insetFill = true,
-                                enabled = !busy && typed && enabled,
+                                enabled = connected && !busy && typed && enabled,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    scope.launch { send(outgoingFor(unsent, text, steer)) }
+                                    val outgoing = outgoingFor(unsent, text, steer)
+                                    scope.launch { send(outgoing) }
                                 },
                             )
                         }

@@ -68,6 +68,10 @@ export interface ThreadOperationInput {
   createdAt?: number
 }
 
+function threadOrder(a: ConversationThread, b: ConversationThread): number {
+  return Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt
+}
+
 /** Indexed events and separately fetched immutable evidence. Legacy JSON stays readable. */
 export class ThreadHistory {
   private readonly journal: ExecutionJournal
@@ -137,6 +141,18 @@ export class ThreadHistory {
     return row?.origin_thread_id && row.origin_thread_id !== id ? row.origin_thread_id : null
   }
 
+  /** The close dialog only needs active titles. Avoid turn and handoff queries
+   * for every idle thread, while retaining the sidebar order and title rules. */
+  runningForClose(): Pick<ConversationThread, 'id' | 'title'>[] {
+    // Equal pins and timestamps keep the catalog scan order across both index keys.
+    const rows = this.prepare(`SELECT data_json FROM conversation_threads
+      WHERE json_extract(data_json, '$.status') IN ('running', 'approval')
+      ORDER BY rowid`).all() as { data_json: string }[]
+    return rows.map(row => parseThreadRow<ConversationThread>(row.data_json))
+      .sort(threadOrder)
+      .map(({ id, title }) => ({ id, title }))
+  }
+
   /** Every conversation with its latest turn status and delegated handoff parent from SQLite (OXE-346). */
   listThreads(selection?: string | string[]): ConversationThread[] {
     // Legacy manager calls select a workspace. Sidebar refreshes pass an array of thread IDs.
@@ -158,7 +174,7 @@ export class ThreadHistory {
         if (!thread.parentThreadId && row.handoff_origin_id && row.handoff_origin_id !== thread.id) thread.parentThreadId = row.handoff_origin_id
         return thread
       })
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+      .sort(threadOrder)
   }
 
   /** Bounded projection for the renderer. Main-process operations keep using read(). */
@@ -473,8 +489,43 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
   /** Explicit export projection; never feed this back into the live event journal. */
   readImported(id: string): ThreadSnapshot {
     const snapshot = this.read(id)
+    return { ...snapshot, events: this.withEarlierMessages(snapshot) }
+  }
+
+  /** Read two bounded windows for provider changes. Keep full export independent. */
+  agentHistory(snapshot: ThreadSnapshot) {
+    const id = snapshot.thread.id
+    const earlier = new Map<number, ThreadEvent>()
+    let truncated = false
+    const visit = (order: 'ASC' | 'DESC', limit: number) => {
+      let budget = 1024 * 1024
+      const rows = this.prepare(`SELECT seq, CASE WHEN length(CAST(data_json AS BLOB)) <= 65536 THEN data_json END AS body
+        FROM conversation_native_history WHERE thread_id=? ORDER BY seq ${order} LIMIT ?`).iterate(id, limit + 1)
+      let count = 0
+      for (const item of rows) {
+        const row = item as { seq: number; body: string | null }
+        if (earlier.has(row.seq)) break
+        if (++count > limit) {
+          if (order === 'DESC') truncated = true
+          break
+        }
+        if (!row.body) { truncated = true; continue }
+        budget -= Buffer.byteLength(row.body)
+        if (budget < 0) { truncated = true; break }
+        earlier.set(row.seq, JSON.parse(row.body) as ThreadEvent)
+      }
+    }
+    visit('ASC', 512)
+    visit('DESC', Math.max(0, 3584 - snapshot.events.length))
+    const first = Array.from(earlier).sort(([a], [b]) => a - b).map(([, event]) => event)
+    const events = first.length ? first.concat(snapshot.events) : snapshot.events
+    return { events, truncated }
+  }
+
+  withEarlierMessages(snapshot: ThreadSnapshot): ThreadEvent[] {
+    const id = snapshot.thread.id
     const earlier = (this.prepare('SELECT data_json FROM conversation_native_history WHERE thread_id = ? ORDER BY seq').all(id) as { data_json: string }[]).map(row => JSON.parse(row.data_json) as ThreadEvent)
-    return { ...snapshot, events: [...earlier, ...snapshot.events] }
+    return earlier.length ? [...earlier, ...snapshot.events] : snapshot.events
   }
 
   clearNativePages(id: string): void {

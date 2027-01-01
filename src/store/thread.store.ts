@@ -278,7 +278,10 @@ export const useThreadStore = create<ThreadState>()(persist((set, get) => ({
       if (activeRoot) target = matchCodeWorkspace(state.projects, state.threads, state.hiddenProjects, activeRoot, currentPlatform()).thread ?? undefined
     }
     target ??= visibleRegular[0]
-    if (!target) return false
+    if (!target) {
+      if (current && isOxeAgentThread(current)) await get().select(null, false)
+      return false
+    }
     await get().select(target.id, false)
     return true
   },

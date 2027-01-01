@@ -67,9 +67,13 @@ describe('OXE-464 · OxeChat unified composer, numbered cards, silent sidebar & 
     expect(openingFocus).toMatch(/border-color:\s*var\(--accent-border\)/)
     expect(openingFocus).toMatch(/box-shadow:[^;]*var\(--accent\)/)
 
-    const starterRule = openingCss.match(/\.starter\s*\{([^}]+)\}/)?.[1] ?? ''
-    expect(starterRule).toMatch(/border:\s*1px solid var\(--bd-subtle\)/)
-    expect(starterRule).toMatch(/background:\s*var\(--surface-chrome\)/)
+    const starterRule = openingCss.match(/\.starters \.starter\[data-ui="starter"\]\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(starterRule).toMatch(/border:\s*0;/)
+    expect(starterRule).toMatch(/background:\s*transparent;/)
+    expect(starterRule).toMatch(/min-height:\s*var\(--control-md\)/)
+    const feedback = openingCss.match(/\.starters \.starter:is\(:hover, :focus-visible\):not\(:disabled\)\s*\{([^}]+)\}/)?.[1] ?? ''
+    expect(feedback).toMatch(/background:\s*var\(--fill-hover\)/)
+    expect(feedback).toMatch(/color:\s*var\(--tx-primary\)/)
   })
 
   it('numbers question options (1..9), supports 1..9 keyboard selection inside the card, and never hijacks typing in text inputs or composer', async () => {

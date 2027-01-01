@@ -228,8 +228,10 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview,
   }
   const answer = event.role === 'assistant' && event.phase !== 'intermediate'
   const final = answer && threadTurnPresentation(turnEvents).finalMessageId === event.id
-  const provider = snapshot?.thread.provider ?? 'claude'
-  const showAvatar = event.role === 'assistant' && firstAnswerId(snapshot?.events ?? turnEvents) === event.id
+  const record = turnOf(snapshot?.turns, turnId ?? event.id)
+  const choice = (record as (ThreadTurn & { runtimeChoice?: import('../../../shared/types/agent-runtime').AgentRuntimeChoice }) | undefined)?.runtimeChoice
+  const provider = choice?.provider ?? snapshot?.thread.provider ?? 'claude'
+  const showAvatar = event.role === 'assistant' && firstAnswerId(choice ? turnEvents : snapshot?.events ?? turnEvents) === event.id
   const isStreaming = event.phase !== 'final' && answerStreaming(event, turnEvents, running)
   const turnHasCompleted = turnEvents.some(item => item.type === 'completed')
   const eventIndex = event.role === 'assistant' ? turnEvents.findIndex(item => item.type === 'message' && item.id === event.id) : -1
@@ -238,10 +240,9 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview,
   )
   // Show the footer (Copy, Fork, timestamp) only on the final assistant answer of a finished turn (or imported idle history without a completed marker), never on mid-turn progress commentary.
   const showFooter = answer && !isStreaming && (final || (!running && !turnHasCompleted && !followedByWorkOrReply))
-  const record = turnOf(snapshot?.turns, turnId ?? event.id)
   const delivery = event.role === 'user' ? snapshot?.deliveries?.[event.id] : undefined
   const messageTimeMs = showFooter ? (turnId ? record?.completedAt ?? record?.startedAt : undefined) ?? snapshot?.thread.updatedAt : undefined
-  return <MessageCard preview={preview} event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider}
+  return <MessageCard preview={preview} event={event} turnId={turnId} threadId={snapshot?.thread.id} provider={provider} runtimeModel={choice?.model}
     canShare={canOffer(snapshot?.thread.capabilities?.features?.exportEvidence)} messageTimeMs={messageTimeMs} showAvatar={showAvatar} isStreaming={isStreaming} final={final} showFooter={showFooter}
     editable={event.role === 'user' && !running && editablePrompt(snapshot)?.messageId === event.id} edited={Boolean(record?.editedInto)}
     changedFiles={event.role === 'user' && turnEvents.some(value => value.type === 'tool' && Boolean(value.files?.length))}
@@ -252,10 +253,11 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({ event, preview,
 
 /** Only row-local data crosses the memo boundary. A subsequent answer can
  * replace the snapshot without rebuilding this card or retaining the old snapshot. */
-const MessageCard = memo(function MessageCard({ event, turnId, threadId, provider, messageTimeMs, showAvatar, isStreaming, final, showFooter,
+const MessageCard = memo(function MessageCard({ event, turnId, threadId, provider, runtimeModel, messageTimeMs, showAvatar, isStreaming, final, showFooter,
   preview, canShare, editable, edited, changedFiles, undoIncomplete, delivery, running, pending, copied, quickReplies, action, onCopy, onQuickReply, onFork
 }: Omit<MessageProps, 'turnEvents' | 'snapshot' | 'onQuote'> & {
   threadId?: string
+  runtimeModel?: string
   provider: ThreadSnapshot['thread']['provider']
   messageTimeMs?: number
   showAvatar: boolean
@@ -293,7 +295,7 @@ const MessageCard = memo(function MessageCard({ event, turnId, threadId, provide
         <span className="thread-agent-avatar" aria-hidden="true">
           <AgentProviderIcon provider={provider} size={15} />
         </span>
-        <span className="thread-agent-name">{threadAgentName(provider)}</span>
+        <span className="thread-agent-name">{threadAgentName(provider)}{runtimeModel && ' · ' + runtimeModel}</span>
       </div>
     )}
     {event.role === 'user' && event.attachments?.length ? (

@@ -42,7 +42,25 @@ export class PerfBatch {
   }
 }
 
-interface FrameEntry extends PerformanceEntry { blockingDuration?: number }
+interface FrameEntry extends PerformanceEntry {
+  blockingDuration?: number
+  styleAndLayoutStart?: number
+  scripts?: readonly { duration: number; forcedStyleAndLayoutDuration?: number }[]
+}
+
+// Long frames only. Never forward URLs, source positions, functions or arguments.
+// These figures overlap. A script's duration includes its forced layout work.
+function frameDetails(batch: PerfBatch, entry: FrameEntry, where: string): void {
+  let longest = 0, forced = 0
+  for (const script of entry.scripts ?? []) {
+    longest = Math.max(longest, script.duration)
+    forced += script.forcedStyleAndLayoutDuration ?? 0
+  }
+  if (longest > 0) batch.add(`slow-script:${where}`, longest)
+  if (forced > 0) batch.add(`forced-layout:${where}`, forced)
+  const style = entry.styleAndLayoutStart
+  if (style && style >= entry.startTime) batch.add(`style-tail:${where}`, entry.startTime + entry.duration - style)
+}
 interface InputEntry extends PerformanceEntry { interactionId?: number }
 
 let started = false
@@ -66,6 +84,7 @@ export function startPerfJournal(view: () => string = perfView): () => void {
   }
   observe('long-animation-frame', {}, (entry, where) => {
     batch.add(`frame:${where}`, entry.duration)
+    frameDetails(batch, entry as FrameEntry, where)
     const blocking = (entry as FrameEntry).blockingDuration
     if (blocking && blocking > 0) batch.add(`block:${where}`, blocking)
   })

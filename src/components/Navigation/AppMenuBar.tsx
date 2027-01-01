@@ -122,16 +122,31 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
       window.removeEventListener('pointerdown', reset, true)
     }
   }, [])
-  const [, setOpened] = useState(0)
-  const onOpenChange = (open: boolean): void => {
-    if (open) setOpened(count => count + 1)
-  }
+  const [opened, setOpened] = useState<string | null>(null)
+  const restoreVisibleTrigger = useRef(false)
+  useEffect(() => {
+    if (!opened || !window.matchMedia) return
+    const compact = window.matchMedia('(max-width: 1120px)')
+    const close = (): void => {
+      restoreVisibleTrigger.current = true
+      setOpened(null)
+    }
+    compact.addEventListener('change', close)
+    return () => compact.removeEventListener('change', close)
+  }, [opened])
   // An Edit command runs once its menu closed, on the field the focus goes back to instead of the menu's button.
-  const onCloseAutoFocus = (event: Event): void => { if (runPendingEdit()) event.preventDefault() }
+  const onCloseAutoFocus = (event: Event): void => {
+    if (runPendingEdit()) event.preventDefault()
+    if (!restoreVisibleTrigger.current) return
+    restoreVisibleTrigger.current = false
+    event.preventDefault()
+    const buttons = bar.current?.querySelectorAll<HTMLButtonElement>('button')
+    Array.from(buttons ?? []).find(button => button.getClientRects().length > 0)?.focus()
+  }
   const menus = buildAppMenus(context)
   // Non-modal (CR-33, HML-F2-1): a modal menu sets aria-hidden on every sibling of its portal, <main> included, while <main> keeps focusable controls (axe aria-hidden-focus). Escape, a click outside and focus return still close it.
   return <div ref={bar} className="app-menubar-wrap">
-    <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
+    <DropdownMenu.Root modal={false} open={opened === 'compact'} onOpenChange={open => setOpened(open ? 'compact' : null)}>
       <DropdownMenu.Trigger asChild>
         <IconButton size="sm" className="app-menu-button" label={t('nav.applicationMenu')} title={t('nav.menu')} icon={<Menu size={15} aria-hidden="true" />} />
       </DropdownMenu.Trigger>
@@ -143,7 +158,7 @@ export function AppMenuBar({ context }: { context: AppMenuContext }): ReactEleme
     </DropdownMenu.Root>
     <nav className="app-menubar-inline" aria-label={t('nav.menu')}>
       {menus.map(menu => (
-        <DropdownMenu.Root key={menu.id} modal={false} onOpenChange={onOpenChange}>
+        <DropdownMenu.Root key={menu.id} modal={false} open={opened === menu.id} onOpenChange={open => setOpened(open ? menu.id : null)}>
           <DropdownMenu.Trigger asChild>
             <Button variant="ghost" size="sm" className="app-menubar-trigger">{menu.label}</Button>
           </DropdownMenu.Trigger>

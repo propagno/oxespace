@@ -35,6 +35,8 @@ export interface QueryTab {
   id: string
   title: string
   sql: string
+  /** In-memory comparison point, never included in workspace persistence. */
+  savedSql?: string
   outputs: Output[]
   outputIndex: number
   browse: Browse | null
@@ -44,7 +46,7 @@ export interface QueryTab {
 }
 
 let counter = 0
-export const newTab = (sql = '', title?: string): QueryTab => ({ id: `q${++counter}`, title: title ?? tq('workbench.queryTitle', { number: counter }), sql, outputs: [], outputIndex: 0, browse: null, details: null, explain: null })
+export const newTab = (sql = '', title?: string): QueryTab => ({ id: `q${++counter}`, title: title ?? tq('workbench.queryTitle', { number: counter }), sql, savedSql: sql, outputs: [], outputIndex: 0, browse: null, details: null, explain: null })
 
 export function serializeWorkspace(tabs: QueryTab[], activeId: string, pinned: NonNullable<WorkspaceState['pinned']> = []): WorkspaceState {
   return { v: 1, activeId, tabs: tabs.map(tab => ({ id: tab.id, title: tab.title, sql: tab.sql, ...(tab.pinned ? { pinned: true } : {}) })), ...(pinned.length ? { pinned } : {}) }
@@ -52,7 +54,7 @@ export function serializeWorkspace(tabs: QueryTab[], activeId: string, pinned: N
 
 /** Tabs from a saved workspace; the id counter moves past the restored ids so new tabs do not repeat them. */
 export function restoreWorkspace(state: WorkspaceState): { tabs: QueryTab[]; activeId: string; pinned: NonNullable<WorkspaceState['pinned']> } {
-  const tabs = state.tabs.slice(0, MAX_TABS).map((tab): QueryTab => ({ id: tab.id, title: tab.title, sql: tab.sql, outputs: [], outputIndex: 0, browse: null, details: null, explain: null, ...(tab.pinned ? { pinned: true } : {}) }))
+  const tabs = state.tabs.slice(0, MAX_TABS).map((tab): QueryTab => ({ id: tab.id, title: tab.title, sql: tab.sql, savedSql: tab.sql, outputs: [], outputIndex: 0, browse: null, details: null, explain: null, ...(tab.pinned ? { pinned: true } : {}) }))
   for (const tab of tabs) {
     const match = /^q(\d+)$/.exec(tab.id)
     if (match) counter = Math.max(counter, Number(match[1]))

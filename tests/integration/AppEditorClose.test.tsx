@@ -187,6 +187,7 @@ describe('App editor close guard', () => {
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true, shiftKey: true })
 
     await waitFor(() => expect(window.oxe.workspace.createPane).toHaveBeenCalledTimes(1))
+    expect(window.oxe.workspace.createPane).toHaveBeenCalledWith({ workspaceId: 'workspace-1', sourcePaneId: 'pane-1' })
     expect(window.oxe.workspace.splitPane).not.toHaveBeenCalled()
     expect(splitTree).toHaveBeenCalledWith('workspace-1', 'pane-1', 'pane-2', 'horizontal')
   })

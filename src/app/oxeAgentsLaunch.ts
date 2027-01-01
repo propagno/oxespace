@@ -3,6 +3,8 @@ import { resolveAgentWorkspaceScope, type OxeAgentWorkspaceScope, type OxePerson
 import type { ThreadConfiguration, ThreadProjectSummary, ThreadProvider } from '../../shared/types/thread'
 import type { Workspace } from '../../shared/types/workspace'
 import type { OxePersonalAgentView } from '../store/oxe-agents.store'
+import { i18n } from '../i18n'
+import { toast } from '../ui/Toast'
 import { useThreadStore } from '../store/thread.store'
 
 export type LaunchableOxeAgent = OxePersonalAgent &
@@ -77,6 +79,8 @@ function resolveLaunchTarget(options: {
  */
 export async function startOxeAgentChat(options: {
   agent: LaunchableOxeAgent
+  direct?: boolean
+  shouldSelect?: () => boolean
   initialPrompt?: string
   projects?: ThreadProjectSummary[]
   workspaces?: Workspace[]
@@ -86,13 +90,17 @@ export async function startOxeAgentChat(options: {
 }): Promise<string | null> {
   const { agent, initialPrompt, leaveDraft, projects, workspaces, activeProjectId } = options
   const api = window.oxe?.thread
-  if (!api?.create) return null
+  const failed = (): null => {
+    toast({ title: i18n.t('thread:oxeAgents.launchFailed'), intent: 'danger' })
+    return null
+  }
+  if (!api?.create || !api.configure) return failed()
 
   const slug = resolveAgentSlug(agent)
   const provider = resolveProvider(agent.provider)
-  const target = resolveLaunchTarget({ agent, slug, projects, workspaces, activeProjectId })
+  const target = options.direct ? { projectId: 'oxeagent:' + slug, rootPath: agent.homePath } : resolveLaunchTarget({ agent, slug, projects, workspaces, activeProjectId })
 
-  let snapshot = await api.create({
+  const created = await api.create({
     projectId: target.projectId,
     rootPath: target.rootPath,
     provider,
@@ -105,14 +113,15 @@ export async function startOxeAgentChat(options: {
     ...(agent.model ? { model: agent.model } : {}),
     ...(mode ? { mode } : {})
   }
-  if (api.configure) {
-    try {
-      snapshot = await api.configure(snapshot.thread.id, config, snapshot.thread.configurationRevision ?? 0)
-    } catch {
-      // Keep the newly created conversation usable if optional configuration fields cannot be applied.
-    }
-  }
+  // Keep the original draft and never send as the unconfigured default agent.
+  const snapshot = await api.configure(created.thread.id, config, created.thread.configurationRevision ?? 0)
+    .catch(() => null)
+  if (snapshot?.thread.id !== created.thread.id || snapshot.thread.customAgentId !== config.customAgentId) return failed()
 
+  if (options.shouldSelect && !options.shouldSelect()) {
+    void useThreadStore.getState().load()
+    return snapshot.thread.id
+  }
   leaveDraft?.()
   useThreadStore.getState().adopt(snapshot)
   const trimmedPrompt = initialPrompt?.trim()

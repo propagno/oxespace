@@ -635,9 +635,13 @@ export class WorkspaceService {
    *  without touching the layout preset, and returns the new pane id. The preset
    *  stays: the window sends it back on every settings save, and a preset that
    *  changed behind its back would read as a layout change and rebuild the panes. */
-  createPane(workspaceId: string): { workspace: Workspace; paneId: string } {
+  createPane(workspaceId: string, sourcePaneId?: string): { workspace: Workspace; paneId: string } {
     const workspace = this.get(workspaceId)
     if (!workspace) throw new Error('Workspace not found')
+
+    if (sourcePaneId !== undefined && !workspace.panes.some(pane => pane.id === sourcePaneId && pane.rowIndex >= 0)) {
+      throw new Error('Split source pane not found in this workspace')
+    }
 
     const maxRow = workspace.panes.reduce((max, p) => Math.max(max, p.rowIndex), 0)
     const maxColumn = workspace.panes.reduce((max, p) => Math.max(max, p.columnIndex), -1)

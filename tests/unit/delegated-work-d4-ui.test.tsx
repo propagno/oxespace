@@ -235,6 +235,10 @@ describe('D4 · Mission Control stepper, lazy details timeline & inline follow-u
       diffSummary: { filesChanged: 3, insertions: 42, deletions: 7, summary: '3 files changed' },
       checkpoints: [{ cursor: 2, text: 'Tests green on auth module', createdAt: Date.UTC(2026, 9, 14, 10, 2) }],
       events: [
+        { cursor: 3, taskId: 't-live', kind: 'agent-message', text: 'Ready for handoff', createdAt: 3 },
+        { cursor: 3, taskId: 't-live', kind: 'agent-message', text: 'Ready for handoff', createdAt: 3 },
+        { cursor: 5, taskId: 't-live', kind: 'origin-message', text: 'Next item', createdAt: 5, consumed: true },
+        { cursor: 4, taskId: 't-other', kind: 'origin-message', text: 'Unrelated guidance', createdAt: 4 },
         { cursor: 1, taskId: 't-live', kind: 'created', text: 'Task queued', createdAt: Date.UTC(2026, 9, 14, 10, 1) },
         { cursor: 2, taskId: 't-live', kind: 'checkpoint', text: 'Tests green on auth module', createdAt: Date.UTC(2026, 9, 14, 10, 2) }
       ],
@@ -272,6 +276,10 @@ describe('D4 · Mission Control stepper, lazy details timeline & inline follow-u
 
     expect(await within(card).findByText(/\+42 \/ -7/)).toBeInTheDocument()
     expect(within(card).getByText('Timeline & receipts')).toBeInTheDocument()
+    expect(within(card).getAllByText('Ready for handoff')).toHaveLength(1)
+    expect(within(card).getByText(/#5 · Acknowledged by recipient/)).toBeInTheDocument()
+    expect(within(card).queryByText('Unrelated guidance')).toBeNull()
+    expect(within(card).getByText(/→ Coordinator.*Recorded · #3/)).toBeInTheDocument()
     expect(within(card).getByText('Tests green on auth module')).toBeInTheDocument()
     expect(within(card).getByText('worktree-ready')).toBeInTheDocument()
 

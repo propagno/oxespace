@@ -1,3 +1,7 @@
+import { agentModeEnabled } from '../../app/agentMode'
+import { RuntimePicker, runtimeApi } from '../Agent/RuntimePicker'
+import { ChannelProposal } from '../Agent/ChannelProposal'
+import { create } from 'zustand'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { Crown, Hash, Pause, Plus, Send, Trash2, Users, X } from 'lucide-react'
 import type { TFunction } from 'i18next'
@@ -15,7 +19,7 @@ import styles from './Channels.module.css'
 
 const api = () => window.oxe?.channel
 
-interface Draft { text: string; sending?: boolean; error?: string }
+interface Draft { text: string; recipients?: Record<string, string>; sending?: boolean; error?: string }
 
 function toMemberHandle(raw: string): string {
   const cleaned = raw
@@ -117,6 +121,11 @@ export function ChannelsDialog({
         : null
 
   const selectCreated = (created: Channel) => {
+    if (agentModeEnabled && initialFocusCreate && document.querySelector('[data-testid="agent-mode"]')) {
+      window.dispatchEvent(new CustomEvent('oxe:reload-channels', { detail: created.id }))
+      onClose()
+      return
+    }
     setChannels(previous => [created, ...previous.filter(entry => entry.id !== created.id)])
     setSelected(created.id)
     setCreateOpen(false)
@@ -268,6 +277,19 @@ function eventText(t: TFunction<'thread'>, event: ChannelEvent, view: ChannelVie
   return event.text
 }
 
+const useDrafts = create<Record<string, Draft>>(() => ({}))
+export function EmbeddedChannel({ channelId }: { channelId: string }) {
+  const [error, setError] = useState('')
+  const draft = useDrafts(state => state[channelId])
+  return <div className="agent-channel">
+    {error && <Notice intent="danger">{error}</Notice>}
+    <ChannelPanel key={channelId} channelId={channelId} onChanged={async () => {
+      window.dispatchEvent(new Event('oxe:reload-channels'))
+    }} onError={setError} draft={draft ?? { text: '' }}
+      updateDraft={next => useDrafts.setState({ [channelId]: next })}/>
+  </div>
+}
+
 function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
   channelId: string; onChanged: () => Promise<void>; onError: (text: string) => void
   draft: Draft; updateDraft: (draft: Draft) => void
@@ -277,6 +299,16 @@ function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
   const messageInputId = useId()
   const [view, setView] = useState<ChannelView | null>(null)
   const { text, sending } = draft
+  const retryLock = useRef(false)
+  const [retrying, setRetrying] = useState(false)
+  const retry = async (retryTaskId: string) => {
+    if (retryLock.current || !api()) return
+    retryLock.current = true
+    setRetrying(true)
+    try { await api()!.send(channelId, { retryTaskId }) }
+    catch (cause) { onError(humanizeError(cause, t('channels.failed'))) }
+    finally { retryLock.current = false; setRetrying(false) }
+  }
   const [membersOpen, setMembersOpen] = useState(false)
   const hasMembers = Boolean(view?.channel.members.length)
   const firstMember = useRef(false)
@@ -336,18 +368,36 @@ function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
     return found?.provider ?? null
   }
 
-  const canSend = text.length <= CHANNEL_LIMITS.maxText && Boolean(text.trim()) && !/^@[^\s]+$/.test(text.trim()) && !sending && view.channel.members.length > 0
+  const lead = view.channel.members.find(item => item.id === view.channel.leadMemberId)
+  const { members } = view.channel
+  const byName = new Map(members.map(member => [member.label.toLowerCase(), member]))
+  const handles = (value: string) => Array.from(value.matchAll(/(?:^|[^\p{L}\p{N}_])@([A-Za-z0-9][A-Za-z0-9_.-]{0,31})/gu),
+    match => match[1].replace(/[.-]+$/, '').toLowerCase())
+  const edit = (value: string) => {
+    const recipients = Object.fromEntries(handles(value).flatMap(label => {
+      const id = draft.recipients?.[label] ?? byName.get(label)?.id
+      return id ? [[label, id]] : []
+    }))
+    updateDraft({ text: value, recipients })
+  }
+  const mentions = handles(text)
+  const changed = Object.entries(draft.recipients ?? {}).some(([name, id]) => byName.get(name)?.id !== id)
+  const unknown = mentions.some(label => !byName.has(label) && label !== 'everyone' && label !== 'todos')
+  const needsRecipient = agentModeEnabled && (changed || unknown || (!mentions.length && !lead))
+  const addressedText = agentModeEnabled && !mentions.length && lead ? '@' + lead.label + ' ' + text : text
+  const canSend = !needsRecipient && addressedText.length <= CHANNEL_LIMITS.maxText && Boolean(text.trim()) &&
+    !/^(?:@[^\s]+\s*)+$/.test(text.trim()) && !sending && members.length > 0
   const send = async (event: FormEvent) => {
     event.preventDefault()
     const ch = api()
     if (!canSend || !ch) return
-    updateDraft({ text, sending: true })
+    updateDraft({ ...draft, sending: true })
     onError('')
     try {
-      await ch.send(channelId, text)
+      await ch.send(channelId, agentModeEnabled ? addressedText : text)
       updateDraft({ text: '' })
     } catch (cause) {
-      updateDraft({ text, error: humanizeError(cause, t('channels.failed')) })
+      updateDraft({ ...draft, error: humanizeError(cause, t('channels.failed')) })
     }
   }
 
@@ -408,6 +458,7 @@ function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
           <h3 className={styles.channelName}>{view.channel.name}</h3>
         </div>
         <div className={styles.channelActionsGroup}>
+          {agentModeEnabled && <ChannelProposal view={view}/>}
           {canUpdate ? (
             <div className={styles.channelAccessWrap}>
               <Select
@@ -509,6 +560,13 @@ function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
                   {event.kind === 'failed' && <Badge intent="danger">{t('channels.failedBadge')}</Badge>}
                 </div>
                 <p>{eventText(t, event, view)}</p>
+                {agentModeEnabled && isContent && <Button variant="ghost" size="sm" disabled={sending} onClick={() => {
+                  const quote = event.text.replace(/@/g, '＠')
+                  edit(text + '\n> #' + event.seq + ' · ' + author(event) + '\n> ' + quote.replace(/\n/g, '\n> ') + '\n')
+                  document.getElementById(messageInputId)?.focus()
+                }}>{t('agentMode.reply')}</Button>}
+                {agentModeEnabled && runtimeApi() && event.kind === 'failed' && event.taskId && <Button size="sm" variant="secondary"
+                  disabled={retrying} onClick={() => void retry(event.taskId!)}>{t('agentMode.retry')}</Button>}
               </li>
             )
           })
@@ -538,13 +596,18 @@ function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
             <label htmlFor={messageInputId} className={styles.fieldLabel}>{t('channels.message')}</label>
             <InfoHint content={t('channels.messageHint')} />
           </div>
+          {agentModeEnabled && <small aria-live="polite">{changed ? t('agentMode.recipientChanged') : needsRecipient ? t('agentMode.mention') : !mentions.length && lead ? '@' + lead.label : null}</small>}
           <div className={styles.recipients}>
+            {agentModeEnabled && <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => {
+              edit((isPt ? '@todos ' : '@everyone ') + text)
+              document.getElementById(messageInputId)?.focus()
+            }}>{isPt ? '@todos' : '@everyone'}</Button>}
             {view.channel.members.map(member => <Button key={member.id} type="button" size="sm" variant="secondary" disabled={sending}
               aria-label={t('channels.mention', { name: member.label })}
               onClick={() => {
                 const [recipient] = text.split(/\s+/)
                 const addressed = recipient === '@everyone' || view.channel.members.some(item => '@' + item.label === recipient)
-                updateDraft({ text: '@' + member.label + ' ' + (addressed ? text.slice(recipient.length).trimStart() : text) })
+                edit('@' + member.label + ' ' + (addressed && !agentModeEnabled ? text.slice(recipient.length).trimStart() : text))
                 document.getElementById(messageInputId)?.focus()
               }}>@{member.label}</Button>)}
           </div>
@@ -555,7 +618,7 @@ function ChannelPanel({ channelId, onChanged, onError, draft, updateDraft }: {
             maxLength={CHANNEL_LIMITS.maxText}
             rows={2}
             readOnly={sending}
-            onChange={event => updateDraft({ text: event.target.value })}
+            onChange={event => edit(event.target.value)}
             onKeyDown={event => {
               if (!event.nativeEvent.isComposing && !event.repeat && event.key === 'Enter' && (event.ctrlKey || event.metaKey) && canSend) void send(event)
             }}
@@ -667,6 +730,8 @@ function MemberEditor({ channel, onChanged, onError }: { channel: Channel; onCha
                   {member.model ? ` · ${member.model}` : ''}
                   {member.agentRole ? ` · ${member.agentRole}` : ''}
                 </span>
+                {agentModeEnabled && (member.agentId || member.agentSlug) && <RuntimePicker member={member.label} root={channel.rootPath}
+                  target={{ kind: 'channelMember', channelId: channel.id, agentId: member.agentId || member.agentSlug! }}/>}
                 {member.accessMode && <Badge intent="neutral">{t(member.accessMode === 'full' ? 'channels.accessFull' : member.accessMode === 'ask' ? 'channels.accessAsk' : 'channels.accessReadOnly')}</Badge>}
                 {member.id === channel.leadMemberId && (
                   <Badge intent="accent">

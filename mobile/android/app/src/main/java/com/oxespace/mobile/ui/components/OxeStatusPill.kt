@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
@@ -25,16 +26,24 @@ fun OxeStatusPill(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    tone: StatusTone = StatusTone.Neutral,
 ) {
     val c = Oxe.colors
+    val (fill, ink) = when (tone) {
+        StatusTone.Neutral -> Color.Transparent to c.textSecondary
+        StatusTone.Warning -> c.intentWarningBg to c.intentWarningFg
+        StatusTone.Failure -> c.intentDangerBg to c.intentDangerFg
+    }
     Row(
         modifier
-            .background(c.fillSelected, RoundedCornerShape(OxeRadius.lg))
-            .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space0_5),
+            .background(fill, RoundedCornerShape(OxeRadius.sm))
+            .padding(horizontal = if (tone == StatusTone.Neutral) OxeSpace.space0_5 else OxeSpace.space2, vertical = OxeSpace.space0_5),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
     ) {
-        Icon(icon, contentDescription = if (compact) label else null, tint = c.textPrimary, modifier = Modifier.size(16.dp))
-        if (!compact) Text(label, style = MaterialTheme.typography.labelSmall, color = c.textPrimary)
+        Icon(icon, contentDescription = if (compact) label else null, tint = ink, modifier = Modifier.size(16.dp))
+        if (!compact) Text(label, style = MaterialTheme.typography.labelSmall, color = ink)
     }
 }
+
+enum class StatusTone { Neutral, Warning, Failure }

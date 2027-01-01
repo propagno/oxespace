@@ -14,7 +14,7 @@ export function SettingsPageTitle({ id, children, className }: { id?: string; ch
 }
 
 /**
- * One group of settings on a page (U2, X3, BRD-23): the one mould, a raised card (--radius-lg, a subtle border) with a
+ * One group of settings on a page (U2, X3, BRD-23): a shared column with a
  * sentence-case title at 14/600, an optional hover InfoHint (!) beside the title, and its rows.
  */
 export function SettingsSection({ title, description, inlineDescription = false, actions, children, className }: {

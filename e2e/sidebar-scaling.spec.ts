@@ -51,10 +51,17 @@ test('the Thread sidebar keeps rows readable at every width and zoom', async () 
         expect(Number(await separator.getAttribute('aria-valuenow'))).toBe(width)
         await page.waitForTimeout(100)
         const rows = await sidebar.locator('.thread-navigation-row').evaluateAll(elements => elements.map(row => {
-          // BRD-02 (OXE-166): the title is one line, cut with an ellipsis on the title element itself.
+          // Long titles preserve the distinguishing suffix. The prefix carries the ellipsis.
           const title = row.querySelector('.thread-session-title') as HTMLElement
-          const style = getComputedStyle(title)
-          return { overflow: row.scrollWidth > row.clientWidth + 1, ellipsis: style.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis', cut: title.scrollWidth > title.clientWidth + 1 }
+          const prefix = title.firstElementChild as HTMLElement | null
+          const text = prefix ?? title
+          const style = getComputedStyle(text)
+          return {
+            overflow: row.scrollWidth > row.clientWidth + 1,
+            ellipsis: ['nowrap', 'pre'].includes(style.whiteSpace) && style.textOverflow === 'ellipsis',
+            cut: text.scrollWidth > text.clientWidth + 1,
+            suffix: prefix?.nextElementSibling?.getBoundingClientRect().width ?? 0
+          }
         }))
         console.log(`zoom ${zoom} width ${width}:`, JSON.stringify(rows))
         await page.screenshot({ path: test.info().outputPath(`sidebar-${width}-${String(zoom).replace('.', '_')}.png`), clip: { x: 0, y: 0, width: Math.min(width + 80, page.viewportSize()!.width), height: 420 } })
@@ -62,6 +69,7 @@ test('the Thread sidebar keeps rows readable at every width and zoom', async () 
         expect(rows.every(row => !row.overflow)).toBe(true)
         expect(rows[0].ellipsis).toBe(true)
         expect(rows[0].cut).toBe(true)
+        expect(rows[0].suffix).toBeGreaterThan(0)
       }
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1))

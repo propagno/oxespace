@@ -53,7 +53,11 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
   } = workspace
 
   // B10: outside the main entry, but awaited here, so the approval channels exist before the window can ask.
-  const approvals = await import('../services/approvals/wiring')
+  const [approvals, { registerFactory }, { identityResolver }] = await Promise.all([
+    import('../services/approvals/wiring'),
+    import('../ipc/factory.ipc'),
+    import('../services/factory/identity')
+  ])
   approvals.wireApprovals({
     db,
     workspaces: () => internalMcpWorkspaceServ.list(),
@@ -73,13 +77,19 @@ export async function bootstrapInternalMcpAndAudit({ core, workspace, delegation
     }
     for (const window of windows) window.webContents.send(channel, payload)
   }
+  const factory = registerFactory(db, internalMcpWorkspaceServ, (id, provider, model) => {
+    const profile = delegationAgents.list().find(p => p.agentProfileId === id)
+    if (!profile || (profile.model || 'default') !== model || (profile.parentProvider ?? profile.provider) !== provider) return false
+    try { launcher.resolve(id); return true } catch { return false }
+  }, identityResolver(delegationAgents, oxeAgentsService))
   const internalMcp = createInternalMcpHandle({
+    factory,
     threads: threadManager.manager,
     delegation: delegationService,
     executions,
     delegationAgents: () => delegationAgents.list().filter(p => (SUPPORTED_AGENT_PROVIDERS as readonly string[]).includes(p.parentProvider ?? p.provider)).map(p => {
       const provider = p.parentProvider ?? p.provider
-      try { launcher.resolve(p.agentProfileId); return { agentProfileId: p.agentProfileId, name: p.name, provider, supported: true } }
+      try { launcher.resolve(p.agentProfileId); return { agentProfileId: p.agentProfileId, name: p.name, provider, model: p.model || 'default', supported: true } }
       catch (e) { return { agentProfileId: p.agentProfileId, name: p.name, provider, supported: false, reason: String(e) } }
     }),
     oxeAgents: oxeAgentsService,

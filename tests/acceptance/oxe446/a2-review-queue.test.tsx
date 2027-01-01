@@ -131,7 +131,10 @@ describe('OXE-446 A2 · Review Queue backend actions and UI', () => {
     expect(diff1.unifiedDiff).toContain('updated-by-thread-rq-1')
 
     // Create PR from run2
-    const prResult = await scheduler.createPrFromRun(run2.id)
+    await expect(scheduler.createPrFromRun(run2.id, diff1.reviewKey!)).rejects.toThrow()
+    expect(pushBranch).not.toHaveBeenCalled()
+    const diff2 = await scheduler.reviewDiff(run2.id)
+    const prResult = await scheduler.createPrFromRun(run2.id, diff2.reviewKey!)
     expect(pushBranch).toHaveBeenCalledTimes(1)
     expect(createPullRequest).toHaveBeenCalledTimes(1)
     expect(prResult.prUrl).toBe('https://github.com/propagno/oxespace/pull/999')
@@ -212,6 +215,7 @@ describe('OXE-446 A2 · Review Queue backend actions and UI', () => {
             ok: true as const,
             value: {
               runId: 'run-ui-1',
+              reviewKey: 'a'.repeat(64),
               scheduleId: 's1',
               scheduleName: 'Fix CI',
               branchName: 'automation/fix-ci-abc123',
@@ -247,7 +251,7 @@ describe('OXE-446 A2 · Review Queue backend actions and UI', () => {
 
     // Create PR
     fireEvent.click(screen.getByRole('button', { name: /Approve & create PR|Create PR/i }))
-    await waitFor(() => expect(createPrFromRun).toHaveBeenCalledWith('run-ui-1'))
+    await waitFor(() => expect(createPrFromRun).toHaveBeenCalledWith('run-ui-1', 'a'.repeat(64)))
 
     // Discard with confirmation
     fireEvent.click(screen.getByRole('button', { name: 'Discard worktree' }))

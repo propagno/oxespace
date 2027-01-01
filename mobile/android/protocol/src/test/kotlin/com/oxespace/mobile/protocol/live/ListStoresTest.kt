@@ -33,6 +33,22 @@ class ListStoresTest {
     }
 
     @Test
+    fun pendingRequestsWaitForEveryPageBeforeReenablingActions() {
+        val store = pendingRequestsStore()
+        val page = json("""{"requests":[]}""")
+        store.onSnapshot(listOf(page))
+        assertEquals(true, store.current.value?.isEmpty())
+        store.onInvalidated()
+        assertEquals(null, store.current.value)
+        store.onSnapshot(listOf(page, json("""{"requests":false}""")))
+        assertEquals(null, store.current.value)
+        store.onEvent(page)
+        assertEquals(true, store.current.value?.isEmpty())
+        store.onEvent(json("""{"requests":false}"""))
+        assertEquals(null, store.current.value)
+    }
+
+    @Test
     fun readsWorkspacesWithTheirPanesAndThePhoneWriteFlag() {
         val store = workspacesStore()
         store.onSnapshot(listOf(json("""{"workspaces":[{"id":"w","name":"oxespace","active":true,"panes":[{"id":"p1","title":"zsh","kind":"terminal","phoneWrite":false},{"id":"p2","title":"claude","kind":"agent","agent":"claude","agentState":"working","phoneWrite":true}]}]}""")))

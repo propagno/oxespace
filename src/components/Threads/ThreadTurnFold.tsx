@@ -1,4 +1,4 @@
-import { ChevronRight, Sparkles } from 'lucide-react'
+import { ChevronRight, CircleAlert, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ThreadEvent, ThreadTurn } from '../../../shared/types/thread'
 import { taskNotification } from '../../../shared/native-session-text'
@@ -45,6 +45,11 @@ const KINDS = ['command', 'read', 'search', 'edit', 'other'] as const
  * first (the turn line counts actions, AG-10 §2.2); then the thinking time and each kind of action, without zeros.
  */
 export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []): string {
+  const { summary, failure } = turnFoldParts(steps, work)
+  return [summary, failure].filter(Boolean).join(' · ')
+}
+
+function turnFoldParts(steps: number, work: readonly ThreadEvent[] = []) {
   const thoughtMs = work.reduce((sum, event) => sum + (event.type === 'reasoning' && typeof event.startedAt === 'number' && typeof event.completedAt === 'number' ? Math.max(0, event.completedAt - event.startedAt) : 0), 0)
   const counts = new Map<string, number>()
   let taskNotices = 0
@@ -56,13 +61,13 @@ export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []):
     } else if (event.type === 'message' && event.role === 'user' && taskNotification(event.text)) taskNotices++
   }
   const onlyOther = counts.size === 1 && counts.get('other') === steps && steps > 0
-  return [
+  const summary = [
     ...(steps > 0 ? [i18n.t('thread:turnTiming.actions', { count: steps })] : []),
     ...(thoughtMs >= 1_000 ? [i18n.t('thread:fold.thought', { duration: formatTurnSeconds(Math.round(thoughtMs / 1_000)) })] : []),
     ...(onlyOther ? [] : KINDS.flatMap(kind => counts.get(kind) ? [i18n.t(`thread:fold.holds.${kind}`, { count: counts.get(kind) })] : [])),
-    ...(taskNotices > 0 ? [i18n.t('thread:fold.holds.backgroundTask', { count: taskNotices })] : []),
-    ...(failed > 0 ? [i18n.t('thread:fold.failed', { count: failed })] : [])
+    ...(taskNotices > 0 ? [i18n.t('thread:fold.holds.backgroundTask', { count: taskNotices })] : [])
   ].join(' · ')
+  return { summary, failure: failed > 0 ? i18n.t('thread:fold.failed', { count: failed }) : '' }
 }
 
 /**
@@ -71,11 +76,13 @@ export function turnFoldLabel(steps: number, work: readonly ThreadEvent[] = []):
  */
 export function ThreadTurnFoldRow({ fold, onToggle }: { fold: ThreadTurnFold; turn?: ThreadTurn; events?: readonly ThreadEvent[]; onToggle: () => void }) {
   const { t } = useTranslation('thread')
-  const hasFailure = Boolean(fold.work?.some(event => event.type === 'tool' && failedTool(event)))
+  const { summary, failure } = turnFoldParts(fold.steps, fold.work)
+  const Indicator = failure ? CircleAlert : Sparkles
   return <Button variant="ghost" size="sm" className="thread-turn-fold" aria-expanded={fold.expanded} onClick={onToggle}
-    title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line" data-state={fold.expanded ? 'open' : 'closed'} data-has-failure={hasFailure ? 'true' : undefined}>
-    <Sparkles size={12} aria-hidden="true" className="thread-turn-fold-spark" />
-    <span>{turnFoldLabel(fold.steps, fold.work)}</span>
+    title={fold.expanded ? t('fold.hide') : t('fold.show')} data-testid="thread-turn-fold" data-ui="turn-line" data-state={fold.expanded ? 'open' : 'closed'} data-has-failure={failure ? 'true' : undefined}>
+    <Indicator size={12} aria-hidden="true" className="thread-turn-fold-spark" />
+    <span className="thread-turn-fold-summary" title={summary}>{summary}</span>
+    {failure && <span className="thread-turn-fold-failure">{summary && ' · '}{failure}</span>}
     <ChevronRight size={13} aria-hidden="true" className="thread-turn-fold-chevron" />
   </Button>
 }

@@ -1,3 +1,4 @@
+import { factoryTools } from './factory-tools'
 import { enabledActions, extensionRead, previewSchema } from '../services/browser-preview/preview-contract'
 import { operationReads, operationsTool } from './operation-tools'
 import { capabilityRegistry, resultSchema } from './capability-registry'
@@ -34,6 +35,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { projectIdentity } from '../services/project-identity'
 import { execGit } from '../utils/safe-git'
 import { CONFIGURABLE_MCP_TOOL_GROUPS as TOOL_GROUP_NAMES } from '../../../shared/types/mcp-tools'
+import { AGENT_HISTORY_TOOLS } from './agent-history-tools'
 import { THREAD_HANDOFF_TOOLS } from './thread-handoff-tools'
 import { OXEQUERY_TOOLS } from './oxequery-tools'
 import { GIT_TOOLS } from './git-tools'
@@ -104,6 +106,7 @@ export interface ToolContext {
   executionToken?: string
   /** OXE-327: Optional session access level for this caller; effective access is min(workspaceCeiling, sessionAccess). */
   sessionAccess?: import('../../../shared/access-ceiling').WorkspaceAccessLevel
+  factory?: import('../services/factory/service').FactoryService
   delegationAgents?: () => unknown
   /** R5: AI Memory is gone. local-rpc-server.ts (outside R5's files) still forwards these two; nothing here reads them. */
   memory?: { observe(params: unknown): Promise<unknown> }
@@ -151,8 +154,9 @@ export interface ToolEntry {
 
 /** What each optional group is for, as oxespace_capabilities tells an agent. */
 const TOOL_GROUP_PURPOSES = {
+  factory: 'inspect capabilities, propose and request a decision, run approved delegations and monitor human merges',
   orchestration: 'start other agents and conversations, delegate and follow Work runs',
-  data: 'databases and containers through OxeQuery; every data read and change is approved by a person',
+  data: 'databases and containers through OxeQuery, subject to execution and connection permissions',
   docs: 'documentation tools (none today; the previews are in preview)',
   preview: 'Web Preview and Android devices: open, capture and drive a preview, take a device screenshot; on from the start',
   android: 'Android emulators and apps: start an AVD, install an APK, launch an app and tail logcat; mutating actions ask first',
@@ -292,6 +296,7 @@ const projectContext: ToolEntry = {
 }
 
 export const TOOL_REGISTRY: ToolEntry[] = [
+  ...factoryTools,
   ...discoveryTools(() => TOOL_REGISTRY),
   projectContext,
   operationsTool,
@@ -300,6 +305,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   ...CHANNEL_TOOLS,
   ...OXE_AGENTS_MCP_TOOLS,
   ...THREAD_HANDOFF_TOOLS,
+  ...AGENT_HISTORY_TOOLS,
   ...OXEQUERY_TOOLS,
   ...GIT_TOOLS,
   ...APP_READ_TOOLS,

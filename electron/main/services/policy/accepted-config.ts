@@ -402,10 +402,11 @@ export async function prefetchCommittedText(root: string, rel: string): Promise<
     try {
       result = (await execGit(root, committedBlobArgs(rel), { timeout: 3_000, maxBuffer: MAX_POLICY_BYTES + 1 })).stdout
     } catch {
-      result = null
+      // A failed speculative read must not suppress the authoritative synchronous check.
+      return null
     }
   }
-  if (cacheKey) setCommittedCache(cacheKey, result)
+  if (cacheKey && result !== null && committedHeadStamp(found) === stamp) setCommittedCache(cacheKey, result)
   return result
 }
 
@@ -464,6 +465,27 @@ export class AcceptedConfig {
   private readonly managedProbes = new Map<string, boolean | Promise<boolean>>()
 
   constructor(private readonly deps: AcceptedConfigDeps) {}
+
+  /** Warm unseen project references. One successful tree lookup establishes missing
+   * paths, even for a project nested in another checkout. The first read checks HEAD again. */
+  async prefetchProject(root: string, subjects: Subject[]): Promise<void> {
+    const found = findGitDirUpward(root)
+    const stamp = found && committedHeadStamp(found)
+    if (!found || !stamp) return
+    const key = (rel: string) => [resolve(root), rel, stamp].join('\0')
+    const paths = subjects.filter(s => s.layer === 'project' && s.root === root && !this.row(s.id))
+      .map(s => relative(root, s.path).split(sep).join('/'))
+      .filter(rel => !committedTextCache.has(key(rel)))
+    if (!paths.length) return
+    const tree = await execGit(root, ['ls-tree', '-z', '--name-only', 'HEAD', '--', ...paths], { timeout: 3_000, maxBuffer: 4096 })
+    if (tree.configChanged?.length || committedHeadStamp(found) !== stamp) return
+    const entries = new Set(tree.stdout.split('\0').filter(Boolean))
+    if ([...entries].some(name => !paths.includes(name))) return
+    for (const rel of paths) {
+      if (!entries.has(rel)) setCommittedCache(key(rel), null)
+    }
+    await Promise.all([...entries].map(rel => prefetchCommittedText(root, rel)))
+  }
 
   /** Wires the approval center and the window after start-up (registerPolicyIpc). */
   connect(next: Pick<AcceptedConfigDeps, 'ask' | 'reissue' | 'liveSessions' | 'notify' | 'readText'>): void { Object.assign(this.deps, next) }

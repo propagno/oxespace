@@ -264,7 +264,7 @@ describe('PB-01·15 · a hairline at the scrolled edge of the dialog body, only 
     const footer = document.querySelector<HTMLElement>('[data-dialog-footer]')!
     const restBorder = css(footer, ['border-top-color', 'border-top']) ?? ''
     expect(linesAboveFooter(body), 'the body fits: subtle tonal footer hairline only').toBe(1)
-    expect(restBorder).toMatch(/color-mix\(in srgb,\s*var\(--tx-primary\)/)
+    expect(restBorder).toBe('1px solid var(--bd-subtle)')
     body.setAttribute('data-overflow', 'end')
     expect(linesAboveFooter(body), 'more below: still one hairline above the footer').toBe(1)
     expect(css(footer, ['border-top-color', 'border-top']) ?? '', 'more below intensifies the footer hairline').not.toBe(restBorder)
@@ -278,7 +278,7 @@ describe('PB-01·15 · a hairline at the scrolled edge of the dialog body, only 
     layout(400, 400)
     const body = openDialog()
     const header = body.previousElementSibling as HTMLElement
-    expect(css(header, ['border-bottom-color', 'border-bottom']) ?? '').toMatch(/color-mix\(in srgb,\s*var\(--tx-primary\)/)
+    expect(css(header, ['border-bottom-color', 'border-bottom']) ?? '').toBe('1px solid var(--bd-subtle)')
     expect(css(body, 'box-shadow') ?? '', 'at the top: no inset scroll cue on body').not.toMatch(/inset\s+0\s+1px/)
     body.setAttribute('data-overflow', 'end')
     expect(css(body, 'box-shadow') ?? '', 'at the top with more below: no inset scroll cue on body').not.toMatch(/inset\s+0\s+1px/)

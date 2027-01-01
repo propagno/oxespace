@@ -137,7 +137,7 @@ export async function openThreadInCode(target: OpenThreadInCodeTarget, host: Ope
       const anchorId = (activePaneId && terminalPanes.some((pane) => pane.id === activePaneId) ? activePaneId : terminalPanes[0]?.id) ?? null
       if (anchorId) usePaneLayoutStore.getState().reserveSplit(workspace.id, anchorId, 'vertical')
       try {
-        targetPaneId = await useWorkspaceStore.getState().createPane(workspace.id)
+        targetPaneId = await useWorkspaceStore.getState().createPane(workspace.id, anchorId ?? undefined)
       } catch (error) {
         if (anchorId) usePaneLayoutStore.getState().cancelReservedSplit(workspace.id, anchorId, 'vertical')
         throw error

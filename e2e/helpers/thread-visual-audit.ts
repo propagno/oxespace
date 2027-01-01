@@ -105,3 +105,19 @@ export async function checkComposerLayout(page: Page, message: Locator): Promise
   await expect(message).toHaveValue('Unsent draft')
   await expect.poll(async () => (await message.boundingBox())!.height).toBe(inputHeight)
 }
+
+export async function checkCompactConversationDrafts(page: Page): Promise<void> {
+  const splitView = page.getByRole('group', { name: 'Side-by-side conversations' }).and(page.locator('.thread-grid'))
+  await expect(splitView).toBeVisible()
+  const paneSwitch = splitView.locator('.thread-compact-switch')
+  await expect(paneSwitch).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Unread conversation History conversation 69/ })).toHaveCount(0)
+  const cells = page.locator('.thread-cell')
+  await expect(cells).toHaveCount(2)
+  await paneSwitch.getByRole('button').last().click()
+  await cells.nth(1).getByRole('textbox').fill('Independent draft')
+  await paneSwitch.getByRole('button').first().click()
+  await expect(cells.first().getByRole('textbox')).toHaveValue('Unsent draft')
+  await paneSwitch.getByRole('button').last().click()
+  await expect(cells.nth(1).getByRole('textbox')).toHaveValue('Independent draft')
+}

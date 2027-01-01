@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -46,8 +45,8 @@ import com.oxespace.mobile.ui.components.NoticeAction
 import com.oxespace.mobile.ui.components.NoticeIntent
 import com.oxespace.mobile.ui.components.OxeButton
 import com.oxespace.mobile.ui.components.OxeButtonKind
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import kotlinx.coroutines.launch
 
@@ -150,7 +149,7 @@ fun PaneConversationView(
                 items(state.items, key = { it.id }) { item ->
                     val shown = displaySafeBlock(item.text, RemoteTextLimits.ITEM_TEXT)
                     if (item.role == "user") {
-                        val bubbleShape = RoundedCornerShape(OxeRadius.xl)
+                        val bubbleShape = MobileLayout.prompt
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             Box(
                                 Modifier

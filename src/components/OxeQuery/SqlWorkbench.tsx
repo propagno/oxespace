@@ -1,6 +1,6 @@
 import type { OnMount } from '@monaco-editor/react'
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '../../ui/Button'
 import { AnchoredMenu, Menu, type MenuEntry } from '../../ui'
 import { useQueryTabs } from './useQueryTabs'
@@ -83,6 +83,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   // A lower ceiling (the environment's, after a change in settings) takes the editor's choice down with it.
   const maxRows = Math.min(chosenRows, safety.maxRowsCeiling)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [discard, setDiscard] = useState<{ id: string; title: string } | null>(null)
   const [typedName, setTypedName] = useState('')
   const [paramsAsk, setParamsAsk] = useState<ParamsAsk | null>(null)
   const [paramValues, setParamValues] = useState<Record<string, ParamValue>>({})
@@ -375,11 +376,21 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
   // eslint-disable-next-line react-hooks/exhaustive-deps -- addTab reads the current tabs; the request is the trigger
   }, [loaded, editorRequest, connection.id])
 
-  const closeTab = (id: string): void => {
-    if (protectsRows(id)) return
+  const closeTab = (id: string, confirmed = false): void => {
+    const tab = tabs.find(item => item.id === id)
+    if (!tab || protectsRows(id)) return
+    const sql = active.id === id ? editor.current?.getValue() ?? tab.sql : tab.sql
+    if (!confirmed && sql.trim() && sql !== tab.savedSql) {
+      setDiscard({ id, title: tab.title })
+      return
+    }
     setSelectedRows(previous => { const next = { ...previous }; delete next[id]; return next })
     navigation.focusAfterClose()
-    if (tabs.length === 1) { patch(id, { outputs: [], outputIndex: 0, browse: null, details: null, explain: null }); replaceText(id, ''); return }
+    if (tabs.length === 1) {
+      const empty = newTab()
+      setTabs([empty]); setActiveId(empty.id); setCell(null)
+      return
+    }
     const index = tabs.findIndex(tab => tab.id === id)
     const next = tabs.filter(tab => tab.id !== id)
     setTabs(next)
@@ -486,10 +497,10 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
         <IconButton size="sm" variant="ghost" className="oq-qtab-add" data-oq-action="newQuery" label={t('workbench.newQuery')} title={t('workbench.newQueryTitle')} disabled={tabs.length >= MAX_TABS} icon={<Plus size={13} aria-hidden="true" />} onClick={() => addTab('')} />
         <span className="oq-spacer" />
         <AgentActivityBadge connectionId={connection.id} />
-        <span className="oq-badge" data-readonly={safety.readOnly} data-policy={safety.readOnlyBy === 'policy' ? 'true' : undefined} title={safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicyTitle') : safety.readOnly ? t('workbench.readOnlyTitle') : t('workbench.readWriteTitle')}>{safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicy') : safety.readOnly ? t('common.readOnly') : t('common.readWrite')}</span>
       </div>
       <div className="oq-editor-toolbar" ref={toolbar}>
         <div className="oq-tb-group" role="group" aria-label={t('common.run')}>
+          <span className="oq-badge" data-readonly={safety.readOnly} data-policy={safety.readOnlyBy === 'policy' ? 'true' : undefined} title={safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicyTitle') : safety.readOnly ? t('workbench.readOnlyTitle') : t('workbench.readWriteTitle')}>{safety.readOnlyBy === 'policy' ? t('workbench.readOnlyPolicy') : safety.readOnly ? t('common.readOnly') : t('common.readWrite')}</span>
           <Button size="sm" variant="primary" icon={<Play size={13} aria-hidden="true" />} onClick={runCurrent} disabled={running} title={t('workbench.runTitle')}>{t('common.run')}<span className="oq-run-key" aria-hidden="true"><Kbd>{formatChord('Mod+Enter')}</Kbd></span></Button>
           <Button size="sm" data-oq-action="runAll" onClick={runAll} disabled={running} title={t('workbench.runAllTitle')}>{t('workbench.runAll')}</Button>
           {running && <Button size="sm" icon={<Square size={13} aria-hidden="true" />} onClick={cancel} title={t('workbench.cancelTitle')}>{t('common.cancel')}</Button>}
@@ -502,11 +513,12 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           <Menu compact label={t('workbench.planAndFormat')} items={planActions}
             trigger={<IconButton size="sm" label={t('workbench.planAndFormat')} title={t('workbench.planAndFormat')} icon={<Gauge size={14} aria-hidden="true" />} />} />
         </span>
-        <label className="oq-inline" title={safety.maxRowsCeiling < Math.max(...ROW_LIMITS) ? t('workbench.limitTitle', { formatted: formatNumber(safety.maxRowsCeiling) }) : undefined}>{t('workbench.limit')}<Select className="oq-select" value={maxRows} onChange={event => setMaxRows(Number(event.target.value))}>{[...new Set([...ROW_LIMITS, connection.maxRows, safety.maxRowsCeiling])].filter(value => value <= safety.maxRowsCeiling).sort((a, b) => a - b).map(value => <option key={value} value={value}>{t('common.rows', { count: value, formatted: formatNumber(value) })}</option>)}</Select></label>
+        <label className="oq-inline" title={safety.maxRowsCeiling < Math.max(...ROW_LIMITS) ? t('workbench.limitTitle', { formatted: formatNumber(safety.maxRowsCeiling) }) : undefined}><span className="oq-limit-label">{t('workbench.limit')}</span><Select className="oq-select" value={maxRows} onChange={event => setMaxRows(Number(event.target.value))}>{[...new Set([...ROW_LIMITS, connection.maxRows, safety.maxRowsCeiling])].filter(value => value <= safety.maxRowsCeiling).sort((a, b) => a - b).map(value => <option key={value} value={value}>{t('common.rows', { count: value, formatted: formatNumber(value) })}</option>)}</Select></label>
         <span className="oq-badge" data-oq-timeout title={t('workbench.timeoutTitle', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}>{t('workbench.timeout', { seconds: formatNumber(Math.round(safety.statementTimeoutMs / 1000)) })}</span>
         <div className="oq-tb-group oq-tb-end">
         {!safety.readOnly && <TxBar state={tx} busy={running} onAction={action => void txAction(action)} />}
-        <LibraryMenu connection={connection} currentSql={active.sql} refreshKey={libraryTick} onPick={sql => replaceText(active.id, sql)} />
+        <LibraryMenu connection={connection} currentSql={active.sql} refreshKey={libraryTick} onPick={sql => { replaceText(active.id, sql); patch(active.id, { savedSql: sql }) }}
+          onSaved={sql => patch(active.id, { savedSql: sql })} />
         <AskAgent hasError={Boolean(error)} hasPlan={Boolean(active.explain)} context={{
           connectionName: connection.name, engine: 'postgres', environment: connection.environment, sql: active.sql,
           ...(error ? { errorMessage: error.message, ...(error.sqlState ? { sqlState: error.sqlState } : {}) } : {}), explain: active.explain,
@@ -538,6 +550,9 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
       {paramsAsk && <ParamsBar names={paramsAsk.names} values={paramValues}
         onChange={(name, value) => setParamValues(current => ({ ...current, [name]: value }))}
         onRun={() => { const ask = paramsAsk; setParamsAsk(null); void run(ask.text, ask.base, ask.confirmed) }} onCancel={() => setParamsAsk(null)} />}
+      {discard && <ConfirmDialog danger title={t('workbench.discardTitle', { name: discard.title })}
+        description={t('workbench.discardBody')} confirmLabel={t('workbench.discardChanges')} cancelLabel={t('common.cancel')}
+        onCancel={() => setDiscard(null)} onConfirm={() => { setDiscard(null); closeTab(discard.id, true) }} />}
       {pending && <ConfirmDialog danger title={pending.explain ? t('workbench.confirm.analyzeTitle') : pending.destructive ? t('workbench.confirm.destructiveTitle') : t('workbench.confirm.typedTitle')} testId="oxequery-confirm"
         confirmLabel={pending.explain ? t('workbench.confirm.analyzeAnyway') : pending.typed ? t('workbench.confirm.runOnProduction') : t('workbench.confirm.runAnyway')} cancelLabel={t('common.cancel')}
         confirmDisabled={pending.typed === true && !nameMatches(typedName, connection.name)}
@@ -559,7 +574,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
           }))} />}
         <div className="oq-results-bar">
           {active.browse && <span className="oq-results-title"><Table2 size={13} aria-hidden="true" /> {active.browse.schema}.{active.browse.table}</span>}
-          <span className="oq-muted">{running ? t('workbench.running') : result ? summary(result, active.browse) : error ? t('workbench.noResult') : t('workbench.resultsHere')}</span>
+          <span className="oq-muted">{running ? t('workbench.running') : result ? summary(result, active.browse) : error ? t('workbench.noResult') : t('workbench.results')}</span>
           <span className="oq-spacer" />
           {active.browse && <div className="oq-results-paging">
             <Button size="sm" icon={<ChevronLeft size={14} aria-hidden="true" />} aria-label={t('common.previous')} title={t('common.previous')} disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}><span>{t('common.previous')}</span></Button>
@@ -606,17 +621,36 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
               onSelect={index => setSelectedRow(current => current === index ? null : index)} onOpenCell={setCell}
               {...(active.browse ? { sort: active.browse.sort, onSort: (sort: GridSort | null) => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: active.browse!.kind as SqlTable['kind'] }, { offset: 0, sort }) } : {})} />
             : result && !error ? <div className="oq-placeholder"><EmptyState compact title={commandSummary(result)} /></div>
-              : !error && <div className="oq-placeholder"><EmptyState compact title={<Trans t={t} i18nKey="workbench.emptyHint" components={{ kbd: <kbd /> }} />} /></div>}
+              : !error && <div className="oq-placeholder oq-start">
+                {running ? <LoadingState label={t('workbench.running')} /> : <div>
+                  <strong>{active.sql.trim() ? t('workbench.readyHint') : t('workbench.emptyHint')}</strong>
+                  <dl>
+                    <div><dt>{t('workbench.runCurrentShortcut')}</dt><dd><Kbd>{formatChord('Mod+Enter')}</Kbd></dd></div>
+                    <div><dt>{t('workbench.runScriptShortcut')}</dt><dd><Kbd>{formatChord('Mod+Shift+Enter')}</Kbd></dd></div>
+                  </dl>
+                </div>}
+              </div>}
           {cell && <CellViewer cell={cell} onCopy={copy} onClose={() => setCell(null)} />}
           {row && !cell && <aside className="oq-row-detail" aria-label={t('workbench.rowDetails')}>
             <header><strong>{t('workbench.row', { number: selectedRow! + 1 })}</strong><IconButton size="sm" variant="ghost" label={t('workbench.closeRowDetails')} title={t('workbench.closeRowDetails')} icon={<X size={13} aria-hidden="true" />} onClick={() => setSelectedRow(null)} /></header>
-            <dl>{columns.map((name, index) => <div key={`${name}:${index}`}><dt>{name}<small>{types[index]}</small></dt><dd className={row[index] === null ? 'is-null' : undefined} onDoubleClick={() => copy(displayCell(row[index]))} title={t('workbench.doubleClickCopy')}>{displayCell(row[index])}</dd></div>)}</dl>
+            <dl>{columns.map((name, index) => {
+              const value = displayCell(row[index])
+              return <div key={`${name}:${index}`}>
+                <dt>
+                  <span>{name}<small>{types[index]}</small></span>
+                  <IconButton size="sm" variant="ghost" icon={<Copy size={13} aria-hidden="true" />}
+                    label={t('workbench.copyField', { name })} onClick={() => copy(value)} />
+                </dt>
+                <dd className={row[index] === null ? 'is-null' : undefined} onDoubleClick={() => copy(value)} title={t('workbench.doubleClickCopy')}>{value}</dd>
+              </div>
+            })}</dl>
           </aside>}
         </div>
         {!active.explain && result && columns.length > 0 && (
           <footer className="oq-pagination-footer" data-testid="oq-pagination-footer">
             <span className="oq-pagination-range">
               {(() => {
+                if (!result.rows.length) return t('pagination.emptyRange')
                 const from = active.browse ? active.browse.offset + 1 : 1
                 const to = active.browse ? active.browse.offset + result.rows.length : result.rows.length
                 return result.totalRows !== undefined
@@ -624,7 +658,7 @@ export function SqlWorkbench({ connection }: { connection: OxeQueryConnection })
                   : t('pagination.showing', { from: formatNumber(from), to: formatNumber(to) })
               })()}
             </span>
-            <span className="oq-pagination-sep" aria-hidden="true">·</span>
+            {!active.browse && !result.pageId && <span className="oq-pagination-sep" aria-hidden="true">·</span>}
             {active.browse ? (
               <div className="oq-pagination-actions">
                 <Button size="sm" variant="ghost" disabled={running || active.browse.offset === 0} onClick={() => void openTable({ schema: active.browse!.schema, name: active.browse!.table, kind: 'table' }, { offset: Math.max(0, active.browse!.offset - PAGE) })}>

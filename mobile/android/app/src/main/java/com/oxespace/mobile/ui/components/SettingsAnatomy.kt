@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -103,21 +104,21 @@ private fun AdaptiveSegments(options: List<String>, selected: Int, onSelect: (In
     val padding = OxeSpace.space2
     val longest = options.maxOfOrNull { measurer.measure(it, style = style, softWrap = false).size.width } ?: 0
     val slot = maxOf(48.dp, with(LocalDensity.current) { longest.toDp() } + padding * 2)
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = RoundedCornerShape(OxeRadius.control)
     BoxWithConstraints(modifier.fillMaxWidth().background(c.surfaceSunken, shape).padding(gap).selectableGroup()) {
         @Composable
         fun Segment(index: Int, size: Modifier) {
             val active = index == selected
             Box(
                 size.heightIn(min = 48.dp).clip(shape)
-                    .then(if (active) Modifier.background(c.surfaceRaised).border(1.dp, c.textAccent, shape) else Modifier)
+                    .then(if (active) Modifier.background(c.accent) else Modifier)
                     .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                     .padding(horizontal = padding, vertical = OxeSpace.space1),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     options[index], style = if (active) style else MaterialTheme.typography.labelLarge,
-                    color = if (active) c.textPrimary else c.textSecondary, textAlign = TextAlign.Center,
+                    color = if (active) c.textOnAccent else c.textSecondary, textAlign = TextAlign.Center,
                 )
             }
         }
@@ -191,7 +192,7 @@ fun SettingsRow(
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
     val colors = Oxe.colors
-    val shape = RoundedCornerShape(OxeRadius.xl)
+    val shape = MobileLayout.group
     Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised)) {
         if (title != null) {
             Row(
@@ -201,10 +202,10 @@ fun SettingsCard(modifier: Modifier = Modifier, title: String? = null, icon: Ima
             ) {
                 icon?.let {
                     Box(
-                        Modifier.size(26.dp).background(colors.accentSoft, CircleShape),
+                        Modifier.size(OxeSpace.space6),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(it, contentDescription = null, tint = colors.textAccent, modifier = Modifier.size(18.dp))
+                        Icon(it, contentDescription = null, tint = colors.textAccent, modifier = Modifier.size(OxeSpace.space5))
                     }
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.semantics { heading() })
@@ -222,6 +223,6 @@ fun SettingsDivider(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .padding(horizontal = OxeSpace.space4)
             .height(1.dp)
-            .background(Oxe.colors.borderDefault),
+            .background(Oxe.colors.borderSubtle),
     )
 }

@@ -29,6 +29,8 @@ const BinaryPreview = lazyFrom(chunk(() => import('../Preview/BinaryPreview')), 
 
 interface EditorPaneProps {
   draftOwner?: string
+  onReturnToChat?: () => void
+  conversationTitle?: string
   workspaceId: string
   rootPath: string
   /** Suppresses the redundant sidebar "Files" subheading when hosted inside a DockPanel that already shows it. */
@@ -148,7 +150,7 @@ export function EditorPane(props: EditorPaneProps): ReactElement {
 
 // Session drafts never cross a workspace, worktree or conversation boundary.
 const drafts = new Map<string, Record<string, string>>()
-function ScopedEditor({ scope, hideSidebarTitle = false, rootPath, workspaceId }: EditorPaneProps & { scope: string }): ReactElement {
+function ScopedEditor({ scope, onReturnToChat, conversationTitle, hideSidebarTitle = false, rootPath, workspaceId }: EditorPaneProps & { scope: string }): ReactElement {
   const { t } = useTranslation('code')
   const paneRef = useRef<HTMLDivElement | null>(null)
   const resizeFrameRef = useRef<number | null>(null)
@@ -483,7 +485,7 @@ function ScopedEditor({ scope, hideSidebarTitle = false, rootPath, workspaceId }
         />
         <header className="editor-toolbar">
           <span className="editor-path">
-            {activePath ?? t('editor.noFile')}
+            {activePath ?? (conversationTitle || t('editor.noFile'))}
             {isDirty ? <span aria-label={t('editor.unsavedIndicator')} data-testid="editor-dirty-dot"> •</span> : null}
           </span>
           <div className="editor-toolbar-actions">
@@ -619,7 +621,15 @@ function ScopedEditor({ scope, hideSidebarTitle = false, rootPath, workspaceId }
               />
             </div>
           ) : null}
-          {!binaryFile && !file ? <EmptyState compact title={t('editor.selectFile')} /> : null}
+          {!binaryFile && !file && !isLoadingTree && !treeError && (
+            filteredTree.length > 0
+              ? <EmptyState compact title={t('editor.selectFile')} />
+              : onReturnToChat && tree.length === 0
+                ? <EmptyState compact title={rootPath} actions={
+                    <Button size="sm" variant="secondary" onClick={onReturnToChat}>{t('editor.backToChat')}</Button>
+                  } />
+                : null
+          )}
         </div>
       </section>
     </div>

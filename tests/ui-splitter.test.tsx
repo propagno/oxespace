@@ -27,6 +27,21 @@ function LateParent({ onChange }: { onChange: (size: number) => void }) {
 }
 
 describe('Splitter: every request counts before the new size renders (FL-09)', () => {
+  it('resizes only for the initiating pointer and ignores the context-menu button', () => {
+    const onChange = vi.fn()
+    render(<LateParent onChange={onChange} />)
+    const separator = screen.getByRole('separator', { name: 'Sidebar width' })
+    separator.setPointerCapture = vi.fn()
+    fireEvent.pointerDown(separator, { button: 2, clientX: 100, pointerId: 1 })
+    expect(separator.setPointerCapture).not.toHaveBeenCalled()
+    fireEvent.pointerDown(separator, { clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(separator, { clientX: 125, pointerId: 2 })
+    fireEvent.pointerCancel(separator, { pointerId: 2 })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.pointerMove(separator, { clientX: 110, pointerId: 1 })
+    expect(onChange).toHaveBeenCalledWith(370)
+  })
+
   it('two ArrowLeft without a render in between are two steps', () => {
     const onChange = vi.fn()
     render(<LateParent onChange={onChange} />)

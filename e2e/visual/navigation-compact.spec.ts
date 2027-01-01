@@ -101,7 +101,8 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await resize(session, width)
           const menu = await submenu(page, button, locale.view)
           const radios = menu.getByRole('menuitemradio')
-          await expect(radios).toHaveCount(3)
+          await expect(radios).toHaveCount(4)
+          await expect(radios.last()).toHaveAccessibleName(/^Agent/)
           await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(0)
           await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(1)
           await expect(radios.first()).toHaveAccessibleName(/^Code/)
@@ -139,6 +140,13 @@ for (const locale of locales) for (const appearance of ['light', 'dark'] as cons
           await page.keyboard.press('Enter')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-selected', 'true')
           await expect(modeButton(page, 'code')).toHaveAttribute('aria-busy', 'false')
+
+          // Closing the radio menu restores trigger focus before Code moves focus to its
+          // panel on the next frame. Do not send Enter during that handoff.
+          await expect(reopened).toHaveCount(0)
+          await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+          await button.focus()
+          await expect(button).toBeFocused()
 
           // On Windows a locator screenshot can dispatch pointermove over a
           // different Radix item. Collect evidence outside the key sequence.

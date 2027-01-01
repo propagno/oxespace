@@ -13,6 +13,20 @@ afterEach(() => { for (const root of roots.splice(0)) {
   removeTempDir(root)
 } })
 
+it('reports only valid stop and pipe timings on process exit', () => {
+  const recorder = new RuntimeDiagnostics(fixture())
+  const timings = { stopToExitMs: 21.8, exitToCloseMs: 15001.1 }
+  recorder.record('process-stop', timings)
+  recorder.record('process-exit', timings)
+  recorder.record('process-exit', { stopToExitMs: -1, exitToCloseMs: Infinity })
+  const [stop, exit, invalid] = recorder.export().trim().split('\n').map(line => JSON.parse(line))
+  expect(exit).toMatchObject({ stopToExitMs: 22, exitToCloseMs: 15001 })
+  for (const row of [stop, invalid]) {
+    expect(row).not.toHaveProperty('stopToExitMs')
+    expect(row).not.toHaveProperty('exitToCloseMs')
+  }
+})
+
 it('retains only valid admission counters scoped to the build event', () => {
   const recorder = new RuntimeDiagnostics(fixture())
   const counters = { queueMs: 10, peakBatchMiB: 151, privateFrames: 4, frames: 5, peakPrivateMiB: -1, minFreeMiB: NaN }

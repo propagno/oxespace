@@ -20,7 +20,7 @@ import { AgentGateway } from './agent-gateway'
 import { ApprovalBroker, type ApprovalPrompter } from '../agent-actions/approval-broker'
 import { AuditLog, auditActorNames, auditWritten, type AuditPosition } from './audit-log'
 import { integrationBlocked, policyStore } from '../policy'
-import { capRows, checkMongoWrite, checkWrite, guardConnection, type Guarded } from './oxequery-guard'
+import { capRows, checkMongoWrite, checkWrite, guardConnection, writeDenied, type Guarded } from './oxequery-guard'
 import type { ExportFormat } from '../../../../shared/types/oxequery'
 import { stringifyMongoQuery, type MongoQueryText } from '../../../../shared/mongoQueryText'
 
@@ -196,6 +196,7 @@ export class OxeQueryService {
       },
       broker: this.approvals,
       audit: this.auditLog,
+      writeBlocked: (info, root) => !!writeDenied(info.environment, info.name, policyStore(), root),
       policyBlock: (name, projectRoot) => integrationBlocked(`db:${name}`, `Agent access to "${name}"`, projectRoot)
     })
   }
@@ -267,7 +268,7 @@ export class OxeQueryService {
         this.auditLog.prune(next.auditRetentionDays)
         return next
       }
-      case 'connections.list': return this.connections.list()
+      case 'connections.list': return this.connections.list().map(item => ({ ...item, effectiveAgentAccess: this.agent.connectionAccess(item) }))
       case 'connections.save': {
         const saved = this.connections.save(input as unknown as OxeQueryConnectionInput)
         await this.worker.call('close', this.connections.resolve(saved.id)).catch(() => undefined)

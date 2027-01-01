@@ -16,11 +16,11 @@
     "status": {
       "connecting": "Conectando a {{desktop}}…",
       "connected": "Conectado a {{desktop}}",
-      "unreachable": "Não foi possível falar com {{desktop}}. Confira se ele está ligado, na mesma Wi-Fi, e com a conexão com o celular ligada em Configurações › Dispositivos.",
+      "unreachable": "Sem resposta de {{desktop}}. Confira o computador e a rede.",
       "incompatible": "{{desktop}} usa outra versão do OXESpace. Atualize o app ou o OXESpace no computador.",
       "notAccepted": "{{desktop}} não aceita mais este celular. Despareie e pareie de novo.",
       "reconnecting": "A conexão com {{desktop}} caiu. Reconectando…",
-      "offNetwork": "Este celular não está na Wi-Fi. {{desktop}} só é alcançável na mesma rede Wi-Fi; reconecta quando você voltar.",
+      "offNetwork": "Sem conexão com {{desktop}}. Use a rede local ou uma VPN.",
       "retryIn_one": "Tentando de novo em {{count}} segundo.",
       "retryIn_many": "Tentando de novo em {{count}} segundos.",
       "retryIn_other": "Tentando de novo em {{count}} segundos."
@@ -30,8 +30,8 @@
     "retry": "Tentar de novo",
     "enterAddress": "Informar o endereço do computador",
     "addressTitle": "Endereço do computador",
-    "addressHint": "O endereço do computador na sua Wi-Fi, por exemplo 192.168.0.12. O OXESpace mostra em Configurações › Dispositivos.",
-    "addressInvalid": "Use o endereço do computador na sua rede local, como 192.168.0.12.",
+    "addressHint": "Informe o IP local ou o da VPN em Configurações › Dispositivos no computador.",
+    "addressInvalid": "Use um IP local ou ative a VPN nos dois aparelhos antes de informar o IP dela.",
     "save": "Salvar",
     "cancel": "Cancelar",
     "openWifi": "Abrir configurações de Wi-Fi",
@@ -73,7 +73,7 @@
       "locked": "Tentativas de pareamento demais. Espere 2 minutos e tente de novo.",
       "tooManyDevices": "Seu computador já tem 5 aparelhos pareados. Remova um em Configurações › Dispositivos antes.",
       "wrongCertificate": "Outro aparelho respondeu nesse endereço, não o seu computador. Nada foi enviado. Confira se você está na sua Wi-Fi.",
-      "unreachable": "Este celular não tem caminho até o computador. Confira se ele está na mesma Wi-Fi do computador, sem dados móveis, e sem VPN ligada.",
+      "unreachable": "Não foi possível alcançar o computador. Confira a rede local ou a VPN nos dois aparelhos.",
       "protocol": "O computador respondeu de um jeito que este app não entende. Atualize o app ou o OXESpace no computador.",
       "reservedName": "O nome deste celular usa um nome reservado ao próprio OXESpace, e o computador não o aceita. Mude o nome do celular em Configurações do Android › Sobre o telefone e leia o código de novo.",
       "localNetworkBlocked": "O Android impediu este celular de falar com o computador: o acesso à rede local está desligado para o OXESpace. Ligue nas configurações do app (Permissões) e escaneie de novo.",
@@ -93,6 +93,12 @@
   },
   "live": {
     "navigation": "Abrir navegação",
+    "findChat": "Buscar conversas",
+    "endSearch": "Fechar busca",
+    "noMatches": "Nenhum resultado",
+    "searchHint": "Tente outro título, espaço de trabalho ou provedor.",
+    "inProgress": "Em andamento",
+    "recentChats": "Recentes",
     "recent": "Conversas recentes",
     "changes": "Revisar alterações",
     "patch": "Alterações desta etapa",
@@ -126,7 +132,7 @@
     "delegations": "Delegações",
     "channels": "Canais (beta)",
     "channel": {
-      "readOnly": "Só leitura. Escreva neste canal no desktop.",
+      "readOnly": "Envie mensagens pelo desktop.",
       "lead": "líder",
       "busy": "trabalhando",
       "openTasks_one": "{{count}} tarefa aberta",
@@ -210,9 +216,12 @@
     },
     "menuSettings": "Configurações",
     "emptyTitle": "Nada por aqui ainda",
-    "connectedHint": "Conectado · mesma Wi-Fi"
+    "connectedVpn": "Conectado · VPN",
+    "setup": "Configurar",
+    "connectedHint": "Conectado · rede local"
   },
   "thread": {
+    "offlineDraft": "Sem conexão · Rascunho mantido aqui",
     "tool": {
       "running": "Rodando",
       "completed": "Concluído",
@@ -385,6 +394,7 @@
     }
   },
   "request": {
+    "refreshing": "Aguardando os pedidos atualizados do computador.",
     "title": "Pedido",
     "paths": "Arquivos que ele alteraria",
     "reason": "Por quê",
@@ -420,7 +430,7 @@
       "staleGeneration": "A conversa seguiu em frente; este pedido não vale mais.",
       "forbidden": "Só o seu computador pode responder este.",
       "rateLimited": "Ações demais em um minuto. Tente de novo daqui a pouco.",
-      "other": "O computador não aceitou a resposta."
+      "other": "Resposta não confirmada. Confira no computador."
     },
     "riskBadge": "Risco: {{risk}}",
     "fromAgent": "Escrito pelo agente",
@@ -497,7 +507,7 @@
     "session": {
       "connected": "Conectado a {{desktop}}",
       "reconnecting": "Reconectando a {{desktop}}…",
-      "offNetwork": "Esperando a Wi-Fi para falar com {{desktop}}",
+      "offNetwork": "Aguardando rede local ou VPN para conectar a {{desktop}}",
       "stopped": "Não foi possível manter a conexão com {{desktop}}. Abra o app."
     }
   },
@@ -547,7 +557,7 @@
       "title": "Sobre",
       "app": "OXESpace para Android",
       "version": "Versão {{version}}",
-      "sameWifi": "Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi.",
+      "sameWifi": "Para usar 4G ou 5G, conecte os dois aparelhos à mesma VPN privada. No computador, ative o acesso por VPN em Configurações › Dispositivos.",
       "colophonOrigin": "Feito em Sergipe, Brasil",
       "colophonTap": "Toque para um verso sergipano"
     },
@@ -561,8 +571,11 @@
     },
     "cantConnect": {
       "title": "Não consegue conectar?",
+      "mobile": "Dados móveis com VPN",
       "vpnTitle": "Conectar por VPN",
-      "vpnBody": "Permite Tailscale ou WireGuard (100.64.0.0/10) quando uma VPN estiver ativa neste celular. Desligado por padrão."
+      "vpnOn": "VPN detectada. Informe o IP da VPN do computador pareado para usar dados móveis.",
+      "vpnOff": "Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.",
+      "vpnBody": "Permitir endereços da VPN (100.64.0.0/10) só enquanto ela estiver ativa. Depois, informe o IP da VPN do computador. Não precisa desparear."
     },
     "typing": {
       "title": "Digitação nos terminais"

@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import type { AppDatabase } from '../../db'
 import { CHANNEL_LIMITS, CHANNEL_MEMBER_LABEL, type Channel, type ChannelAccessMode, type ChannelAuthor, type ChannelCreateInput, type ChannelEvent, type ChannelEventKind, type ChannelMember, type ChannelMemberInput, type ChannelNoteCode, type ChannelTask, type ChannelTaskState } from '../../../../shared/types/channel'
 import type { ThreadAttachment, ThreadProvider } from '../../../../shared/types/thread'
+import { isBroadcastLabel } from './channel-router'
 
 const PROVIDERS: readonly ThreadProvider[] = ['claude', 'codex', 'antigravity']
 const ACCESS_MODES: readonly ChannelAccessMode[] = ['read-only', 'ask', 'full']
@@ -25,13 +26,26 @@ const clean = (value: unknown, max: number, field: string): string => {
 /** The text of a message or a result: kept as written, bounded. */
 export function channelText(value: unknown): string { return clean(value, CHANNEL_LIMITS.maxText, 'Text') }
 
+function access(value: unknown): ChannelAccessMode {
+  if (value === undefined) return 'read-only'
+  if (!ACCESS_MODES.includes(value as ChannelAccessMode)) throw new Error('Unknown access mode')
+  return value as ChannelAccessMode
+}
+
+/** Channel permissions are a ceiling, including after a downgrade. */
+export function memberAccess(channel: Channel, member: ChannelMember): ChannelAccessMode {
+  const ceiling = access(channel.accessMode)
+  const requested = member.accessMode === undefined ? ceiling : access(member.accessMode)
+  return ACCESS_MODES[Math.min(ACCESS_MODES.indexOf(ceiling), ACCESS_MODES.indexOf(requested))]
+}
+
 function member(row: MemberRow): ChannelMember {
   return {
     id: row.id, channelId: row.channel_id, label: row.label, provider: row.provider,
     ...(row.model ? { model: row.model } : {}),
     ...(row.agent_id ? { agentId: row.agent_id } : {}),
     ...(row.agent_slug ? { agentSlug: row.agent_slug } : {}),
-    ...(row.access_mode ? { accessMode: row.access_mode } : {}),
+    ...(row.access_mode != null ? { accessMode: access(row.access_mode) } : {}),
     ...(row.thread_id ? { threadId: row.thread_id } : {}),
     createdAt: row.created_at
   }
@@ -69,9 +83,10 @@ export class ChannelRepository {
     const workspaceId = input.workspaceId ? clean(input.workspaceId, 200, 'Workspace') : 'personal'
     const rootPath = input.rootPath ? clean(input.rootPath, 4096, 'Project folder') : homedir()
     const projectId = input.projectId ? clean(input.projectId, 200, 'Project') : workspaceId
+    if (projectId.startsWith('oxeagent:')) throw new Error('Personal agent projects cannot host channels')
     const name = clean(input.name, CHANNEL_LIMITS.maxNameLength, 'Name')
     const purpose = input.purpose === undefined || input.purpose === '' ? '' : clean(input.purpose, CHANNEL_LIMITS.maxPurposeLength, 'Purpose')
-    const accessMode: ChannelAccessMode = input.accessMode && ACCESS_MODES.includes(input.accessMode) ? input.accessMode : 'read-only'
+    const accessMode = access(input.accessMode)
     const id = randomUUID()
     this.db.prepare('INSERT INTO channels (id, workspace_id, project_id, root_path, name, purpose, access_mode, lead_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)')
       .run(id, workspaceId, projectId, rootPath, name, purpose, accessMode, this.now())
@@ -82,9 +97,7 @@ export class ChannelRepository {
     const current = this.get(id)
     const name = input.name === undefined ? current.name : clean(input.name, CHANNEL_LIMITS.maxNameLength, 'Name')
     const purpose = input.purpose === undefined ? current.purpose : input.purpose.trim() ? clean(input.purpose, CHANNEL_LIMITS.maxPurposeLength, 'Purpose') : ''
-    const accessMode: ChannelAccessMode = input.accessMode !== undefined
-      ? (ACCESS_MODES.includes(input.accessMode) ? input.accessMode : (() => { throw new Error('Unknown access mode') })())
-      : (current.accessMode ?? 'read-only')
+    const accessMode = access(input.accessMode === undefined ? current.accessMode : input.accessMode)
     this.db.prepare('UPDATE channels SET name = ?, purpose = ?, access_mode = ? WHERE id = ?').run(name, purpose, accessMode, id)
     return this.get(id)
   }
@@ -99,15 +112,20 @@ export class ChannelRepository {
 
   addMember(channelId: string, input: ChannelMemberInput): Channel {
     const channel = this.get(channelId)
+    if (channel.archivedAt !== undefined) throw new Error('This channel is archived')
     if (channel.members.length >= CHANNEL_LIMITS.maxMembers) throw new Error(`A channel has at most ${CHANNEL_LIMITS.maxMembers} members`)
     const label = typeof input.label === 'string' ? input.label.trim() : ''
-    if (!CHANNEL_MEMBER_LABEL.test(label) || label.toLowerCase() === 'everyone') throw new Error('A member name has 1–32 letters, digits, _, . or - and is not "everyone"')
+    if (!CHANNEL_MEMBER_LABEL.test(label) || isBroadcastLabel(label)) throw new Error('A member name has 1–32 letters, digits, _, . or - and cannot be "everyone" or "todos"')
     if (channel.members.some(entry => entry.label.toLowerCase() === label.toLowerCase())) throw new Error('Another member has this name')
     if (!input.provider || !PROVIDERS.includes(input.provider)) throw new Error('Unknown provider')
     const model = input.model === undefined || input.model === '' ? null : clean(input.model, 200, 'Model')
     const agentId = input.agentId ? clean(input.agentId, 200, 'Agent') : null
     const agentSlug = input.agentSlug ? clean(input.agentSlug, 100, 'Agent slug') : null
-    const accessMode = input.accessMode ? (ACCESS_MODES.includes(input.accessMode) ? input.accessMode : (() => { throw new Error('Unknown access mode') })()) : null
+    if (agentId && channel.members.some(entry => entry.agentId === agentId)) throw new Error('Agent already belongs to this channel')
+    const accessMode = input.accessMode === undefined ? null : access(input.accessMode)
+    if (accessMode && ACCESS_MODES.indexOf(accessMode) > ACCESS_MODES.indexOf(access(channel.accessMode))) {
+      throw new Error('Member access exceeds channel access')
+    }
     const id = randomUUID()
     this.db.prepare('INSERT INTO channel_members (id, channel_id, label, provider, model, agent_id, agent_slug, access_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, channelId, label, input.provider, model, agentId, agentSlug, accessMode, this.now())
@@ -132,7 +150,26 @@ export class ChannelRepository {
     return this.get(channelId)
   }
 
-  bindThread(memberId: string, threadId: string): void { this.db.prepare('UPDATE channel_members SET thread_id = ? WHERE id = ?').run(threadId, memberId) }
+  laneOwner(threadId: string): ChannelMember | undefined {
+    const rows = this.db.prepare('SELECT * FROM channel_members WHERE thread_id = ? LIMIT 2').all(threadId) as MemberRow[]
+    if (rows.length > 1) throw new Error('Shared channel conversation')
+    return rows[0] ? member(rows[0]) : undefined
+  }
+
+  bindThread(memberId: string, threadId: string): void {
+    const owner = this.laneOwner(threadId)
+    if (owner && owner.id !== memberId) throw new Error('Conversation belongs to another member')
+    if (!this.db.prepare('UPDATE channel_members SET thread_id = ? WHERE id = ?').run(threadId, memberId).changes) throw new Error('Member not found')
+  }
+
+  saveRuntime(member: ChannelMember, provider: ThreadProvider, model?: string): void {
+    if (!PROVIDERS.includes(provider)) throw new Error('Unknown provider')
+    const selected = model === undefined || model === '' ? null : clean(model, 200, 'Model')
+    const updated = this.db.prepare('UPDATE channel_members SET provider = ?, model = ? WHERE channel_id = ? AND id = ? AND agent_id = ? AND thread_id = ?')
+      .run(provider, selected, member.channelId, member.id, member.agentId, member.threadId)
+    if (!updated.changes) throw new Error('Channel member changed')
+  }
+
   lastSeen(memberId: string): number { return (this.db.prepare('SELECT last_seen_seq FROM channel_members WHERE id = ?').get(memberId) as { last_seen_seq: number } | undefined)?.last_seen_seq ?? 0 }
   markSeen(memberId: string, seq: number): void { this.db.prepare('UPDATE channel_members SET last_seen_seq = MAX(last_seen_seq, ?) WHERE id = ?').run(seq, memberId) }
 
@@ -253,7 +290,7 @@ export class ChannelRepository {
   private channelOf(row: ChannelRow): Channel {
     const members = (this.db.prepare('SELECT * FROM channel_members WHERE channel_id = ? ORDER BY created_at, rowid').all(row.id) as MemberRow[]).map(member)
     return { id: row.id, workspaceId: row.workspace_id, projectId: row.project_id, rootPath: row.root_path, name: row.name, purpose: row.purpose,
-      ...(row.access_mode ? { accessMode: row.access_mode } : {}),
-      leadMemberId: row.lead_member_id, createdAt: row.created_at, ...(row.archived_at ? { archivedAt: row.archived_at } : {}), members }
+      accessMode: access(row.access_mode ?? undefined),
+      leadMemberId: row.lead_member_id, createdAt: row.created_at, ...(row.archived_at != null ? { archivedAt: row.archived_at } : {}), members }
   }
 }

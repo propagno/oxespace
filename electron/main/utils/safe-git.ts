@@ -472,7 +472,25 @@ function verifyAfterSync(prepared: PreparedGit, cwd: string): string[] {
 
 // ---- running it ---------------------------------------------------------------------------------------------
 
+const privateIndex = Symbol('privateIndex')
+
+/** Run local Git against an isolated index. Only this module selects its path. */
+export async function withTemporaryGitIndex<T>(
+  cwd: string,
+  operation: (git: (args: readonly string[]) => Promise<string>) => Promise<T>
+): Promise<T> {
+  const { withTemporaryIndexPath } = await import('../services/file-system.service')
+  return withTemporaryIndexPath(async index => {
+    return await operation(async args => {
+      const result = await execGit(cwd, args, { [privateIndex]: index, timeout: 20_000 })
+      if (result.configChanged?.length) throw new Error('Git configuration changed while preparing review.')
+      return result.stdout
+    })
+  })
+}
+
 export interface RunGitOptions {
+  [privateIndex]?: string
   timeout?: number
   maxBuffer?: number
   /** Written to stdin, which is otherwise closed. */
@@ -567,6 +585,7 @@ export async function execGit(cwd: string, args: readonly string[], options: Run
 export async function execGit(cwd: string, args: readonly string[], options?: RunGitOptions): Promise<{ stdout: string; stderr: string; configChanged?: string[] }>
 export async function execGit(cwd: string, args: readonly string[], options: RunGitOptions = {}): Promise<{ stdout: string | Buffer; stderr: string; configChanged?: string[] }> {
   const prepared = await prepareGit(cwd, args, options)
+  if (options[privateIndex]) prepared.env.GIT_INDEX_FILE = options[privateIndex]
   try {
     const result = await spawnPrepared(prepared, cwd, options)
     const changed = await verifyAfter(prepared, cwd, options.readConfig)

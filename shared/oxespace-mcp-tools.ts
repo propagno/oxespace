@@ -77,6 +77,8 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
 
   // Threads
   oxespace_threads: { kind: 'read', label: 'Threads', argKeys: ['action', 'threadId', 'query'] },
+  oxespace_history_search: { kind: 'read', label: 'Search Agent history' },
+  oxespace_history_read: { kind: 'read', label: 'Read Agent history' },
   oxespace_thread_read: { kind: 'read', label: 'Read thread', argKeys: ['threadId', 'id'] },
   oxespace_channels: { kind: 'read', label: 'Channels', argKeys: ['action', 'channelId'] },
   oxespace_channels_change: { kind: 'run', label: 'Post in channel', argKeys: ['action', 'channelId'] },
@@ -100,6 +102,10 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
   oxespace_delegation_inbox: { kind: 'read', label: 'Delegation inbox', argKeys: ['delegationId', 'taskId'] },
   oxespace_delegation_result: { kind: 'read', label: 'Delegation result', argKeys: ['delegationId', 'taskId'] },
   oxespace_delegate_task: { kind: 'run', label: 'Delegate task', argKeys: ['title', 'task', 'target', 'branch'] },
+  oxespace_factory: { kind: 'read', label: 'Factory', argKeys: ['action', 'runId'] },
+  oxespace_factory_plan: { kind: 'run', label: 'Factory', argKeys: ['action', 'runId'] },
+  oxespace_factory_control: { kind: 'run', label: 'Factory', argKeys: ['action', 'runId'] },
+  oxespace_factory_delivery: { kind: 'run', label: 'Factory', argKeys: ['action', 'runId'] },
   oxespace_oxeagents: { kind: 'read', label: 'OxeAgents', argKeys: ['action', 'slug', 'idOrSlug'] },
   oxespace_oxeagent_open: { kind: 'run', label: 'Open OxeAgent', argKeys: ['slug', 'name', 'provider'] },
   oxespace_delegation_control: { kind: 'run', label: 'Delegation control', argKeys: ['action', 'delegationId', 'taskId'] },

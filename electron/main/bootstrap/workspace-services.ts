@@ -218,9 +218,8 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
     context: (projectId, rootPath) => threadManager.projects.context(projectId, rootPath),
     worktrees: {
       ...threadWorktrees,
-      pushBranch: async ({ rootPath }) => {
-        await gitHubService.push({ workspaceId: '', rootPath }, { reason: 'git-panel:automation-push' })
-      },
+      pushBranch: ({ rootPath, branch, commit }) =>
+        gitHubService.pushReviewedAutomation(rootPath, branch, commit, { reason: 'git-panel:automation-push' }),
       createPullRequest: async ({ rootPath, title, body, head, base }) => {
         const res = await gitHubService.createPullRequest({ workspaceId: '', rootPath, title, body, head, base })
         const match = /https?:\/\/\S+/.exec(res.message)
@@ -229,7 +228,7 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
     },
     events: {
       listWorkflowRuns: (rootPath) => gitHubService.listWorkflowRuns({ workspaceId: '', rootPath }),
-      listReviewRequestedPrs: (rootPath) => gitHubService.listPullRequests({ workspaceId: '', rootPath, state: 'open' })
+      listReviewRequestedPrs: (rootPath) => gitHubService.listReviewRequestedPrs(rootPath)
     }
   })
   onceBeforeQuit(() => schedulesRuntime.stop())
@@ -320,7 +319,12 @@ async function registerWorkspaceServices(coreReady: Promise<CoreServicesContext>
       return provider
     },
     agentProfileId => delegationAgents.list().find(profile => profile.agentProfileId === agentProfileId) ?? {},
-    async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId
+    async rootPath => (await new (await import('../services/conversation/thread-projects')).ThreadProjectService(db).add(rootPath)).projectId,
+    async task => {
+      if (!/^factory-[a-f0-9]{40}$/.test(task.key)) return undefined
+      const { factoryBootstrap, identityResolver } = await import('../services/factory/identity')
+      return factoryBootstrap(db, identityResolver(delegationAgents, oxeAgentsService), task)
+    }
   )
   // Front C · Channels: members work in their own conversations through the same manager, inheriting personal OxeAgents when linked.
   begin('workspace-channels')

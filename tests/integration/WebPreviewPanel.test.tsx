@@ -246,6 +246,41 @@ describe('OXE-442 · OxeChat WebPreview preserves access and settings across cha
   const agentToggleLabel = (): string => i18n.t('preview.access.toggleLabel', { ns: 'code' })
   const agentAllowLabel = (): string => i18n.t('preview.access.allow', { ns: 'code' })
 
+  test('only an explicit local fill request and an authoritative grant enable background input', async () => {
+    const ownerKey = 'thread:background'
+    const bridge = installStatefulPreviewBridge()
+    try {
+      const view = render(<WebPreviewPanel workspace={workspace} threadId="background" embedded onClose={() => {}} />)
+      await waitFor(() => expect(bridge.mount).toHaveBeenCalled())
+      bridge.owners.get(ownerKey)!.agentAccess = true
+      const session = { ...bridge.snapshot(ownerKey), observeBackground: true, mode: 'autonomous' as const }
+      const publish = (value: BrowserPreviewSessionState) => act(() => bridge.emit({
+        ownerKey, tabId: value.activeTabId, type: 'session', session: value
+      }))
+      const label = i18n.t('agentBrowser.localFill', { ns: 'code' })
+      publish(session)
+      const box = view.getByLabelText(label)
+      expect(box).not.toBeChecked()
+      expect(bridge.setAccess).not.toHaveBeenCalledWith(expect.objectContaining({ allowBackgroundFill: true }))
+      const granted = { ...session, allowBackgroundFill: true }
+      bridge.session.mockResolvedValueOnce(granted)
+      await act(async () => { fireEvent.click(box) })
+      expect(bridge.setAccess).toHaveBeenCalledWith({ ownerKey, tabId: session.activeTabId,
+        allowBackgroundFill: true, allowExternal: false, agentAccess: true })
+      expect(box).not.toBeChecked()
+      publish(granted)
+      expect(box).toBeChecked()
+      publish(session)
+      expect(box).not.toBeChecked()
+      publish({ ...session, mode: 'assisted' })
+      expect(view.queryByLabelText(label)).toBeNull()
+      publish({ ...session, tabs: [{ ...session.tabs[0], url: 'https://example.org/' }] })
+      expect(view.queryByLabelText(label)).toBeNull()
+    } finally {
+      bridge.restore()
+    }
+  })
+
   test('recovery replaces a sensitive draft with the site and waits for an explicit navigation', async () => {
     const key = 'thread:recovery'
     const bridge = installStatefulPreviewBridge()

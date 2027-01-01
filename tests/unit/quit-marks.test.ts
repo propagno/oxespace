@@ -215,6 +215,35 @@ describe('bounded quit diagnostics', () => {
     }
   })
 
+  it('preserves a timed-out observation without inventing exits or exposing raw identifiers', () => {
+    const partial = { elapsedMs: 20008, timedOut: true, alive: 17, left: 17, clockGapMs: 30, times: [
+      { role: 'Browser', ms: null, cpuMs: 65, pid: 123 },
+      { role: 'GPU', ms: 1800, cpuMs: -5 },
+      { role: 'Renderer', ms: null, cpuMs: 'private' },
+      { role: 'PTY owner', ms: null, cpuMs: 0 }
+    ] }
+    const result = parseWindowExit(JSON.stringify(partial))
+    expect(result).toMatchObject({ elapsedMs: 20008, left: 17, timedOut: true, jsToBrowserMs: null })
+    expect(result.times).toEqual([
+      { role: 'Browser', ms: null, cpuMs: 65 }, { role: 'GPU', ms: null },
+      { role: 'Renderer', ms: null }, { role: 'PTY owner', ms: null, cpuMs: 0 }
+    ])
+    expect(() => parseWindowExit(JSON.stringify({ ...partial, timedOut: 'false' }))).toThrow()
+  })
+
+  it('records only recognized shutdown phases while waiting for a close decision', () => {
+    const timing = daemonTiming()
+    expect(timing.lastPhase()).toBe('unobserved')
+    timing.observe('[quit] {"phase":"window-request","atMs":1}')
+    timing.observe('[quit] {"phase":"guard-hold","atMs":12}')
+    timing.observe('[quit] {"phase":"private","atMs":13}')
+    expect(timing.lastPhase()).toBe('guard-hold')
+    timing.observe('[quit] {"phase":"guard-cancel","atMs":15}')
+    expect(timing.lastPhase()).toBe('guard-cancel')
+    timing.observe('[quit] {"phase":"window-request","atMs":25}')
+    expect(timing.lastPhase()).toBe('window-request')
+  })
+
   it('distinguishes renderer exit and observer wakeup without discounting the deadline', () => {
     const times = [{ role: 'Renderer', ms: 1100 }, { role: 'Renderer', ms: 1430 }, { role: 'Browser', ms: 1950 }]
     const os = { epochMs: 1000, elapsedMs: 2101, wallMs: 2105, clockGapMs: 4, alive: 17, left: 0, times }

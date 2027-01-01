@@ -1,3 +1,4 @@
+import { agentModeEnabled } from '../app/agentMode'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useSettingsStore } from '../store/settings.store'
 import { useUIStore } from '../store/ui.store'
@@ -10,9 +11,9 @@ import { chordsCollide, formatChord, matchesChord, parseChord, type ParsedChord 
  * shortcut's name is `keys.bindings.<id>` in the common catalog (bindingLabel).
  */
 export type KeybindingScope = 'global' | 'code' | 'thread' | 'oxequery' | 'terminal'
-/** The application's three modes: OxeCode (`code`), OxeChat (`thread`) and OxeQuery (`data`). */
-export type AppView = 'code' | 'thread' | 'data'
-export const APP_VIEWS: readonly AppView[] = ['code', 'thread', 'data']
+/** Persisted mode names remain stable across upgrades. */
+export type AppView = 'code' | 'thread' | 'data' | 'agent'
+export const APP_VIEWS: readonly AppView[] = agentModeEnabled ? ['code', 'thread', 'data', 'agent'] : ['code', 'thread', 'data']
 
 export interface KeybindingContext {
   view: AppView
@@ -40,7 +41,7 @@ export const inEditor = (target: Element | null): boolean => Boolean(target?.clo
 /** Anywhere a key types text: inputs, text areas, editable content, editors and terminals. */
 export const inTextField = (target: Element | null): boolean => Boolean(target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) || inEditor(target)
 
-export const VIEW_NAMES = { code: 'Code', thread: 'Chat', data: 'Query' } as const satisfies Record<AppView, string>
+export const VIEW_NAMES = { code: 'Code', thread: 'Chat', data: 'Query', agent: 'Agent' } as const satisfies Record<AppView, string>
 export const SCOPE_LABELS: Record<KeybindingScope, string> = { global: 'Everywhere', code: VIEW_NAMES.code, terminal: 'Terminal', thread: VIEW_NAMES.thread, oxequery: VIEW_NAMES.data }
 
 export const KEYBINDINGS = [
@@ -58,6 +59,7 @@ export const KEYBINDINGS = [
   // The three modes, in the order of the switch in the title bar.
   { id: 'view.code', chords: ['Mod+1'], scope: 'global', reservedInTerminal: true },
   { id: 'view.thread', chords: ['Mod+2'], scope: 'global', reservedInTerminal: true },
+  { id: 'view.agent', chords: agentModeEnabled ? ['Mod+4'] : [], scope: 'global', reservedInTerminal: true },
   { id: 'view.data', chords: ['Mod+3'], scope: 'global', reservedInTerminal: true },
   // The ways out of a terminal (WCAG 2.1.2 No Keyboard Trap): F6 moves between the window's regions, and the
   // toggle (Ctrl+M, as in VS Code) makes Tab move focus in the focused terminal instead of reaching the shell.

@@ -105,21 +105,19 @@ export const APPLICATION_SETTINGS_SECTIONS = [
 ] as const
 type AppSection = typeof APPLICATION_SETTINGS_SECTIONS[number]
 
-const appPageOf = (id: AppPage): Page => APPLICATION_SETTINGS_PAGES.find(page => page.id === id) ?? APPLICATION_SETTINGS_PAGES[0]
+const appPageOf = (id: AppPage): NavEntry => APPLICATION_SETTINGS_PAGES.find(page => page.id === id) ?? APPLICATION_SETTINGS_PAGES[0]
 
 /** The section a page belongs to. */
 export function sectionOfPage(page: AppPage): AppSection {
   return APPLICATION_SETTINGS_SECTIONS.find(section => (section.pages as readonly AppPage[]).includes(page)) ?? APPLICATION_SETTINGS_SECTIONS[0]
 }
 
-function matchesPage(page: Page, query: string): boolean {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return true
-  return `${page.label} ${page.hint ?? ''} ${(page.keywords ?? []).join(' ')}`.toLowerCase().includes(needle)
+function searchText(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 }
 
-function matchesSection(section: AppSection, query: string): boolean {
-  return matchesPage(section, query) || section.pages.some(id => matchesPage(appPageOf(id), query))
+function matchesPage(page: Page, query: string): boolean {
+  return searchText([page.label, page.hint, ...(page.keywords ?? [])].join(' ')).includes(searchText(query))
 }
 
 export function searchSettingsPages(query: string): Page[] {
@@ -200,8 +198,7 @@ function SettingsSearch({ query, setQuery }: { query: string; setQuery: (value: 
 // Search labels only, never field values. Lazy sections may mount after the
 // navigation click, so stop waiting as soon as focus moves elsewhere.
 export function revealPreference(page: HTMLElement, query: string): () => void {
-  const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
-  const needle = normalize(query)
+  const needle = searchText(query)
   const origin = document.activeElement
   const watcher = new MutationObserver(find)
   const stop = () => { watcher.disconnect(); window.clearTimeout(timer) }
@@ -210,7 +207,7 @@ export function revealPreference(page: HTMLElement, query: string): () => void {
     if (document.activeElement !== origin && document.activeElement !== document.body) { stop(); return }
     const labels = page.querySelectorAll<HTMLElement>('summary, label, [role="switch"], [aria-label], .settings-toggle-row strong, .settings-form-group-title')
     const label = Array.from(labels).find(item => !item.closest('[hidden], [aria-hidden="true"]') &&
-      normalize(item.getAttribute('aria-label') || item.textContent || '').includes(needle))
+      searchText(item.getAttribute('aria-label') || item.textContent || '').includes(needle))
     if (!label) return
     stop()
     for (let element: HTMLElement | null = label; element && element !== page; element = element.parentElement) {
@@ -244,6 +241,7 @@ export function SettingsCenter(props: SettingsModalProps & {
   const navigationWidth = useNavigationPrefs(state => state.width)
   const [query, setQuery] = useState('')
   const [peeking, setPeeking] = useState(false)
+  const [pastHeading, setPastHeading] = useState(false)
   const appearance = useSettingsStore(s => s.appearance)
   const setAppearance = useSettingsStore(s => s.setAppearance)
   const colorScheme = useSettingsStore(s => s.colorScheme)
@@ -325,7 +323,7 @@ export function SettingsCenter(props: SettingsModalProps & {
     else go({ scope: 'application', page: lastAppPage.current })
   }
   const currentSection = destination.scope === 'application' ? sectionOfPage(destination.page) : undefined
-  type Entry = { key: string; entry: NavEntry; current: boolean; onSelect: () => void; badge: number }
+  type Entry = { key: string; match?: string; entry: NavEntry; current: boolean; onSelect: () => void; badge: number }
   const entries: Entry[] = scope === 'workspace' && scopeWorkspace
     ? SETTINGS_PAGES.filter(p => matchesPage(p, query)).map(page => ({
       key: `ws-${page.id}`,
@@ -334,27 +332,43 @@ export function SettingsCenter(props: SettingsModalProps & {
       onSelect: () => go({ scope: 'workspace', workspaceId: scopeWorkspace.id, page: page.id }),
       badge: 0
     }))
-    : APPLICATION_SETTINGS_SECTIONS.filter(section => matchesSection(section, query)).map(section => {
-      const matchedPage = query.trim() ? section.pages.find(page => matchesPage(appPageOf(page), query)) : undefined
-      const targetPage = matchedPage ?? section.pages[0]
-      return {
-        key: `app-${section.id}`,
-        entry: { id: section.id, label: section.label, hint: section.hint, icon: section.icon },
-        current: currentSection?.id === section.id && (!matchedPage || (destination.scope === 'application' && destination.page === matchedPage)),
-        onSelect: () => { if (currentSection?.id !== section.id || (matchedPage && destination.scope === 'application' && destination.page !== targetPage)) go({ scope: 'application', page: targetPage }) },
-        badge: sectionBadge(section)
-      }
+    : APPLICATION_SETTINGS_SECTIONS.flatMap((section): Entry[] => {
+      // A single section can contain several matches. Keep each page reachable.
+      const matches = query.trim() ? section.pages.filter(id => matchesPage(appPageOf(id), query)) : []
+      if (matches.length === 0 && !matchesPage(section, query)) return []
+      const targets = matches.length ? matches : [section.pages[0]]
+      return targets.map(id => {
+        const page = appPageOf(id)
+        const direct = matches.length > 0
+        const match = direct && page.label !== section.label ? page.label : undefined
+        return {
+          key: 'app-' + section.id + '-' + id,
+          entry: { id: section.id, label: section.label, hint: direct ? page.hint : section.hint, icon: direct ? page.icon : section.icon },
+          match,
+          current: currentSection?.id === section.id && (!direct || destination.page === id),
+          onSelect: () => {
+            if (currentSection?.id !== section.id || (direct && destination.page !== id)) go({ scope: 'application', page: id })
+          },
+          badge: direct ? appBadge(id) : sectionBadge(section)
+        }
+      })
     })
-  const caption = scope === 'workspace' && scopeWorkspace ? t('center.workspaceNamed', { name: scopeWorkspace.name }) : t('center.application')
-  const renderNavButton = ({ key, entry: { icon: Icon, ...page }, current, onSelect, badge }: Entry): ReactElement => (
+  const pageLabel = destination.scope === 'application'
+    ? appPageOf(destination.page).label
+    : SETTINGS_PAGES.find(item => item.id === destination.page)?.label
+  const parentLabel = destination.scope === 'application'
+    ? (currentSection?.label === pageLabel ? t('center.application') : currentSection?.label)
+    : scopeWorkspace?.name
+  const renderNavButton = ({ key, match, entry: { icon: Icon, ...page }, current, onSelect, badge }: Entry): ReactElement => (
     <Button variant="ghost" size="sm"
       key={key}
-      title={[page.label, page.hint].filter(Boolean).join(' · ')}
-      aria-label={`${page.label}${badge > 0 ? ` (${badge})` : ''} ${page.hint ?? ''}`}
+      data-match={match ? true : undefined}
+      title={[page.label, match, page.hint].filter(Boolean).join(' · ')}
+      aria-label={`${page.label}${match ? ' ' + match : ''}${badge > 0 ? ` (${badge})` : ''} ${page.hint ?? ''}`}
       aria-current={current ? 'page' : undefined}
       onClick={() => { onSelect(); if (query.trim()) setJump({ query: query.trim() }) }}
     >
-      <Icon size={16} aria-hidden="true" /><span>{page.label}</span>
+      <Icon size={16} aria-hidden="true" /><span>{page.label}{match && <strong>{match}</strong>}</span>
       {/* Drawn from the attribute, so the button's text is its name: as text, "MCP servers and skills3" was not in
           the accessible name and a voice user could not say what they read (label-content-name-mismatch). */}
       {badge > 0 ? <small className="settings-nav-badge" aria-hidden="true" data-count={badge} /> : null}
@@ -373,6 +387,11 @@ export function SettingsCenter(props: SettingsModalProps & {
   return <ModalRoot open modal={!isMcpPanelOpen} onOpenChange={open => { if (!open && !hasChildDialogOpen()) close() }}>
     <ModalSurface className="settings-center" data-peeking={peeking ? 'true' : undefined} style={{ '--settings-navigation-width': `${navigationWidth}px` } as CSSProperties} scrimClassName="settings-center-overlay" toasts aria-describedby={undefined}
       onEscapeKeyDown={event => {
+        if (query && !hasChildDialogOpen() && document.activeElement?.closest('.settings-search')) {
+          event.preventDefault()
+          setQuery('')
+          return
+        }
         if (hasChildDialogOpen()) {
           event.preventDefault()
           ;(event as KeyboardEvent & { __oxeDeferredToChild?: boolean }).__oxeDeferredToChild = true
@@ -385,7 +404,20 @@ export function SettingsCenter(props: SettingsModalProps & {
         else if (returnPane.current) { event.preventDefault(); requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('oxe:focus-pane', { detail: { paneId: returnPane.current } }))) }
       }}
       onPointerDownOutside={event => event.preventDefault()}>
-      <aside className="settings-center-nav">
+      <aside className="settings-center-nav" onKeyDown={event => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+        if (!(event.target instanceof HTMLInputElement) || !event.target.closest('.settings-search')) return
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const results = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('nav button, .settings-compact-category select:not(:disabled)'))
+            .filter(el => el.getClientRects().length)
+          const focus = event.key === 'ArrowDown' ? results[0] : results.at(-1)
+          if (focus) { event.preventDefault(); focus.focus() }
+        } else if (event.key === 'Enter' && query.trim() && entries.length) {
+          event.preventDefault()
+          entries[0].onSelect()
+          setJump({ query: query.trim() })
+        }
+      }}>
         <div className="settings-center-title">
           <ModalTitle>
             <Settings size={16} aria-hidden="true" />
@@ -408,7 +440,7 @@ export function SettingsCenter(props: SettingsModalProps & {
             value={entries.find(item => item.current)?.key ?? ''}
             onChange={event => entries.find(item => item.key === event.currentTarget.value)?.onSelect()}>
             <option value="" disabled>{t(entries.length ? 'center.category' : 'center.noMatch')}</option>
-            {entries.map(({ key, entry, badge }) => <option key={key} value={key}>{entry.label}{badge > 0 ? ` (${badge})` : ''}</option>)}
+            {entries.map(({ key, match, entry, badge }) => <option key={key} value={key}>{entry.label}{match && " · " + match}{badge > 0 ? ` (${badge})` : ''}</option>)}
           </Select>
         </div>
         <nav aria-label={t('center.categories')} onKeyDown={event => {
@@ -427,30 +459,36 @@ export function SettingsCenter(props: SettingsModalProps & {
           buttons[target].focus()
         }}>
           {entries.length > 0 && <>
-            <span className="settings-nav-caption">{caption}</span>
             {entries.map(renderNavButton)}
           </>}
-          {entries.length === 0 && <p className="settings-scope">{t('center.noMatch')}</p>}
+          {entries.length === 0 && <p className="settings-scope" role="status">{t('center.noMatch')}</p>}
         </nav>
         <div className="settings-nav-footer">
           <button className="settings-back" onClick={close}><ArrowLeft size={14} />{t('center.backToWork')}</button>
         </div>
       </aside>
       <main className="settings-center-main">
-        <header className="settings-center-toolbar">
-          <IconButton
-            variant={peeking ? 'secondary' : 'ghost'}
-            className="settings-peek-btn"
-            data-testid="settings-peek-btn"
-            aria-pressed={peeking}
-            label={peeking ? t('liveStudios.center.backToSettings') : t('liveStudios.center.peekApp')}
-            title={t('liveStudios.center.peekTitle')}
-            icon={<Eye size={16} aria-hidden="true" />}
-            onClick={() => setPeeking(p => !p)}
-          />
-          <IconButton variant="ghost" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
+        <header className="settings-center-heading" data-context={destination.scope === 'workspace' || pastHeading}>
+          <div className="settings-location" aria-hidden="true" title={[parentLabel, pageLabel].filter(Boolean).join(' / ')}>
+            <span>{parentLabel !== pageLabel ? parentLabel : null}</span>
+            <strong>{pageLabel}</strong>
+          </div>
+          <div className="settings-center-toolbar">
+            <IconButton
+              variant={peeking ? 'secondary' : 'ghost'}
+              className="settings-peek-btn"
+              data-testid="settings-peek-btn"
+              aria-pressed={peeking}
+              label={peeking ? t('liveStudios.center.backToSettings') : t('liveStudios.center.peekApp')}
+              title={t('liveStudios.center.peekTitle')}
+              icon={<Eye size={16} aria-hidden="true" />}
+              onClick={() => setPeeking(p => !p)}
+            />
+            <IconButton variant="ghost" label={t('center.close')} title={t('center.closeTitle')} icon={<X size={16} aria-hidden="true" />} onClick={close} />
+          </div>
         </header>
-        <div ref={content} role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
+        <div ref={content} onScroll={event => setPastHeading(event.currentTarget.scrollTop >= 96)}
+          role="region" aria-label={t('center.title')} tabIndex={0} className={`settings-center-content${destination.scope === 'workspace' ? ' is-workspace' : ''}`}><ErrorBoundary id="settings-page" component="SettingsCenter" compact label={t('center.title')} onReset={retryPages}><Suspense fallback={<Skeleton lines={6} label={t('center.title')} />}>
           {destination.scope === 'workspace' ? workspace ? destination.page === 'delegation' ? (
             <section id="ws-page-delegation" className="settings-general" data-ui="settings-page">
               <div className="settings-title-row">
@@ -481,7 +519,19 @@ export function SettingsCenter(props: SettingsModalProps & {
                       type="button"
                       role="tab"
                       className="settings-section-tab"
+                      tabIndex={active ? 0 : -1}
                       aria-selected={active}
+                      onKeyDown={event => {
+                        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+                        const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                        if (!tabs?.length) return
+                        const index = Array.from(tabs).indexOf(event.currentTarget)
+                        const next = { Home: 0, End: tabs.length - 1, ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length }[event.key]
+                        if (next === undefined) return
+                        event.preventDefault()
+                        event.stopPropagation()
+                        tabs[next].focus()
+                      }}
                       onClick={() => go({ scope: 'application', page: id })}
                     >
                       {appPageOf(id).label}

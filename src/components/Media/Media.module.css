@@ -60,7 +60,7 @@ button.reference[data-preview] {
   max-width: 100%;
   max-height: min(480px, 50vh);
   margin-bottom: var(--space-1);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-panel);
   background: var(--surface-sunken);
 }
 
@@ -298,6 +298,30 @@ button.mentionLink:focus-visible {
   white-space: nowrap;
 }
 
+.lightboxPath {
+  color: var(--tx-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  min-width: 0;
+}
+.lightboxPath summary {
+  cursor: pointer;
+  min-height: var(--control-sm);
+  line-height: var(--control-sm);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lightboxPath summary::marker { color: var(--tx-muted); }
+.lightboxPath[open] summary {
+  max-height: 20vh;
+  overflow-y: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.lightboxPath summary:focus-visible { outline-offset: -2px; }
+
 .lightboxTools {
   display: inline-flex;
   align-items: center;
@@ -338,7 +362,7 @@ button.mentionLink:focus-visible {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-panel);
   transition: transform var(--duration-fast) var(--ease-out);
 }
 
@@ -418,4 +442,12 @@ button.mentionLink:focus-visible {
 :global(:root[data-motion='reduce']) .floatingActions {
   transition: none;
   transform: none;
+}
+
+@media (max-width: 36rem) {
+  .lightboxTop { flex-wrap: wrap; padding-inline: var(--space-2); gap: var(--space-2); }
+  .lightboxTop .lightboxTitle { flex-basis: calc(100% - var(--control-lg) - var(--space-3)); }
+  .lightboxTop .lightboxTools { margin-inline: auto; }
+  .lightboxBody { padding: var(--space-2); }
+  .lightboxBottom { gap: var(--space-2); padding: var(--space-2); }
 }

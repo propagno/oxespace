@@ -151,7 +151,7 @@ val LightOxeColors = OxeColors(
     borderSubtle = Color(0xFFE6E6E6),
     borderDefault = Color(0xFFD6D6D6),
     borderStrong = Color(0xFFC2C2C2),
-    borderControl = Color(0xFF8C8C8C),
+    borderControl = Color(0xFF8A8A8A),
     borderFocus = Color(0xFF1F6284),
     accent = Color(0xFF1F6284),
     accentHover = Color(0xFF115373),
@@ -1533,6 +1533,11 @@ object OxeRadius {
     val lg = 8.dp
     val xl = 12.dp
     val full = 999.dp
+    val control = 12.dp
+    val group = 16.dp
+    val prompt = 16.dp
+    val composer = 20.dp
+    val sheet = 24.dp
 }
 
 /** Type sizes, weights and leading of the desktop scale. */

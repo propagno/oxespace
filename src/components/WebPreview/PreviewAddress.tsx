@@ -24,7 +24,10 @@ export function PreviewAddress({ tabId, url, draft, changingTab, canOpen, onChan
         aria-label={t('preview.address')}
         disabled={disabled}
         value={draft}
-        onFocus={rememberDraft}
+        onFocus={event => {
+          rememberDraft()
+          if (event.currentTarget.matches(':focus-visible') && draft === url) event.currentTarget.select()
+        }}
         onChange={event => {
           if (beforeEdit.current.tab !== tabId) rememberDraft()
           onChange(event.currentTarget.value)

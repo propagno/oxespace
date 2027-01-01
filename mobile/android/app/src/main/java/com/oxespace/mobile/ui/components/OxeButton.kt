@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +20,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeColors
 import com.oxespace.mobile.ui.theme.OxeMotion
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
 
@@ -65,7 +64,7 @@ fun OxeButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && motion.durationFast > 0) 0.975f else 1f,
+        targetValue = if (pressed && enabled && motion.durationFast > 0) 0.985f else 1f,
         animationSpec = tween(durationMillis = motion.durationFast, easing = OxeMotion.easeOut),
         label = "oxeButtonPressScale",
     )
@@ -79,7 +78,7 @@ fun OxeButton(
             },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(OxeRadius.lg),
+        shape = MobileLayout.control,
         colors = ButtonDefaults.buttonColors(
             containerColor = colors.container,
             contentColor = colors.content,

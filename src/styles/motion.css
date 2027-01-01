@@ -8,7 +8,7 @@
  *                      opacity and scale, set per use with --pulse-opacity and --pulse-scale.
  * oxe-cactus-breathe   organic living breath for the Mandacaru trunk & arms.
  * oxe-cactus-wave      subtle rhythmic arm sway during active thinking/tool runs.
- * oxe-text-shimmer     directional light sweep over the active action verb while thinking/working.
+ * oxe-text-shimmer     one-time emphasis on the active action verb.
  * oxe-settle-in        crisp settled entrance for overlays & cards.
  * oxe-flash-highlight  brief subtle opacity flash for tactile Git stage/unstage confirmation.
  */
@@ -24,8 +24,8 @@
   50% { transform: rotate(var(--cactus-sway, 6deg)) scale(1.04); opacity: 1; }
 }
 @keyframes oxe-text-shimmer {
-  from { background-position: 120% 50%; }
-  to { background-position: -120% 50%; }
+  from { opacity: 0.92; }
+  to { opacity: 1; }
 }
 @keyframes oxe-settle-in {
   from { opacity: 0; transform: translateY(var(--motion-shift)) scale(0.985); }
@@ -49,29 +49,9 @@
 }
 @starting-style { .oxe-confirm { opacity: 0; scale: 0.92; filter: blur(2px); } }
 
-/* Active thinking/working verb: subtle directional light sweep across the text. */
-.oxe-text-shimmer {
-  background-image: linear-gradient(
-    105deg,
-    currentColor 0%,
-    currentColor 38%,
-    color-mix(in srgb, var(--accent) 70%, var(--tx-primary)) 50%,
-    currentColor 62%,
-    currentColor 100%
-  );
-  background-size: 240% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: oxe-text-shimmer var(--duration-shimmer) var(--ease-in-out) infinite;
-}
-:root[data-motion='reduce'] .oxe-text-shimmer {
-  background-image: none;
-  background-clip: border-box;
-  -webkit-background-clip: border-box;
-  -webkit-text-fill-color: currentColor;
-  animation: none;
-}
+/* A short change of emphasis on entry. Keep streaming text solid and selectable. */
+.oxe-text-shimmer { animation: oxe-text-shimmer var(--duration-base) var(--ease-out); }
+:root[data-motion='reduce'] .oxe-text-shimmer { animation: none; }
 
 /* Crisp settled entrance for overlays & cards. */
 .oxe-settle-in {

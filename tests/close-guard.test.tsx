@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CloseAnswerInput, CloseRequest } from '../shared/types/app'
 import { confirmClose, handleCloseRequest, installCloseGuard, RUNNING_TURNS_LOOKUP_MS } from '../src/lib/closeGuard'
+import { useWorkspaceStore } from '../src/store/workspace.store'
+import type { Workspace } from '../shared/types/workspace'
 import { registerUnsavedSource, resetUnsavedSourcesForTests, unsavedWork } from '../src/lib/unsavedWork'
 
 const answers: Array<CloseAnswerInput['answer']> = []
@@ -47,6 +49,48 @@ beforeEach(() => {
 afterEach(async () => { cleanup(); resetUnsavedSourcesForTests(); await waitFor(() => expect(screen.queryByTestId('unsaved-work-dialog')).toBeNull()) })
 
 describe('close guard', () => {
+  it('skips only job listings for an idle snapshot and still holds for a live conversation', async () => {
+    const previous = window.oxe
+    const { workspaces } = useWorkspaceStore.getState()
+    const list = vi.fn(async () => [])
+    const runningForClose = vi.fn(async () => [{ id: 'new', title: 'Live conversation' }])
+    window.oxe = { ...previous, background: { ...previous.background, list }, thread: { ...previous.thread, runningForClose } }
+    useWorkspaceStore.setState({ workspaces: [{ id: 'w', panes: [] } as unknown as Workspace] })
+    try {
+      const pending = handleCloseRequest({ reason: 'quit', requestId: 'idle', backgroundIdle: true })
+      expect(await screen.findByTestId('unsaved-work-dialog')).toHaveTextContent('Live conversation')
+      expect(list).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await pending
+      expect(answers).toEqual(['hold', 'cancel'])
+      runningForClose.mockResolvedValue([])
+      await request('normal', 'quit')
+      expect(list).toHaveBeenCalledWith('w')
+      expect(answers).toEqual(['hold', 'cancel', 'proceed'])
+    } finally {
+      window.oxe = previous
+      useWorkspaceStore.setState({ workspaces })
+    }
+  })
+
+  it('asks about active conversations without fetching the full catalog on current bridges', async () => {
+    const thread = window.oxe.thread
+    const runningForClose = vi.fn(async () => [{ id: 'waiting', title: 'Review order' }])
+    window.oxe.thread = { ...thread, runningForClose }
+    try {
+      const pending = request('active-only', 'quit')
+      const dialog = await screen.findByTestId('unsaved-work-dialog')
+      expect(answers).toEqual(['hold'])
+      expect(dialog).toHaveTextContent('Review order')
+      expect(thread.list).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await pending
+      expect(answers).toEqual(['hold', 'cancel'])
+    } finally {
+      window.oxe.thread = thread
+    }
+  })
+
   it('closes at once when nothing is unsaved', async () => {
     await request('r1')
     expect(answers).toEqual(['proceed'])

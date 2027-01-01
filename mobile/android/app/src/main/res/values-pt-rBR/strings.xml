@@ -31,8 +31,8 @@
     <string name="composer_steer_finished_before">O agente terminou antes de a sua instrução chegar. Nada foi enviado.</string>
     <string name="composer_steer_placeholder">Orientar: lida depois do passo atual</string>
     <string name="composer_waiting">Aguardando o agente…</string>
-    <string name="home_address_hint">O endereço do computador na sua Wi-Fi, por exemplo 192.168.0.12. O OXESpace mostra em Configurações › Dispositivos.</string>
-    <string name="home_address_invalid">Use o endereço do computador na sua rede local, como 192.168.0.12.</string>
+    <string name="home_address_hint">Informe o IP local ou o da VPN em Configurações › Dispositivos no computador.</string>
+    <string name="home_address_invalid">Use um IP local ou ative a VPN nos dois aparelhos antes de informar o IP dela.</string>
     <string name="home_address_title">Endereço do computador</string>
     <string name="home_body">Pareie este celular com o OXESpace no seu computador, na mesma Wi-Fi, para acompanhar e responder suas sessões.</string>
     <string name="home_cancel">Cancelar</string>
@@ -56,14 +56,14 @@
     <string name="home_status_connecting">Conectando a %1$s…</string>
     <string name="home_status_incompatible">%1$s usa outra versão do OXESpace. Atualize o app ou o OXESpace no computador.</string>
     <string name="home_status_not_accepted">%1$s não aceita mais este celular. Despareie e pareie de novo.</string>
-    <string name="home_status_off_network">Este celular não está na Wi-Fi. %1$s só é alcançável na mesma rede Wi-Fi; reconecta quando você voltar.</string>
+    <string name="home_status_off_network">Sem conexão com %1$s. Use a rede local ou uma VPN.</string>
     <string name="home_status_reconnecting">A conexão com %1$s caiu. Reconectando…</string>
     <plurals name="home_status_retry_in">
         <item quantity="one">Tentando de novo em %1$d segundo.</item>
         <item quantity="many">Tentando de novo em %1$d segundos.</item>
         <item quantity="other">Tentando de novo em %1$d segundos.</item>
     </plurals>
-    <string name="home_status_unreachable">Não foi possível falar com %1$s. Confira se ele está ligado, na mesma Wi-Fi, e com a conexão com o celular ligada em Configurações › Dispositivos.</string>
+    <string name="home_status_unreachable">Sem resposta de %1$s. Confira o computador e a rede.</string>
     <string name="home_title">Seu computador no bolso</string>
     <string name="home_unknown_desktop">seu computador</string>
     <string name="home_unpair">Desparear</string>
@@ -114,11 +114,12 @@
         <item quantity="many">%1$d tarefas abertas</item>
     </plurals>
     <string name="live_channel_person">Você</string>
-    <string name="live_channel_read_only">Só leitura. Escreva neste canal no desktop.</string>
+    <string name="live_channel_read_only">Envie mensagens pelo desktop.</string>
     <string name="live_channel_system">OXESpace</string>
     <string name="live_channel_truncated">(cortado)</string>
     <string name="live_channels">Canais (beta)</string>
-    <string name="live_connected_hint">Conectado · mesma Wi-Fi</string>
+    <string name="live_connected_hint">Conectado · rede local</string>
+    <string name="live_connected_vpn">Conectado · VPN</string>
     <string name="live_delegations">Delegações</string>
     <string name="live_delegation_state_accepted">Aceita</string>
     <string name="live_delegation_state_approved">Aprovada</string>
@@ -135,7 +136,10 @@
     <string name="live_empty_terminals">Nenhum terminal aberto.</string>
     <string name="live_empty_threads">Ainda não há conversas em %1$s.</string>
     <string name="live_empty_title">Nada por aqui ainda</string>
+    <string name="live_end_search">Fechar busca</string>
     <string name="live_exit_code">código de saída %1$s</string>
+    <string name="live_find_chat">Buscar conversas</string>
+    <string name="live_in_progress">Em andamento</string>
     <string name="live_job_exited">Concluída</string>
     <string name="live_job_failed">Falhou</string>
     <string name="live_job_killed">Parada</string>
@@ -147,17 +151,21 @@
     <string name="live_menu">Mais opções</string>
     <string name="live_menu_settings">Configurações</string>
     <string name="live_navigation">Abrir navegação</string>
+    <string name="live_no_matches">Nenhum resultado</string>
     <string name="live_pane_agent">%1$s · %2$s</string>
     <string name="live_patch">Alterações desta etapa</string>
     <string name="live_phone_write">Escrita liberada</string>
     <string name="live_read_only">Só leitura</string>
     <string name="live_recent">Conversas recentes</string>
+    <string name="live_recent_chats">Recentes</string>
     <plurals name="live_requests_badge">
         <item quantity="one">%1$d pedido esperando</item>
         <item quantity="other">%1$d pedidos esperando</item>
         <item quantity="many">%1$d pedidos esperando</item>
     </plurals>
+    <string name="live_search_hint">Tente outro título, espaço de trabalho ou provedor.</string>
     <string name="live_session_details">Detalhes da conversa</string>
+    <string name="live_setup">Configurar</string>
     <string name="live_status_approval">Precisa de você</string>
     <string name="live_status_failed">Falhou</string>
     <string name="live_status_idle">Ocioso</string>
@@ -198,7 +206,7 @@
     <string name="notify_failed">Falhou: %1$s</string>
     <string name="notify_needs_you">Precisa de você: %1$s</string>
     <string name="notify_session_connected">Conectado a %1$s</string>
-    <string name="notify_session_off_network">Esperando a Wi-Fi para falar com %1$s</string>
+    <string name="notify_session_off_network">Aguardando rede local ou VPN para conectar a %1$s</string>
     <string name="notify_session_reconnecting">Reconectando a %1$s…</string>
     <string name="notify_session_stopped">Não foi possível manter a conexão com %1$s. Abra o app.</string>
     <string name="pairing_allow_camera">Permitir câmera</string>
@@ -227,7 +235,7 @@
     <string name="pairing_failed_reserved_name">O nome deste celular usa um nome reservado ao próprio OXESpace, e o computador não o aceita. Mude o nome do celular em Configurações do Android › Sobre o telefone e leia o código de novo.</string>
     <string name="pairing_failed_timed_out">O computador não respondeu, então não recebeu o pedido. No Windows, o firewall bloqueia o celular quando a Wi-Fi está como Pública: mude a rede para Privada ou libere o OXESpace no firewall. Confira também se os dois estão na mesma Wi-Fi.</string>
     <string name="pairing_failed_too_many_devices">Seu computador já tem 5 aparelhos pareados. Remova um em Configurações › Dispositivos antes.</string>
-    <string name="pairing_failed_unreachable">Este celular não tem caminho até o computador. Confira se ele está na mesma Wi-Fi do computador, sem dados móveis, e sem VPN ligada.</string>
+    <string name="pairing_failed_unreachable">Não foi possível alcançar o computador. Confira a rede local ou a VPN nos dois aparelhos.</string>
     <string name="pairing_failed_wrong_certificate">Outro aparelho respondeu nesse endereço, não o seu computador. Nada foi enviado. Confira se você está na sua Wi-Fi.</string>
     <string name="pairing_instructions">Aponte a câmera para o QR em Configurações › Dispositivos no computador.</string>
     <string name="pairing_open_settings">Abrir configurações</string>
@@ -274,9 +282,10 @@
     <string name="request_paths">Arquivos que ele alteraria</string>
     <string name="request_project_folder">pasta do projeto</string>
     <string name="request_reason">Por quê</string>
+    <string name="request_refreshing">Aguardando os pedidos atualizados do computador.</string>
     <string name="request_refused_forbidden">Só o seu computador pode responder este.</string>
     <string name="request_refused_not_pending">Ele já foi respondido ou não espera mais.</string>
-    <string name="request_refused_other">O computador não aceitou a resposta.</string>
+    <string name="request_refused_other">Resposta não confirmada. Confira no computador.</string>
     <string name="request_refused_rate_limited">Ações demais em um minuto. Tente de novo daqui a pouco.</string>
     <string name="request_refused_stale_generation">A conversa seguiu em frente; este pedido não vale mais.</string>
     <string name="request_risk_critical">Crítico</string>
@@ -297,7 +306,7 @@
     <string name="settings_about_app">OXESpace para Android</string>
     <string name="settings_about_colophon_origin">Feito em Sergipe, Brasil</string>
     <string name="settings_about_colophon_tap">Toque para um verso sergipano</string>
-    <string name="settings_about_same_wifi">Funciona enquanto este celular e o seu computador estão na mesma Wi-Fi.</string>
+    <string name="settings_about_same_wifi">Para usar 4G ou 5G, conecte os dois aparelhos à mesma VPN privada. No computador, ative o acesso por VPN em Configurações › Dispositivos.</string>
     <string name="settings_about_title">Sobre</string>
     <string name="settings_about_version">Versão %1$s</string>
     <string name="settings_alerts_blocked">As notificações estão bloqueadas</string>
@@ -314,8 +323,11 @@
     <string name="settings_answers_presence_body">Pedido a cada resposta. Uma regra de segurança.</string>
     <string name="settings_answers_title">Respostas</string>
     <string name="settings_back">Voltar</string>
+    <string name="settings_cant_connect_mobile">Dados móveis com VPN</string>
     <string name="settings_cant_connect_title">Não consegue conectar?</string>
-    <string name="settings_cant_connect_vpn_body">Permite Tailscale ou WireGuard (100.64.0.0/10) quando uma VPN estiver ativa neste celular. Desligado por padrão.</string>
+    <string name="settings_cant_connect_vpn_body">Permitir endereços da VPN (100.64.0.0/10) só enquanto ela estiver ativa. Depois, informe o IP da VPN do computador. Não precisa desparear.</string>
+    <string name="settings_cant_connect_vpn_off">Nenhuma VPN ativa. Conecte o celular à mesma VPN do computador.</string>
+    <string name="settings_cant_connect_vpn_on">VPN detectada. Informe o IP da VPN do computador pareado para usar dados móveis.</string>
     <string name="settings_cant_connect_vpn_title">Conectar por VPN</string>
     <string name="settings_computer_paired">pareado em %1$s</string>
     <string name="settings_computer_title">Computador</string>
@@ -448,6 +460,7 @@
         <item quantity="many">+%1$d outros</item>
     </plurals>
     <string name="thread_offline_copy">Cópia salva de %1$s. Reconectando ao computador…</string>
+    <string name="thread_offline_draft">Sem conexão · Rascunho mantido aqui</string>
     <string name="thread_plan_progress">Plano · %1$s de %2$s</string>
     <string name="thread_request_state_cancelled">cancelado</string>
     <string name="thread_request_state_expired">expirou</string>

@@ -1,6 +1,6 @@
 import { useRef, useState, type Dispatch, type SetStateAction, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, CircleAlert, ListFilter, MessagesSquare, Search } from 'lucide-react'
+import { Activity, CircleAlert, ListFilter, MessagesSquare, Search, X, RotateCcw } from 'lucide-react'
 import { i18n } from '../../i18n'
 import { Button, IconButton, SegmentedControl, SidebarFilter, cx } from '../../ui'
 import { useNavigationPrefs, type SidebarStateFilter } from '../../store/navigation-prefs.store'
@@ -21,7 +21,7 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
   search: Ref<HTMLInputElement>
   query: string
   setQuery: (value: string) => void
-  stateCounts: Record<SidebarStateFilter, number>
+  stateCounts: Record<SidebarStateFilter, number> & { total: number; shown: number }
   navStateFilter: SidebarStateFilter
   stateFilter: StateFilter | null
   setStateFilter: Dispatch<SetStateAction<StateFilter | null>>
@@ -56,6 +56,9 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
           aria-description={filterSummary}
           data-active={hasStateFilter || undefined} onClick={() => setFiltersOpen(open => !open)}
           icon={<ListFilter size={15} aria-hidden="true" />} />} />
+      {(query || hasStateFilter) && <span role="status" className={styles.resultCount}>
+        {t('sidebar.filterResult', { shown: stateCounts.shown, total: stateCounts.total })}
+      </span>}
       {filtersOpen &&
         <SegmentedControl className={cx('sidebar-state-filter', styles.stateFilter)} label={t('sidebar.stateFilter.label')} value={navStateFilter} onChange={value => setNavStateFilter('thread', value)}
           options={NAV_STATE_FILTERS.map(value => {
@@ -75,9 +78,26 @@ export function ThreadSidebarFilters({ search, query, setQuery, stateCounts, nav
             }
           })} />
       }
-      {(filtersOpen || query || stateFilter) && <div role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}>
-        {STATE_CHIPS.map(chip => <Button key={chip.filter} size="sm" variant={stateFilter === chip.filter ? 'secondary' : 'ghost'} aria-pressed={stateFilter === chip.filter}
-          onClick={() => setStateFilter(value => value === chip.filter ? null : chip.filter)}>{t(chip.labelKey)}</Button>)}
+      {(filtersOpen || hasStateFilter) && <div role="group" aria-label={t('sidebar.filterByState')} data-ui="thread-state-chips" className={styles.stateChips}>
+        {!filtersOpen && navStateFilter !== 'all' && <Button size="sm" variant="secondary"
+          aria-pressed="true" title={t('sidebar.stateFilter.showAll')}
+          onClick={() => { setNavStateFilter('thread', 'all'); filterToggle.current?.focus() }}>
+          {t(`sidebar.stateFilter.${NAV_STATE_KEYS[navStateFilter]}`)}
+          <X size={12} aria-hidden="true" />
+        </Button>}
+        {STATE_CHIPS.filter(chip => filtersOpen || stateFilter === chip.filter).map(chip => <Button key={chip.filter} size="sm" variant={stateFilter === chip.filter ? 'secondary' : 'ghost'} aria-pressed={stateFilter === chip.filter}
+          onClick={() => {
+            setStateFilter(value => value === chip.filter ? null : chip.filter)
+            if (!filtersOpen) filterToggle.current?.focus()
+          }}>{t(chip.labelKey)}</Button>)}
+        {hasStateFilter && (filtersOpen || query || (navStateFilter !== 'all' && stateFilter)) && <IconButton size="sm" variant="ghost" className={styles.resetFilters}
+          label={t('sidebar.resetViewFilters')} title={t('sidebar.resetViewFilters')} icon={<RotateCcw size={14} aria-hidden="true" />} onClick={() => {
+            setQuery('')
+            setStateFilter(null)
+            setNavStateFilter('thread', 'all')
+            setFiltersOpen(false)
+            filterToggle.current?.focus()
+          }} />}
       </div>}
     </div>
   )

@@ -24,10 +24,12 @@ export const RUNNING_TURNS_LOOKUP_MS = 1500
 
 /** Conversations with a turn in progress, working or waiting for the person; main knows every one of them. */
 async function conversationTurns(late: Promise<null>): Promise<RunningTurn[]> {
-  const list = window.oxe?.thread?.list
-  if (!list) return []
+  const thread = window.oxe?.thread
   try {
-    const threads = await Promise.race([list(), late])
+    if (thread?.runningForClose) return await Promise.race([thread.runningForClose(), late]) ?? []
+    // Older bridges only expose the full catalog.
+    if (!thread?.list) return []
+    const threads = await Promise.race([thread.list(), late])
     return (threads ?? []).filter(thread => thread.status === 'running' || thread.status === 'approval').map(thread => ({ id: thread.id, title: thread.title }))
   } catch {
     return []
@@ -67,14 +69,20 @@ async function terminalAgents(late: Promise<null>): Promise<RunningTurn[]> {
  * workspace means no terminal and no job, and the pane rules are loaded only when a terminal pane has a state (a pane
  * that never started cannot hold a working agent). Main's job lists wait no longer than `late`.
  */
-async function terminalWork(late: Promise<null>): Promise<RunningTurn[]> {
+async function terminalWork(late: Promise<null>, jobsIdle: boolean): Promise<RunningTurn[]> {
   const { workspaces } = useWorkspaceStore.getState()
   if (!workspaces.length) return []
   const states = useTerminalStore.getState().panes
-  const anyTerminal = workspaces.some(workspace => workspace.panes.some(pane => pane.type === 'terminal' && Boolean(states[pane.id])))
+  // Only these signals can produce thinking/needs-decision in deriveStatusTone.
+  // Leave all agent identity, hook expiry and final status decisions to runningWork.
+  const anyTerminal = workspaces.some(workspace => workspace.panes.some(pane => {
+    const state = states[pane.id]
+    return pane.type === 'terminal' && state && (state.isWorking || state.hookState ||
+      (state.agentState && state.agentState !== 'unknown'))
+  }))
   const [agents, jobs] = await Promise.all([
     anyTerminal ? terminalAgents(late) : Promise.resolve([]),
-    Promise.race([runningJobs(workspaces), late])
+    jobsIdle ? [] : Promise.race([runningJobs(workspaces), late])
   ])
   return [...agents, ...(jobs ?? [])]
 }
@@ -84,11 +92,11 @@ async function terminalWork(late: Promise<null>): Promise<RunningTurn[]> {
  * decision in a terminal of any workspace, and background jobs that run. All of it inside one deadline. A list that
  * fails or is late counts as nothing running: the question is a courtesy, and the app must stay closable.
  */
-export async function runningTurns(): Promise<RunningTurn[]> {
+export async function runningTurns(jobsIdle = false): Promise<RunningTurn[]> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), RUNNING_TURNS_LOOKUP_MS) })
   try {
-    const [turns, work] = await Promise.all([conversationTurns(late), terminalWork(late)])
+    const [turns, work] = await Promise.all([conversationTurns(late), terminalWork(late, jobsIdle)])
     return [...turns, ...work]
   } catch {
     return []
@@ -108,7 +116,9 @@ export async function handleCloseRequest(request: CloseRequest): Promise<void> {
   // Unsaved work is known at once: hold before anything that takes time.
   const unsaved = unsavedWork().length > 0
   if (unsaved) await answer(request.requestId, 'hold')
-  const running = await runningTurns()
+  // Always query live turns and terminal agents. Only skip the per-workspace job
+  // lists if Main verified idleness and can recheck before accepting proceed.
+  const running = await runningTurns(request.backgroundIdle === true && !unsaved)
   if (!unsaved && !running.length) { pendingId = null; await answer(request.requestId, 'proceed'); return }
   if (!unsaved) await answer(request.requestId, 'hold')
   let decision: CloseAnswer

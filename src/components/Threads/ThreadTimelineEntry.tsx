@@ -240,8 +240,16 @@ export const ThreadTimelineEntry = memo(function ThreadTimelineEntry({ row, snap
   useLiveNow(hasRunningBackground)
   const finished = lastInTurn && !row.active && session !== 'attention' && !hasRunningBackground && turnEvents.some(value => value.type === 'completed')
   const resolvedTurn = effectiveTurn ?? snapshot?.turns?.find(value => value.id === turnId)
+  const index = firstInTurn && snapshot?.thread.projectId?.startsWith('oxeagent:') ? snapshot.turns?.findIndex(item => item.id === turnId) ?? -1 : -1
+  const choiceAt = (position: number) => (snapshot?.turns?.[position] as { runtimeChoice?: import('../../../shared/types/agent-runtime').AgentRuntimeChoice } | undefined)?.runtimeChoice
+  const previous = index > 0 && choiceAt(index - 1)
+  const current = index > 0 && choiceAt(index)
   const workReveal = event.type === 'activity-group' || event.type === 'tool' || event.type === 'reasoning' || event.type === 'subagent'
-  return <section className={`thread-turn thread-virtual-turn${firstInTurn ? ' is-turn-start' : ''}${lastInTurn ? ' is-turn-end' : ''}`} data-ui="turn" data-turn-id={turnId} data-turn-start={firstInTurn ? '' : undefined} data-work-reveal={workReveal ? 'true' : undefined}>{body}
+  return <section className={`thread-turn thread-virtual-turn${firstInTurn ? ' is-turn-start' : ''}${lastInTurn ? ' is-turn-end' : ''}`} data-ui="turn" data-turn-id={turnId} data-turn-start={firstInTurn ? '' : undefined} data-work-reveal={workReveal ? 'true' : undefined}>
+    {previous && current && previous.provider !== current.provider && <div className="agent-runtime-marker">
+      {threadAgentName(previous.provider)} → {threadAgentName(current.provider)}
+    </div>}
+    {body}
     {finished && <div className="thread-turn-footer" data-ui="turn-footer">
       <ThreadTurnChanges openFirst={false} events={turnEvents} workspaceId={snapshot?.thread.workspaceId} root={snapshot?.thread.rootPath ?? ''} roots={[snapshot?.thread.observedLocation?.checkoutRoot]} onOpen={openFile} onViewChanges={() => { if (snapshot) useThreadWorkbenchStore.getState().setView(snapshot.thread.id, { panel: 'changes', turnId }) }} onUndo={snapshot && !running && turnId ? () => undoTurnChanges(snapshot.thread.id, turnId) : undefined} loadFileStates={snapshot && turnId && api?.turnFiles ? () => api.turnFiles!(snapshot.thread.id, turnId) : undefined} onUndoFile={snapshot && !running && turnId && api?.undoTurnFile ? async path => { await api.undoTurnFile!(snapshot.thread.id, turnId, path); await useThreadStore.getState().refresh(snapshot.thread.id) } : undefined}
         loadHunks={snapshot && turnId && api?.turnFileHunks ? path => api.turnFileHunks!(snapshot.thread.id, turnId, path) : undefined}

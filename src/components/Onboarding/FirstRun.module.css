@@ -170,7 +170,9 @@
 .agentList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-base);
+  padding: var(--space-1);
 }
 
 .agentRow {
@@ -179,10 +181,9 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-md);
-  background: var(--surface-base);
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .agentIdentity {
@@ -198,8 +199,12 @@
   color: var(--tx-primary);
 }
 
+.agentRow:focus-within { background: var(--fill-hover); }
+.agentIdentity svg { flex-shrink: 0; }
+
 .agentActions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }

@@ -29,7 +29,7 @@
 
 .noProjectCard {
   border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--surface-raised);
   padding: var(--space-2) var(--space-4);
 }
@@ -45,14 +45,22 @@
   gap: var(--space-1-5) var(--space-2);
   margin: 0;
   padding: var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--surface-sunken);
 }
 .costs > div { display: grid; gap: var(--space-0); min-width: 0; }
 .costs dt { font-size: var(--fs-2xs); color: var(--tx-muted); }
 .costs dd { margin: 0; font-size: var(--fs-2xs); color: var(--tx-primary); font-variant-numeric: tabular-nums; }
 
-.groupsGrid { border-block-start: 1px solid var(--bd-subtle); }
+.groupsGrid { border-block-start: 1px solid var(--bd-subtle); container: tool-groups / inline-size; }
+.groupsGrid .groupRow:focus-within { background:var(--fill-hover); }
+@container tool-groups (max-width: 34rem) {
+  .groupRow .mode { row-gap:var(--space-2); }
+  .groupRow .mode [role="radiogroup"] { margin-inline-start:auto; }
+  .groupRow .rules:not([open]) { margin-inline-start:0; }
+  .groupRow .rulesSummary { color:var(--tx-secondary); }
+  .groupRow .rulesSummary:hover { color:var(--tx-primary); }
+}
 .groupRow {
   display: flex;
   align-items: center;
@@ -82,6 +90,10 @@
   font-weight: var(--weight-medium);
   color: var(--tx-secondary);
   user-select: none;
+}
+.rulesSummary[data-custom], .origin[data-source='project'] {
+  font-weight: var(--weight-semibold);
+  color: var(--tx-primary);
 }
 .rulesSummary::-webkit-details-marker { display: none; }
 .rulesSummary:hover { color: var(--tx-primary); }
@@ -128,8 +140,8 @@
   display: grid;
   gap: var(--space-1-5);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--bd-subtle);
-  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
   background: var(--surface-sunken);
 }
 

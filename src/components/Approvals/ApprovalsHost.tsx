@@ -113,8 +113,8 @@ function ApprovalsUnavailable(): ReactElement {
 export function ApprovalsHost(): ReactElement | null {
   const [Center, setCenter] = useState<ComponentType | null>(null)
   const [queueOpen, setQueueOpen] = useState(false)
-  const [initialQueueSelectedId, setInitialQueueSelectedId] = useState<string | null>(null)
-  const [QueueModal, setQueueModal] = useState<ComponentType<{ onClose: () => void; initialSelectedId?: string | null }> | null>(null)
+  const [initialQueueSelection, setInitialQueueSelection] = useState<{ requestId: string; threadId: string | null } | null>(null)
+  const [QueueModal, setQueueModal] = useState<ComponentType<{ onClose: () => void; initialSelectedId?: string | null; initialThreadId?: string | null }> | null>(null)
   const [PreviewModal, setPreviewModal] = useState<ComponentType<ImpactPreviewProps> | null>(null)
   const [ToastView, setToastView] = useState<ComponentType<ComponentProps<typeof ApprovalToastType>> | null>(null)
   const [dismissedToastIds, setDismissedToastIds] = useState<Set<string>>(() => new Set())
@@ -150,7 +150,7 @@ export function ApprovalsHost(): ReactElement | null {
   useEffect(() => {
     if (pendingView) {
       setQueueOpen(false)
-      setInitialQueueSelectedId(null)
+      setInitialQueueSelection(null)
     }
   }, [pendingView])
 
@@ -234,12 +234,12 @@ export function ApprovalsHost(): ReactElement | null {
     const toggle = (): void => {
       setQueueOpen(open => {
         if (open) {
-          setInitialQueueSelectedId(null)
+          setInitialQueueSelection(null)
           return false
         }
-        const currentRequestId = useOpenRequest.getState().requestId
-        setInitialQueueSelectedId(currentRequestId)
-        if (currentRequestId) useOpenRequest.getState().close()
+        const { requestId, threadId } = useOpenRequest.getState()
+        setInitialQueueSelection(requestId ? { requestId, threadId } : null)
+        if (requestId) useOpenRequest.getState().close()
         return true
       })
     }
@@ -306,7 +306,7 @@ export function ApprovalsHost(): ReactElement | null {
   if (!showCenter && !(queueOpen && QueueModal) && !showPreview && !showToast) return null
   return <>
     {showCenter && Center ? <ErrorBoundary id="approvals" label={i18n.t('approvals.boundaryLabel')} fallback={<ApprovalsUnavailable />}><Center /></ErrorBoundary> : null}
-    {queueOpen && QueueModal ? <QueueModal initialSelectedId={initialQueueSelectedId} onClose={() => { setQueueOpen(false); setInitialQueueSelectedId(null) }} /> : null}
+    {queueOpen && QueueModal ? <QueueModal initialSelectedId={initialQueueSelection?.requestId} initialThreadId={initialQueueSelection?.threadId} onClose={() => { setQueueOpen(false); setInitialQueueSelection(null) }} /> : null}
     {showPreview && openedTarget && PreviewModal ? (
       <PreviewModal
         key={`${openedTarget.threadId}:${openedTarget.request.id}:${openedTarget.request.generation}`}

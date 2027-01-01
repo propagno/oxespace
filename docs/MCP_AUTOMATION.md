@@ -133,6 +133,36 @@ OxeQuery keeps its own policy (per-connection agent access, approval of each dat
 `oxespace_db_activity` (its audit, statement text redacted). Connections, credentials, host keys, import and
 export stay with the person.
 
+### Direct Agent history
+
+The `app` group provides two read-only lookups across provider changes. Both require a live
+thread execution in its own direct Agent conversation. The server checks the workspace,
+root, Agent identity and channel bindings on each call. A pane, external client, unrelated
+thread, channel member or channel helper cannot use them. Neither tool accepts a thread,
+project, channel or account selector. Turning off `app` disables both tools.
+
+- `oxespace_history_search` takes a literal `query` of 1–160 characters. It searches redacted
+  messages newest first, ignoring case. The default `limit` is 5 and the maximum is 6.
+  Matches contain a conversation-bound `sourceId`, role, offset and up to 256 characters.
+  Pass `nextBefore` as `before` until it is null, including after an empty page.
+- `oxespace_history_read` takes the returned `sourceId` and an optional character `offset`
+  (default 0). It returns up to 1,800 characters. Pass `nextOffset` as `offset` to continue.
+  An edited or missing source can require another search.
+
+Each search examines at most 512 local journal rows, including previously imported pages,
+and stops after reaching 1 MiB of event data. Rows over 1 MiB are skipped. Each message
+contributes at most its first 32,768 input characters. Check `truncated` for omissions.
+Results are fenced as untrusted data, capped at 12,000 characters, and excluded from
+MCP replay, caching and retained output. The active turn, tool events, reasoning,
+agent-authored prompts, attachments and system metadata stay out of results.
+
+The one-shot continuation uses the same redaction and message selection rules. It samples
+up to 4,096 events from the beginning and end, prioritizing early decisions and recent
+messages. It processes at most 1,048,576 input characters and includes at most 48 sources.
+The destination model determines the character budget (1,500–18,000, with 6,000 for
+unknown models). The caller supplies events preceding the new input and keeps the packet
+out of the saved transcript.
+
 ### Agents in panes
 
 After herdr's automation primitives (Apache-2.0, see `NOTICE`). Code workspaces only.

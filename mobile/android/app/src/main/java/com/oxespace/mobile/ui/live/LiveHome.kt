@@ -108,6 +108,7 @@ import com.oxespace.mobile.ui.components.ProviderAvatar
 import com.oxespace.mobile.ui.components.StatusGlyph
 import com.oxespace.mobile.ui.components.WorkspaceChip
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
 import com.oxespace.mobile.ui.theme.OxeRadius
@@ -129,7 +130,11 @@ enum class LiveTab { REQUESTS, THREADS, TERMINALS, TASKS, AGENTS }
 class LiveHomeState internal constructor(
     internal val selected: MutableState<LiveTab>,
     internal val conversations: LazyListState,
-)
+) {
+    // Navigation only. Never persist a search term in the OS saved-state bundle.
+    internal val filter = mutableStateOf<String?>(null)
+    internal val filtered = LazyListState()
+}
 
 @Composable
 fun rememberLiveHomeState(initialTab: LiveTab = LiveTab.REQUESTS): LiveHomeState {
@@ -159,11 +164,14 @@ fun LiveHome(
     /** Front C/D2: a channel from the Tasks tab, read-only. */
     onOpenChannel: (RemoteChannel) -> Unit = {},
     conversationFirst: Boolean = false,
+    connectionLabel: String? = null,
+    onConnectionHelp: (() -> Unit)? = null,
     homeState: LiveHomeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else initialTab),
 ) {
     var tab by homeState.selected
     val threads by live.threads.threads.collectAsStateWithLifecycle()
     val requests by live.pendingRequests.items.collectAsStateWithLifecycle()
+    val verified by live.pendingRequests.current.collectAsStateWithLifecycle()
     val workspaces by live.workspaces.items.collectAsStateWithLifecycle()
     val jobs by live.jobs.items.collectAsStateWithLifecycle()
     val delegations by live.delegations.items.collectAsStateWithLifecycle()
@@ -237,8 +245,8 @@ fun LiveHome(
                     val enlarged = LocalDensity.current.fontScale > 1.3f
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Oxe.colors.surfaceCanvas,
-                            scrolledContainerColor = Oxe.colors.surfaceCanvas,
+                            containerColor = Oxe.colors.surfaceRaised,
+                            scrolledContainerColor = Oxe.colors.surfaceRaised,
                             titleContentColor = Oxe.colors.textPrimary,
                             navigationIconContentColor = Oxe.colors.textPrimary,
                             actionIconContentColor = Oxe.colors.textPrimary,
@@ -269,7 +277,7 @@ fun LiveHome(
                                     // Connected is said too, not only the problems: the header always tells how the phone reaches the computer.
                                     if (banner == null && !enlarged) {
                                         Text(
-                                            stringResource(R.string.live_connected_hint),
+                                            connectionLabel ?: stringResource(R.string.live_connected_hint),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Oxe.colors.textMuted,
                                             maxLines = 2,
@@ -289,19 +297,27 @@ fun LiveHome(
                             if (conversationFirst) {
                                 val count = requests.size
                                 val hint = if (count > 0) pluralStringResource(R.plurals.live_requests_badge, count, count) else null
-                                BadgedBox(badge = {
+                                // Keep the count inside the touch target even at maximum font scale.
+                                Row(
+                                    Modifier
+                                        .heightIn(min = HeaderTarget)
+                                        .clip(MobileLayout.group)
+                                        .clickable(role = Role.Button) { tab = LiveTab.REQUESTS }
+                                        .semantics { if (hint != null) stateDescription = hint }
+                                        .padding(horizontal = OxeSpace.space3),
+                                    horizontalArrangement = Arrangement.spacedBy(OxeSpace.space1),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        OxeIcons.Bell,
+                                        contentDescription = stringResource(R.string.live_tabs_requests),
+                                        modifier = Modifier.size(OxeSpace.space6),
+                                    )
                                     if (count > 0) Badge(
                                         containerColor = Oxe.colors.attnBg,
                                         contentColor = Oxe.colors.attnFg,
                                         modifier = Modifier.clearAndSetSemantics { },
-                                    ) { Text(count.toString()) }
-                                }) {
-                                    OxeIconButton(
-                                        icon = OxeIcons.Bell,
-                                        contentDescription = stringResource(R.string.live_tabs_requests),
-                                        modifier = Modifier.semantics { if (hint != null) stateDescription = hint },
-                                        onClick = { tab = LiveTab.REQUESTS },
-                                    )
+                                    ) { Text(count.toString(), maxLines = 1) }
                                 }
                             } else Box {
                                 OxeIconButton(
@@ -319,7 +335,7 @@ fun LiveHome(
                     // At large text sizes the title and hint cannot share the fixed app bar height.
                     if (banner == null && enlarged) {
                         Text(
-                            stringResource(R.string.live_connected_hint),
+                            connectionLabel ?: stringResource(R.string.live_connected_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = Oxe.colors.textMuted,
                             maxLines = 2,
@@ -333,18 +349,27 @@ fun LiveHome(
                                 .padding(horizontal = OxeSpace.space4, vertical = OxeSpace.space1)
                                 .clip(RoundedCornerShape(OxeRadius.lg))
                                 .background(Oxe.colors.intentWarningBg)
+                                .then(
+                                    if (onConnectionHelp == null) Modifier else Modifier.clickable(
+                                        role = Role.Button, onClickLabel = stringResource(R.string.settings_cant_connect_title),
+                                        onClick = onConnectionHelp,
+                                    ).heightIn(min = OxeSpace.space12),
+                                )
                                 .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                             horizontalArrangement = Arrangement.spacedBy(OxeSpace.space2),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             StatusDot(color = Oxe.colors.intentWarningSolid)
-                            Text(
-                                banner,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Oxe.colors.intentWarningFg,
-                                maxLines = 2,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    banner,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Oxe.colors.intentWarningFg,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                                if (enlarged && onConnectionHelp != null) SetupLabel()
+                            }
+                            if (!enlarged && onConnectionHelp != null) SetupLabel()
                         }
                     }
                 }
@@ -420,7 +445,7 @@ fun LiveHome(
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                if (conversationFirst) Text(
+                if (conversationFirst && tab != LiveTab.THREADS) Text(
                     stringResource(tab.label),
                     modifier = Modifier.padding(horizontal = OxeSpace.space5, vertical = OxeSpace.space1).semantics { heading() },
                     style = MaterialTheme.typography.headlineMedium,
@@ -428,21 +453,32 @@ fun LiveHome(
                 )
                 val content = Modifier.fillMaxSize()
                 when (tab) {
-                    LiveTab.THREADS -> ListOrEmpty(
+                    LiveTab.THREADS -> if (conversationFirst) {
+                        ConversationInbox(
+                            threads, workspaces, requests, homeState, desktopName, banner == null || !showWarning,
+                            drawerVisible, onOpenThread,
+                        )
+                    } else ListOrEmpty(
                         threads, stringResource(R.string.live_empty_threads, desktopName), content,
                         listState = homeState.conversations, itemKey = { it.id },
-                    ) { ThreadRow(it, workspaces, requests, conversationFirst, onOpenThread) }
+                    ) { ThreadRow(it, workspaces, requests, banner == null || !showWarning, onOpenThread) }
                     LiveTab.REQUESTS -> {
                         // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
                         SecureScreen()
                         // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
-                        if (requests.isEmpty()) {
+                        if (verified == null && requests.isEmpty()) {
+                            EmptyState(
+                                title = stringResource(R.string.needs_you_title),
+                                text = stringResource(R.string.request_refreshing),
+                                modifier = content.verticalScroll(rememberScrollState()),
+                            )
+                        } else if ((verified ?: requests).isEmpty()) {
                             EmptyState(title = stringResource(R.string.live_caught_up), text = stringResource(R.string.live_empty_requests), modifier = content)
                         } else {
                             NeedsYouQueue(
-                                requests = requests,
+                                requests = verified ?: requests,
                                 threads = threads,
-                                online = banner == null,
+                                online = banner == null && verified != null,
                                 commands = live.streams.commands,
                                 onOpenThread = onOpenThread,
                                 onOpenRequest = onOpenRequest,
@@ -469,6 +505,7 @@ fun LiveHome(
                         val agents = remember(live) { AgentsViewModel(live) }
                         AgentsScreen(
                             agents, desktopName, content,
+                            online = banner == null || !showWarning,
                             hasRequest = { id -> requests.any { it.requestId == id } },
                             hasPane = { id -> workspaces.any { workspace -> workspace.panes.any { it.id == id } } },
                         ) { target ->
@@ -538,13 +575,13 @@ private fun LiveDrawerContent(
         Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space0_5)) {
             for (item in LiveTab.entries) {
                 val selected = item == selectedTab
-                val shape = RoundedCornerShape(OxeRadius.lg)
+                val shape = MobileLayout.group
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = DrawerItemHeight)
                         .clip(shape)
-                        .background(if (selected) Oxe.colors.surfaceRaised else Color.Transparent)
+                        .background(if (selected) Oxe.colors.accentSoft else Color.Transparent)
                         .clickable(role = Role.Button) { onSelectTab(item) }
                         .padding(horizontal = OxeSpace.space3, vertical = OxeSpace.space2),
                     horizontalArrangement = Arrangement.spacedBy(OxeSpace.space3),
@@ -553,7 +590,7 @@ private fun LiveDrawerContent(
                     Icon(
                         item.icon,
                         contentDescription = null,
-                        tint = if (selected) Oxe.colors.textPrimary else Oxe.colors.textSecondary,
+                        tint = if (selected) Oxe.colors.textAccent else Oxe.colors.textSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
@@ -627,7 +664,7 @@ private fun LiveDrawerContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (dotColor != null) {
+                        if (banner == null && dotColor != null) {
                             StatusDot(color = dotColor, size = 6.dp)
                         }
                     }
@@ -672,6 +709,15 @@ private fun LiveDrawerContent(
             }
         }
     }
+}
+
+@Composable
+private fun SetupLabel() {
+    Text(
+        stringResource(R.string.live_setup),
+        style = MaterialTheme.typography.labelLarge,
+        color = Oxe.colors.intentWarningFg,
+    )
 }
 
 @Composable
@@ -728,17 +774,17 @@ private fun <T> ListOrEmpty(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, conversationFirst: Boolean, onOpen: (String) -> Unit) {
+private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorkspace>, requests: List<RemotePendingRequest>, online: Boolean, onOpen: (String) -> Unit) {
     val workspace = workspaces.firstOrNull { it.id == thread.workspaceId }
     val state = threadAgentState(thread.status, thread.lastTurnStatus, thread.pendingRequests)
     // 1.5.2 A8 (OXE-102 CA-2): floor 3 says what the conversation asks, only when it needs you.
-    val asking = if (state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
+    val asking = if (online && state == AgentState.NEEDS_YOU) requests.firstOrNull { it.threadId == thread.id } else null
     val enlarged = LocalDensity.current.fontScale > 1.3f
     OxeListRow(
         onClick = { onOpen(thread.id) },
         modifier = Modifier.padding(vertical = OxeSpace.space1),
     ) {
-        if (conversationFirst) {
+        if (!online) {
             if (!enlarged) ProviderAvatar(thread.provider, Modifier.padding(top = OxeSpace.space0_5), size = OxeSpace.space5)
         } else {
             StatusGlyph(state, Modifier.padding(top = OxeSpace.space1))
@@ -748,12 +794,12 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 // Floor 1: the title (bodyMedium at 600) and, at its right, how long ago (labelSmall, mono, tabular figures).
                 Text(
                     displaySafe(thread.title, 200),
-                    style = (if (conversationFirst) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = if (enlarged) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (!conversationFirst && !enlarged) Text(
+                if (!enlarged) Text(
                     shortAgeLabel(thread.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
                     color = Oxe.colors.textMuted,
@@ -765,17 +811,17 @@ private fun ThreadRow(thread: RemoteThreadSummary, workspaces: List<RemoteWorksp
                 verticalArrangement = Arrangement.spacedBy(OxeSpace.space1),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!conversationFirst) ProviderAvatar(thread.provider, size = 14.dp)
-                if (conversationFirst && state != AgentState.IDLE) StatusGlyph(state)
+                if (online) ProviderAvatar(thread.provider, size = 14.dp)
+                val showActivity = online
                 if (workspace != null) {
                     Text(displaySafe(workspace.name, 80), style = MaterialTheme.typography.labelMedium, color = Oxe.colors.textSecondary)
                 }
-                if (conversationFirst && state == AgentState.IDLE) {
+                if (!showActivity && workspace == null) {
                     Text(providerName(displaySafe(thread.provider, 40)), style = MaterialTheme.typography.bodyMedium, color = Oxe.colors.textSecondary)
-                } else {
+                } else if (showActivity) {
                     Text(threadStateLabel(state), style = MaterialTheme.typography.labelMedium, color = threadStateColor(state))
                 }
-                if (conversationFirst || enlarged) Text(
+                if (enlarged) Text(
                     shortAgeLabel(thread.updatedAt),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = OxeFonts.mono, fontFeatureSettings = "tnum"),
                     color = Oxe.colors.textSecondary,
@@ -794,7 +840,7 @@ private fun WorkspacePanes(workspace: RemoteWorkspace, onOpen: (RemotePane) -> U
         // CR-A42b-2 (T-P1.6): Terminals are grouped under their workspace's chip.
         WorkspaceChip(displaySafe(workspace.name, 80), workspace.color?.toInt(), Modifier.padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space2))
         for (pane in workspace.panes) {
-            OxeListRow(onClick = { onOpen(pane) }) {
+            OxeListRow(onClick = { onOpen(pane) }, modifier = Modifier.padding(vertical = OxeSpace.space1)) {
                 Icon(
                     OxeIcons.OxeCode,
                     contentDescription = null,

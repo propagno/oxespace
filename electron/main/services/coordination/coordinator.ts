@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { AppDatabase } from '../../db'
 import type { DelegationTask, DelegationTarget } from '../../../../shared/types/delegation'
 import type { CoordinationAction } from '../../../../shared/types/coordination'
@@ -13,7 +14,8 @@ import { ThreadProjectService } from '../conversation/thread-projects'
 const GRANT_TTL = 30 * 24 * 60 * 60 * 1000
 export class TaskCoordinator {
   readonly authorization: CoordinationAuthorization
-  constructor(private db: AppDatabase, private workspace: WorkspaceService, private executions: ExecutionRegistry) {
+  constructor(private db: AppDatabase, private workspace: WorkspaceService, private executions: ExecutionRegistry,
+    private readonly acknowledged?: (task: DelegationTask) => void) {
     this.authorization = new CoordinationAuthorization(db, executions)
   }
   async configureTarget(originWorkspace: string, path: string, enabled: boolean, allowEvidence: boolean): Promise<void> {
@@ -116,7 +118,28 @@ export class TaskCoordinator {
   receipt(taskId: string, stage: string): void {
     this.db.prepare('INSERT OR IGNORE INTO coordination_receipts VALUES (?, ?, ?)').run(taskId, stage, Date.now())
   }
-  receipts(taskId: string) { return this.db.prepare('SELECT stage, created_at AS createdAt FROM coordination_receipts WHERE task_id=? ORDER BY created_at').all(taskId) }
+  receipts(taskId: string) {
+    // Message replay keys are internal and must not inflate the lifecycle response.
+    return this.db.prepare("SELECT stage, created_at AS createdAt FROM coordination_receipts WHERE task_id=? AND stage NOT GLOB 'message:*' ORDER BY created_at").all(taskId)
+  }
+
+  /** Claim a task- and sender-scoped event in the same transaction as its inbox entry.
+   * The event cursor identifies delivery. Only the recipient can advance its own subscription. */
+  deliverOnce(task: DelegationTask, sender: AgentExecution, eventId: string, text: string, append: () => number) {
+    if (typeof eventId !== 'string' || !/^[a-zA-Z0-9._:-]{1,96}$/.test(eventId)) throw new Error('Invalid eventId')
+    const fromOrigin = sender.id === task.originExecutionId
+    const key = createHash('sha256').update(JSON.stringify([sender.id, eventId])).digest('hex')
+    const prefix = 'message:' + key + ':'
+    return this.db.transaction(() => {
+      const row = this.db.prepare('SELECT stage FROM coordination_receipts WHERE task_id=? AND stage GLOB ?').get(task.id, prefix + '*') as { stage: string } | undefined
+      const cursor = row ? Number(row.stage.slice(prefix.length)) : append()
+      if (row) {
+        const prior = this.db.prepare('SELECT text FROM delegation_events WHERE task_id=? AND cursor=?').get(task.id, cursor) as { text: string } | undefined
+        if (prior?.text !== text) throw new Error('eventId already used for another message')
+      } else this.receipt(task.id, prefix + cursor)
+      return { ok: true, cursor, duplicate: !!row, consumed: this.cursor(task, fromOrigin ? 'executor' : 'requester') >= cursor }
+    })()
+  }
   results(taskId: string) { return this.db.prepare('SELECT revision, text, created_at AS createdAt FROM coordination_results WHERE task_id=? ORDER BY revision DESC LIMIT 20').all(taskId) }
   cursor(task: DelegationTask, role: 'requester' | 'executor'): number {
     return (this.db.prepare('SELECT cursor FROM coordination_subscriptions WHERE participant_id=?').get(this.participant(task, role)) as { cursor: number } | undefined)?.cursor ?? 0
@@ -129,7 +152,12 @@ export class TaskCoordinator {
     if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('Invalid cursor')
     const max = this.db.prepare('SELECT COALESCE(MAX(cursor),0) AS cursor FROM delegation_events WHERE task_id=?').get(task.id) as { cursor: number }
     if (cursor > max.cursor) throw new Error('Cursor exceeds task events')
-    this.db.prepare('UPDATE coordination_subscriptions SET cursor=MAX(cursor, ?) WHERE participant_id=?')
-      .run(cursor, this.participant(task, execution.id === task.originExecutionId ? 'requester' : 'executor'))
+    if (cursor && !this.db.prepare('SELECT 1 FROM delegation_events WHERE task_id=? AND cursor=?').get(task.id, cursor)) {
+      throw new Error('Cursor does not belong to this task')
+    }
+    const participant = this.participant(task, execution.id === task.originExecutionId ? 'requester' : 'executor')
+    const result = this.db.prepare('UPDATE coordination_subscriptions SET cursor=? WHERE participant_id=? AND cursor<?')
+      .run(cursor, participant, cursor)
+    if (result.changes) this.acknowledged?.(task)
   }
 }

@@ -1,9 +1,10 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { ArrowLeft, ArrowUp, ChevronDown, Plus, Settings, X } from 'lucide-react'
 import type { AgentFaceConfig, MascotState, OxePersonalAgent } from '../../../shared/types/oxe-agents'
 import type { ConversationThread, ThreadProvider } from '../../../shared/types/thread'
 import type { Workspace } from '../../../shared/types/workspace'
-import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView } from '../../store/oxe-agents.store'
+import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { useThreadStore } from '../../store/thread.store'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { ThreadView } from '../Threads/ThreadView'
@@ -12,7 +13,19 @@ import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
 import { AgentIdentityCard } from './AgentIdentityCard'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
 import { OxeAgentConfigTabs, type OxeAgentConfigTab } from './OxeAgentConfigTabs'
+import { DEFAULT_STARTER_PROMPTS, deriveAgentStarterPrompts } from './agentPresentation'
 import styles from './OxeAgentsStudio.module.css'
+
+export function formatRelativeTimePt(timestampMs: number, nowMs = Date.now()): string {
+  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000))
+  if (diffSec < 60) return 'agora'
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  return `${days}d`
+}
 
 export interface OxeAgentsStudioProps {
   active?: boolean
@@ -50,12 +63,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   codex: 'Codex',
   antigravity: 'Antigravity'
 }
-
-const DEFAULT_STARTER_PROMPTS: readonly string[] = [
-  'Planejar a próxima entrega',
-  'Resumir prioridades do dia',
-  'Escrever um rascunho'
-]
 
 function normalizeProvider(value?: string): ThreadProvider {
   if (value === 'codex' || value === 'antigravity') return value
@@ -97,56 +104,6 @@ function dotToneClass(state: MascotState): string {
   return styles.dotIdle
 }
 
-export function formatRelativeTimePt(timestampMs: number, nowMs = Date.now()): string {
-  const diffSec = Math.max(0, Math.floor((nowMs - timestampMs) / 1000))
-  if (diffSec < 60) return 'agora'
-  const mins = Math.floor(diffSec / 60)
-  if (mins < 60) return `${mins}m`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  return `${days}d`
-}
-
-export function deriveAgentStarterPrompts(
-  agent: Pick<OxePersonalAgentView, 'brief'>,
-  skills: readonly OxeAgentSkillDetail[]
-): string[] {
-  const prompts: string[] = []
-  const seen = new Set<string>()
-  const pushUnique = (value: string): void => {
-    const trimmed = value.trim()
-    if (!trimmed || seen.has(trimmed.toLowerCase()) || prompts.length >= 3) return
-    seen.add(trimmed.toLowerCase())
-    prompts.push(trimmed)
-  }
-
-  for (const skill of skills) {
-    if (!skill.enabled) continue
-    const name = skill.name.trim()
-    if (name) pushUnique(`Executar ${name}`)
-    if (prompts.length >= 3) break
-  }
-
-  const briefLower = agent.brief.trim().toLowerCase()
-  if (prompts.length < 3 && briefLower) {
-    if (/\b(pr|pull request|revis[aã]o|c[oó]digo|review|qa|teste)\b/.test(briefLower)) {
-      pushUnique('Revisar prioridades técnicas do dia')
-    } else if (/\b(manh[aã]|briefing|resumo|agenda|rotina)\b/.test(briefLower)) {
-      pushUnique('Preparar o briefing de hoje')
-    } else if (/\b(texto|escrever|documento|relat[oó]rio|rascunho|email)\b/.test(briefLower)) {
-      pushUnique('Redigir um primeiro rascunho')
-    }
-  }
-
-  for (const fallback of DEFAULT_STARTER_PROMPTS) {
-    pushUnique(fallback)
-    if (prompts.length >= 3) break
-  }
-
-  return prompts
-}
-
 function latestUpdatedThread(list: readonly ConversationThread[]): ConversationThread | null {
   let latest: ConversationThread | null = null
   for (const thread of list) {
@@ -162,6 +119,7 @@ export function OxeAgentsStudio({
   onAccounts,
   onClose
 }: OxeAgentsStudioProps): ReactElement {
+  const { t, i18n } = useTranslation('thread')
   const agents = useOxeAgentsStore(state => state.agents)
   const loading = useOxeAgentsStore(state => state.loading)
   const loaded = useOxeAgentsStore(state => state.loaded)
@@ -267,8 +225,8 @@ export function OxeAgentsStudio({
   )
 
   const starterPrompts = useMemo(
-    () => (activeAgent ? deriveAgentStarterPrompts(activeAgent, activeAgentSkills) : [...DEFAULT_STARTER_PROMPTS]),
-    [activeAgent, activeAgentSkills]
+    () => (activeAgent ? deriveAgentStarterPrompts(activeAgent, activeAgentSkills, i18n.language) : [...DEFAULT_STARTER_PROMPTS]),
+    [activeAgent, activeAgentSkills, i18n.language]
   )
 
   const standaloneAgentMeta = useMemo(
@@ -889,7 +847,7 @@ export function OxeAgentsStudio({
                           : activeAgent.brief.trim()}
                       </p>
                     )}
-                    <div className={styles.starterPills} role="group" aria-label="Sugestões para começar">
+                    {starterPrompts.length > 0 && <div className={styles.starterPills} role="group" aria-label={t('standaloneEmpty.startersLabel')}>
                       {starterPrompts.map(prompt => (
                         <Button
                           key={prompt}
@@ -902,7 +860,7 @@ export function OxeAgentsStudio({
                           {prompt}
                         </Button>
                       ))}
-                    </div>
+                    </div>}
                   </div>
                 </div>
 

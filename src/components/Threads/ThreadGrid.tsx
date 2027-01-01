@@ -8,8 +8,8 @@ import { useOxeAgentsStore, type OxeAgentSkillDetail, type OxePersonalAgentView 
 import { INACTIVE_SNAPSHOT_BYTES, retainThreadSnapshots } from '../../store/threadSnapshotCache'
 import { useThreadStore } from '../../store/thread.store'
 import { ViewSkeleton } from '../Navigation/ModeViews'
-import { Splitter } from '../../ui'
-import { deriveAgentStarterPrompts } from '../OxeAgents/OxeAgentsStudio'
+import { Button, Splitter } from '../../ui'
+import { deriveAgentStarterPrompts } from '../OxeAgents/agentPresentation'
 import { startLiveText } from './threadLiveText'
 import { ThreadView, type ThreadStandaloneAgent } from './ThreadView'
 import { ErrorBoundary } from '../common/ErrorBoundary'
@@ -76,7 +76,8 @@ function summarizeAgentBrief(agent: Pick<OxePersonalAgentView, 'role' | 'brief'>
 function resolveStandaloneAgent(
   thread: ConversationThread | undefined,
   agents: readonly OxePersonalAgentView[],
-  skillsByAgent: Record<string, OxeAgentSkillDetail[]>
+  skillsByAgent: Record<string, OxeAgentSkillDetail[]>,
+  language: string
 ): ThreadStandaloneAgent | undefined {
   if (!thread || !thread.projectId.startsWith('oxeagent:')) return undefined
   const slug = thread.projectId.slice('oxeagent:'.length)
@@ -91,15 +92,15 @@ function resolveStandaloneAgent(
   return {
     name: matched.name,
     brief: summarizeAgentBrief(matched),
-    provider: matched.provider ?? thread.provider,
-    model: matched.model ?? thread.model ?? undefined,
+    provider: thread.provider,
+    model: thread.model ?? undefined,
     face: matched.face,
-    starters: deriveAgentStarterPrompts(matched, skills)
+    starters: deriveAgentStarterPrompts(matched, skills, language)
   }
 }
 
-export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
-  const { t } = useTranslation('thread')
+export function ThreadGrid({ onNewThread, onAccounts, onDelegations, agentView }: { agentView?: boolean; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
+  const { t, i18n: language } = useTranslation('thread')
   // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
   warmThreadRenderWorker()
@@ -115,7 +116,7 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.
   const shownId = snapshotThreadId ?? selectedId
-  const secondaryId = useThreadStore(state => state.secondaryId)
+  const secondaryId = useThreadStore(state => agentView ? null : state.secondaryId)
   const activeCell = useThreadStore(state => state.activeCell)
   const splitRatio = useThreadStore(state => state.splitRatio)
   const setSplitRatio = useThreadStore(state => state.setSplitRatio)
@@ -145,12 +146,12 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
     if (hasPersonalOpen && !personalAgentsLoaded && !personalAgentsLoading) void loadPersonalAgents()
   }, [hasPersonalOpen, personalAgentsLoaded, personalAgentsLoading, loadPersonalAgents])
   const primaryStandalone = useMemo(
-    () => resolveStandaloneAgent(primary, personalAgents, skillsByAgent),
-    [primary, personalAgents, skillsByAgent]
+    () => resolveStandaloneAgent(primary, personalAgents, skillsByAgent, language.language),
+    [primary, personalAgents, skillsByAgent, language.language]
   )
   const secondaryStandalone = useMemo(
-    () => resolveStandaloneAgent(secondary, personalAgents, skillsByAgent),
-    [secondary, personalAgents, skillsByAgent]
+    () => resolveStandaloneAgent(secondary, personalAgents, skillsByAgent, language.language),
+    [secondary, personalAgents, skillsByAgent, language.language]
   )
   const primaryName = primary?.projectId.startsWith('oxeagent:')
     ? (primaryStandalone?.name ?? t('sidebar.personalSpace'))
@@ -203,6 +204,16 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   const style = split ? { '--thread-split': `${splitRatio}%` } as CSSProperties : undefined
   return <div ref={gridRef} className={`thread-grid${split ? ' is-split' : ''}`} style={style} role="group" aria-label={split ? t('grid.split') : t('grid.single')}
       onPointerDownCapture={split ? measure : undefined}>
+    {secondaryId && <div className="thread-compact-switch" role="group" aria-label={t('grid.split')}>
+      {([primary, secondary] as const).map((thread, index) => {
+        const label = t('grid.compactPane', { number: index + 1, name: thread?.title || t('grid.single') })
+        return <Button key={index} size="sm" variant="ghost" title={label} aria-label={label}
+          aria-pressed={activeCell === (index ? 'secondary' : 'primary')}
+          onClick={index ? activateSecondary : activatePrimary}>
+          <span>{index + 1} · {thread?.title || t('grid.single')}</span>
+        </Button>
+      })}
+    </div>}
     <div className={`thread-cell${activeCell === 'primary' ? ' is-active' : ''}`}>
       {opening ? <ViewSkeleton name="Chat" /> : <ErrorBoundary key={shownId ?? 'empty-primary'} id="conversations" label={i18n.t('app.boundary.conversations')} onReset={recoverComposer}><ConversationView gridStream threadId={selectedId} workspace={primaryWorkspace} standaloneAgent={primaryStandalone} active={!secondaryId || activeCell === 'primary'} cell={secondaryId ? 'primary' : undefined} onActivate={activatePrimary} {...callbacks} /></ErrorBoundary>}
     </div>

@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeSpace
-import com.oxespace.mobile.ui.theme.OxeType
 
 /** A quiet card with one optional way back. The Ramo is decorative. */
 @Composable
@@ -36,11 +35,11 @@ private fun EmptyCard(title: String, text: String, icon: ImageVector?, action: N
     val c = Oxe.colors
     OxeCard {
         if (icon == null) OxeMark(size = 32.dp)
-        else Icon(icon, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(32.dp))
+        else Icon(icon, contentDescription = null, tint = c.textAccent, modifier = Modifier.size(32.dp))
         Text(
             text = title,
             color = c.textPrimary,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
+            style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() },
         )
         Text(text = text, color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)

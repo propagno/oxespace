@@ -244,12 +244,14 @@ export function assertPreviewMatchesCheckout(
   }
 }
 
-export function buildCapabilitiesResult(enabled: boolean, child: DelegationTask | undefined, activeCount: number) {
+export function buildCapabilitiesResult(enabled: boolean, child: DelegationTask | undefined, activeCount: number, globalActiveCount: number) {
   return {
     enabled, role: child ? 'executor' : 'origin',
-    canDelegate: enabled && !child && activeCount < PROJECT_ACTIVE_DELEGATION_LIMIT,
+    canDelegate: enabled && !child && activeCount < PROJECT_ACTIVE_DELEGATION_LIMIT && globalActiveCount < GLOBAL_ACTIVE_DELEGATION_LIMIT,
+    globalActiveCount, globalLimit: GLOBAL_ACTIVE_DELEGATION_LIMIT,
     activeCount, limit: PROJECT_ACTIVE_DELEGATION_LIMIT, taskId: child?.id ?? null,
-    reason: !enabled ? 'PROJECT_OPT_IN_REQUIRED' : child ? 'RECURSIVE_DELEGATION_DISABLED' : activeCount >= PROJECT_ACTIVE_DELEGATION_LIMIT ? 'CONCURRENCY_LIMIT' : null
+    reason: !enabled ? 'PROJECT_OPT_IN_REQUIRED' : child ? 'RECURSIVE_DELEGATION_DISABLED' :
+      activeCount >= PROJECT_ACTIVE_DELEGATION_LIMIT ? 'CONCURRENCY_LIMIT' : globalActiveCount >= GLOBAL_ACTIVE_DELEGATION_LIMIT ? 'GLOBAL_CONCURRENCY_LIMIT' : null
   }
 }
 

@@ -127,7 +127,7 @@ fun CriticalDelayAllow(
     }
     val scope = rememberCoroutineScope()
     val motion = Oxe.motion
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = RoundedCornerShape(OxeRadius.control)
     val rawHoldProgress = if (enabled) criticalAllowPressProgress(pressedMs) else 0f
     // Wave 4 asymmetric hold-to-approve sweep: linear fill while holding, swift easeOut snap-back on early release.
     val visualFill by animateFloatAsState(

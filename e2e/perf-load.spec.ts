@@ -185,6 +185,11 @@ const shot = new Set<string>()
 async function measure(page: Page, label: string, unit: 'ms', run: () => Promise<number>): Promise<void> {
   try { add(label, unit, await run()) } catch (error) {
     console.log(`[LOAD] ${label} — one sample not measured: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
+    if (label === 'workspace switch → grid' && error instanceof Error) {
+      // Preserve Playwright's actionability diagnostics without dumping page content.
+      const calls = error.message.split('\n').filter(line => /intercepts pointer events|not stable|not visible|retrying click|waiting for element|performing click/.test(line))
+      console.log('[LOAD] switch actionability', calls.slice(-8).map(line => line.slice(0, 180)))
+    }
     // The first miss of each measure leaves what the window showed, for the artifact.
     if (shot.has(label)) return
     shot.add(label)
@@ -216,6 +221,32 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
       const app = await launchForPerf(launchEnv)
       launched = app
       const page = await app.firstWindow()
+      console.log('[LOAD] graphics', await app.evaluate(({ app }) => app.getGPUFeatureStatus()))
+      // Record event timing only. Capturing input text, terminal output or a full trace
+      // would interfere with the load and could disclose commands.
+      await page.evaluate(() => {
+        const marks: string[] = []
+        const mark = (event: string, at = performance.now()) => {
+          if (marks.length < 120) marks.push(Math.round(at) + '/' + event)
+        }
+        for (const kind of ['pointerdown', 'pointerup', 'click']) {
+          document.addEventListener(kind, event => {
+            if (!(event.target instanceof Element) || !event.target.closest('[data-testid="sidebar-workspace-select"]')) return
+            mark(kind)
+            if (kind === 'click') requestAnimationFrame(() => {
+              mark('frame')
+              const hidden = document.querySelectorAll('.workspace-host-hidden .xterm')
+              const dom = [...hidden].filter(el => el.querySelector('.xterm-rows')).length
+              const collapsed = [...hidden].filter(el => (el as HTMLElement).style.display === 'none').length
+              mark('hidden-' + hidden.length + '-dom-' + dom + '-collapsed-' + collapsed)
+            })
+          }, true)
+        }
+        new PerformanceObserver(list => {
+          for (const item of list.getEntries()) if (item.duration > 150) mark('busy-' + Math.round(item.duration), item.startTime)
+        }).observe({ type: 'longtask' })
+        Object.assign(window, { __oxeSwitchMarks: marks })
+      })
       // The second workspace first: the measured one (10 panes) is then the active one.
       await createWorkspace(page, join(root, 'beta-repo'), 1)
       await createWorkspace(page, join(root, 'alpha-repo'), 10)
@@ -285,7 +316,9 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
             if (!loaded()) break
             await measure(page, 'workspace switch → grid', 'ms', async () => {
               await armInputTimerUntil(page, [{ selector: '[data-testid="sidebar-workspace-item"][data-active]', text: label }])
-              await workspaceButton(label).click({ timeout: 5_000 })
+              const started = Date.now()
+              try { await workspaceButton(label).click({ timeout: 5_000 }) }
+              finally { console.log('[LOAD] switch click elapsed', label, Date.now() - started) }
               return await readInputTimer(page, 5_000)
             })
           }
@@ -298,6 +331,10 @@ test.describe.serial('the app under real terminal load (OXE-120)', () => {
         // Keep the original input timing window. Allow backpressured generators to drain
         // before starting another round and report this time separately.
         const deadline = startedAt + (LOAD_SECONDS + 70) * 1000
+        console.log('[LOAD] switch timeline', await page.evaluate(() => {
+          const marks = (window as unknown as { __oxeSwitchMarks: string[] }).__oxeSwitchMarks
+          return marks.splice(0).join(' ')
+        }))
         let last = -1, now = await readBytes(page)
         const finished = () => loaders.every((_, i) => existsSync(`${flag}.${i}.done`))
         while (Date.now() < deadline && (!finished() || now.panes.some(bytes => bytes < LOAD_BYTES * 0.9) || now.raw !== last)) {

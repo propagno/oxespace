@@ -1,3 +1,5 @@
+import { agentModeEnabled } from './agentMode'
+import { useUIStore } from '../store/ui.store'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { VIEW_NAMES, type AppView } from '../keyboard/keybindings'
 import { announceFocus } from '../keyboard/terminalFocusActions'
@@ -128,6 +130,7 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     arrived.current = view
     setPendingView(null)
     if (view === 'thread') {
+      if (agentModeEnabled) useUIStore.getState().setThreadSidebarTab('conversations')
       if (currentRef.current === 'code') {
         const { workspaces, activeWorkspaceId } = useWorkspaceStore.getState()
         const activeWorkspace = workspaces.find(workspace => workspace.id === activeWorkspaceId)

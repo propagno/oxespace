@@ -154,6 +154,12 @@ export class GitHubRepositoryService {
     return ok('Arquivos adicionados ao stage.')
   }
 
+  async unstageAll(input: GitHubWorkspaceInput): Promise<GitHubMessageResult> {
+    // A pathspec reset affects only the index, including paths beyond the status preview and unborn HEAD.
+    await this.gh.runGit(['reset', '--', ':/'], input.rootPath)
+    return ok('Arquivos removidos do stage.')
+  }
+
   async stageFile(input: GitHubFileInput): Promise<GitHubMessageResult> {
     await this.gh.runGit(['add', '--', input.path], input.rootPath)
     return ok(`${input.path} adicionado ao stage.`)
@@ -195,6 +201,14 @@ export class GitHubRepositoryService {
     const summary = summarizeCommitFiles(files, source)
 
     return ok(`${type}${area ? `(${area})` : ''}: ${summary || `update ${firstFile}`}`)
+  }
+
+  async pushReviewedAutomation(rootPath: string, branch: string, commit: string, person: PersonGit): Promise<void> {
+    if (!/^automation\/[\w.-]+$/.test(branch) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) {
+      throw new Error('Invalid automation destination.')
+    }
+    // A new checkout or commit after review must not change the source of the push.
+    await this.network(['push', 'origin', commit + ':refs/heads/' + branch], rootPath, person)
   }
 
   async push(input: GitHubWorkspaceInput, person?: PersonGit): Promise<GitHubMessageResult> {

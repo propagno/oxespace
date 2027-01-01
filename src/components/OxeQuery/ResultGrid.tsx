@@ -5,7 +5,7 @@ import { SQL_NULL, displayCell as plainCell, formatRows, normalizeRange, sliceRa
 import { EMPTY_FILTER, autoColumnWidth, isFiltering, pinColumns, pinOffsets, viewOrder, type GridFilter } from './grid-model'
 import { copyText } from './catalog'
 import { Select } from '../../ui/Field'
-import { AnchoredMenu, type MenuEntry } from '../../ui'
+import { AnchoredMenu, Button, type MenuEntry } from '../../ui'
 
 // The formatters live in grid-format.ts; these stay importable from here.
 export { displayCell, toCsv, toJsonRows, sortedOrder } from './grid-format'
@@ -294,15 +294,31 @@ export function ResultGrid({ columns, types, rows, onCopy, onSelect, selected, o
     else setPausedFilter(value)
   }
   const setFilterText = (text: string): void => changeFilter(current => filterColumn < 0 ? { ...current, text } : { ...current, columns: { ...current.columns, [filterColumn]: text } })
+  const filterInput = useRef<HTMLInputElement>(null)
+  // Keep criteria from other scopes visible when the user changes the current column.
+  const otherFilters = filtering ? [
+    { column: -1, name: t('grid.filterAll'), value: filter.text },
+    ...Object.entries(filter.columns).map(([id, value]) => ({ column: Number(id), name: columns[Number(id)], value }))
+  ].filter(item => item.column !== filterColumn && item.value.trim()) : []
   const filterText = filterColumn < 0 ? filter.text : filter.columns[filterColumn] ?? ''
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0 }, [filter])
   return <div className="oq-grid-wrap">
     <div className="oq-grid-filter" role="search" aria-label={t('grid.filterLabel')}>
       <Select className="oq-select" aria-label={t('grid.filterScope')} value={filterColumn} onChange={event => setFilterColumn(Number(event.target.value))}>
         <option value={-1}>{t('grid.filterAll')}</option>{columns.map((name, index) => <option key={`${name}:${index}`} value={index}>{name}</option>)}</Select>
-      <input type="search" aria-label={t('grid.filterLabel')} placeholder={t('grid.filterPlaceholder')} value={filterText} spellCheck={false} onChange={event => setFilterText(event.target.value)} />
+      <input ref={filterInput} type="search" aria-label={t('grid.filterLabel')} placeholder={t('grid.filterPlaceholder')} value={filterText} spellCheck={false} onChange={event => setFilterText(event.target.value)} />
       {filtering && <><small className="oq-muted" role="status">{t('grid.filterCount', { shown: count, total: rows.length })}</small>
-        <button type="button" className="oq-icon" aria-label={t('grid.filterClear')} onClick={() => changeFilter(EMPTY_FILTER)}><X size={12} aria-hidden="true" /></button></>}
+        <button type="button" className="oq-icon" aria-label={t('grid.filterClear')} onClick={() => { changeFilter(EMPTY_FILTER); filterInput.current?.focus() }}><X size={12} aria-hidden="true" /></button></>}
+      {otherFilters.length > 0 && <div className="oq-grid-criteria">
+        {otherFilters.map(({ column, name, value }) => <Button size="sm" variant="ghost" key={column}
+          aria-label={t('grid.removeFilterFor', { scope: name })} title={value}
+          onClick={() => {
+            changeFilter(current => column < 0 ? { ...current, text: '' } : { ...current, columns: { ...current.columns, [column]: '' } })
+            filterInput.current?.focus()
+          }}>
+          <span>{name} · {value}</span><X size={12} aria-hidden="true" />
+        </Button>)}
+      </div>}
     </div>
     <div className="oq-grid" role="grid" aria-label={label} aria-rowcount={count + 1} aria-colcount={visible.length + 1} aria-multiselectable="true" tabIndex={0}
     aria-activedescendant={focus && focus.row >= start && focus.row < end && focus.column < visible.length ? `${gridId}-cell-${focus.row}-${focus.column}` : undefined} onKeyDown={onKeyDown}

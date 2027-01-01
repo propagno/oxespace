@@ -1,14 +1,14 @@
 /* The OxeChat sidebar (BRD-02, OXE-166) on the src/ui sidebar anatomy, OxeCode's mould. This file only places what the
-   primitives leave to the caller: a conversation row's two lines, its mini card, its hover actions and the groups. */
+   primitives leave to the caller: a conversation row's two lines, its mini card, its actions and the groups. */
 .conversationHeader {
   margin-block: var(--space-0-5) var(--space-1-5);
   padding-inline: var(--space-2);
   gap: var(--space-1);
 }
 .conversationHeader [data-sidebar-action='new-conversation']:not(:disabled) {
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--tx-on-accent);
+  border-radius: var(--radius-control);
+  background: var(--fill-selected-strong);
+  color: var(--tx-accent);
 }
 .conversationHeader [data-sidebar-action='new-conversation']:is(:hover, :focus-visible):not(:disabled) {
   background: var(--accent-hover);
@@ -30,20 +30,20 @@
   gap: var(--space-1);
   padding-inline: var(--tab-inset);
   height: var(--control-md);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   font-size: var(--fs-xs);
   min-width: 0;
 }
 @container chat-tabs (max-width: 11.75rem) {
   .sidebarModeSwitch [role='radio'] { --tab-inset: var(--space-0-5); }
-  .conversationHeader .sidebarModeSwitch { padding-inline-start: var(--space-1); }
+  .conversationHeader .sidebarModeSwitch { gap: var(--space-1); padding-inline-start: var(--space-1); }
 }
 @container chat-tabs (max-width: 10rem) {
   .conversationsIcon { display: block; }
   .conversationsLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .sidebarModeSwitch [role='radio'][aria-checked='true'] {
-  background: transparent;
+  background: var(--fill-selected);
   color: var(--tx-primary);
   box-shadow: none;
 }
@@ -62,7 +62,7 @@
 .searchArea .searchBar {
   margin-block: 0;
   padding-inline-end: var(--space-1);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   background: var(--surface-sunken);
 }
 .searchBar .filterToggle { flex: none; color: var(--tx-muted); }
@@ -117,15 +117,17 @@
 
 /* ── State chips under the filter (OXE-187): one row, shown on focus or while a chip is on ── */
 .stateChips { display: flex; align-items: center; gap: var(--space-1); height: var(--row-1); padding: 0 var(--space-2); overflow-x: auto; scrollbar-width: none; }
-.stateChips > button { flex: 0 0 auto; }
+.stateChips > button { flex: none; padding-inline: var(--space-1-5); font-size: var(--fs-2xs); }
+.stateChips > button:focus-visible { outline-offset: -2px; }
+.stateChips .resetFilters { margin-inline-start: auto; padding-inline: 0; color: var(--tx-muted); }
 
 .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 var(--space-2) var(--space-3); }
 
 /* ── Project group: crisp parent anchor + recessed tree rail for child conversations ── */
 .group { margin: 0; }
-.group + .group { margin-top: var(--space-3); }
-.groupRow { color: var(--tx-secondary); font-weight: var(--weight-medium); }
-.groupRow:hover { color: var(--tx-primary); }
+.group + .group { margin-top: var(--space-2); }
+.groupRow { color: var(--tx-secondary); font-weight: var(--weight-semibold); }
+.groupRow:is(:hover, :focus-visible) { color: var(--tx-primary); }
 .chevron { flex: none; color: var(--tx-muted); transition: transform var(--duration-fast) var(--ease-standard); }
 .groupRow[aria-expanded='false'] .chevron { transform: rotate(-90deg); }
 .groupRow > :has(> .name) { display: flex; align-items: center; min-width: 0; }
@@ -184,21 +186,30 @@
 .rowMetaRight { display: inline-flex; font-variant-numeric: tabular-nums; align-items: center; gap: var(--space-1); flex-shrink: 0; }
 .time { display: inline-flex; align-items: center; color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
 
-/* Row actions sit over the row's right edge, on hover and focus; on touch they are always there. The age gives way. */
-.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: 0; height: var(--row-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); opacity: 0; transition: opacity var(--duration-fast) var(--ease-out); }
-.row:focus-within > .actions { transition: none; }
-.row:hover > .actions, .row:focus-within > .actions { opacity: 1; }
+/* Reserve the menu's own hit area even before hover, on mouse and touch alike. */
+.actions { position: absolute; z-index: calc(var(--layer-raised) + 2); inset-block-start: 0; height: var(--row-1); inset-inline-end: var(--space-1-5); display: flex; align-items: center; gap: var(--space-0-5); }
+.actions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Keep the live signal beside the actions, including while navigating with the keyboard. */
 .row:is(:hover, :focus-within) .rowMetaRight:not(:has(.glyph)),
 .row:is(:hover, :focus-within) .rowMetaRight > :not(.time),
 .row:is(:hover, :focus-within) .time > .pin { display: none; }
 /* OXE-533: on hover and focus the row keeps the actions' width free, so the title ellipsizes before them instead of under them. */
+/* Keep the menu reachable with one click. Reveal the optional parallel action on focus or hover. */
+@media (hover: hover) and (pointer: fine) {
+  .row:not(:hover, :focus-within):has(> .actions > button:first-child:not(:only-child)) > .item {
+    padding-inline-end: calc(var(--space-1-5) + var(--control-sm) + var(--space-1));
+  }
+  .row:not(:hover, :focus-within) > .actions > button:first-child:not(:only-child) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 .row:has(> .actions):hover > .item, .row:has(> .actions):focus-within > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); }
 /* OXE-533: the pin sits on the title line, in the age's column, never on a line of its own. */
 .pin { margin-inline-end: var(--space-1); vertical-align: text-bottom; }
 .time:has(> .pin) { white-space: nowrap; }
 .branch, .childGroup { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-0-5); }
-@media (hover: none) { .actions { opacity: 1; } .row:has(> .actions) > .item { padding-inline-end: calc(var(--space-1-5) + var(--row-actions-w, 0px) + var(--space-1)); } }
 
 /* ── Needs you: calm Obsidian Minimal mini card with subtle amber accent edge ── */
 .attention { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-0-5) 0 var(--space-1) var(--space-5); padding: var(--space-1-5) var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--tx-secondary); font-size: var(--fs-xs); }
@@ -260,9 +271,9 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .agentGroupName {
-  font-size: var(--fs-xs);
-  font-weight: var(--weight-semibold);
-  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+  font-weight: var(--weight-medium);
+  color: var(--tx-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -312,3 +323,10 @@
 /* Indent the third level once, leaving space for actions on narrow sidebars. */
 .childGroup .childGroup { padding-inline-start: var(--space-3); }
 .childGroup .childGroup .childGroup { padding-inline-start: 0; }
+
+.title:has(.titleEnd) { display: flex; }
+.titleStart, .titleEnd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.titleEnd { flex: none; max-width: 45%; }
+.titleDetail { flex: 0 1 auto; min-width: 1em; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.title:has(.titleDetail) .titleStart { flex-shrink: 0; max-width: 65%; }
+.resultCount { color: var(--tx-secondary); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding-inline: var(--space-2); }

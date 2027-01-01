@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { CustomAgentDefinition, CustomAgentHandoff } from '../../../shared/types/custom-agents'
+import { useOxeAgentsStore } from '../../store/oxe-agents.store'
 import type { ThreadConfiguration } from '../../../shared/types/thread'
 
 export const NO_CUSTOM_AGENTS: CustomAgentDefinition[] = []
 
 /** Loads project/user custom agents for `rootPath` via read-only IPC. */
 export function useCustomAgents(rootPath?: string): CustomAgentDefinition[] {
+  const catalogRevision = useOxeAgentsStore(state => state.catalogRevision)
   const [state, setState] = useState<{ rootPath?: string; agents: CustomAgentDefinition[] }>({
     rootPath: undefined,
     agents: NO_CUSTOM_AGENTS
@@ -27,7 +29,7 @@ export function useCustomAgents(rootPath?: string): CustomAgentDefinition[] {
         if (!cancelled) setState({ rootPath, agents: NO_CUSTOM_AGENTS })
       })
     return () => { cancelled = true }
-  }, [rootPath])
+  }, [rootPath, catalogRevision])
 
   return rootPath && state.rootPath === rootPath ? state.agents : NO_CUSTOM_AGENTS
 }

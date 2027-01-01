@@ -14,7 +14,10 @@ const VIEWPORTS = [
 // The grid mounts before both terminal.start events reach the sidebar.
 // Compare the ready workspace, with the two prompts emitted by mock-ipc.
 async function waitForDemoPrompts(page: Page): Promise<void> {
-  await expect(page.getByTestId('pane-session-row').filter({ hasText: 'PS>' })).toHaveCount(2)
+  const rows = page.getByTestId('pane-session-row').filter({ hasText: 'PS>' })
+  await expect(rows).toHaveCount(2)
+  await expect(rows.locator('[data-ui="status-signal"][data-state="waiting"]')).toHaveCount(2)
+  await expect(page.locator('.sidebar-state-filter .sidebar-state-count').last()).toHaveText('0')
 }
 
 for (const theme of THEMES) {

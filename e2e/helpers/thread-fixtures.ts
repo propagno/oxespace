@@ -272,7 +272,7 @@ export const THREAD_STATES: Record<ThreadStateName, ThreadStateDefinition> = {
  * Replaces the Thread IPC in the main process with a snapshot-backed fake. Call before
  * the workspace is opened, then `openThreadWithState` once the workspace exists.
  */
-export async function installThreadFixtures(app: ElectronApplication, root: string): Promise<void> {
+export async function installThreadFixtures(app: ElectronApplication, root: string, comparison?: string): Promise<void> {
   // A packaged firstWindow can precede service registration. Never replace
   // thread:list while main is still about to install its real handler.
   if (process.env.OXESPACE_PACKAGED_EXECUTABLE) {
@@ -280,7 +280,7 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
     await page.waitForFunction(() => typeof window.oxe?.app?.startupFailure === 'function')
     expect(await page.evaluate(() => window.oxe.app.startupFailure!())).toBeNull()
   }
-  await app.evaluate(({ ipcMain, BrowserWindow }, { fixtureRoot, now }) => {
+  await app.evaluate(({ ipcMain, BrowserWindow }, { fixtureRoot, now, comparison }) => {
     const g = globalThis as Record<string, unknown>
     let snapshot: Record<string, unknown> | null = null
     const changed = () => {
@@ -323,7 +323,21 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
     }
     // OXE-552: a spec may list more conversations beside the fixture's (the brand scene's row variants).
     ipcMain.handle('thread:list', () => snapshot ? [snapshot.thread, parallelChat(), ...((g.e2eExtraThreads as unknown[] | undefined) ?? [])] : [])
-    ipcMain.handle('thread:read', () => snapshot)
+    ipcMain.handle('thread:read', (_event, id) => comparison && snapshot && id === 'e2e-thread-chat' ? {
+      thread: parallelChat(),
+      events: [
+        { type: 'message', id: 'p0-q', role: 'user', text: 'Where does the session live?' },
+        { type: 'message', id: 'p0-a', role: 'assistant', text: 'Session data stays on the server.', phase: 'final' },
+        { type: 'completed', status: 'completed' },
+        { type: 'message', id: 'p1', role: 'user', text: 'How should sessions be stored?' },
+        { type: 'message', id: 'p2', role: 'assistant', text: 'internal step', phase: 'intermediate' },
+        { type: 'message', id: 'p3', role: 'assistant', text: comparison, phase: 'final' },
+        { type: 'completed', status: 'completed' },
+        { type: 'message', id: 'p4', role: 'user', text: 'Retry' },
+        { type: 'message', id: 'p5', role: 'assistant', text: 'Incomplete answer' },
+        { type: 'completed', status: 'interrupted' }
+      ]
+    } : snapshot)
     const sent: string[] = []
     g.e2eThreadSends = sent
     ipcMain.handle('thread:send', (_event, _threadId: string, text: string) => { sent.push(text) })
@@ -390,7 +404,7 @@ export async function installThreadFixtures(app: ElectronApplication, root: stri
       }
     }))
     ipcMain.handle('approvals:always-allow', () => ({ ok: true, rule: { provider: 'claude', text: 'Bash(npm run typecheck)', scope: 'project' } }))
-  }, { fixtureRoot: root, now: NOW - 5 * 60_000 })
+  }, { fixtureRoot: root, now: NOW - 5 * 60_000, comparison })
 }
 
 /** Registers the project so Thread lists it, after the workspace has been created. */

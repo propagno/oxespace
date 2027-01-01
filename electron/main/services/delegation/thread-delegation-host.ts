@@ -19,7 +19,8 @@ export class ThreadDelegationHost {
     private readonly executions: ExecutionRegistry,
     private readonly provider: (agentProfileId: string) => ThreadProvider,
     private readonly profile?: (agentProfileId: string) => { model?: string; systemPrompt?: string },
-    private readonly projectForPath?: (rootPath: string) => Promise<string>
+    private readonly projectForPath?: (rootPath: string) => Promise<string>,
+    private readonly approvedBrief?: (task: DelegationTask) => Promise<string | undefined>
   ) {}
 
   async origin(threadId: string, workspaceId: string): Promise<{ cwd: string }> {
@@ -85,7 +86,10 @@ export class ThreadDelegationHost {
     }
     // OXESpace writes these prompts; the requester's words arrive through the fenced delegation tools.
     const system = { author: { kind: 'system', source: 'delegation' } } as const
-    if (!current.nativeSessionId) await manager.send(threadId, delegationBootstrap(task, this.profile?.(task.agentProfileId).systemPrompt), [], system)
+    if (!current.nativeSessionId) {
+      const brief = await this.approvedBrief?.(task) ?? this.profile?.(task.agentProfileId).systemPrompt
+      await manager.send(threadId, delegationBootstrap(task, brief), [], system)
+    }
     else await manager.send(threadId, `Resume OXESpace delegation ${task.id} from its persisted context and checkpoints. Do not repeat completed work. Check oxespace_delegation_inbox before continuing.`, [], system)
     const nativeSessionId = await this.awaitSession(manager, threadId)
     const execution = this.executions.forOwner({ kind: 'thread', id: threadId })

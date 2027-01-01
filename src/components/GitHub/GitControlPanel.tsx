@@ -277,14 +277,8 @@ function CheckoutControls({ workspaceId, rootPath, onOpenFile, draft, cacheKey, 
     void mutate(() => window.oxe.github.stageAll(input))
   }, [mutate, input])
   const handleUnstageAll = useCallback(() => {
-    const paths = staged.map(file => file.path)
-    if (!paths.length) return
-    void mutate(async () => {
-      for (const path of paths) {
-        await window.oxe.github.unstageFile({ ...input, path })
-      }
-    })
-  }, [mutate, input, staged])
+    void mutate(() => window.oxe.github.unstageAll(input))
+  }, [mutate, input])
 
   const submitCommit = (): void => {
     if (busy || !staged.length || !message.trim()) return

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
@@ -74,7 +75,7 @@ fun Notice(
     actions: List<NoticeAction> = emptyList(),
 ) {
     val colors = noticeColors(intent)
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = MobileLayout.group
     Column(
         modifier = modifier
             .fillMaxWidth()

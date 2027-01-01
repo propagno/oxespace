@@ -14,12 +14,13 @@ import { toast } from '../../ui/Toast'
 import { formatDateTime } from '../../utils/formatTime'
 
 /** Saved queries and history for one connection; both live in the app database, not in the page. */
-export function LibraryMenu({ connection, currentSql, refreshKey, onPick, describe = text => text.replace(/\s+/g, ' ') }: {
+export function LibraryMenu({ connection, currentSql, refreshKey, onPick, onSaved, describe = text => text.replace(/\s+/g, ' ') }: {
   connection: OxeQueryConnection
   currentSql: string
   /** Changes after every run so a reopened menu is current. */
   refreshKey: number
   onPick: (sql: string) => void
+  onSaved?: (sql: string) => void
   /** What a list shows for an entry; defaults to the text on one line. */
   describe?: (sql: string) => string
 }): ReactElement {
@@ -44,6 +45,7 @@ export function LibraryMenu({ connection, currentSql, refreshKey, onPick, descri
   const save = async (): Promise<void> => {
     try {
       const created = await oq('library.save', { connectionId: connection.id, name, sql: currentSql })
+      onSaved?.(created.sql)
       setSaved(current => [...current.filter(item => item.id !== created.id), created].sort((a, b) => a.name.localeCompare(b.name)))
       setName(''); setError('')
       toast({ title: t('library.saved'), description: created.name, intent: 'success' })
@@ -58,7 +60,7 @@ export function LibraryMenu({ connection, currentSql, refreshKey, onPick, descri
   }
 
   return <Popover open={open} onOpenChange={setOpen} align="end" label={t('library.label')}
-    trigger={<Button size="sm" aria-haspopup="dialog" icon={<BookMarked size={13} aria-hidden="true" />}>{t('library.title')}</Button>}>
+    trigger={<Button size="sm" className="oq-aux-action" title={t('library.title')} aria-label={t('library.title')} aria-haspopup="dialog" icon={<BookMarked size={13} aria-hidden="true" />}><span>{t('library.title')}</span></Button>}>
     <div className="oq-library oq-scope">
       <div role="tablist" className="oq-segment">
         <button type="button" role="tab" aria-selected={tab === 'saved'} data-selected={tab === 'saved'} onClick={() => setTab('saved')}><BookMarked size={12} aria-hidden="true" />{t('library.savedTab', { count: saved.length })}</button>

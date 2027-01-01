@@ -304,7 +304,7 @@
     },
     "git": {
       "base": {
-        "unresolved": "Base “{{base}}” could not be resolved and the repository has no commits.",
+        "unresolved": "Base “{{base}}” could not be resolved or has no common ancestor with HEAD.",
         "maybeStale": "The base may be out of date. This was created from your local copy of {{branch}}, which wasn't fetched first."
       },
       "fetch": {

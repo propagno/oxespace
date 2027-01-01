@@ -41,7 +41,7 @@
   transform: scale(1.08);
 }
 
-/* Signature 2px chromatic top-edge ribbon across the workbench titlebar + inset workspace rim. */
+/* Signature 2px chromatic top-edge ribbon across the workbench titlebar. */
 :root:is(
   [data-scheme='mandacaru'],
   [data-scheme='xingo'],
@@ -66,17 +66,6 @@
   transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-fast) var(--ease-out);
 }
 
-:root:is(
-  [data-scheme='mandacaru'],
-  [data-scheme='xingo'],
-  [data-scheme='terracota'],
-  [data-scheme='atalaia'],
-  [data-scheme='xilogravura']
-) .app-shell > .workspace-surface {
-  border-top-color: color-mix(in srgb, var(--accent) 26%, var(--bd-subtle));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
 /* Status bar accent hairline transition for Easter Egg feedback. */
 .app-statusbar {
   transition:
@@ -89,10 +78,6 @@
  * 1. MANDACARU — Nocturnal Botanical Precision (Caatinga · Sertão Sergipano)
  *    Sculpted modern radii, desert night-bloom aura, star-stipple texture.
  * ═══════════════════════════════════════════════════════════════════════════ */
-:root[data-scheme='mandacaru'] {
-  --radius-lg: 10px;
-  --radius-xl: 15px;
-}
 
 :root[data-scheme='mandacaru'] .workbench-titlebar {
   background-image: linear-gradient(
@@ -137,12 +122,6 @@
  * 2. XINGÓ — Mineral Canyon Strata (Canindé de São Francisco, SE)
  *    Chiseled architectural radii, sandstone-gold over emerald river strata.
  * ═══════════════════════════════════════════════════════════════════════════ */
-:root[data-scheme='xingo'] {
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --radius-lg: 7px;
-  --radius-xl: 10px;
-}
 
 :root[data-scheme='xingo'] .workbench-titlebar::before {
   height: 3px;
@@ -210,10 +189,6 @@
  * ═══════════════════════════════════════════════════════════════════════════ */
 :root[data-scheme='terracota'] {
   --font-hero: var(--font-editorial);
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
 }
 
 :root[data-scheme='terracota'] .workbench-titlebar {
@@ -271,11 +246,6 @@
  * 4. ORLA DE ATALAIA — Breezy Coastal Glass (Aracaju, SE)
  *    Translucent sea-breeze glass surfaces, sunlit Atlantic horizon wash.
  * ═══════════════════════════════════════════════════════════════════════════ */
-:root[data-scheme='atalaia'] {
-  --radius-md: 9px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-}
 
 :root[data-scheme='atalaia'] .workbench-titlebar::before {
   height: 2px;
@@ -359,10 +329,6 @@
  * ═══════════════════════════════════════════════════════════════════════════ */
 :root[data-scheme='xilogravura'] {
   --font-hero: var(--font-editorial);
-  --radius-sm: 1px;
-  --radius-md: 2px;
-  --radius-lg: 2px;
-  --radius-xl: 3px;
 }
 
 :root[data-scheme='xilogravura'] .workbench-titlebar::before {

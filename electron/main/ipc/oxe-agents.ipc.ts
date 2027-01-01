@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { catalogReader } from '../services/conversation/oxe-agents-reader'
 import type { CustomAgentMode } from '../../../shared/types/custom-agents'
 import {
   isMascotEyeStyle,
@@ -26,16 +27,17 @@ const ALLOWED_PROVIDERS = new Set(['claude', 'codex', 'antigravity'])
 const ALLOWED_MODES = new Set<CustomAgentMode>(['agent', 'plan', 'ask'])
 const CREATE_KEYS = new Set([
   'name', 'slug', 'role', 'instructions', 'brief', 'face', 'provider', 'accountId',
-  'model', 'mode', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'pinned', 'aboutYou', 'notes'
+  'model', 'mode', 'workspaceScope', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'pinned', 'aboutYou', 'notes'
 ])
 const UPDATE_KEYS = new Set([
   'name', 'role', 'instructions', 'brief', 'face', 'provider', 'accountId',
-  'model', 'mode', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'memory', 'pinned', 'archived', 'lastUsedAt'
+  'model', 'mode', 'workspaceScope', 'defaultWorkspaceId', 'workspaceIds', 'skills', 'memory', 'pinned', 'archived', 'lastUsedAt', 'expectedRevision'
 ])
 const FACE_KEYS = new Set(['shape', 'color', 'eyeStyle'])
 const MEMORY_PATCH_KEYS = new Set(['summary', 'facts', 'updatedAt', 'entryCount'])
 const MEMORY_SAVE_KEYS = new Set(['rawNotes', 'aboutYou'])
-const SKILL_SAVE_KEYS = new Set(['slug', 'name', 'description', 'body', 'enabled'])
+const SKILL_SAVE_KEYS = new Set(['slug', 'name', 'description', 'body', 'enabled', 'expectedRevision'])
+const REVISION_KEYS = new Set(['agentId', 'updatedAt'])
 const SKILL_SUMMARY_KEYS = new Set(['id', 'name', 'description', 'enabled', 'source'])
 
 function assertPlainObject(value: unknown, allowedKeys: ReadonlySet<string>, label: string): Record<string, unknown> {
@@ -155,6 +157,11 @@ function parseMemoryPatch(value: unknown): Partial<OxeAgentMemoryState> | undefi
   return out
 }
 
+function parseWorkspaceScope(value: unknown): 'active' | 'fixed' | 'personal' {
+  if (value === 'active' || value === 'fixed' || value === 'personal') return value
+  throw new Error('Invalid agent workspaceScope')
+}
+
 function parseCreateInput(raw: unknown): OxeAgentServiceCreateInput {
   const record = assertPlainObject(raw, CREATE_KEYS, 'create agent input')
   const name = assertBoundedString(record.name, 160, 'agent name', false).trim()
@@ -176,6 +183,7 @@ function parseCreateInput(raw: unknown): OxeAgentServiceCreateInput {
     ...(record.accountId !== undefined ? { accountId: parseOptionalString(record.accountId, 128, 'accountId', false) } : {}),
     ...(record.model !== undefined ? { model: parseOptionalString(record.model, 200, 'model', false) } : {}),
     ...(record.mode !== undefined ? { mode: parseMode(record.mode) } : {}),
+    ...(record.workspaceScope !== undefined ? { workspaceScope: parseWorkspaceScope(record.workspaceScope) } : {}),
     ...(record.defaultWorkspaceId !== undefined ? { defaultWorkspaceId: parseOptionalString(record.defaultWorkspaceId, 128, 'defaultWorkspaceId', false) } : {}),
     ...(record.workspaceIds !== undefined ? { workspaceIds: parseStringArray(record.workspaceIds, 20, 128, 'workspaceIds') } : {}),
     ...(record.skills !== undefined ? { skills: parseSkillSummaries(record.skills) } : {}),
@@ -185,11 +193,20 @@ function parseCreateInput(raw: unknown): OxeAgentServiceCreateInput {
   }
 }
 
+function parseRevision(value: unknown) {
+  const revision = assertPlainObject(value, REVISION_KEYS, 'agent revision')
+  const agentId = requireAgentIdOrSlug(revision.agentId)
+  const updatedAt = assertBoundedString(revision.updatedAt, 64, 'agent revision timestamp', false)
+  if (!Number.isFinite(Date.parse(updatedAt))) throw new Error('Invalid agent revision timestamp')
+  return { agentId, updatedAt }
+}
+
 function parseUpdateInput(raw: unknown): OxeAgentServiceUpdateInput {
   const record = assertPlainObject(raw, UPDATE_KEYS, 'update agent input')
   if (record.pinned !== undefined && typeof record.pinned !== 'boolean') throw new Error('Invalid pinned flag')
   if (record.archived !== undefined && typeof record.archived !== 'boolean') throw new Error('Invalid archived flag')
   const out: OxeAgentServiceUpdateInput = {}
+  if (record.expectedRevision !== undefined) out.expectedRevision = parseRevision(record.expectedRevision)
   if (record.name !== undefined) out.name = assertBoundedString(record.name, 160, 'agent name', false)
   if (record.role !== undefined) out.role = assertBoundedString(record.role, 320, 'agent role')
   if (record.instructions !== undefined) out.instructions = assertBoundedString(record.instructions, MAX_OXE_AGENT_FILE_BYTES, 'agent instructions')
@@ -199,6 +216,7 @@ function parseUpdateInput(raw: unknown): OxeAgentServiceUpdateInput {
   if (record.accountId !== undefined) out.accountId = parseNullableString(record.accountId, 128, 'accountId', false)
   if (record.model !== undefined) out.model = parseNullableString(record.model, 200, 'model', false)
   if (record.mode !== undefined) out.mode = parseMode(record.mode)
+  if (record.workspaceScope !== undefined) out.workspaceScope = parseWorkspaceScope(record.workspaceScope)
   if (record.defaultWorkspaceId !== undefined) out.defaultWorkspaceId = parseNullableString(record.defaultWorkspaceId, 128, 'defaultWorkspaceId', false)
   if (record.workspaceIds !== undefined) out.workspaceIds = parseStringArray(record.workspaceIds, 20, 128, 'workspaceIds')
   if (record.skills !== undefined) out.skills = parseSkillSummaries(record.skills)
@@ -230,6 +248,7 @@ function parseSkillSaveInput(raw: unknown): OxeAgentSkillSaveInput {
   if (record.enabled !== undefined && typeof record.enabled !== 'boolean') throw new Error('Invalid skill enabled flag')
   return {
     ...(slug ? { slug } : {}),
+    ...(record.expectedRevision !== undefined ? { expectedRevision: parseRevision(record.expectedRevision) } : {}),
     name,
     description,
     body,
@@ -241,7 +260,7 @@ function parseSkillSaveInput(raw: unknown): OxeAgentSkillSaveInput {
 export function registerOxeAgentsIpc(service?: OxeAgentsService): OxeAgentsService {
   const agents = service ?? new OxeAgentsService()
 
-  ipcMain.handle(IPC_CHANNELS.oxeAgents.list, () => agents.list())
+  ipcMain.handle(IPC_CHANNELS.oxeAgents.list, catalogReader(agents))
   ipcMain.handle(IPC_CHANNELS.oxeAgents.get, (_event, idOrSlug: unknown) => agents.get(requireAgentIdOrSlug(idOrSlug)))
   ipcMain.handle(IPC_CHANNELS.oxeAgents.create, (_event, rawInput: unknown) => agents.create(parseCreateInput(rawInput)))
   ipcMain.handle(IPC_CHANNELS.oxeAgents.update, (_event, idOrSlug: unknown, rawPatch: unknown) =>

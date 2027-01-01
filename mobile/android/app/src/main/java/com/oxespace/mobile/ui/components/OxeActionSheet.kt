@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,6 +21,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,9 +34,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
 
@@ -52,7 +55,7 @@ fun OxeConfirmDialog(
         containerColor = Oxe.colors.surfaceOverlay,
         titleContentColor = Oxe.colors.textPrimary,
         textContentColor = Oxe.colors.textSecondary,
-        shape = RoundedCornerShape(OxeRadius.xl),
+        shape = MobileLayout.group,
         title = { Text(title) },
         text = { Text(message) },
         confirmButton = { OxeButton(confirm, onClick = onConfirm, kind = confirmKind) },
@@ -68,7 +71,7 @@ fun OxeActionSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Oxe.colors.surfaceOverlay,
         contentColor = Oxe.colors.textPrimary,
-        shape = RoundedCornerShape(topStart = OxeRadius.xl, topEnd = OxeRadius.xl),
+        shape = MobileLayout.sheet,
     ) {
         content()
     }
@@ -94,7 +97,13 @@ fun OxeSheetBody(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = OxeType.weightSemibold),
                 color = Oxe.colors.textPrimary,
             )
-            OxeIconButton(OxeIcons.Close, dismissLabel, onClick = onDismiss)
+            // Keep initial focus off the drag handle. Its tooltip can obscure the first command at large font scales.
+            val closeFocus = remember { FocusRequester() }
+            OxeIconButton(
+                OxeIcons.Close, dismissLabel, onClick = onDismiss,
+                modifier = Modifier.focusRequester(closeFocus),
+            )
+            LaunchedEffect(closeFocus) { closeFocus.requestFocus() }
         }
         content()
     }
@@ -113,7 +122,7 @@ fun OxeActionRow(
     HorizontalDivider(color = c.borderSubtle)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(OxeRadius.lg))
+            .clip(MobileLayout.control)
             .then(
                 if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
                 else Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),

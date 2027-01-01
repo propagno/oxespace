@@ -34,6 +34,17 @@ afterEach(() => {
 })
 
 describe('OXE-260 · PP-05.3 ChangesPanel empty state, semantic KIND tokens and 24 px targets', () => {
+  test('a failed comparison shows the structured cause without claiming a clean repository', async () => {
+    mockGitBridge({
+      base: 'main', files: [], additions: 0, deletions: 0, compiledAt: 1,
+      error: 'raw diagnostic', messageCode: { code: 'git.base.unresolved', params: { base: 'main' } }
+    })
+    render(<ChangesPanel workspaceId="ws-failure" rootPath="/tmp/error" />)
+    expect(await screen.findByText(/main.*HEAD/)).toBeInTheDocument()
+    expect(screen.queryByText('No changes')).toBeNull()
+    expect(screen.queryByText('raw diagnostic')).toBeNull()
+  })
+
   test('hides +0 and −0 totals when summary has 0 additions and 0 deletions', async () => {
     mockGitBridge({
       base: 'main',

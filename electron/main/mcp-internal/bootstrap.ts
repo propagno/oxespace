@@ -55,6 +55,7 @@ export interface InternalMcpDeps {
   delegation?: import('../services/delegation.service').DelegationService
   team?: import('../services/coordination/team-access').TeamAccess
   executions?: import('../services/execution-registry').ExecutionRegistry
+  factory?: import('./tool-registry').ToolContext['factory']
   delegationAgents?: () => unknown
   oxeQuery?: () => import('../services/oxequery/agent-gateway').AgentGateway | undefined
   oxeQueryError?: () => string | undefined
@@ -137,6 +138,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
     askAndroidScreenshot: deps.askAndroidScreenshot,
     askAndroidLifecycle: deps.askAndroidLifecycle,
     openAndroidPanel: deps.openAndroidPanel,
+    factory: deps.factory,
     oxeAgents: deps.oxeAgents,
     openOxeAgent: deps.openOxeAgent,
     openDelegationCreateDialog: deps.openDelegationCreateDialog
@@ -205,6 +207,7 @@ export function createInternalMcpHandle(deps: InternalMcpDeps): InternalMcpHandl
 
   async function stop(): Promise<void> {
     try {
+      await deps.factory?.stop()
       await rpc.stop()
     } catch (err) {
       // eslint-disable-next-line no-console

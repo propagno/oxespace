@@ -302,14 +302,16 @@ export function useThreadVirtualizer(
     // A mounted Thread stays in the DOM while Code is visible. Do not replace
     // measurements while its scroll container is hidden, but allow genuinely
     // empty protocol rows to take zero space instead of the estimate.
-    const scroll = scrollRef.current
-    if (!Number.isFinite(size) || !scroll?.clientHeight) return
+    if (!Number.isFinite(size)) return
     const normalized = Math.max(0, Math.round(size))
-    const hasPrevious = sizesRef.current.has(key)
-    const previous = sizesRef.current.get(key) ?? estimateAt(index, key)
+    const measured = sizesRef.current.get(key)
+    const hasPrevious = measured !== undefined
     // Ignore subpixel/1px DPI rounding jitter on already-measured rows, while still recording
     // first measurements that happen to fall within 1px of estimateSize (e.g. 131-133px).
-    if (hasPrevious && Math.abs(previous - normalized) <= 1) return
+    if (hasPrevious && Math.abs(measured - normalized) <= 1) return
+    const scroll = scrollRef.current
+    if (!scroll?.clientHeight) return
+    const previous = measured ?? estimateAt(index, key)
     sizesRef.current.set(key, normalized)
     if (!hasPrevious && normalized === previous) return
     dirty.current.add(index)

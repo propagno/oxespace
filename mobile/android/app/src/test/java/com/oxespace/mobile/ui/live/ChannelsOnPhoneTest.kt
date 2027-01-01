@@ -62,4 +62,20 @@ class ChannelsOnPhoneTest {
         assertTrue(texts.toString(), texts.any { it == "Ana · ${screen.string("live_channel_kind_result")}" } && texts.contains(screen.string("live_channel_person")))
         assertFalse("read-only: no text field", (screen.leaves + screen.merged).any { it.config.contains(SemanticsProperties.EditableText) })
     }
+
+    @Test
+    fun aLongChannelNameHasBreakOpportunitiesButKeepsItsSpokenName() {
+        val name = "android-release-acessibilidade/revisao_de.componentes"
+        assertEquals(
+            "android-\u200Brelease-\u200Bacessibilidade/\u200Brevisao_\u200Bde.\u200Bcomponentes",
+            channelDisplayLabel(name),
+        )
+        assertEquals("equipe--", channelDisplayLabel("equipe--"))
+        val store = ChannelLinesStore().apply {
+            onSnapshot(listOf(json("""{"channel":{"id":"c-1","name":"$name","purpose":"Review"},"events":[]}""")))
+        }
+        val screen = paparazzi.render { ChannelScreen(store, knownName = name, desktopName = "Studio", onBack = {}) }
+        assertTrue(screen.leaves.any { screen.text(it) == name })
+        assertFalse(screen.leaves.any { screen.text(it).contains('\u200B') })
+    }
 }

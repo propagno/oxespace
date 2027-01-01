@@ -3,7 +3,7 @@
 .workspace-surface.oq-surface { min-height: 0; overflow: hidden; }
 .oq-host { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 
-.oq-sidebar { position: relative; display: flex; flex-direction: row; min-height: 0; overflow: hidden; border-right: 1px solid var(--bd-subtle); background: var(--surface-chrome); color: var(--tx-primary); }
+.oq-sidebar { position: relative; display: flex; flex-direction: row; min-height: 0; overflow: hidden; border-right: 0; background: var(--surface-chrome); color: var(--tx-primary); }
 .oq-sidebar-content { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .oq-sidebar-header { flex: none; }
 .oq-sidebar-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); }
@@ -24,8 +24,8 @@
 .oq-ok { margin: 6px 0; color: var(--intent-success-solid, var(--tx-secondary)); font-size: var(--fs-xs); }
 
 .oq-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--surface-canvas); color: var(--tx-primary); }
-.oq-tabs { display: flex; gap: var(--space-1); min-height: var(--bar-md); padding: var(--space-1-5) var(--space-3) 0; background: var(--surface-chrome); border-bottom: 1px solid var(--bd-subtle); overflow-x: auto; scrollbar-width: thin; }
-.oq-tab { position: relative; display: inline-flex; align-items: center; border-radius: var(--radius-sm) var(--radius-sm) 0 0; color: var(--tx-muted); }
+.oq-tabs { display: flex; gap: var(--space-1); min-height: var(--bar-md); padding: var(--space-1) var(--space-3) var(--space-0-5); background: var(--surface-canvas); border-bottom: 1px solid transparent; overflow-x: auto; scrollbar-width: thin; }
+.oq-tab { position: relative; display: inline-flex; align-items: center; border-radius: var(--radius-control); color: var(--tx-muted); }
 .oq-tab:is(:hover, :focus-within), .oq-qtab:is(:hover, :focus-within) { color: var(--tx-primary); background: var(--fill-hover); }
 /* Keep both levels on one line. Only the label shrinks, never the production marker or close control. */
 .oq-tab, .oq-qtab { flex: none; max-width: min(32ch, 100%); }
@@ -33,7 +33,7 @@
 .oq-tab button[role='tab'] > span, .oq-qtab button[role='tab'] > span { overflow: hidden; text-overflow: ellipsis; }
 .oq-tab .oq-tab-close, .oq-qtab .oq-tab-close { flex: none; }
 .oq-tab button:focus-visible, .oq-qtab button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
-.oq-tab[data-active='true'] { color: var(--tx-primary); background: var(--surface-base); box-shadow: inset 0 -2px 0 var(--accent); }
+.oq-tab[data-active='true'] { color: var(--tx-primary); background: var(--fill-selected); box-shadow: none; }
 .oq-tab button[role='tab'] { padding: var(--space-1-5) var(--space-2-5, 10px); border: 0; color: inherit; background: transparent; font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .oq-tab .oq-tab-close { display: inline-grid; place-items: center; min-width: var(--control-sm); min-height: var(--control-sm); color: var(--tx-muted); }
 .oq-panels { position: relative; flex: 1; min-height: 0; container: query-panels / inline-size; }
@@ -69,7 +69,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   .oq-workbench > .oq-workbench-main { flex: 1 0 480px; }
 }
 .oq-editor { position: relative; flex: none; min-height: 80px; overflow: hidden; border-top: 1px solid var(--bd-subtle); }
-.oq-badge { padding: 1px 8px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-full, 999px); font-size: var(--fs-2xs); background: var(--surface-sunken); }
+.oq-badge { padding: 1px 8px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); font-size: var(--fs-2xs); background: var(--surface-sunken); }
 /* The shortcut beside Run: the one action people repeat, so its key is always in sight. */
 .oq-run-key { display: inline-flex; margin-left: 6px; opacity: .85; }
 .oq-run-key kbd { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); border-color: transparent; }
@@ -81,7 +81,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-welcome > :not([data-ui='sergipe-horizon']) { max-width: min(100%, 480px); margin: 0 auto; flex-shrink: 0; }
 .oq-tree > p { margin: 4px 8px; }
 .oq-tree-head { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px; }
-.oq-tree-search { display: flex; flex: 1; align-items: center; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base, transparent); }
+.oq-tree-search { display: flex; flex: 1; align-items: center; gap: var(--space-1-5); min-width: 0; padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-control); color: var(--tx-muted); background: var(--surface-base, transparent); }
 .oq-tree-search:focus-within { border-color: var(--bd-focus); }
 .oq-tree-search input { flex: 1; min-width: 0; text-overflow: ellipsis; padding: 5px 0; border: 0; outline: 0; color: var(--tx-primary); background: transparent; font: inherit; }
 /* Only the rows on screen exist: a schema can hold thousands of objects. */
@@ -180,10 +180,10 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-grid-inner, .oq-grid-header, .oq-grid-row { min-width: 100%; }
 
 /* ── SQL workbench: query tabs, history, row details ─────────────────────── */
-.oq-qtabs { display: flex; align-items: center; gap: var(--space-0-5); min-height: var(--bar-md); padding: var(--space-1) var(--space-2) 0; border-bottom: 1px solid var(--bd-subtle); overflow-x: auto; }
-.oq-qtab { display: inline-flex; align-items: center; border-radius: var(--radius-sm) var(--radius-sm) 0 0; color: var(--tx-muted); }
+.oq-qtabs { display: flex; align-items: center; gap: var(--space-0-5); min-height: var(--bar-md); padding: var(--space-0-5) var(--space-2); border-bottom: 1px solid var(--bd-subtle); overflow-x: auto; }
+.oq-qtab { display: inline-flex; align-items: center; border-radius: var(--radius-control); color: var(--tx-muted); }
 .oq-qtab:hover { color: var(--tx-primary); }
-.oq-qtab[data-active='true'] { color: var(--tx-primary); background: var(--surface-base); box-shadow: inset 0 -2px 0 var(--accent); }
+.oq-qtab[data-active='true'] { color: var(--tx-primary); background: var(--fill-selected); box-shadow: none; }
 .oq-qtab button[role='tab'] { padding: 5px 8px; border: 0; color: inherit; background: transparent; font-size: var(--fs-xs); cursor: pointer; }
 .oq-qtab .oq-tab-close { display: inline-grid; place-items: center; min-width: var(--control-sm); min-height: var(--control-sm); color: var(--tx-muted); }
 .oq-qtab-add { flex: none; color: var(--tx-muted); }
@@ -200,9 +200,15 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-row-detail { width: clamp(220px, 34%, 320px); flex-shrink: 0; overflow: auto; border-left: 1px solid var(--bd-subtle); background: var(--surface-chrome); font-size: var(--fs-xs); }
 .oq-row-detail header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); position: sticky; top: 0; background: var(--surface-chrome); border-bottom: 1px solid var(--bd-subtle); }
 .oq-row-detail header button:not([data-ui]) { border: 0; color: var(--tx-muted); background: transparent; cursor: pointer; }
-.oq-row-detail dl { margin: 0; padding: 0 12px 12px; display: grid; gap: 10px; }
-.oq-row-detail dt { color: var(--tx-muted); }
-.oq-row-detail dt small { margin-left: 6px; opacity: .7; }
+.oq-row-detail dl { margin: 0; padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.oq-row-detail dl > div { min-width: 0; }
+.oq-row-detail header { z-index: var(--layer-sticky); }
+.oq-row-detail dt { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--tx-secondary); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.oq-row-detail dt > button { flex: none; }
+@media (hover: hover) {
+  .oq-row-detail dl > div:not(:hover, :focus-within) dt > button { opacity: 0; }
+}
+.oq-row-detail dt small { margin-inline-start: var(--space-2); font-weight: var(--weight-regular); color: var(--tx-muted); }
 .oq-row-detail dd { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); }
 .oq-row-detail dd.is-null { color: var(--tx-muted); font-style: italic; }
 .oq-columns-grid { display: flex; gap: 24px; padding: 4px 0 8px 18px; overflow: auto; }
@@ -430,8 +436,6 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   .oq-results-paging button > svg { display: block; }
   .oq-results-paging button, .oq-result-actions .oq-export > button { padding-inline: var(--space-1); }
   .oq-results-paging button span, .oq-result-actions .oq-export > button span { display: none; }
-  .oq-editor-toolbar .oq-plan-controls { display: none; }
-  .oq-editor-toolbar .oq-plan-menu { display: inline-flex; }
 }
 .oq-extras > :has(> [aria-expanded='true']), .oq-extras > form:has(select, input), .oq-extras > :has(.oq-edit-form), .oq-extras > :has(.oq-staged) { flex-basis: 100%; }
 .oq-extras .oq-disclosure { margin: 4px 0; }
@@ -544,7 +548,18 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-editor-toolbar { flex-wrap: wrap; min-height: var(--bar-lg); row-gap: var(--space-2); }
 .oq-tb-group { display: inline-flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; min-width: 0; }
 .oq-tb-end { margin-left: auto; gap: var(--space-2); }
-.oq-editor-toolbar [data-oq-timeout] { font-variant-numeric: tabular-nums; }
+.oq-editor-toolbar [data-oq-timeout] {
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+  color: var(--tx-secondary);
+}
+/* Keep Explain directly reachable at the normal desktop size. Collapse into a menu in narrow editors. */
+@container query-editor (max-width: 44rem) {
+  .oq-editor-toolbar .oq-plan-controls { display: none; }
+  .oq-editor-toolbar .oq-plan-menu { display: inline-flex; }
+}
 @container query-editor (max-width: 64rem) {
   .oq-editor-toolbar .oq-run-key { display: none; }
   .oq-editor-toolbar, .oq-editor-toolbar .oq-tb-end { gap: var(--space-1); }
@@ -553,7 +568,10 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   .oq-editor-toolbar .oq-tb-group[role="group"] > [data-ui="button"][data-variant="ghost"] > svg { display: none; }
 }
 @container query-editor (max-width: 48rem) {
-  .oq-editor-toolbar .oq-tb-end { margin-inline-start: 0; }
+  .oq-editor-toolbar .oq-tb-end { margin-inline-start: auto; }
+  .oq-editor-toolbar .oq-aux-action { min-width:var(--control-md); justify-content:center; }
+  .oq-editor-toolbar .oq-aux-action > span { display:none; }
+  .oq-editor-toolbar .oq-aux-action:focus-visible { outline-offset: -2px; }
 }
 .oq-tb-group kbd { margin-left: var(--space-1); padding: 0 var(--space-1); border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 14px; opacity: .85; }
 .oq-qtabs .oq-badge { flex: none; }
@@ -583,7 +601,15 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-grid-header > span:not([data-narrow]):hover .oq-grid-pin, .oq-grid-header > span:not([data-narrow]):hover .oq-grid-hide, .oq-grid-header > span:not([data-narrow]):focus-within .oq-grid-pin, .oq-grid-header > span:not([data-narrow]):focus-within .oq-grid-hide, .oq-grid-pin:focus-visible, .oq-grid-hide:focus-visible, .oq-grid-pin.is-on { display: inline-flex; }
 /* The name is the sort target: while the actions show, it stops before them and ellipsizes, never under them. */
 .oq-grid-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.oq-grid-header > span:not([data-narrow]):hover .oq-grid-name, .oq-grid-header > span:not([data-narrow]):focus-within .oq-grid-name { max-width: calc(100% - 2 * var(--control-sm) - var(--space-2)); }
+/* Keep the entire label, including the type and sort marker, out of the action hit area.
+   Padding also handles right-aligned numbers and a pinned header at rest. */
+.oq-grid-header > span[role='columnheader']:not([data-narrow]):is(:hover, :focus-within, .is-pinned) {
+  padding-inline-end: calc(2 * var(--control-sm) + var(--space-2));
+}
+.oq-grid-header > span[role='columnheader']:not([data-narrow]):is(:hover, :focus-within) small { display: none; }
+.oq-grid-header > span[data-narrow] .oq-grid-pin.is-on { display: none; }
+.oq-grid-header > span[data-narrow].is-pinned { box-shadow: inset 0 calc(-1 * var(--space-0-5)) var(--accent); }
+.oq-grid-header :is(.oq-grid-pin, .oq-grid-hide):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .oq-grid-pin:hover, .oq-grid-hide:hover { color: var(--tx-primary); }
 .oq-grid-pin.is-on { color: var(--accent); }
 .oq-grid-header > span.is-pinned { z-index: var(--layer-raised); background: var(--surface-sunken); border-right: 1px solid var(--bd-subtle); }
@@ -607,13 +633,11 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-welcome { flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto; gap: var(--space-2); padding: var(--space-6); }
 
 /* ── G12 Cockpit visual parity: active connection card, env pills, tab bar & SQL workbench chrome ── */
-.oq-active-conn { display: grid; gap: 4px; margin: 0 4px; padding: 8px 10px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-md); background: var(--surface-raised); }
-.oq-active-conn-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.oq-active-conn { display: flex; align-items: center; min-width: 0; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .oq-status-dot { width: 7px; height: 7px; flex: none; border-radius: var(--radius-full); background: var(--intent-success-fg); }
 .oq-status-dot[data-env='dev'] { background: var(--intent-warning-fg); }
 .oq-status-dot[data-env='prod'] { background: var(--intent-danger-fg); }
-.oq-active-conn-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: var(--weight-medium); color: var(--tx-primary); }
-.oq-active-conn-sub { padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
+.oq-active-conn-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--tx-muted); }
 
 .oq-env-pill { display: inline-flex; align-items: center; flex: none; padding: 1px 7px; border: 1px solid var(--bd-subtle); border-radius: var(--radius-full); background: var(--surface-sunken); color: var(--tx-secondary); font-family: var(--font-ui); font-size: var(--fs-2xs); font-weight: var(--weight-medium); line-height: 16px; }
 .oq-env-pill[data-env='local'] { border-color: var(--intent-success-border); background: var(--intent-success-bg); color: var(--intent-success-fg); }
@@ -626,7 +650,7 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
 .oq-tabs-bar > .oq-tabs { flex: 1 1 14rem; min-width: 0; padding: 4px 0 0; border-bottom: 0; }
 .oq-view-meta { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; margin-left: auto; padding-block: var(--space-1); color: var(--tx-muted); font-family: var(--font-ui); font-size: var(--fs-2xs); }
 
-.oq-qtabs { background: var(--surface-chrome); border-bottom-color: var(--bd-subtle); }
+.oq-qtabs { background: var(--surface-canvas); border-bottom-color: transparent; }
 .oq-editor-toolbar { border-bottom: 1px solid var(--bd-subtle); background: var(--surface-base); }
 .oq-results > .oq-results-bar { min-height: var(--bar-md); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); font-variant-numeric: tabular-nums; }
 .oq-pagination-footer {
@@ -753,3 +777,41 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   gap: var(--space-2);
 }
 .oq-editor-bar .oq-staged li { overflow-wrap: anywhere; }
+
+@layer oxe-legacy {
+  .oq-host .oq-sidebar { background: var(--surface-chrome); }
+  .oq-host .oq-results-bar { padding-inline: var(--space-3); gap: var(--space-2); background: var(--surface-base); }
+  .oq-host .oq-grid-header > span { background: var(--surface-chrome); color: var(--tx-primary); font-weight: var(--weight-semibold); }
+  .oq-host .oq-grid-row { font-variant-numeric: tabular-nums; }
+  .oq-host .oq-grid-row:hover { background-color: var(--fill-hover); }
+  .oq-host .oq-grid-header small { font-size: var(--fs-2xs); color: var(--tx-muted); }
+  .oq-host .oq-connection-row { border-radius: var(--radius-md); }
+}
+
+/* Keep the active filter visible alongside the shared ghost button styling. */
+.oq-grid-criteria { display: flex; flex-basis: 100%; min-width: 0; overflow-x: auto; gap: var(--space-1); scrollbar-width: thin; padding: var(--space-1); }
+.oq-grid-criteria button[data-ui="button"] { display: inline-flex; flex: none; gap: var(--space-2); align-items: center; max-width: min(100%, 34ch); min-height: var(--control-sm); padding-inline: var(--space-2); border: 0; border-radius: var(--radius-md); background: var(--fill-selected); color: var(--tx-primary); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.oq-grid-criteria button[data-ui="button"]:hover:not(:disabled) { background: var(--fill-selected-strong); }
+.oq-grid-criteria button[data-ui="button"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.oq-grid-criteria span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.oq-grid-criteria svg { flex: none; }
+
+/* Pair the action with its platform shortcut, even in a shallow results area. */
+.oq-results-body > .oq-start { overflow: auto; align-items: safe center; padding: var(--space-3); }
+.oq-start > div { min-width: 0; }
+.oq-start strong { color: var(--tx-primary); font-weight: var(--weight-semibold); }
+.oq-start dl { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; }
+.oq-start dl > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.oq-start dt { font-size: var(--fs-xs); color: var(--tx-secondary); }
+.oq-start dd { margin: 0; }
+.oq-start dd kbd { display: inline-block; font-variant-numeric: tabular-nums; }
+.oq-editor-toolbar [data-oq-action="runAll"] { border-color: transparent; background: transparent; }
+.oq-editor-toolbar [data-oq-action="runAll"]:enabled:hover { background: var(--fill-hover); }
+
+@container query-editor (max-width: 38rem) {
+  .oq-editor-toolbar .oq-limit-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .oq-editor-toolbar .oq-inline .oq-select { max-width:8rem; }
+  .oq-editor-toolbar .oq-inline { gap:var(--space-1); }
+  .oq-editor-toolbar .oq-tb-group { gap:var(--space-0-5); }
+  .oq-editor-toolbar [data-oq-timeout] { padding-inline:var(--space-1); }
+}

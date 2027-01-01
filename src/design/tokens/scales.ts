@@ -31,6 +31,38 @@ export const LEADING = { tight: 1.25, snug: 1.4, normal: 1.55 } as const
 
 export const RADIUS = { sm: '4px', md: '6px', lg: '8px', xl: '12px', full: '999px' } as const
 
+// Semantic shapes stay independent of hit areas, logo geometry and editor cells.
+// sm = nested corners, md = list rows, lg = prompts, xl = composer.
+export const DESKTOP_RADII = {
+  default: {
+    compact:     { sm: 4, md: 6, lg: 8, xl: 12, control: 8, panel: 12, menu: 12, dialog: 18 },
+    comfortable: { sm: 4, md: 8, lg: 10, xl: 16, control: 10, panel: 16, menu: 16, dialog: 22 }
+  },
+  mandacaru: {
+    compact:     { sm: 4, md: 6, lg: 12, xl: 16, control: 8, panel: 12, menu: 12, dialog: 18 },
+    comfortable: { sm: 6, md: 8, lg: 14, xl: 20, control: 10, panel: 16, menu: 16, dialog: 22 }
+  },
+  xingo: {
+    compact:     { sm: 3, md: 5, lg: 7, xl: 10, control: 6, panel: 8, menu: 8, dialog: 12 },
+    comfortable: { sm: 4, md: 6, lg: 9, xl: 12, control: 8, panel: 10, menu: 10, dialog: 14 }
+  },
+  terracota: {
+    compact:     { sm: 6, md: 9, lg: 14, xl: 20, control: 10, panel: 16, menu: 16, dialog: 22 },
+    comfortable: { sm: 8, md: 12, lg: 18, xl: 24, control: 12, panel: 20, menu: 18, dialog: 24 }
+  },
+  atalaia: {
+    compact:     { sm: 4, md: 7, lg: 12, xl: 18, control: 9, panel: 14, menu: 14, dialog: 20 },
+    comfortable: { sm: 6, md: 9, lg: 14, xl: 20, control: 11, panel: 18, menu: 16, dialog: 22 }
+  },
+  xilogravura: {
+    compact:     { sm: 1, md: 2, lg: 2, xl: 3, control: 2, panel: 3, menu: 3, dialog: 4 },
+    comfortable: { sm: 2, md: 3, lg: 4, xl: 5, control: 3, panel: 4, menu: 4, dialog: 6 }
+  }
+} as const
+
+// Phone roles are generated as dp in OxeRadius. The base scale is shared.
+export const MOBILE_RADII = { control: 12, group: 16, prompt: 16, composer: 20, sheet: 24 } as const
+
 /** Control heights per density. */
 export const CONTROL = { compact: { sm: 24, md: 28, lg: 32 }, comfortable: { sm: 28, md: 32, lg: 36 } } as const
 

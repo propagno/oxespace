@@ -9,7 +9,7 @@
   background: var(--surface-overlay);
   color: var(--tx-primary);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-dialog);
   box-shadow: var(--elevation-4);
   outline: none;
 }
@@ -55,3 +55,13 @@
 .detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--tx-muted); }
 .trailing { margin-left: auto; flex: none; font-size: var(--fs-xs); color: var(--tx-muted); font-variant-numeric: tabular-nums; }
 .truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.escape { font: inherit; font-size: var(--fs-xs); background: var(--surface-chrome); color: var(--tx-secondary); border-radius: var(--radius-sm); padding: var(--space-0-5) var(--space-1-5); }
+.command .inputWrap { padding-block: var(--space-1); border-bottom-color: var(--bd-subtle); }
+.command .inputWrap:focus-within > svg { color: var(--tx-accent); }
+.command .list { scroll-padding-block: var(--space-3); }
+.command .item { border-radius: var(--radius-md); }
+.command .item[data-selected='true'] { background: var(--fill-selected); color: var(--tx-primary); }
+.command .item[data-selected='true'] svg { color: var(--tx-accent); }
+.command .label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-height: 520px) { .content { top: var(--bar-lg); } .command .list { max-height: calc(100dvh - 160px); } }

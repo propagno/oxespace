@@ -67,6 +67,7 @@ export function createOxeApi(
   }
 
   return {
+    agentRuntime: bind(C.agentRuntime),
     agentAccount: bind(C.agentAccount, {
       submitCode: inv(C.agentAccount.code),
       openBrowser: inv(C.agentAccount.browser)
@@ -84,6 +85,7 @@ export function createOxeApi(
       onToolTabsChanged: sub(C.thread.toolTabsChanged),
       onBackgroundChanged: sub(C.thread.backgroundChanged)
     }, ['placesChanged', 'toolTabsChanged', 'backgroundChanged']),
+    factory: bind(C.factory),
     delegation: bind(C.delegation),
     app: bind(C.app, {
       waitForStartup: process.argv.includes('--oxe-wait-for-services'),

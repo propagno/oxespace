@@ -54,7 +54,7 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
   let widgetCounter = 0
   const hover = new Map<Editor, MonacoEditor.IEditorDecorationsCollection>()
   const marks = new Map<Editor, MonacoEditor.IEditorDecorationsCollection>()
-  let composer: { side: DiffSide; line: number; end: number; text: string; draft: string } | null = null
+  let composer: { side: DiffSide; line: number; end: number; text: string; draft: string; stale: boolean; input?: HTMLTextAreaElement } | null = null
 
   const clearZones = (editor: Editor): void => {
     const ids = zones.get(editor) ?? []
@@ -117,6 +117,7 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
         const box = element('div', 'oxe-line-composer')
         const current = composer
         const input = element('textarea')
+        current.input = input
         input.value = current.draft
         input.addEventListener('input', () => { current.draft = input.value })
         input.placeholder = tc('changes.comments.placeholder', { line: composer.line })
@@ -130,14 +131,19 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
           input.setAttribute('aria-label', tc('changes.comments.inputLabel', { line: range }))
           row.append(element('span', undefined, range))
         }
-        const finish = (): void => { composer = null; render() }
+        const finish = (): void => {
+          if (composer !== current) return
+          composer = null
+          render()
+          editor.focus?.()
+        }
         const submit = (): void => {
+          if (composer !== current || current.input !== input || current.stale) return
           const body = input.value.trim()
           if (!body) return
           const latest = Array.from({ length: current.end - line + 1 }, (_, i) => lineText(editor, line + i))
           if (latest.includes(null) || latest.join('\n') !== current.text) {
-            input.setCustomValidity(tc('review.checkNotes'))
-            input.reportValidity()
+            invalidate()
             return
           }
           if (current.end === line) api.add(side, line, current.text, body)
@@ -153,8 +159,15 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
         })
         row.append(cancel, save)
         box.append(input, row)
-        addZone(editor, line, COMPOSER_HEIGHT, box)
-        window.setTimeout(() => input.focus(), 0)
+        if (current.stale) {
+          const warning = element('div', 'oxe-line-changed', tc('review.reselectLines'))
+          warning.setAttribute('role', 'alert')
+          input.setAttribute('aria-invalid', 'true')
+          save.disabled = true
+          box.prepend(warning)
+        }
+        addZone(editor, line, COMPOSER_HEIGHT + (current.stale ? 48 : 0), box)
+        window.setTimeout(() => { if (input.isConnected && !current.stale) input.focus() }, 0)
       }
     }
   }
@@ -173,11 +186,26 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
     }
     const content = Array.from({ length: end - start + 1 }, (_, i) => lineText(editor, start + i))
     if (content.includes(null)) return
-    composer = { side, line: start, end, text: content.join('\n'), draft: '' }
+    composer = { side, line: start, end, text: content.join('\n'), draft: '', stale: false }
     render()
   }
 
+  // A change outside the selected range or on the other side also invalidates the review.
+  function invalidate() {
+    if (!composer || composer.stale) return
+    const previous = composer.input
+    const restore = previous && previous === document.activeElement
+    composer.stale = true
+    render()
+    if (restore) {
+      composer.input?.focus({ preventScroll: true })
+      composer.input?.setSelectionRange(previous.selectionStart, previous.selectionEnd)
+    }
+  }
+
   for (const { side, editor } of sides) {
+    if (editor.onDidChangeModelContent) disposables.push(editor.onDidChangeModelContent(invalidate))
+    if (editor.onDidChangeModel) disposables.push(editor.onDidChangeModel(invalidate))
     if (editor.addAction) disposables.push(editor.addAction({
       id: 'oxe.review.comment-selection',
       label: tc('review.commentLine'),
@@ -202,6 +230,7 @@ export function attachLineComments(diff: MonacoEditor.IStandaloneDiffEditor, mon
   return {
     sync: render,
     dispose: () => {
+      composer = null
       for (const disposable of disposables) disposable.dispose()
       for (const { editor } of sides) { try { clearZones(editor) } catch { /* editor already disposed */ } }
     }

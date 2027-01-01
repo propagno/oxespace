@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { Schedule, ScheduleTokenUsage } from '../../../../shared/schedule'
 import type { WorktreeProvisionReport } from '../../../../shared/types/repo-config'
 import type { ThreadOrchestrator } from '../conversation/thread-orchestrator'
+import { isDeepStrictEqual } from 'node:util'
+import { discoverCustomAgents } from '../conversation/custom-agents.service'
 import { MainRefusal } from '../main-refusal'
 import { provisionAutomationWorktree, type AutomationWorktreeHost } from './automation-worktree'
 import type { SchedulerDeps, StartRunContext, StartRunResult } from './scheduler'
@@ -38,7 +40,8 @@ function extractAssistantSummary(snapshot: ReturnType<ScheduleThreadService['rea
 function observeThreadLifecycle(
   service: ScheduleThreadService,
   threadId: string,
-  onWaitingApproval?: () => void
+  onWaitingApproval?: () => void,
+  signal?: AbortSignal
 ): Promise<{ status: 'completed' | 'failed'; summaryMd?: string | null; detail?: string | null; tokenUsage?: ScheduleTokenUsage | null }> {
   return new Promise((resolve) => {
     if (!service.subscribe) {
@@ -50,6 +53,7 @@ function observeThreadLifecycle(
     const finish = (result: { status: 'completed' | 'failed'; summaryMd?: string | null; detail?: string | null; tokenUsage?: ScheduleTokenUsage | null }) => {
       if (settled) return
       settled = true
+      signal?.removeEventListener('abort', abort)
       unsubscribe()
       resolve(result)
     }
@@ -75,7 +79,9 @@ function observeThreadLifecycle(
         finish({ status: 'failed', detail: cause instanceof Error ? cause.message : String(cause) })
       }
     }
+    const abort = () => finish({ status: 'failed', detail: 'Observation cancelled.' })
     const unsubscribe = service.subscribe(threadId, () => check())
+    signal?.addEventListener('abort', abort, { once: true })
     check()
   })
 }
@@ -96,6 +102,7 @@ export function scheduleThreadRunner(
       }
       const context = host.context(schedule.projectId, schedule.rootPath)
       const service = await host.service()
+      runContext?.signal?.throwIfAborted()
 
       let targetRoot = context.rootPath
       let worktreePath: string | null = null
@@ -117,6 +124,7 @@ export function scheduleThreadRunner(
         provisionReport = provisioned.report
       }
 
+      runContext?.signal?.throwIfAborted()
       const created = service.create({
         workspaceId: `thread:${context.projectId}`,
         projectId: context.projectId,
@@ -124,8 +132,10 @@ export function scheduleThreadRunner(
         provider: schedule.provider
       })
       const threadId = created.thread.id
+      runContext?.onThread?.(threadId, worktreePath, branchName, baseSha)
       // Named before the request is sent: the first message would otherwise name it.
       await service.command(threadId, `/rename ${schedule.name}`)
+      runContext?.signal?.throwIfAborted()
       await service.configure(
         threadId,
         {
@@ -135,11 +145,24 @@ export function scheduleThreadRunner(
         },
         service.read(threadId).thread.configurationRevision ?? 0
       )
+      runContext?.signal?.throwIfAborted()
+      const id = schedule.customAgentId
+      if (id && !id.startsWith('personal:')) {
+        // An isolated checkout may lack the selected Markdown agent or shadow it
+        // with another definition. Never run this scheduled request as another agent.
+        const read = (root: string) => discoverCustomAgents(root, {}, true).find(agent => agent.id === id)
+        const source = read(context.rootPath)
+        if (!source || (targetRoot !== context.rootPath && !isDeepStrictEqual(source, read(targetRoot)))) {
+          throw new Error('Scheduled agent is missing or differs in the execution checkout.')
+        }
+      }
+      runContext?.signal?.throwIfAborted()
       await service.send(threadId, schedule.prompt)
+      runContext?.signal?.throwIfAborted()
 
       const waitForCompletion =
         host.observeLifecycle && service.subscribe
-          ? observeThreadLifecycle(service, threadId, runContext?.onWaitingApproval)
+          ? observeThreadLifecycle(service, threadId, runContext?.onWaitingApproval, runContext?.signal)
           : undefined
 
       return {

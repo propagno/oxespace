@@ -46,11 +46,13 @@ class SessionCore(context: Context) {
         keysFor = { alias -> AndroidKeystoreDeviceKeys(app, alias) },
         linkFor = { target, keys, tokens -> RemoteConnection(target, keys::sign, tokens, scheduler, hostAllowed = ::isHostAllowed, now = SystemClock::elapsedRealtime, streams = live.streams) },
         onLan = network.onLan,
+        preferVpn = { network.preferVpn },
         now = SystemClock::elapsedRealtime,
         hostAllowed = ::isHostAllowed,
         onForget = { live.forgetSaved() },
     )
 
+    internal val onVpn = network.onVpn
     val status: StateFlow<DesktopStatus> = controller.status
     internal val continuity = controller.continuity
 

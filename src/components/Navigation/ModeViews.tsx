@@ -16,6 +16,7 @@ import { USAGE_CHUNK } from '../Workspace/usageChunk'
  * reveal in one commit; the idle preload (src/lib/idlePreload.ts) loads the same pairs.
  */
 export const VIEW_CHUNKS = {
+  agent: chunk(() => import('../Agent/AgentMode')),
   // OxeChat's status bar shows the provider's usage: loaded with the view, so the view and the bar reveal in one
   // commit instead of two boundaries resolving apart (F7.3: +40 ms on the cold first content when apart).
   thread: chunk(() => Promise.all([import('../Threads/ThreadSidebar'), import('../Threads/ThreadGrid'), USAGE_CHUNK.load()])),
@@ -24,6 +25,7 @@ export const VIEW_CHUNKS = {
   data: chunk(() => Promise.all([import('../OxeQuery/OxeQuerySidebar'), import('../OxeQuery/OxeQueryView'), loadNamespace('oxequery')]))
 }
 export const NEW_CONVERSATION_CHUNK = chunk(() => import('../Threads/NewConversationScreen'))
+export const AgentMode = lazyFrom(VIEW_CHUNKS.agent, module => module.AgentMode)
 export const ThreadSidebar = lazyFrom(VIEW_CHUNKS.thread, ([sidebar]) => sidebar.ThreadSidebar)
 export const ThreadGrid = lazyFrom(VIEW_CHUNKS.thread, ([, grid]) => grid.ThreadGrid)
 export const NewConversationScreen = lazyFrom(NEW_CONVERSATION_CHUNK, screen => screen.NewConversationScreen)

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { AppDatabase } from '../../db'
 import { IPC_CHANNELS } from '../../../../shared/types/ipc'
 import { markConnection } from './chat-timing'
+import { createAgentPolicy } from './agent-runtime-policy'
 import { ThreadManager } from './thread-manager'
 import { AgentProcessTransport, conversationExecutableIdentity } from './process-transport'
 import { CodexConversationAdapter } from './codex-conversation'
@@ -18,6 +19,7 @@ import { NativeHistoryWorkerClient } from './native-history-worker-client'
 import { enableJournalLane } from './journal-compaction'
 import { CodexStateReader } from './codex-state-reader'
 import { ThreadModelService } from './thread-models'
+import { bindBridgeTools } from './thread-mcp-scope'
 import { antigravityMcpServers, bindThreadMcp, codexBridgeApprovals, deniedMcpTools, threadMcpAccess, threadMcpArguments, threadToolRoles, toolSearchEnvironment, type ThreadMcpBindings } from './thread-mcp'
 import { effectiveAdapterConfiguration } from './custom-agents.service'
 import { evaluatePolicy } from '../../../../shared/policy'
@@ -32,7 +34,7 @@ import { projectMcpProfile } from './claude-mcp-profile'
 import { ThreadAttachmentStore } from './thread-attachments'
 import { notifyAgentsChanged } from '../agents/agents-notifier'
 import { managedAgentProcessRegistry } from '../diagnostics/agent-process-registry'
-import { acceptedConfig, assertProviderAllowed, mcpServerAllowed, policyDeniedMcpNames, policyDeniedToolNames, policyStore } from '../policy'
+import { acceptedConfig, assertProviderAllowed, catalogPolicy, policyDeniedMcpNames, policyDeniedToolNames, policyStore } from '../policy'
 
 /** The agent profile a conversation runs with; a child profile runs its parent's executable. */
 export function threadAgentProfile(db: AppDatabase, thread: import('../../../../shared/types/thread').ConversationThread) {
@@ -86,7 +88,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       }
     }
   }
-  return new ThreadManager(db, async (thread, extraEnv) => {
+  const manager = new ThreadManager(db, async (thread, extraEnv) => {
     const profile = resolveProfile(thread)
     if (!profile) throw new Error('Configure the agent in Agent Settings')
     let executionId: string | undefined
@@ -108,7 +110,8 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
         .filter(row => norm(row.root_path) === projectRoot).map(row => row.id)
       // An agent the policy blocks never starts; the conversation shows why.
       assertProviderAllowed(thread.provider, thread.rootPath)
-      const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpServerAllowed(name, thread.rootPath))
+      const mcpPolicy = catalogPolicy(thread.rootPath)
+      const available = readManagedMcp(db, [thread.workspaceId, ...projectWorkspaces], process.platform, name => mcpPolicy(`mcp:${name}`)?.allowed !== false)
       // Apply the default or saved preference only to the Claude session environment.
       const artifacts = thread.provider === 'claude' && readClaudeArtifacts(db)
       const appEnv = { ...prepared, ...toolSearchEnvironment(thread.provider), ...extraEnv,
@@ -190,6 +193,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       if (adapter instanceof ClaudeConversationAdapter || adapter instanceof AntigravityConversationAdapter) {
         releaseCatalog = commands.bindSession(thread.id, () => adapter.capabilities.sessionCommands)
       }
+      bindBridgeTools(adapter, [...tools, ...Object.values(enableable).flat()])
       return bindThreadMcp(adapter, () => { releaseCatalog?.(); mcp.end(thread.id, executionId) }, config)
     } catch (error) { releaseCatalog?.(); if (executionId) mcp.end(thread.id, executionId); throw error }
   }, (threadId, thread) => {
@@ -212,4 +216,6 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     if (event.type === 'completed' && event.failure?.code === 'authentication') accounts.forget(snapshot.thread.provider, snapshot.thread.accountId)
     mcp.memoryEvent?.(snapshot, event)
   })
+  if (providerAccounts) manager.agentRuntime.policy = createAgentPolicy(db, providerAccounts, accounts, models)
+  return manager
 }

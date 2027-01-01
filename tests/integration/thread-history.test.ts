@@ -354,6 +354,53 @@ describe('thread history incremental reads', () => {
     expect(legacy.ok && legacy.turns).toHaveLength(501)
   })
 
+  it('projects only active IDs and titles in catalog order for close decisions', () => {
+    const { history, db, snapshot } = fixture()
+    expect(history.runningForClose()).toEqual([])
+    const insert = db.prepare(`INSERT INTO conversation_threads (id, workspace_id, thread_project_id, data_json, events_json)
+      VALUES (?, 'ws', 'project', ?, '[]')`)
+    for (const [id, status, pinned, updatedAt] of [
+      ['a', 'running', false, 4], ['b', 'approval', true, 2],
+      ['c', 'interrupted', true, 8], ['d', 'approval', false, 4]
+    ] as const) {
+      insert.run(id, JSON.stringify({ ...snapshot.thread, id, title: id === 'a' ? 'New conversation' : id, status, pinned, updatedAt }))
+    }
+    expect(history.runningForClose()).toEqual([
+      { id: 'b', title: 'b' }, { id: 'a', title: '' }, { id: 'd', title: 'd' }
+    ])
+    expect(history.runningForClose()).toEqual(history.listThreads()
+      .filter(t => t.status === 'running' || t.status === 'approval').map(({ id, title }) => ({ id, title })))
+    db.prepare("UPDATE conversation_threads SET data_json = json_set(data_json, '$.status', 'idle')").run()
+    expect(history.runningForClose()).toEqual([])
+  })
+
+  it.runIf(process.env.OXE_QUIT_CATALOG_BENCH === '1')('compares full and projected close reads on 6000 conversations', () => {
+    const { history, db, snapshot } = fixture()
+    const insert = db.prepare(`INSERT INTO conversation_threads (id, workspace_id, thread_project_id, data_json, events_json)
+      VALUES (?, 'ws', 'project', ?, '[]')`)
+    db.transaction(() => {
+      for (let n = 1; n < 6000; n++) {
+        const id = 't' + n
+        insert.run(id, JSON.stringify({ ...snapshot.thread, id, updatedAt: n,
+          status: n === 1 ? 'running' : n === 2 ? 'approval' : 'idle' }))
+      }
+    })()
+    function measure(compact: boolean) {
+      const start = performance.now()
+      const rows = compact ? history.runningForClose() : history.listThreads()
+      const ms = performance.now() - start
+      const bytes = Buffer.byteLength(JSON.stringify(rows))
+      return { ms, bytes }
+    }
+    for (let pair = 0; pair <= 12; pair++) {
+      const a = measure(pair % 2 === 0)
+      const b = measure(pair % 2 !== 0)
+      const [full, compact] = pair % 2 === 0 ? [b, a] : [a, b]
+      expect(history.runningForClose()).toEqual([{ id: 't2', title: 'Legacy' }, { id: 't1', title: 'Legacy' }])
+      if (pair) console.log('[quit-catalog]', JSON.stringify({ pair, full, compact }))
+    }
+  }, 60000)
+
   it('filters the catalog by id without reading conversation windows', () => {
     const { history } = fixture()
     expect(history.listThreads(['missing', 'thread', 'thread'])).toEqual(history.listThreads())

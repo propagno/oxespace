@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,10 +30,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.oxespace.mobile.R
 import com.oxespace.mobile.ui.icons.OxeIcons
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeColorSchemeId
 import com.oxespace.mobile.ui.theme.OxeColors
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.OxeType
 import com.oxespace.mobile.ui.theme.oxeColorsFor
@@ -82,7 +81,7 @@ internal fun SergipePalettePicker(
     val longest = labels.maxOf { measure.measure(it, style = style, softWrap = false).size.width }
     val minimum = maxOf(90.dp, with(LocalDensity.current) { longest.toDp() }) + OxeSpace.space3 * 2
     val gap = OxeSpace.space2
-    val shape = RoundedCornerShape(OxeRadius.lg)
+    val shape = MobileLayout.group
     BoxWithConstraints(Modifier.fillMaxWidth().padding(OxeSpace.space3).selectableGroup()) {
         val columns = if (maxWidth >= minimum * 2 + gap) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -94,7 +93,7 @@ internal fun SergipePalettePicker(
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp)
                                 .clip(shape)
-                                .background(if (active) c.fillSelected else c.surfaceRaised)
+                                .background(if (active) c.accentSoft else c.surfaceRaised)
                                 .border(if (active) 2.dp else 1.dp, if (active) c.textAccent else c.borderControl, shape)
                                 .selectable(selected = active, role = Role.RadioButton) {
                                     if (!active) {

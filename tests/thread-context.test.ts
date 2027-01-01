@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { normalizeClaudeContext, normalizeCodexTokenUsage } from '../electron/main/services/conversation/thread-context'
+import { describe, expect, it, vi } from 'vitest'
+import { ContextReads, normalizeClaudeContext, normalizeCodexTokenUsage } from '../electron/main/services/conversation/thread-context'
 
 describe('thread context normalization', () => {
   it('reads Claude categories, the window and the auto-compact threshold', () => {
@@ -32,4 +32,23 @@ describe('thread context normalization', () => {
       .toMatchObject({ usedTokens: 50_000, windowTokens: 200_000, percentage: 25, categories: [], source: 'codex-token-usage', model: 'gpt' })
     expect(normalizeCodexTokenUsage({ modelContextWindow: null, last: { totalTokens: 1 } }, undefined)).toBeNull()
   })
+})
+
+it('shares the post-finalization context read and drops a result from a previous turn', async () => {
+  const reads = new ContextReads()
+  let finish!: () => void
+  const wait = new Promise<void>(resolve => { finish = resolve })
+  const report = normalizeClaudeContext({ totalTokens: 32, maxTokens: 1024 })!
+  const host = { wait, busy: () => false, current: () => true, previous: () => null, store: vi.fn() }
+  const adapter = { contextUsage: vi.fn(async () => report) }
+  const both = Promise.all([reads.read(adapter, host), reads.read(adapter, host)])
+  expect(adapter.contextUsage).not.toHaveBeenCalled()
+  finish()
+  expect(await both).toEqual([report, report])
+  expect(adapter.contextUsage).toHaveBeenCalledTimes(1)
+  expect(host.store).toHaveBeenCalledTimes(1)
+  const late = reads.read(adapter, { ...host, wait: undefined })
+  reads.invalidate(adapter)
+  expect(await late).toBeNull()
+  expect(host.store).toHaveBeenCalledTimes(1)
 })

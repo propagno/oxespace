@@ -7,7 +7,7 @@
   block-size: var(--search-h);
   padding-inline: var(--space-2) var(--space-0-5);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--surface-base);
   color: var(--tx-primary);
   transition: border-color var(--duration-fast) var(--ease-standard);
@@ -88,4 +88,11 @@
   .icon {
     color: FieldText;
   }
+}
+
+:global(:root[data-motion='reduce']) .root,
+:global(:root[data-motion='reduce']) .icon { transition: none; }
+.root:has(.input:focus-visible) { border-color: transparent; outline: 2px solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
+@media (forced-colors: active) {
+  .root:has(.input:focus-visible) { outline-color: Highlight; }
 }

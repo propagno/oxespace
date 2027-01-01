@@ -1,9 +1,11 @@
+import { agentModeEnabled } from '../../app/agentMode'
+import { RuntimePicker, runtimeApi, runtimeOf } from '../Agent/RuntimePicker'
 import { useEffect, useRef, useState } from 'react'
 import { effortLabel } from './effortLabel'
 import { ChevronDown, Check, Eye, Pencil, RefreshCw, ShieldAlert, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ConversationThread, ThreadConfiguration, ThreadModelCatalog, ThreadSnapshot } from '../../../shared/types/thread'
-import { Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, LoadingState, Popover, Spinner, SwapLabel, TextField } from '../../ui'
+import { Button, ConfirmDialog, EmptyState, ErrorState, IconButton, InfoHint, LoadingState, Popover, SearchInput, Spinner, SwapLabel } from '../../ui'
 import { THREAD_PROVIDERS, threadAgentName } from '../../../shared/threadProviders'
 import { useAgentCreditsStore } from '../../store/agentCredits.store'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
@@ -110,9 +112,12 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
       {rawBody ? children : <><header>{label}{kind === 'model' && <IconButton size="sm" label={t('config.refreshModels')} title={t('config.refreshModels')} onClick={() => setRefresh(value => value + 1)} disabled={loading} icon={<RefreshCw size={14} aria-hidden="true" />} />}</header><div className="thread-config-scroll">{children}</div></>}
   </Popover>
   const accessIcon = desired.access === 'full-access' ? ShieldAlert : desired.access === 'workspace-write' ? Pencil : Eye
+  const allowSearch = catalog.models.length > 5
+  const term = allowSearch ? query.trim().toLowerCase() : ''
+  const matches = term ? catalog.models.filter(value => `${value.label} ${value.id}`.toLowerCase().includes(term)) : catalog.models
   const modelContent = <>
-    {catalog.models.length > 5 && <TextField aria-label={t('config.filterModels')} placeholder={t('config.searchModels')} value={query} onChange={event => setQuery(event.target.value)} />}
-    {error ? <ErrorState compact title={error} onRetry={() => setRefresh(value => value + 1)} retryLabel={t('common.tryAgain')} /> : loading ? <LoadingState label={t('config.loadingModels')} /> : !catalog.models.length ? <EmptyState compact title={t('config.noModels')} /> : <div className="thread-config-options">{catalog.models.filter(value => `${value.label} ${value.id}`.toLowerCase().includes(query.toLowerCase())).map(value => <Button variant="ghost" size="sm" key={value.id} aria-pressed={modelId === value.id} onClick={() => void apply({ model: value.id, ...(effort && value.efforts.includes(effort) ? { reasoningEffort: effort } : value.defaultEffort ? { reasoningEffort: value.defaultEffort } : {}) })}><span><strong>{value.label}</strong>{' '}<small>{value.description}</small></span>{modelId === value.id && <Check size={14} aria-hidden="true" />}</Button>)}</div>}
+    {allowSearch && <SearchInput size="sm" className={popoverStyles.search} aria-label={t('config.filterModels')} placeholder={t('config.searchModels')} value={query} onChange={setQuery} />}
+    {error ? <ErrorState compact title={error} onRetry={() => setRefresh(value => value + 1)} retryLabel={t('common.tryAgain')} /> : loading ? <LoadingState label={t('config.loadingModels')} /> : !catalog.models.length ? <EmptyState compact title={t('config.noModels')} /> : !matches.length ? <p role="status" className={popoverStyles.noMatches}>{t('config.noModelMatches')}</p> : <div className="thread-config-options">{matches.map(value => <Button variant="ghost" size="sm" key={value.id} aria-pressed={modelId === value.id} onClick={() => void apply({ model: value.id, ...(effort && value.efforts.includes(effort) ? { reasoningEffort: effort } : value.defaultEffort ? { reasoningEffort: value.defaultEffort } : {}) })}><span><strong>{value.label}</strong>{' '}<small>{value.description}</small></span>{modelId === value.id && <Check size={14} aria-hidden="true" />}</Button>)}</div>}
   </>
   const activeQuota = summarizeProviderQuota(byProviderCredits[thread.provider], isPt)
   const unifiedModelPopover = (
@@ -175,8 +180,16 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
   const effortContent = <div className="thread-config-options">{effortOptions.map(value => <Button variant="ghost" size="sm" key={value} aria-pressed={effort === value} onClick={() => void apply({ ...(model ? { model: model.id } : {}), reasoningEffort: value })}><span>{effortLabel(t, value)}</span>{effort === value && <Check size={14} aria-hidden="true" />}</Button>)}</div>
   const project = thread.rootPath.split(/[\\/]/).filter(Boolean).at(-1) ?? thread.rootPath
   const permissionsContent = <div className="thread-config-options thread-permission-options">
-    <div className="thread-config-section-label">
-      {t('config.access')}
+    <div className="thread-access-header">
+      <details className="thread-access-details">
+        <summary>{t('config.access')}</summary>
+        <div className="thread-access-guide">
+          <code dir="auto">{thread.rootPath}</code>
+          <span><strong>{t('config.readOnly')}</strong> {thread.provider === 'claude' ? t('config.readOnlyClaude') : t('config.readOnlyCodex')}</span>
+          <span><strong>{thread.provider === 'claude' ? t('config.nativePermissions') : t('config.workspaceAccess')}</strong> {thread.provider === 'claude' ? t('config.nativeHint') : t('config.workspaceHint')}</span>
+          <span><strong>{t('config.fullAccess')}</strong> {t('config.fullHint')}</span>
+        </div>
+      </details>
       <span className="thread-permission-project" role="note" tabIndex={0} title={thread.rootPath} aria-label={thread.rootPath}>{project}</span>
     </div>
     <AccessOption icon={Eye} label={t('config.readOnly')} selected={!desired.access || desired.access === 'read-only'}
@@ -210,7 +223,10 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
     {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" title={t('config.autoAcceptHint')} aria-description={t('config.autoAcceptHint')} onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.commandsAsk')}</small></span><i aria-hidden="true" /></Button></>}
   </div>
   return <div className="thread-configuration" aria-label={t('config.label')}>
-    {narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
+    {agentModeEnabled && thread.projectId?.startsWith('oxeagent:') && runtimeApi() ? <>
+      <RuntimePicker key={thread.id} target={{ kind: 'direct', conversationId: thread.id }} root={thread.rootPath} initial={runtimeOf(thread)}/>
+      {selector('permissions', t('config.permissions'), accessText, <div className="thread-config-scroll">{permissionsContent}</div>, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon, accessText, true)}
+    </> : narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
       side="top" align="end" sideOffset={6} label={t('config.turnSettings')} className="thread-config-popover is-turn-settings"
       trigger={<Button ref={accessTrigger} type="button" variant="ghost" size="sm" className="thread-config-trigger thread-chip is-model is-turn-settings" data-access={desired.access ?? 'read-only'} data-pending={pendingChange || undefined}
         aria-label={t('config.turnSettings')} disabled={saving} title={`${t('config.turnSettings')}: ${modelText} · ${accessText}`}>

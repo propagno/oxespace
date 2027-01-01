@@ -1,3 +1,4 @@
+import { agentModeEnabled } from '../../app/agentMode'
 import { i18n } from '../../i18n'
 import type { CommandPaletteAction } from '../../utils/commandRegistry'
 import { VIEW_NAMES, shortcutLabel, type AppView } from '../../keyboard/keybindings'
@@ -28,6 +29,9 @@ export interface AppMenuContext {
   /** The same actions the command palette runs; menus never own behaviour. */
   actions: CommandPaletteAction[]
   applicationView: AppView
+  codeTarget?: string
+  codeWorkspace?: import('../../../shared/types/workspace').Workspace | null
+  codePaneId?: string
   setApplicationView(view: AppView): void
   openSettings(): void
   addThreadProject(): void
@@ -39,7 +43,7 @@ export interface AppMenuContext {
 
 const sep = (id: string): AppMenuNode => ({ kind: 'separator', id })
 /** The views in the order of the switch; product names, never translated. */
-const VIEWS = Object.entries(VIEW_NAMES) as Array<[AppView, string]>
+const VIEWS = Object.entries(VIEW_NAMES).filter(([view]) => view !== 'agent' || agentModeEnabled) as Array<[AppView, string]>
 
 /** Every palette action a menu points to; tests/app-menus.test.ts checks each one exists, so none disappears silently. */
 export const MENU_ACTION_IDS = ['new-workspace', 'workspace-settings', 'toggle-sidebar', 'tool-editor', 'tool-github', 'tool-background',
@@ -68,9 +72,20 @@ function editItem(id: string, command: EditCommand, label: string, shortcut: str
 
 export function buildAppMenus(ctx: AppMenuContext): AppMenu[] {
   const t = i18n.t.bind(i18n)
+  const terminal = ctx.applicationView !== 'code' && ctx.codeWorkspace
+    ? ctx.codeWorkspace.panes.filter(p => p.type === 'terminal' && p.rowIndex >= 0 && p.columnIndex >= 0)
+      .findIndex(p => p.id === ctx.codePaneId)
+    : -1
+  const target = ctx.codeTarget ?? (terminal < 0 ? ctx.codeWorkspace?.name : `T${terminal + 1}`)
   const byId = new Map(ctx.actions.map(action => [action.id, action]))
   // An item says what its palette command says, from the same catalog key, without the category its menu already gives.
-  const menuLabel = (action: CommandPaletteAction): string => action.action ?? action.title
+  const menuLabel = (action: CommandPaletteAction): string => {
+    const label = action.action ?? action.title
+    const paneAction = action.id === 'split-vertical' || action.id === 'split-horizontal' || action.id === 'maximize-pane'
+    return paneAction && ctx.applicationView !== 'code' && target
+      ? `${label} · Code / ${target}`
+      : label
+  }
   const noWorkspace = !byId.get('workspace-settings') || byId.get('workspace-settings')!.disabled === true
   // With no workspace open, the items of OxeCode cannot run. They say so, as Edit's do, instead of being grey without
   // a word (MENU-R1): reachable by keyboard, with the reason as a second line and again when chosen.

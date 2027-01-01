@@ -1,0 +1,38 @@
+.trigger.trigger {
+  min-width: 0;
+  min-height: var(--control-md);
+  height: auto;
+  margin: var(--space-1) var(--space-2) 0;
+  padding-block: var(--space-1);
+  gap: var(--space-2);
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  line-height: var(--leading-snug);
+  font-weight: var(--weight-medium);
+  color: var(--tx-secondary);
+}
+.proposal {
+  container: proposal / inline-size;
+  background:var(--surface-raised);
+  border-radius: var(--radius-control);
+  padding:var(--space-1) var(--space-2);
+  margin-block:var(--space-1) var(--space-2);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--tx-primary);
+  font-size: var(--fs-sm);
+}
+.proposal button { flex:none; }
+.proposal > button:last-child { color:var(--tx-accent);background:var(--accent-soft); }
+.proposal > button:last-child:hover { color:var(--tx-on-accent);background:var(--accent); }
+.proposal strong { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container proposal (max-width: 24rem) {
+  .proposal strong { flex-basis:45%; }
+  .proposal > button:last-child { margin-inline-start:auto; }
+}
+.summary { overflow-wrap: anywhere; max-width: min(22rem, 80vw); }
+.summary p { margin: var(--space-2) 0 0; }

@@ -1,5 +1,5 @@
-.header { display: flex; align-items: center; gap: var(--space-2); height: var(--bar-md); min-height: var(--bar-md); padding: 0 var(--space-2); border-bottom: 1px solid var(--bd-subtle); background: var(--surface-chrome); color: var(--tx-muted); font-size: var(--fs-xs); min-width: 0; container-type: inline-size; transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
-.focused { background: var(--surface-raised); border-bottom-color: var(--bd-default); box-shadow: inset 3px 0 0 var(--accent); color: var(--tx-secondary); }
+.header { display: flex; align-items: center; gap: var(--space-2); height: var(--bar-md); min-height: var(--bar-md); padding: 0 var(--space-2); border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); background: var(--surface-chrome); color: var(--tx-muted); font-size: var(--fs-xs); min-width: 0; container-type: inline-size; transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.focused { background: var(--surface-raised); border-bottom-color: var(--bd-subtle); box-shadow: inset 2px 0 0 var(--accent); color: var(--tx-secondary); }
 .status { display: inline-flex; align-items: center; flex: none; }
 .title { display: inline-flex; align-items: center; flex: 1 1 72px; min-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-semibold); color: var(--tx-secondary); transition: color var(--duration-fast) var(--ease-standard); }
 .focused .title { color: var(--tx-primary); }
@@ -21,10 +21,15 @@
   color: inherit;
   cursor: text;
 }
+.header:has([aria-expanded='true']) .actions { opacity: 1; }
 .actions button[aria-expanded='true'] { background: var(--fill-selected); color: var(--tx-primary); }
 @media (hover: none) { .actions { opacity: 1; } }
 @container (max-width: 340px) {
   .branch { display: none; }
+}
+@container terminal-pane (max-width: 180px) {
+  .header { padding-inline: var(--space-0-5); gap: var(--space-0-5); }
+  .title > button:global(.pane-intent-button)[data-short-title] { padding-inline: 0; gap: 0; }
 }
 @container (max-width: 175px) {
   .title { flex: 1 1 28px; min-width: 24px; }

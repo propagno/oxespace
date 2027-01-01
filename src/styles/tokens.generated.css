@@ -33,11 +33,15 @@
   --leading-tight: 1.25;
   --leading-snug: 1.4;
   --leading-normal: 1.55;
+  --radius-full: 999px;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;
-  --radius-full: 999px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-menu: 12px;
+  --radius-dialog: 18px;
   --control-sm: 24px;
   --control-md: 28px;
   --control-lg: 32px;
@@ -116,7 +120,7 @@
   --bd-subtle: #e6e6e6;
   --bd-default: #d6d6d6;
   --bd-strong: #c2c2c2;
-  --bd-control: #8c8c8c;
+  --bd-control: #8a8a8a;
   --bd-focus: #1f6284;
   --accent: #1f6284;
   --accent-hover: #115373;
@@ -1457,7 +1461,7 @@
   --bd-subtle: #e6e4d9;
   --bd-default: #cecdc3;
   --bd-strong: #b7b5ac;
-  --bd-control: #878580;
+  --bd-control: #86847f;
   --bd-focus: #006d63;
   --accent: #006d63;
   --accent-hover: #005d54;
@@ -1493,7 +1497,7 @@
   --bd-subtle: #eceae1;
   --bd-default: #dcd9ce;
   --bd-strong: #c5c2b6;
-  --bd-control: #878580;
+  --bd-control: #86847f;
   --bd-focus: #006d63;
   --accent: #006d63;
   --accent-hover: #005d54;
@@ -1530,7 +1534,7 @@
   --bd-subtle: #282726;
   --bd-default: #343331;
   --bd-strong: #403e3c;
-  --bd-control: #6f6e69;
+  --bd-control: #71706b;
   --bd-focus: #55b8ab;
   --accent: #55b8ab;
   --accent-hover: #6bc7bb;
@@ -1567,7 +1571,7 @@
   --bd-subtle: #222120;
   --bd-default: #2f2e2c;
   --bd-strong: #403e3c;
-  --bd-control: #6f6e69;
+  --bd-control: #71706b;
   --bd-focus: #55b8ab;
   --accent: #55b8ab;
   --accent-hover: #6bc7bb;
@@ -1599,7 +1603,7 @@
   --bd-subtle: #e5e9f0;
   --bd-default: #d8dee9;
   --bd-strong: #c2cad8;
-  --bd-control: #7d889c;
+  --bd-control: #7b869a;
   --bd-focus: #295f8a;
   --accent: #295f8a;
   --accent-hover: #1c5179;
@@ -1631,7 +1635,7 @@
   --bd-subtle: #e8ecf2;
   --bd-default: #d8dee9;
   --bd-strong: #c2cad8;
-  --bd-control: #7d889c;
+  --bd-control: #7b869a;
   --bd-focus: #295f8a;
   --accent: #295f8a;
   --accent-hover: #1c5179;
@@ -1740,7 +1744,7 @@
   --bd-subtle: #dce0e8;
   --bd-default: #ccd0da;
   --bd-strong: #bcc0cc;
-  --bd-control: #7c7f93;
+  --bd-control: #7b7e92;
   --bd-focus: #7737ac;
   --accent: #7737ac;
   --accent-hover: #682998;
@@ -1775,7 +1779,7 @@
   --bd-subtle: #e6e9ef;
   --bd-default: #d5d9e2;
   --bd-strong: #bcc0cc;
-  --bd-control: #7c7f93;
+  --bd-control: #7b7e92;
   --bd-focus: #7737ac;
   --accent: #7737ac;
   --accent-hover: #682998;
@@ -2248,7 +2252,7 @@
   --bd-subtle: #0f4654;
   --bd-default: #1b5868;
   --bd-strong: #2d6e7f;
-  --bd-control: #6c929c;
+  --bd-control: #6e949e;
   --bd-focus: #5bb4f3;
   --accent: #5bb4f3;
   --accent-hover: #72c3ff;
@@ -2285,7 +2289,7 @@
   --bd-subtle: #0c303b;
   --bd-default: #174350;
   --bd-strong: #275968;
-  --bd-control: #6c929c;
+  --bd-control: #6e949e;
   --bd-focus: #5bb4f3;
   --accent: #5bb4f3;
   --accent-hover: #72c3ff;
@@ -2301,7 +2305,147 @@
   --syn-pun: #c4d2d4;
 }
 
+[data-scheme] {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-menu: 12px;
+  --radius-dialog: 18px;
+}
+
+:root[data-density='comfortable'][data-scheme], :root[data-density='comfortable'] [data-scheme] {
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 16px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-menu: 16px;
+  --radius-dialog: 22px;
+}
+
+[data-scheme='mandacaru'] {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-menu: 12px;
+  --radius-dialog: 18px;
+}
+
+:root[data-density='comfortable'][data-scheme='mandacaru'], :root[data-density='comfortable'] [data-scheme='mandacaru'] {
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-menu: 16px;
+  --radius-dialog: 22px;
+}
+
+[data-scheme='xingo'] {
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+  --radius-xl: 10px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-menu: 8px;
+  --radius-dialog: 12px;
+}
+
+:root[data-density='comfortable'][data-scheme='xingo'], :root[data-density='comfortable'] [data-scheme='xingo'] {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 9px;
+  --radius-xl: 12px;
+  --radius-control: 8px;
+  --radius-panel: 10px;
+  --radius-menu: 10px;
+  --radius-dialog: 14px;
+}
+
+[data-scheme='terracota'] {
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-menu: 16px;
+  --radius-dialog: 22px;
+}
+
+:root[data-density='comfortable'][data-scheme='terracota'], :root[data-density='comfortable'] [data-scheme='terracota'] {
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-control: 12px;
+  --radius-panel: 20px;
+  --radius-menu: 18px;
+  --radius-dialog: 24px;
+}
+
+[data-scheme='atalaia'] {
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --radius-control: 9px;
+  --radius-panel: 14px;
+  --radius-menu: 14px;
+  --radius-dialog: 20px;
+}
+
+:root[data-density='comfortable'][data-scheme='atalaia'], :root[data-density='comfortable'] [data-scheme='atalaia'] {
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-control: 11px;
+  --radius-panel: 18px;
+  --radius-menu: 16px;
+  --radius-dialog: 22px;
+}
+
+[data-scheme='xilogravura'] {
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 3px;
+  --radius-control: 2px;
+  --radius-panel: 3px;
+  --radius-menu: 3px;
+  --radius-dialog: 4px;
+}
+
+:root[data-density='comfortable'][data-scheme='xilogravura'], :root[data-density='comfortable'] [data-scheme='xilogravura'] {
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 5px;
+  --radius-control: 3px;
+  --radius-panel: 4px;
+  --radius-menu: 4px;
+  --radius-dialog: 6px;
+}
+
 :root[data-density='comfortable'] {
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 16px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-menu: 16px;
+  --radius-dialog: 22px;
   --fs-2xs: 12px;
   --fs-xs: 13px;
   --fs-sm: 14px;

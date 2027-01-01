@@ -23,7 +23,7 @@ export const CHANNEL_LIMITS = {
   maxAutoAssignPerRoot: 8,
   /** Members working at the same time in one channel; the rest wait in order. */
   maxActiveAssign: 2,
-  /** Hand-offs back to the member that asked, per message of the person. */
+  /** Explicit short questions per request. Work never returns to a previous assignee. */
   maxReplyPerRequest: 2,
   /** Characters of channel context a member gets with an assignment. */
   contextBudget: 120_000,
@@ -146,7 +146,8 @@ export interface ChannelView {
 
 export interface ChannelCreateInput { workspaceId?: string; projectId?: string; rootPath?: string; name: string; purpose?: string; accessMode?: ChannelAccessMode }
 export interface ChannelMemberInput { label?: string; provider?: ThreadProvider; model?: string; agentId?: string; agentSlug?: string; accessMode?: ChannelAccessMode }
-export type ChannelSendInput = string | { text: string; attachments?: ThreadAttachment[] }
+/** Retry references the existing failed assignment. Its text, attachments and recipient stay in main. */
+export type ChannelSendInput = string | { text: string; attachments?: ThreadAttachment[] } | { retryTaskId: string }
 export interface ChannelSendResult { seq: number; taskIds: string[]; note?: ChannelNoteCode }
 
 export interface ChannelApi {

@@ -61,6 +61,7 @@ class DesktopSessionController(
     private val hostAllowed: (String) -> Boolean = LanAddress::isPrivate,
     /** Front D4: the phone forgot the desktop (unpaired, revoked, lapsed): nothing of it may stay, the offline copies included. */
     private val onForget: () -> Unit = {},
+    private val preferVpn: () -> Boolean = { false },
 ) {
     private val tokens = TokenHolder()
     private val mutableStatus = MutableStateFlow(initial())
@@ -143,7 +144,12 @@ class DesktopSessionController(
         val address = host.trim()
         if (!hostAllowed(address)) return false
         val desktop = store.load() ?: return false
-        store.save(desktop.copy(manualHost = address))
+        // Editing the current path must not erase the saved path for the other network.
+        val other = desktop.manualHost
+        val replaceSamePath = other != null &&
+            LanAddress.isCgnat(other) != LanAddress.isCgnat(desktop.host) &&
+            LanAddress.isCgnat(address) == LanAddress.isCgnat(desktop.host)
+        store.save(if (replaceSamePath) desktop.copy(host = address) else desktop.copy(manualHost = address))
         retry()
         return true
     }
@@ -198,7 +204,10 @@ class DesktopSessionController(
             return
         }
         val keys = keysFor(desktop.keyAlias)
+        // Ordering is only a hint. RemoteConnection still checks every address at dial time.
+        val vpnFirst = preferVpn()
         val hosts = listOfNotNull(desktop.host, desktop.manualHost).distinct()
+            .sortedBy { LanAddress.isCgnat(it) != vpnFirst }
         val session = linkFor(DesktopTarget(desktop.deviceId, desktop.fingerprint, desktop.port, hosts), keys, tokens)
         link = session
         if (currentStatus !is DesktopStatus.Reconnecting) currentStatus = DesktopStatus.Connecting(desktop)
@@ -216,8 +225,15 @@ class DesktopSessionController(
                 readySince = now()
                 // Remember where it answered, so the next start goes there first.
                 val host = session.connectedHost
-                if (host != null && host != desktop.host) store.save((store.load() ?: desktop).copy(host = host))
-                currentStatus = DesktopStatus.Connected(desktop, state.desktopName ?: desktop.desktopName, state.desktopOs, state.pairedAt)
+                val active = if (host != null && host != desktop.host) {
+                    // Keep the other path when switching between a local address and a VPN address.
+                    val current = store.load() ?: desktop
+                    val alternate = if (LanAddress.isCgnat(host) != LanAddress.isCgnat(current.host)) {
+                        current.host
+                    } else current.manualHost
+                    current.copy(host = host, manualHost = alternate).also(store::save)
+                } else desktop
+                currentStatus = DesktopStatus.Connected(active, state.desktopName ?: desktop.desktopName, state.desktopOs, state.pairedAt)
             }
             is SessionState.Ended -> {
                 val wasConnected = currentStatus is DesktopStatus.Connected

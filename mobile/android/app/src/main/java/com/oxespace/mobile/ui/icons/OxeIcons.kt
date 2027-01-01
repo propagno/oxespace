@@ -204,5 +204,6 @@ object OxeIcons {
     val Stop: ImageVector by lazy { strokeIcon("Stop", "M5 5h14v14H5z") }
 
     /** Dismiss / close action for sheets and drawers. */
+    val Search: ImageVector by lazy { strokeIcon("Search", "M18 10.5a7.5 7.5 0 1 1-15 0a7.5 7.5 0 1 1 15 0", "M16 16l5 5") }
     val Close: ImageVector by lazy { strokeIcon("Close", "M18 6L6 18", "M6 6l12 12") }
 }

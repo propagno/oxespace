@@ -1,0 +1,35 @@
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.column { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.column > header { display: grid; gap: var(--space-1); margin-block-end: var(--space-4); }
+.column > header span, .column > p { color: var(--tx-muted); font-size: var(--fs-xs); }
+.column h3 { margin: 0; font-size: var(--fs-md); font-weight: var(--weight-semibold); line-height: var(--leading-snug); }
+.column :global(.thread-markdown) { font-size: var(--chat-body-size); line-height: var(--leading-normal); }
+.grid:not([data-split]) { max-inline-size: var(--measure-prose); margin-inline: auto; }
+@media (min-width: 880px) {
+  .grid[data-split] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .column + .column { border-inline-start: 1px solid var(--bd-subtle); padding-inline-start: var(--space-6); }
+}
+
+.tools { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+.identity, .pager { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.identity { min-block-size: var(--control-sm); }
+.pager { margin-inline-start: auto; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.column > header { padding-block-end: var(--space-3); border-block-end: 1px solid var(--bd-subtle); }
+.column h3 { font-size: var(--fs-lg); letter-spacing: -0.02em; text-wrap: balance; }
+.prose:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.prose :global(.thread-markdown) { line-height: 1.65; }
+@media (min-width: 880px) {
+  .grid[data-split] { grid-template-rows: auto auto; row-gap: 0; }
+  .grid[data-split] .column { display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+  .grid[data-split] .column > header { align-content: start; }
+  .grid[data-split] .prose { max-height: 56vh; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-inline-end: var(--space-1); }
+}
+
+.update.update { color: var(--tx-accent); background: var(--fill-selected); }
+.identity .update span { color: inherit; }
+.column > header { align-content: start; }
+.prose { overflow-anchor: none; }
+@media (min-width: 880px) {
+  .grid:not([data-split]) .prose { max-height: 58vh; overflow: auto; scrollbar-gutter: stable; padding-inline-end: var(--space-2); }
+  .grid[data-split] .column > header { grid-template-rows: auto 1fr; }
+}

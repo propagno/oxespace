@@ -91,6 +91,7 @@ mod tests {
             total_processes: 1,
             groups: vec![],
             samples,
+            timings: None,
         }
     }
 

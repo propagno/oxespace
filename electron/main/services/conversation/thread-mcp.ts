@@ -2,7 +2,7 @@ import { agentMcpArguments } from '../agent-launch.service'
 import { bridgePlanFlags } from '../../mcp-internal/bridge-plan'
 import { claudeMcpEntries, codexMcpArguments, type ManagedMcp } from './thread-managed-mcp'
 import { matchesResource } from '../../../../shared/policy'
-import { AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS, isOxespaceReadOnlyTool } from './read-only-mcp-tools'
+import { AGENT_HISTORY_LOOKUPS, DELEGATED_WORKER_COORDINATION_TOOLS, AUTO_APPROVED_LOOKUPS, OXESPACE_BRIDGE_KEY, THREAD_READ_ONLY_MCP_TOOLS, isOxespaceReadOnlyTool } from './read-only-mcp-tools'
 import { isBridgeTool } from './kernel/permission-policy'
 import type { ConversationThread, AgentConversationAdapter, ThreadConfiguration, ThreadEvent, ThreadPermissionRule, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { AntigravityMcpServer } from './antigravity-conversation'
@@ -35,6 +35,7 @@ export const THREAD_TOOL_GROUPS = {
   worker: ['oxespace_execution_context', 'oxespace_delegation_context', 'oxespace_delegation_update', 'oxespace_delegation_checkpoint',
     'oxespace_delegation_message', 'oxespace_delegation_inbox', 'oxespace_delegation_acknowledge', 'oxespace_delegation_result',
     'oxespace_delegation_status', 'oxespace_work_status', 'oxespace_work_result', 'oxespace_work_message', 'oxespace_work_cancel'],
+  factory: ['oxespace_factory', 'oxespace_factory_plan', 'oxespace_factory_control', 'oxespace_factory_delivery'],
   /** Starting other agents and conversations. */
   orchestration: ['oxespace_list_agents', 'oxespace_list_workspaces', 'oxespace_delegation_targets', 'oxespace_delegation_preflight',
     'oxespace_delegation_open', 'oxespace_delegate_task', 'oxespace_delegation_status', 'oxespace_delegation_inbox', 'oxespace_delegation_result', 'oxespace_delegation_control',
@@ -53,7 +54,7 @@ export const THREAD_TOOL_GROUPS = {
   android: ['oxespace_android_avd_start', 'oxespace_android_apk_install', 'oxespace_android_app_launch', 'oxespace_android_logcat_tail'],
   /** The app itself: Git, GitHub, Threads, skills, MCP servers, search and usage.
    * Changes: each action is recorded; pushes, pull requests, releases and the like are approved by a person. */
-  app: ['oxespace_git', 'oxespace_github', 'oxespace_threads', 'oxespace_skills',
+  app: [...AGENT_HISTORY_LOOKUPS, 'oxespace_git', 'oxespace_github', 'oxespace_threads', 'oxespace_skills',
     'oxespace_mcp_servers', 'oxespace_search', 'oxespace_usage', 'oxespace_settings', 'oxespace_diagnostics',
     'oxespace_git_change', 'oxespace_github_change', 'oxespace_threads_change', 'oxespace_skills_change',
     'oxespace_workspace_change', 'oxespace_mcp_servers_change']
@@ -82,7 +83,7 @@ export const CODE_ON_DEMAND_TOOLS: string[] = CODE_TOOL_GROUP.filter(tool => !(C
 /** Every group of OXESpace tools, the Code terminal's included (Settings › Tools lists these). */
 export const MCP_TOOL_GROUPS = { ...THREAD_TOOL_GROUPS, code: CODE_TOOL_GROUP } as const satisfies Record<string, readonly string[]>
 /** Groups a project can turn on in oxe.yaml; core is always on and roles are detected. */
-export const OPTIONAL_THREAD_TOOL_GROUPS: ThreadToolGroup[] = ['orchestration', 'data', 'docs', 'preview', 'android', 'app']
+export const OPTIONAL_THREAD_TOOL_GROUPS: ThreadToolGroup[] = ['factory', 'orchestration', 'data', 'docs', 'preview', 'android', 'app']
 
 /** Every tool a Thread can be given. */
 export const THREAD_MCP_TOOLS: string[] = [...new Set(Object.values(THREAD_TOOL_GROUPS).flat())]
@@ -147,9 +148,9 @@ export interface DeniedMcpTool { server: string; tool: string }
 
 /** Deny rules of kind `tool` (`server/tool` or `server/*`) as launch exclusions. */
 export function deniedMcpTools(rules: Pick<ThreadPermissionRule, 'kind' | 'decision' | 'pattern'>[]): DeniedMcpTool[] {
-  return rules.filter(rule => rule.kind === 'tool' && rule.decision === 'deny').map(rule => {
+  return rules.filter(rule => rule.kind === 'tool' && rule.decision === 'deny').flatMap(rule => {
     const [server, tool] = rule.pattern.split('/')
-    return { server, tool }
+    return server === 'oxespace' ? [{ server, tool }, { server: OXESPACE_BRIDGE_KEY, tool }] : [{ server, tool }]
   }).filter(rule => rule.server && rule.tool)
 }
 
@@ -198,23 +199,15 @@ function policyExclusions(deniedTools: readonly string[], tools: readonly string
   return { builtIn, mcp }
 }
 
-/** Coordination tools a delegated worker may call even in read-only (`analysis`) mode without altering THREAD_READ_ONLY_MCP_TOOLS. */
-const DELEGATED_WORKER_COORDINATION_TOOLS = [
-  'oxespace_delegation_context',
-  'oxespace_delegation_update',
-  'oxespace_delegation_checkpoint',
-  'oxespace_delegation_message',
-  'oxespace_delegation_inbox',
-  'oxespace_delegation_acknowledge'
-] as const
-
 /** Read-only substitutes inherit group membership without advertising the mutable tool. */
 export const READ_ONLY_SUBSTITUTES: ReadonlyMap<string, string> = new Map([
   ['oxespace_operation_read', 'oxespace_operations']
 ])
 
-function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRoles): string[] {
+function readOnlyToolsForSession(tools: readonly string[], roles?: ThreadToolRoles, app?: readonly string[]): string[] {
+  // Strict sessions cannot enable an on-demand group. Keep Agent history reachable unless app is off.
   const isWorker = roles?.worker ?? (tools !== THREAD_MCP_TOOLS && tools.includes('oxespace_delegation_context'))
+  if (app) tools = [...tools, ...AGENT_HISTORY_LOOKUPS.filter(name => app.includes(name))]
   // A channel member works read-only; its channel tool only talks to the channel, never writes to the project.
   const channel = roles?.channel ? ['oxespace_channel_work'] : []
   const allowed = isWorker ? [...THREAD_READ_ONLY_MCP_TOOLS, ...DELEGATED_WORKER_COORDINATION_TOOLS, ...channel] : [...THREAD_READ_ONLY_MCP_TOOLS, ...channel]
@@ -254,7 +247,7 @@ export function threadMcpArguments(provider: ThreadProvider, args: string[], bri
     const index = args.indexOf('--mcp-config')
     if (index < 0 || args[index + 1] !== READ_ONLY_EMPTY_MCP) return args
     const readOnly = [...args]
-    const lookups = readOnlyToolsForSession(tools, roles)
+    const lookups = readOnlyToolsForSession(tools, roles, enableable.app)
     readOnly[index + 1] = JSON.stringify({ mcpServers: { 'oxespace-delegation': { command: 'node', args: [bridge, '--allowed-tools', JSON.stringify(lookups)] } } })
     return [...readOnly, ...exclusionArguments(provider, denied, [], deniedTools, lookups)]
   }
@@ -285,7 +278,7 @@ export function antigravityMcpServers(bridge: string, env: Readonly<Record<strin
   const rules = [...denied, ...policyExclusions(deniedTools, tools).mcp]
   const off = (server: string): boolean => rules.some(rule => rule.server === server && rule.tool === '*')
   const readOnly = (access ?? 'read-only') === 'read-only'
-  const offered = (readOnly ? readOnlyToolsForSession(tools, roles) : tools)
+  const offered = (readOnly ? readOnlyToolsForSession(tools, roles, enableable.app) : tools)
     .filter(tool => !rules.some(rule => rule.server === 'oxespace-delegation' && rule.tool === tool))
   const servers: AntigravityMcpServer[] = []
   if (!off('oxespace-delegation')) servers.push({ name: 'oxespace-delegation', command: 'node',

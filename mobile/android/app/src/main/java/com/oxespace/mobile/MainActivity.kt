@@ -55,7 +55,9 @@ import com.oxespace.mobile.ui.theme.OxeTheme
 import com.oxespace.mobile.settings.PhonePreferences
 import com.oxespace.mobile.settings.ThemeChoice
 import com.oxespace.mobile.settings.darkThemeFor
+import com.oxespace.mobile.ui.settings.SettingsDestination
 import com.oxespace.mobile.ui.settings.SettingsScreen
+import com.oxespace.mobile.protocol.pairing.LanAddress
 import com.oxespace.mobile.ui.settings.SharedPreferenceStore
 import com.oxespace.mobile.ui.settings.computerSubtitle
 
@@ -139,6 +141,7 @@ class MainActivity : ComponentActivity() {
                             preferences,
                             version = BuildConfig.VERSION_NAME,
                             onVpnChange = { session.onVpnPreferenceChanged() },
+                            vpnActive = session.onVpn.collectAsStateWithLifecycle().value,
                             notificationsAllowed = { Notifications(this@MainActivity).allowed() },
                             onBack = { settingsOpen = false },
                         )
@@ -195,6 +198,12 @@ class MainActivity : ComponentActivity() {
         var channelName by rememberSaveable { mutableStateOf<String?>(null) }
         var requestKey by rememberSaveable { mutableStateOf<String?>(null) }
         val requests by live.pendingRequests.items.collectAsStateWithLifecycle()
+        val verified by live.pendingRequests.current.collectAsStateWithLifecycle()
+        val available = status is DesktopStatus.Connected && verified != null
+        // Keep the existing saveable draft only while a request covers this conversation.
+        val conversation = androidx.compose.runtime.key(desktop.fingerprint, desktop.deviceId, threadId) {
+            androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        }
         var askingAddress by rememberSaveable { mutableStateOf(false) }
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
         AskForNotifications()
@@ -218,9 +227,11 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
 
-        // Enable conversation-first navigation only in this isolated design review build.
-        val conversationFirst = BuildConfig.DEBUG
-        val homeState = rememberLiveHomeState(if (conversationFirst) LiveTab.THREADS else LiveTab.REQUESTS)
+        // Navigation must be identical in the emulator and the installed app.
+        val homeState = rememberLiveHomeState(LiveTab.THREADS)
+        val vpnEndpoint = status is DesktopStatus.Connected && LanAddress.isCgnat(status.desktop.host)
+        val connectionLabel = stringResource(if (vpnEndpoint) R.string.live_connected_vpn else R.string.live_connected_hint)
+        var connectionHelp by rememberSaveable { mutableStateOf(false) }
         val positions = remember(desktop.fingerprint, desktop.deviceId) {
             com.oxespace.mobile.ui.live.ReaderPositions()
         }
@@ -233,12 +244,14 @@ class MainActivity : ComponentActivity() {
                 SettingsScreen(
                     preferences,
                     computer = name,
+                    initialDestination = if (connectionHelp) SettingsDestination.CANT_CONNECT else SettingsDestination.TOP,
                     // OXE-179: the OS and pairing date the desktop sent at sign-in; an older desktop sends neither.
-                    connection = computerSubtitle(this@MainActivity, (status as? DesktopStatus.Connected)?.desktopOs, (status as? DesktopStatus.Connected)?.pairedAt, banner ?: stringResource(R.string.live_connected_hint), System.currentTimeMillis()),
+                    connection = computerSubtitle(this@MainActivity, (status as? DesktopStatus.Connected)?.desktopOs, (status as? DesktopStatus.Connected)?.pairedAt, banner ?: connectionLabel, System.currentTimeMillis()),
                     version = BuildConfig.VERSION_NAME,
                     onEnterAddress = { settingsOpen = false; askingAddress = true },
                     onUnpair = { settingsOpen = false; session.unpair() },
                     onVpnChange = { session.onVpnPreferenceChanged() },
+                    vpnActive = session.onVpn.collectAsStateWithLifecycle().value,
                     notificationsAllowed = { Notifications(this@MainActivity).allowed() },
                     onBack = { settingsOpen = false },
                 )
@@ -246,29 +259,34 @@ class MainActivity : ComponentActivity() {
             openRequest != null -> {
                 BackHandler { requestKey = null }
                 // The request as it is now; null once answered elsewhere, and the screen says so.
-                val current = requests.firstOrNull { "${it.threadId}/${it.requestId}" == openRequest }
+                val current = (verified ?: requests).firstOrNull { "${it.threadId}/${it.requestId}" == openRequest }
                 val threadList by live.threads.threads.collectAsStateWithLifecycle()
-                RequestScreen(
-                    current,
-                    live.streams.commands,
-                    provider = current?.let { r -> threadList.firstOrNull { it.id == r.threadId }?.provider },
-                    workspaceName = current?.let { r -> workspaces.firstOrNull { it.id == r.workspaceId }?.name },
-                    onBack = { requestKey = null },
-                )
+                androidx.compose.runtime.key(openRequest, current?.generation) {
+                    RequestScreen(
+                        current,
+                        live.streams.commands,
+                        provider = current?.let { r -> threadList.firstOrNull { it.id == r.threadId }?.provider },
+                        workspaceName = current?.let { r -> workspaces.firstOrNull { it.id == r.workspaceId }?.name },
+                        verified = available,
+                        onBack = { requestKey = null },
+                    )
+                }
             }
             openThread != null -> {
                 val watched = live.openThread(openThread)
                 DisposableEffect(openThread) { onDispose { live.closeThread(openThread) } }
                 BackHandler { threadId = null }
                 val threads by live.threads.threads.collectAsStateWithLifecycle()
-                ThreadScreen(
-                    openThread, watched, live.streams.commands, presence, connected = status is DesktopStatus.Connected,
-                    knownTitle = threads.firstOrNull { it.id == openThread }?.title,
-                    pending = requests.filter { it.threadId == openThread },
-                    onOpenRequest = { requestKey = "$openThread/$it" },
-                    positions = positions,
-                    onBack = { threadId = null },
-                )
+                conversation.SaveableStateProvider(openThread) {
+                    ThreadScreen(
+                        openThread, watched, live.streams.commands, presence, connected = status is DesktopStatus.Connected,
+                        knownTitle = threads.firstOrNull { it.id == openThread }?.title,
+                        pending = verified.orEmpty().filter { it.threadId == openThread },
+                        onOpenRequest = { requestKey = "$openThread/$it" },
+                        positions = positions,
+                        onBack = { threadId = null },
+                    )
+                }
             }
             channelId != null -> {
                 val openChannel = channelId!!
@@ -294,7 +312,9 @@ class MainActivity : ComponentActivity() {
             }
             else -> LiveHome(
                 homeState = homeState,
-                conversationFirst = conversationFirst,
+                conversationFirst = true,
+                connectionLabel = connectionLabel,
+                onConnectionHelp = { connectionHelp = true; settingsOpen = true },
                 desktopName = name,
                 banner = banner,
                 showWarning = status.showConnectionWarning(retryVisible),
@@ -305,7 +325,7 @@ class MainActivity : ComponentActivity() {
                 onOpenChannel = { channelName = it.name; channelId = it.id },
                 onEnterAddress = { askingAddress = true },
                 onUnpair = session::unpair,
-                onSettings = { settingsOpen = true },
+                onSettings = { connectionHelp = false; settingsOpen = true },
             )
         }
         if (askingAddress) AddressDialog(initial = desktop.manualHost.orEmpty(), onSave = session::setManualHost, onDismiss = { askingAddress = false })

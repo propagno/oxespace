@@ -1,10 +1,12 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type ReactElement } from 'react'
+import { useId, useMemo, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Smile, Trash2 } from 'lucide-react'
 import type { AgentFaceConfig } from '../../../shared/types/oxe-agents'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
 import { Button, ConfirmDialog, InfoHint, TextArea, TextField } from '../../ui'
 import { MascotFacePicker, SergipeMascot } from './mascots'
+import { discardAgentDrafts, useIdentityDraft } from './agentDrafts'
+import { AgentDraftError } from './AgentDraftError'
 import styles from './AgentStudioCanvas.module.css'
 
 function facesEqual(a: AgentFaceConfig, b: AgentFaceConfig): boolean {
@@ -23,24 +25,13 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
   const removeAgent = useOxeAgentsStore(state => state.remove)
   const briefInputId = useId()
 
-  const [name, setName] = useState(agent.name)
-  const [role, setRole] = useState(agent.role)
-  const [face, setFace] = useState<AgentFaceConfig>(agent.face)
+  const { draft, edit, clear, expectedRevision, fail, saveError } = useIdentityDraft(agent)
+  const { name, role, face, brief } = { ...agent, ...draft }
   const [facePickerOpen, setFacePickerOpen] = useState(false)
-  const [brief, setBrief] = useState(agent.brief)
   const [saving, setSaving] = useState(false)
   const [savedNotice, setSavedNotice] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-
-  useEffect(() => {
-    setName(agent.name)
-    setRole(agent.role)
-    setFace(agent.face)
-    setFacePickerOpen(false)
-    setBrief(agent.brief)
-    setSavedNotice(false)
-  }, [agent.id])
 
   const dirty = useMemo(
     () =>
@@ -52,28 +43,22 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
   )
 
   const handleRevert = (): void => {
-    setName(agent.name)
-    setRole(agent.role)
-    setFace(agent.face)
+    clear()
     setFacePickerOpen(false)
-    setBrief(agent.brief)
     setSavedNotice(false)
   }
 
   const handleSave = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     const trimmedName = name.trim()
-    if (!trimmedName || saving) return
+    if (!trimmedName || !draft || saving) return
     setSaving(true)
     setSavedNotice(false)
     try {
-      const updated = await updateAgent(agent.id, {
-        name: trimmedName,
-        role: role.trim(),
-        face,
-        brief
-      })
-      if (updated) setSavedNotice(true)
+      const patch = { name: trimmedName, role: role.trim(), face, brief, expectedRevision }
+      const updated = await updateAgent(agent.id, patch)
+      if (!updated) fail(useOxeAgentsStore.getState().error || t('oxeAgents.sidebar.draftSaveFailed'))
+      else if (clear()) setSavedNotice(true)
     } finally {
       setSaving(false)
     }
@@ -85,6 +70,7 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
     try {
       const removed = await removeAgent(agent.id)
       if (removed) {
+        discardAgentDrafts(agent.id)
         setConfirmDelete(false)
         onDeleted(agent.id)
       }
@@ -111,7 +97,7 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
                 id={briefInputId}
                 rows={16}
                 value={brief}
-                onChange={event => { setBrief(event.currentTarget.value); setSavedNotice(false) }}
+                onChange={event => { edit({ ...draft, brief: event.currentTarget.value }); setSavedNotice(false) }}
                 placeholder={t('oxeAgents.identity.briefPlaceholder')}
               />
             </div>
@@ -122,13 +108,13 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
           <TextField
             label={t('oxeAgents.identity.nameLabel')}
             value={name}
-            onChange={event => { setName(event.currentTarget.value); setSavedNotice(false) }}
+            onChange={event => { edit({ ...draft, name: event.currentTarget.value }); setSavedNotice(false) }}
             placeholder={t('oxeAgents.identity.namePlaceholder')}
           />
           <TextField
             label={t('oxeAgents.identity.roleLabel')}
             value={role}
-            onChange={event => { setRole(event.currentTarget.value); setSavedNotice(false) }}
+            onChange={event => { edit({ ...draft, role: event.currentTarget.value }); setSavedNotice(false) }}
             placeholder={t('oxeAgents.identity.rolePlaceholder')}
           />
 
@@ -155,7 +141,7 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
             <div className={styles.pickerBox} data-testid="canvas-face-picker">
               <MascotFacePicker
                 value={face}
-                onChange={next => { setFace(next); setSavedNotice(false) }}
+                onChange={next => { edit({ ...draft, face: next }); setSavedNotice(false) }}
                 agentName={name}
                 locale={locale}
               />
@@ -172,6 +158,7 @@ export function AgentIdentityBriefTab({ agent, onDeleted }: AgentIdentityBriefTa
         </aside>
       </div>
 
+      {saveError && <AgentDraftError message={saveError} />}
       <div className={styles.formFooter}>
         <Button
           variant="ghost"

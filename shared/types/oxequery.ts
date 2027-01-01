@@ -60,6 +60,8 @@ export interface OxeQueryConnection {
   statementTimeoutMs: number
   maxRows: number
   agentAccess: AgentAccess
+  /** Effective connection policy. Execution and project restrictions may narrow it further. */
+  effectiveAgentAccess?: AgentAccess | 'blocked-by-policy'
   /** Folder in the connection list; empty for none. */
   group: string
   favorite: boolean

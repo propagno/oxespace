@@ -1,4 +1,6 @@
 import { Plus } from 'lucide-react'
+import { OxeChatIcon } from '../../design/icons/OxeChatIcon'
+import { OxeQueryIcon } from '../../design/icons/OxeQueryIcon'
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AppView } from '../../keyboard/keybindings'
@@ -26,7 +28,11 @@ export function NoWorkspaceStart({ onNewWorkspace, onSelectMode }: NoWorkspaceSt
       <Button variant="primary" size="lg" icon={<Plus size={14} aria-hidden="true" />} onClick={onNewWorkspace}>{t('app.start.newWorkspace')}</Button>
       <div className="empty-state-alt" role="group" aria-label={t('app.start.otherWays')}>
         <span>{t('app.start.elsewhere')}</span>
-        {(['thread', 'data'] as const).map(view => <Button key={view} variant="secondary" size="sm" onClick={() => onSelectMode(view)}>{t(`app.start.open.${view}`)}</Button>)}
+        {(['thread', 'data'] as const).map(view => {
+          const Icon = view === 'thread' ? OxeChatIcon : OxeQueryIcon
+          return <Button key={view} variant="ghost" size="sm" icon={<Icon size={15} aria-hidden="true" />}
+            onClick={() => onSelectMode(view)}>{t(`app.start.open.${view}`)}</Button>
+        })}
       </div>
     </div>
   )

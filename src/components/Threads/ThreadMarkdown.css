@@ -1,16 +1,16 @@
 /* Editorial typography with purposeful chromatic hierarchy & wide block escape (OXE-462). */
-.thread-markdown { min-width: 0; max-width: 100%; color: var(--tx-primary); font-weight: var(--weight-regular); line-height: 1.6; }
+.thread-markdown { min-width: 0; max-width: 100%; color: var(--tx-primary); font-weight: var(--weight-regular); line-height: 1.65; }
 .thread-markdown > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, .thread-alert, hr) { max-width: min(100%, var(--thread-editorial-max, var(--measure-prose))); }
 .thread-markdown-pending { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-markdown>:first-child { margin-top: 0; }
 .thread-markdown>:last-child { margin-bottom: 0; }
-.thread-markdown :is(h1,h2,h3,h4,h5,h6) { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.015em; line-height: 1.35; margin: 1.5em 0 0.55em; }
+.thread-markdown :is(h1,h2,h3,h4,h5,h6) { color: var(--tx-primary); font-weight: var(--weight-semibold); letter-spacing: -0.02em; line-height: var(--leading-snug); margin: 1.5em 0 0.55em; }
 /* OXE-528 heading steps, the only ones (ThreadView.css no longer repeats them): 1.5, 1.3 and 1.12 of the reading size. */
 .thread-markdown h1 { font-size: 1.5em; font-weight: var(--weight-semibold); }
 .thread-markdown h2 { font-size: 1.3em; font-weight: var(--weight-semibold); margin-top: 1.4em; }
 .thread-markdown h3 { font-size: 1.12em; font-weight: var(--weight-semibold); margin-top: 1.25em; letter-spacing: -0.01em; color: var(--tx-primary); }
 .thread-markdown :is(h4,h5,h6) { font-size: 0.95em; font-weight: var(--weight-medium); letter-spacing: 0; color: var(--tx-secondary); }
-.thread-markdown p { margin: 0 0 0.95em; }
+.thread-markdown p { margin: 0 0 0.85em; }
 .thread-markdown :is(ul,ol) { margin: 0.5em 0 1em; padding-left: 1.45em; }
 .thread-markdown ul { list-style-type: disc; }
 .thread-markdown ol { list-style-type: decimal; }
@@ -51,7 +51,7 @@
   margin-block: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--bd-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--tx-primary);
   font-size: var(--fs-sm);
@@ -93,7 +93,7 @@
 .thread-markdown tbody tr:last-child td { border-bottom: 0; }
 .thread-markdown tbody tr:hover { background: color-mix(in srgb, var(--fill-hover) 70%, transparent); }
 /* SCROLL-PERF-FIX: keep code toolbars static inside virtualized scrollers so Chromium stays on GPU-composited scroll without tracking N nested sticky boxes. */
-.thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--bd-subtle) 62%, transparent); border-radius: var(--radius-lg); }
+.thread-code-block { margin: var(--space-4) 0; max-width: 100%; min-width: 0; overflow: hidden; background: var(--surface-raised); border: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); border-radius: var(--radius-lg); }
 .thread-code-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: color-mix(in srgb, var(--surface-chrome) 92%, var(--surface-raised)); border-bottom: 1px solid color-mix(in srgb, var(--bd-subtle) 55%, transparent); font-size: var(--fs-2xs); color: var(--tx-muted); }
 .thread-code-block:not(.thread-diagram-block) .thread-code-toolbar > button:last-child { margin-left: auto; }
 .thread-code-toolbar { flex-wrap: wrap; }
@@ -262,3 +262,9 @@
   padding-inline-end: var(--space-3);
   padding-top: var(--space-1);
 }
+
+/* Keep prose easy to scan without narrowing the code and table lanes. */
+.thread-message-assistant .thread-markdown > p + p { margin-block-start: 0.9em; }
+.thread-message-assistant .thread-markdown > :is(ul, ol) > li + li { margin-block-start: 0.35em; }
+.thread-markdown :is(h1, h2, h3) { text-wrap: balance; }
+.thread-markdown :is(p, li) { text-wrap: pretty; }

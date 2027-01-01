@@ -237,8 +237,11 @@ describe('OXE-501 git reads start fewer processes', () => {
     expect((await service.getDiffSummary(root, 'main', true)).files.find(file => file.path === 'fresh.ts')).toMatchObject({ additions: 2 })
     writeFileSync(join(root, 'fresh.ts'), ['a', 'b', 'c', 'd', ''].join('\n'))
     expect((await service.getDiffSummary(root, 'main', true)).files.find(file => file.path === 'fresh.ts')).toMatchObject({ additions: 4 })
-    // An unknown base still falls back to the work tree against HEAD.
-    expect((await service.getDiffSummary(root, 'no-such-base', true)).files.map(file => file.path)).toContain('fresh.ts')
+    // Never label the local work tree as a comparison against an unresolved base.
+    expect(await service.getDiffSummary(root, 'no-such-base', true)).toMatchObject({
+      files: [], error: expect.stringContaining('no-such-base'), messageCode: { code: 'git.base.unresolved' }
+    })
+    expect(await service.getFileOriginal(root, 'no-such-base', 'a.txt')).toMatchObject({ missing: true })
   })
 
   it('reads the combined raw and numstat records, renames and binaries included', () => {

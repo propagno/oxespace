@@ -4,7 +4,8 @@
  * Thread can still search the project. Kept apart from
  * thread-mcp.ts so the pure permission kernel reads it without the launch code.
  */
-export const THREAD_READ_ONLY_MCP_TOOLS = ['oxespace_operation_read', 'oxespace_capabilities', 'oxespace_tools_search', 'oxespace_execution_context', 'oxespace_project_context',
+export const AGENT_HISTORY_LOOKUPS = ['oxespace_history_search', 'oxespace_history_read'] as const
+export const THREAD_READ_ONLY_MCP_TOOLS = [...AGENT_HISTORY_LOOKUPS, 'oxespace_operation_read', 'oxespace_capabilities', 'oxespace_tools_search', 'oxespace_execution_context', 'oxespace_project_context',
   'oxespace_list_agents', 'oxespace_list_workspaces', 'oxespace_git',
   'oxespace_github', 'oxespace_threads', 'oxespace_skills', 'oxespace_mcp_servers', 'oxespace_search', 'oxespace_usage', 'oxespace_settings', 'oxespace_diagnostics',
   'oxespace_thread_read', 'oxespace_work_status', 'oxespace_work_result',
@@ -22,6 +23,7 @@ export const OXESPACE_BRIDGE_KEY = 'oxespace-delegation'
  * delegation lookups, which also record the waiting executor.
  */
 export const AUTO_APPROVED_LOOKUPS = [
+  ...AGENT_HISTORY_LOOKUPS,
   'oxespace_capabilities', 'oxespace_tools_search', 'oxespace_execution_context', 'oxespace_project_context',
   'oxespace_search', 'oxespace_git', 'oxespace_threads',
   'oxespace_thread_read', 'oxespace_work_status', 'oxespace_work_result'
@@ -36,3 +38,13 @@ const AUTO = new Set<string>(AUTO_APPROVED_LOOKUPS)
 export function isOxespaceReadOnlyTool(server: string, tool: string): boolean {
   return server === OXESPACE_BRIDGE_KEY && AUTO.has(tool)
 }
+
+/** Coordination tools a delegated worker may call even in read-only (`analysis`) mode without altering THREAD_READ_ONLY_MCP_TOOLS. */
+export const DELEGATED_WORKER_COORDINATION_TOOLS = [
+  'oxespace_delegation_context',
+  'oxespace_delegation_update',
+  'oxespace_delegation_checkpoint',
+  'oxespace_delegation_message',
+  'oxespace_delegation_inbox',
+  'oxespace_delegation_acknowledge'
+] as const

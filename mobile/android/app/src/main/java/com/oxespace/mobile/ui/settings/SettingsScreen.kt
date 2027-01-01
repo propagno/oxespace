@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
@@ -46,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,9 +82,9 @@ import com.oxespace.mobile.ui.live.readTextSize
 import com.oxespace.mobile.ui.live.sizeLabel
 import com.oxespace.mobile.ui.live.terminalTextSize
 import com.oxespace.mobile.ui.live.writeTextSize
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 import com.oxespace.mobile.ui.theme.oxeColorsFor
 
@@ -142,6 +143,7 @@ internal fun SettingsScreen(
     // every resume. The default is the allowed state, which previews and snapshots draw.
     notificationsAllowed: () -> Boolean = { true },
     initialDestination: SettingsDestination = SettingsDestination.TOP,
+    vpnActive: Boolean? = null,
     onBack: () -> Unit,
 ) {
     var theme by remember { mutableStateOf(preferences.theme) }
@@ -177,7 +179,7 @@ internal fun SettingsScreen(
         containerColor = Oxe.colors.surfaceCanvas,
         topBar = {
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().background(Oxe.colors.surfaceRaised)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = OxeSpace.space2, vertical = OxeSpace.space1),
                 verticalAlignment = Alignment.CenterVertically,
@@ -209,22 +211,12 @@ internal fun SettingsScreen(
                 SettingsDestination.TOP -> {
                     // (1) The computer.
                     if (computer != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
-                            SettingsCard {
-                                SettingsRow(
-                                    title = displaySafe(computer),
-                                    text = connection,
-                                    leading = { Icon(OxeIcons.Monitor, contentDescription = stringResource(R.string.settings_computer_title), tint = Oxe.colors.textSecondary, modifier = Modifier.size(22.dp)) },
-                                )
-                            }
-                            if (onUnpair != null) {
-                                OxeButton(
-                                    stringResource(R.string.settings_computer_unpair),
-                                    onClick = { confirmingUnpair = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    kind = OxeButtonKind.DANGER,
-                                )
-                            }
+                        SettingsCard {
+                            SettingsRow(
+                                title = displaySafe(computer),
+                                text = connection,
+                                leading = { Icon(OxeIcons.Monitor, contentDescription = stringResource(R.string.settings_computer_title), tint = Oxe.colors.textAccent, modifier = Modifier.size(OxeSpace.space6)) },
+                            )
                         }
                     }
                     // (2) Answers: rules the phone states, not preferences. No switch, no tap target.
@@ -321,6 +313,14 @@ internal fun SettingsScreen(
                             )
                         }
                     }
+                    if (computer != null && onUnpair != null) {
+                        OxeButton(
+                            stringResource(R.string.settings_computer_unpair),
+                            onClick = { confirmingUnpair = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = OxeButtonKind.DANGER,
+                        )
+                    }
                 }
                 SettingsDestination.PALETTE -> {
                     SettingsCard {
@@ -345,7 +345,7 @@ internal fun SettingsScreen(
                         Text(
                             stringResource(R.string.settings_text_preview),
                             modifier = Modifier.fillMaxWidth().padding(OxeSpace.space3)
-                                .background(Oxe.colors.termBg, RoundedCornerShape(OxeRadius.lg))
+                                .background(Oxe.colors.termBg, MobileLayout.group)
                                 .padding(OxeSpace.space4),
                             fontFamily = OxeFonts.mono,
                             fontSize = previewSize.sp,
@@ -365,6 +365,7 @@ internal fun SettingsScreen(
                 SettingsDestination.CANT_CONNECT -> {
                     CantConnectSettings(
                         connectOverVpn = connectOverVpn,
+                        vpnActive = vpnActive,
                         onEnterAddress = onEnterAddress,
                         onVpnCheckedChange = { value ->
                             connectOverVpn = value
@@ -383,29 +384,55 @@ internal fun CantConnectSettings(
     connectOverVpn: Boolean,
     onEnterAddress: (() -> Unit)?,
     onVpnCheckedChange: (Boolean) -> Unit,
+    vpnActive: Boolean? = null,
 ) {
-    SettingsCard {
-        SettingsRow(
-            title = stringResource(R.string.settings_about_same_wifi),
-            leading = { RowIcon(OxeIcons.Wifi) },
-        )
-        SettingsDivider()
-        if (onEnterAddress != null) {
-            SettingsRow(
-                title = stringResource(R.string.home_enter_address),
-                modifier = Modifier.clickable(role = Role.Button, onClick = onEnterAddress),
-                leading = { RowIcon(OxeIcons.Monitor) },
-                trailing = { Chevron() },
+    val status = when {
+        !connectOverVpn || vpnActive == null -> R.string.settings_cant_connect_vpn_body
+        vpnActive -> R.string.settings_cant_connect_vpn_on
+        else -> R.string.settings_cant_connect_vpn_off
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = OxeSpace.space2),
+        verticalArrangement = Arrangement.spacedBy(OxeSpace.space5),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            Text(
+                stringResource(R.string.settings_cant_connect_mobile),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
             )
-            SettingsDivider()
+            Text(
+                stringResource(R.string.settings_about_same_wifi),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Oxe.colors.textSecondary,
+            )
         }
-        SettingsRow(
-            title = stringResource(R.string.settings_cant_connect_vpn_title),
-            text = stringResource(R.string.settings_cant_connect_vpn_body),
-            checked = connectOverVpn,
-            onCheckedChange = onVpnCheckedChange,
-            trailing = { OxeSwitch(connectOverVpn) },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(OxeSpace.space2)) {
+            SettingsCard {
+                SettingsRow(
+                    title = stringResource(R.string.settings_cant_connect_vpn_title),
+                    checked = connectOverVpn,
+                    onCheckedChange = onVpnCheckedChange,
+                    trailing = { OxeSwitch(connectOverVpn) },
+                )
+            }
+            Text(
+                stringResource(status),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (connectOverVpn && vpnActive == false) Oxe.colors.intentWarningFg else Oxe.colors.textSecondary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (onEnterAddress != null) {
+            SettingsCard {
+                SettingsRow(
+                    title = stringResource(R.string.home_enter_address),
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onEnterAddress),
+                    leading = { RowIcon(OxeIcons.Monitor) },
+                    trailing = { Chevron() },
+                )
+            }
+        }
     }
 }
 
@@ -423,7 +450,7 @@ private fun ThemeSegments(theme: ThemeChoice, onTheme: (ThemeChoice) -> Unit) {
 
 @Composable
 private fun RowIcon(icon: ImageVector) {
-    Icon(icon, contentDescription = null, tint = Oxe.colors.textSecondary, modifier = Modifier.size(22.dp))
+    Icon(icon, contentDescription = null, tint = Oxe.colors.textAccent, modifier = Modifier.size(OxeSpace.space6))
 }
 
 @Composable

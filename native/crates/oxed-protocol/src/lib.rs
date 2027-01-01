@@ -392,6 +392,18 @@ pub struct ResourceUsageResult {
     pub groups: Vec<ProcessGroupUsage>,
     #[serde(default)]
     pub samples: Vec<ResourceSample>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<ResourceTimings>,
+}
+
+/// Disjoint monotonic intervals before serialization. Never includes process identities.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceTimings {
+    pub queue_us: u64,
+    pub prepare_us: u64,
+    pub collect_us: u64,
+    pub enrich_us: u64,
 }
 
 /// Optional diagnostic hint. No executable names, paths or arguments on the wire.

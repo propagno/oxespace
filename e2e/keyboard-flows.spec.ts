@@ -55,7 +55,7 @@ test('Thread composer: write, break lines, reach its controls and send without a
     const expand = page.getByRole('button', { name: 'Expand message field', exact: true })
     const controls = [
       expand, addToPrompt,
-      ...['Agent', 'Plan', 'More modes'].map(name => page.getByRole('button', { name, exact: true })),
+      ...['Run', 'Plan', 'More modes'].map(name => page.getByRole('button', { name, exact: true })),
       ...await page.locator('[data-ui="composer-toolbar"] button.thread-config-trigger:enabled').all(),
       page.getByRole('button', { name: 'Send', exact: true })
     ]

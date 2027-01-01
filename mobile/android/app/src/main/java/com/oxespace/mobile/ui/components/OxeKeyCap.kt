@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,12 +21,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.oxespace.mobile.ui.theme.MobileLayout
 import com.oxespace.mobile.ui.theme.Oxe
 import com.oxespace.mobile.ui.theme.OxeFonts
-import com.oxespace.mobile.ui.theme.OxeRadius
 import com.oxespace.mobile.ui.theme.OxeSpace
 
-/** A high-contrast keycap (`OxeRadius.md`) centered inside a 48 dp minimum touch target. */
+/** A high-contrast keycap (`MobileLayout.keyCap`) centered inside a 48 dp minimum touch target. */
 @Composable
 fun OxeKeyCap(
     label: String,
@@ -39,7 +38,7 @@ fun OxeKeyCap(
     fontFamily: FontFamily? = OxeFonts.mono,
 ) {
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(OxeRadius.md)
+    val shape = MobileLayout.keyCap
     val c = Oxe.colors
     val bg = if (active) c.surfaceInverse else c.surfaceRaised
     val stroke = if (active) c.surfaceInverse else c.borderControl

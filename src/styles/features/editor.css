@@ -73,7 +73,7 @@
   font-size: var(--fs-xs);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-base);
+  transition: color var(--transition-base), background-color var(--transition-base), border-color var(--transition-base);
   border-left: 2px solid transparent;
   margin: 1px 0;
 }
@@ -163,7 +163,7 @@
   color: var(--tx-muted);
   font-size: var(--fs-xs);
   font-weight: var(--weight-semibold);
-  transition: all var(--transition-base);
+  transition: color var(--transition-base), background-color var(--transition-base), border-color var(--transition-base);
 }
 
 .editor-dirty.active {

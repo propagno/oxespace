@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PreviewAutomation } from '../electron/main/services/browser-preview/preview-automation'
-import { setAppearance } from './helpers/launch'
+import { layoutAtWidth, setAppearance } from './helpers/launch'
 import { togglePanel } from './helpers/panels'
 import { withoutBrowserApproval } from './helpers/browser-approval'
 
@@ -120,6 +120,8 @@ for (const surface of ['Code', 'Chat'])
           win.focus()
         })
         if (pt) await setAppearance(page, 'dark')
+        // Give the real guest a consistent initial viewport for pointer hit-testing.
+        await layoutAtWidth(app, page, 1440, 900)
         await page.getByTestId('btn-new-workspace').click()
         await page.getByTestId('wizard-dir-input').fill(repo)
         await page.getByTestId('wizard-launch-btn').click()

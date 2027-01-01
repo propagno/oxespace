@@ -305,7 +305,7 @@
     },
     "git": {
       "base": {
-        "unresolved": "Não foi possível resolver a base “{{base}}”, e o repositório não tem commits.",
+        "unresolved": "A base “{{base}}” não foi encontrada ou não tem ancestral comum com HEAD.",
         "maybeStale": "A base pode estar desatualizada. Isto foi criado a partir da sua cópia local de {{branch}}, sem um fetch antes."
       },
       "fetch": {

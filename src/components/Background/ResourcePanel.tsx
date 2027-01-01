@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from 'react'
-import { Activity, Cpu, HardDrive, MemoryStick } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Cpu, HardDrive, MemoryStick } from 'lucide-react'
 import { SearchInput } from '../../ui/SearchInput'
 import { useTranslation } from 'react-i18next'
 import { useThreadStore } from '../../store/thread.store'
@@ -33,6 +33,19 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
   const state = useResources()
   const { sample, failed, history } = state
   const [order, setOrder] = useState('memory')
+  const [ascending, setAscending] = useState(false)
+  const sortBy = (column: string): void => {
+    setAscending(column === order && !ascending)
+    setOrder(column)
+  }
+  const Direction = ascending ? ArrowUp : ArrowDown
+  const columns = [
+    { id: 'processes', label: t('resources.count') },
+    { id: 'cpu', label: t('resources.cpu') },
+    { id: 'memory', label: t('resources.memory') }
+  ]
+  const directionLabel = t(ascending ? 'resources.ascending' : 'resources.descending')
+  const toggleLabel = t(ascending ? 'resources.sortDescending' : 'resources.sortAscending')
   const [minutes, setMinutes] = useState(5)
   const [job, setJob] = useState<string | null>(null)
   const [stopFailed, setStopFailed] = useState(false)
@@ -95,7 +108,7 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
   const visible = rows.filter(({ search, group }) => !filter || search.includes(filter) || group.pids.some(pid => String(pid) === filter))
   const value = (row: typeof rows[number]) => order === 'cpu' ? row.group.cpuPercent
     : order === 'processes' ? row.group.processes : row.bytes
-  visible.sort((a, b) => value(b) - value(a) || a.group.rootPid - b.group.rootPid)
+  visible.sort((a, b) => (ascending ? value(a) - value(b) : value(b) - value(a)) || a.group.rootPid - b.group.rootPid)
   const unattached = visible.filter(row => row.group.detachedTerminal)
   const renderGroup = ({ group, label, local, bytes }: typeof rows[number]): ReactElement => {
     return <details key={group.rootPid} className={styles.row}>
@@ -136,7 +149,9 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
       <span><Cpu size={15} aria-hidden="true" />{t('resources.cpu')} <b>{ready ? cpu(sample) : '…'}</b></span>
       <span><HardDrive size={15} aria-hidden="true" />{t('resources.available')} <b>{memory(sample.availableMemory)}</b></span>
     </div>
-    <div className={styles.secondary}>
+    <details className={styles.diagnostics}>
+      <summary>{t('resources.resourceDetails')}</summary>
+      <div className={styles.secondary}>
       {primary.metric !== 'ram' && <span>{t('resources.ram')} <b>{memory(sample.memoryBytes)}</b></span>}
       {sample.pssProcesses !== undefined && <>
         {primary.metric !== 'pss' && <span>{t('resources.pss')} <b>{sample.pssBytes === undefined ? '—' : memory(sample.pssBytes)}</b></span>}
@@ -150,7 +165,8 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
         <span>{t('resources.privateCommit')} <b>{memory(sample.privateCommitBytes)}</b></span>}
       <span>{t('resources.read')} <b>{sample.ioAvailable ? rate(sample.readBps) : '—'}</b></span>
       <span>{t('resources.write')} <b>{sample.ioAvailable ? rate(sample.writeBps) : '—'}</b></span>
-    </div>
+      </div>
+    </details>
     <div className={styles.trend}>
       <strong><Activity size={14} aria-hidden="true" />{t('resources.history')}</strong>
       <span>{t('resources.peak')} {recent.length ? `${peaks.cpu.toFixed(1)}% · ${memory(peaks.rss)} RSS` : '—'}</span>
@@ -199,12 +215,14 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
     <div className={styles.tools}>
       <SearchInput size="sm" aria-label={t('resources.filter')} placeholder={t('resources.filter')} value={query} onChange={setQuery} />
       <label>{t('resources.sort')}
-        <select value={order} onChange={event => setOrder(event.target.value)}>
-          <option value="memory">{t('resources.memory')}</option>
-          <option value="cpu">{t('resources.cpu')}</option>
-          <option value="processes">{t('resources.count')}</option>
+        <select value={order} onChange={event => sortBy(event.target.value)}>
+          {columns.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
+      <Button className={styles.narrowOrder} size="sm" variant="ghost" title={toggleLabel}
+        aria-label={directionLabel + '. ' + toggleLabel} onClick={() => setAscending(value => !value)}>
+        <Direction size={14} aria-hidden="true" />
+      </Button>
     </div>
     {filter && !visible.length && <p role="status">{t('resources.noMatches')}</p>}
     {unattached.length > 0 && <details className={styles.row} data-testid="detached-terminals">
@@ -215,8 +233,17 @@ function ResourceContent({ query, setQuery }: { query: string; setQuery: (value:
       <p>{t('resources.detachedHint')}</p>
       <div className={styles.detached}>{unattached.map(renderGroup)}</div>
     </details>}
-    {visible.some(row => !row.group.detachedTerminal) && <div className={styles.columns} aria-hidden="true">
-      <span>{t('resources.groupName')}</span><span>{t('resources.count')}</span><span>{t('resources.cpu')}</span><span>{t('resources.memory')}</span>
+    {visible.some(row => !row.group.detachedTerminal) && <div className={styles.columns} role="group" aria-label={t('resources.sortColumns')}>
+      <span>{t('resources.groupName')}</span>
+      {columns.map(({ id: column, label }) => (
+        <Button key={column} variant="ghost" size="sm" aria-pressed={order === column}
+          title={order === column ? toggleLabel : t('resources.sortDescending')}
+          aria-label={order === column ? [label, directionLabel].join(', ') : label}
+          onClick={() => sortBy(column)}>
+          {order === column && <Direction size={13} aria-hidden="true" />}
+          {label}
+        </Button>
+      ))}
     </div>}
     {visible.filter(row => !row.group.detachedTerminal).map(renderGroup)}
     <p>{t('resources.note')}</p>

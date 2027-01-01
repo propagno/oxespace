@@ -1,0 +1,286 @@
+{
+  "before": [
+    {
+      "cold": 885,
+      "warm": 325,
+      "single": 91,
+      "burst": 95,
+      "close": 46
+    },
+    {
+      "cold": 874,
+      "warm": 349,
+      "single": 90,
+      "burst": 82,
+      "close": 50
+    },
+    {
+      "cold": 754,
+      "warm": 311,
+      "single": 88,
+      "burst": 77,
+      "close": 32
+    },
+    {
+      "cold": 917,
+      "warm": 420,
+      "single": 93,
+      "burst": 92,
+      "close": 50
+    },
+    {
+      "cold": 762,
+      "warm": 277,
+      "single": 87,
+      "burst": 77,
+      "close": 49
+    },
+    {
+      "cold": 867,
+      "warm": 369,
+      "single": 106,
+      "burst": 83,
+      "close": 96
+    },
+    {
+      "cold": 859,
+      "warm": 362,
+      "single": 86,
+      "burst": 92,
+      "close": 67
+    },
+    {
+      "cold": 798,
+      "warm": 297,
+      "single": 84,
+      "burst": 76,
+      "close": 34
+    },
+    {
+      "cold": 775,
+      "warm": 379,
+      "single": 102,
+      "burst": 85,
+      "close": 32
+    },
+    {
+      "cold": 702,
+      "warm": 250,
+      "single": 65,
+      "burst": 69,
+      "close": 34
+    },
+    {
+      "cold": 700,
+      "warm": 296,
+      "single": 81,
+      "burst": 81,
+      "close": 33
+    },
+    {
+      "cold": 780,
+      "warm": 331,
+      "single": 96,
+      "burst": 89,
+      "close": 33
+    },
+    {
+      "cold": 809,
+      "warm": 355,
+      "single": 79,
+      "burst": 88,
+      "close": 51
+    },
+    {
+      "cold": 760,
+      "warm": 323,
+      "single": 121,
+      "burst": 93,
+      "close": 33
+    },
+    {
+      "cold": 872,
+      "warm": 378,
+      "single": 86,
+      "burst": 96,
+      "close": 33
+    },
+    {
+      "cold": 760,
+      "warm": 272,
+      "single": 71,
+      "burst": 67,
+      "close": 34
+    },
+    {
+      "cold": 767,
+      "warm": 280,
+      "single": 79,
+      "burst": 82,
+      "close": 32
+    },
+    {
+      "cold": 887,
+      "warm": 328,
+      "single": 86,
+      "burst": 81,
+      "close": 34
+    },
+    {
+      "cold": 889,
+      "warm": 332,
+      "single": 81,
+      "burst": 80,
+      "close": 33
+    },
+    {
+      "cold": 932,
+      "warm": 361,
+      "single": 87,
+      "burst": 82,
+      "close": 70
+    }
+  ],
+  "after": [
+    {
+      "cold": 837,
+      "warm": 286,
+      "single": 130,
+      "burst": 88,
+      "close": 67
+    },
+    {
+      "cold": 816,
+      "warm": 400,
+      "single": 92,
+      "burst": 93,
+      "close": 66
+    },
+    {
+      "cold": 993,
+      "warm": 393,
+      "single": 104,
+      "burst": 89,
+      "close": 34
+    },
+    {
+      "cold": 978,
+      "warm": 351,
+      "single": 94,
+      "burst": 97,
+      "close": 50
+    },
+    {
+      "cold": 801,
+      "warm": 311,
+      "single": 86,
+      "burst": 83,
+      "close": 48
+    },
+    {
+      "cold": 712,
+      "warm": 325,
+      "single": 85,
+      "burst": 86,
+      "close": 34
+    },
+    {
+      "cold": 861,
+      "warm": 309,
+      "single": 84,
+      "burst": 83,
+      "close": 50
+    },
+    {
+      "cold": 762,
+      "warm": 302,
+      "single": 90,
+      "burst": 83,
+      "close": 52
+    },
+    {
+      "cold": 903,
+      "warm": 363,
+      "single": 83,
+      "burst": 93,
+      "close": 33
+    },
+    {
+      "cold": 721,
+      "warm": 279,
+      "single": 70,
+      "burst": 76,
+      "close": 33
+    },
+    {
+      "cold": 874,
+      "warm": 366,
+      "single": 93,
+      "burst": 88,
+      "close": 66
+    },
+    {
+      "cold": 883,
+      "warm": 381,
+      "single": 97,
+      "burst": 112,
+      "close": 100
+    },
+    {
+      "cold": 777,
+      "warm": 334,
+      "single": 95,
+      "burst": 82,
+      "close": 50
+    },
+    {
+      "cold": 801,
+      "warm": 305,
+      "single": 94,
+      "burst": 77,
+      "close": 33
+    },
+    {
+      "cold": 892,
+      "warm": 339,
+      "single": 91,
+      "burst": 82,
+      "close": 50
+    },
+    {
+      "cold": 808,
+      "warm": 304,
+      "single": 93,
+      "burst": 87,
+      "close": 50
+    },
+    {
+      "cold": 760,
+      "warm": 378,
+      "single": 90,
+      "burst": 93,
+      "close": 32
+    },
+    {
+      "cold": 884,
+      "warm": 351,
+      "single": 95,
+      "burst": 112,
+      "close": 63
+    },
+    {
+      "cold": 747,
+      "warm": 296,
+      "single": 83,
+      "burst": 76,
+      "close": 50
+    },
+    {
+      "cold": 991,
+      "warm": 309,
+      "single": 89,
+      "burst": 87,
+      "close": 34
+    }
+  ]
+}

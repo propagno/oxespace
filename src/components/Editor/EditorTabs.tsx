@@ -51,6 +51,11 @@ export function EditorTabs({
     const close = (event: Event): void => {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return
       if (event.target instanceof Node && menuRef.current?.contains(event.target) && !(event instanceof KeyboardEvent)) return
+      if (event instanceof KeyboardEvent) {
+        event.preventDefault()
+        event.stopPropagation()
+        stripRef.current?.querySelector<HTMLElement>(`[data-testid="editor-tab-${CSS.escape(menu.path)}"]`)?.focus()
+      }
       setMenu(null)
     }
     window.addEventListener('pointerdown', close, true)
@@ -74,10 +79,17 @@ export function EditorTabs({
   }, [activePath, tabs])
 
   if (tabs.length === 0) return null
+  const counts = new Map<string, number>()
+  for (const tab of tabs) {
+    const name = basename(tab.relativePath)
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
 
   return (
     <div ref={stripRef} className="editor-tabs scrollbar-sleek" role="tablist" aria-label={t('editor.tabs.label')} data-testid="editor-tabs">
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
+        const name = basename(tab.relativePath)
+        const directory = (counts.get(name) ?? 0) > 1 ? tab.relativePath.slice(0, -name.length - 1) || '.' : ''
         const isActive = tab.relativePath === activePath
         const isDirty = dirtyPaths.has(tab.relativePath)
         return (
@@ -86,7 +98,7 @@ export function EditorTabs({
             role="tab"
             aria-selected={isActive}
             aria-keyshortcuts="Delete"
-            tabIndex={isActive ? 0 : -1}
+            tabIndex={isActive || (!activePath && index === 0) ? 0 : -1}
             title={tab.relativePath}
             draggable
             className={[
@@ -100,7 +112,13 @@ export function EditorTabs({
             data-testid={`editor-tab-${tab.relativePath}`}
             onClick={() => onActivate(tab.relativePath)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
+              if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+              const next = { Home: 0, End: tabs.length - 1, ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length }[event.key]
+              if (next !== undefined) {
+                event.preventDefault()
+                event.stopPropagation()
+                stripRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus()
+              } else if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
                 onActivate(tab.relativePath)
               } else if (event.key === 'Delete') {
@@ -145,7 +163,8 @@ export function EditorTabs({
             }}
           >
             {tab.pinned ? <Pin size={12} aria-hidden="true" className="editor-tab-pin" /> : null}
-            <span className="editor-tab-label">{basename(tab.relativePath)}</span>
+            <span className="editor-tab-label">{name}</span>
+            {directory && <span className="editor-tab-directory"><bdi>{directory}</bdi></span>}
             {isDirty ? <span className="editor-tab-dot" role="img" aria-label={t('editor.unsavedChanges')} /> : null}
             {/* A tab cannot own a control: keyboard and assistive tech close with Delete, the pointer uses this. */}
             <span
@@ -171,7 +190,17 @@ export function EditorTabs({
         const left = neighbour(-1), right = neighbour(1)
         // Outside the tablist, which may only own tabs.
         return createPortal(
-          <div ref={menuRef} className="ws-group-context-menu" role="menu" aria-label={t('editor.tabs.menu', { name: basename(tab.relativePath) })} style={{ left: menu.x, top: menu.y }} data-testid="editor-tab-menu">
+          <div ref={menuRef} className="ws-group-context-menu" role="menu"
+            onKeyDown={event => {
+              const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')]
+              if (!items.length) return
+              const current = items.indexOf(document.activeElement as HTMLElement)
+              const next = { Home: 0, End: items.length - 1, ArrowUp: (current + items.length - 1) % items.length, ArrowDown: (current + 1) % items.length }[event.key]
+              if (next === undefined) return
+              event.preventDefault()
+              event.stopPropagation()
+              items[next].focus()
+            }} aria-label={t('editor.tabs.menu', { name: basename(tab.relativePath) })} style={{ left: menu.x, top: menu.y }} data-testid="editor-tab-menu">
             <button type="button" role="menuitem" onClick={run(() => onTogglePin(tab.relativePath))}>
               {tab.pinned ? <PinOff size={12} aria-hidden="true" /> : <Pin size={12} aria-hidden="true" />}{tab.pinned ? t('editor.tabs.unpin') : t('editor.tabs.pin')}
             </button>

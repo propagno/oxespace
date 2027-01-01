@@ -122,3 +122,18 @@ describe('OXE-322 · ResultGrid resets without an effect', () => {
     expect(screen.getAllByRole('gridcell').some(cell => cell.textContent === 'Oslo')).toBe(true)
   })
 })
+
+it('shows criteria outside the current scope and removes them independently', () => {
+  grid()
+  const input = screen.getByRole('searchbox')
+  const scope = screen.getByRole('combobox')
+  fireEvent.change(scope, { target: { value: '1' } })
+  fireEvent.change(input, { target: { value: 'Ana' } })
+  fireEvent.change(scope, { target: { value: '0' } })
+  fireEvent.change(input, { target: { value: '2' } })
+  expect(screen.queryByRole('gridcell', { name: 'Bo' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove filter for name' }))
+  expect(screen.getByRole('gridcell', { name: 'Bo' })).toBeTruthy()
+  expect(input).toHaveFocus()
+  expect(input).toHaveValue('2')
+})

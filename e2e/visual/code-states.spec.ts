@@ -13,6 +13,12 @@ async function openWorkspace(page: Page, repo: string, layoutCard: 1 | 2 | 4): P
   await page.getByTestId('wizard-launch-btn').click()
   await expect(page.getByTestId('terminal-pane')).toHaveCount(layoutCard)
   await pinWorkspaceColor(page)
+  // The mock PTY prints a prompt on startup. Capture the idle workspace only after
+  // every row has consumed it and the transient Working count has settled.
+  const rows = page.getByTestId('pane-session-row').filter({ hasText: 'PS>' })
+  await expect(rows).toHaveCount(layoutCard)
+  await expect(rows.locator('[data-ui="status-signal"][data-state="waiting"]')).toHaveCount(layoutCard)
+  await expect(page.locator('.sidebar-state-filter .sidebar-state-count').last()).toHaveText('0')
 }
 
 /**

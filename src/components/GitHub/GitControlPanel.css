@@ -3,8 +3,8 @@
   display: flex;
   align-items: center;
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--bd-subtle);
-  background: var(--surface-chrome);
+  border-bottom: 1px solid transparent;
+  background: var(--surface-canvas);
 }
 
 .git-control-view-switch > [role='radiogroup'] {
@@ -213,7 +213,7 @@
   gap: var(--space-1-5);
   min-height: 28px;
   padding: 0 var(--space-1);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-control);
   transition: background var(--duration-fast) var(--ease-out);
 }
 

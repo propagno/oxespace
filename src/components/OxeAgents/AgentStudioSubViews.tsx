@@ -1,11 +1,12 @@
-import { useId, useState, type FormEvent, type ReactElement } from 'react'
+import { agentModeEnabled } from '../../app/agentMode'
+import { useEffect, useId, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bot, ExternalLink, MessageSquare, Play } from 'lucide-react'
 import type { CustomAgentDefinition } from '../../../shared/types/custom-agents'
 import type { AgentFaceConfig, OxeAgentWorkspaceScope } from '../../../shared/types/oxe-agents'
 import type { ConversationThread, ThreadProvider } from '../../../shared/types/thread'
 import { useOxeAgentsStore, type OxePersonalAgentView } from '../../store/oxe-agents.store'
-import { Badge, Button, EmptyState, InfoHint, SectionLabel, SegmentedControl, TextArea, TextField } from '../../ui'
+import { Badge, Button, EmptyState, InfoHint, SectionLabel, Select, SegmentedControl, TextArea, TextField } from '../../ui'
 import { AgentProviderIcon } from '../Sidebar/AgentProviderIcon'
 import { displayThreadTitle } from '../Threads/threadTitle'
 import { DEFAULT_AGENT_FACE, MascotFacePicker, SergipeMascot } from './mascots'
@@ -175,7 +176,17 @@ export function AgentCreateCanvas({
   const [role, setRole] = useState('')
   const [face, setFace] = useState<AgentFaceConfig>(DEFAULT_AGENT_FACE)
   const [provider, setProvider] = useState<ThreadProvider>('claude')
-  const [workspaceScope, setWorkspaceScope] = useState<OxeAgentWorkspaceScope>('active')
+  const [workspaceScope, setWorkspaceScope] = useState<OxeAgentWorkspaceScope>(agentModeEnabled ? 'personal' : 'active')
+  const [model, setModel] = useState('')
+  const [models, setModels] = useState<{ label: string; value: string }[]>([])
+  useEffect(() => {
+    if (!agentModeEnabled || !window.oxe?.thread?.providerModels) return
+    let live = true
+    void window.oxe.thread.providerModels(provider).then(catalog => {
+      if (live) setModels(catalog.models.map(entry => ({ label: entry.label, value: entry.id })))
+    }).catch(() => { if (live) setModels([]) })
+    return () => { live = false }
+  }, [provider])
   const [brief, setBrief] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -190,6 +201,7 @@ export function AgentCreateCanvas({
         role: role.trim(),
         face,
         provider,
+        ...(model ? { model } : {}),
         workspaceScope,
         brief
       })
@@ -200,7 +212,16 @@ export function AgentCreateCanvas({
   }
 
   return (
-    <div className={styles.container} data-testid="agent-create-canvas">
+    <div
+      className={styles.container}
+      data-testid="agent-create-canvas"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || submitting || !onCancel) return
+        event.preventDefault()
+        event.stopPropagation()
+        onCancel()
+      }}
+    >
       <header className={styles.headerCard}>
         <div className={styles.headerIdentity}>
           <div className={styles.mascotHalo}>
@@ -218,6 +239,13 @@ export function AgentCreateCanvas({
       <form className={styles.pageForm} onSubmit={event => { void handleSubmit(event) }}>
         <div className={styles.identitySplit}>
           <div className={styles.createMainCol}>
+            {agentModeEnabled && !brief && !role && <div className="agent-action-row">
+              {(['writer', 'reviewer', 'researcher'] as const).map(key =>
+                <Button type="button" size="sm" variant="secondary" key={key} onClick={() => {
+                  setRole(t(`agentMode.${key}`))
+                  setBrief(t(`agentMode.${key}Brief`))
+                }}>{t(`agentMode.${key}`)}</Button>)}
+            </div>}
             <div className={styles.fieldRowIdentity}>
               <TextField
                 label={t('oxeAgents.identity.nameLabel')}
@@ -259,8 +287,11 @@ export function AgentCreateCanvas({
                 label={t('oxeAgents.execution.engineLabel')}
                 value={provider}
                 options={PROVIDER_OPTIONS}
-                onChange={setProvider}
+                onChange={value => { setProvider(value); setModel(''); setModels([]) }}
               />
+              {agentModeEnabled && <Select label={t('config.selectModel')} value={model}
+                options={[{ label: t('agentMode.default'), value: '' }, ...models]}
+                onChange={event => setModel(event.target.value)}/>}
             </div>
 
             <div className={styles.compactSegmentField}>

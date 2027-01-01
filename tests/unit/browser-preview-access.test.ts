@@ -115,6 +115,113 @@ describe('T43 · agent access to the preview: main decides, the window asks or r
     expect(destroy).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps only explicitly observed thread documents live across ten switches, then revokes without resurrection', async () => {
+    const service = browserPreviewService
+    const automation = new PreviewAutomation()
+    const workspaceId = 'thread:qa-project'
+    const owner = {kind:'thread' as const,id:'observation'}
+    const ownerKey = 'thread:' + owner.id
+    const tabId = service.session(window,{ownerKey,action:'open'},'panel').activeTabId
+    const mount = {ownerKey,tabId,threadId:owner.id,workspaceId,agentAccess:true,allowExternal:false,url:URL}
+    const box = {ownerKey,tabId,x:0,y:0,width:420,height:300,visible:true}
+    let {lease} = await service.mount(window,mount)
+    service.bounds(window,box)
+    const guest = service.activeFor(workspaceId,owner)!.guest
+    const close = vi.spyOn(guest,'close')
+    service.setAccess(window,{...mount,observeBackground:true})
+    const read = () => automation.run(workspaceId,{action:'status'},()=>undefined,owner)
+    for (let turn=0; turn<10; turn++) {
+      service.close(window,{ownerKey,tabId,lease})
+      expect(service.activeFor(workspaceId,owner)).toMatchObject({visible:false,guest})
+      expect(service.activeFor(workspaceId,{...owner,id:'elsewhere'})).toBeNull()
+      expect(service.activeFor('thread:other',owner)).toBeNull()
+      await expect(read()).resolves.toMatchObject({availability:'background',tabId})
+      await expect(automation.run(workspaceId,{action:'pressKey',key:'Enter'},()=>undefined,owner)).rejects.toThrow(/background/)
+      const next = await service.mount(window,mount)
+      service.close(window,{ownerKey,tabId,lease})
+      lease = next.lease
+      service.bounds(window,box)
+      expect(service.activeFor(workspaceId,owner)?.guest).toBe(guest)
+    }
+    await expect(service.mount(window,{...mount,workspaceId:'thread:other'})).rejects.toThrow(/workspace/)
+    service.close(window,{ownerKey,tabId,lease})
+    service.setAccess(window,{...mount,paused:true})
+    expect(service.automationAvailability(workspaceId,owner)).toBe('paused')
+    service.setAccess(window,{...mount,paused:false})
+    const signal = previewOperations.signal(guest)
+    service.revokeAgentAccess({workspaceId})
+    expect(signal.aborted).toBe(true)
+    await expect(read()).resolves.toMatchObject({availability:'access_required'})
+    await service.mount(window,mount)
+    expect(service.activeFor(workspaceId,owner)).toBeNull()
+    service.close(window,{ownerKey,tabId})
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires separate foreground consent for local background fill and revokes it on pause', async () => {
+    const { mayFill } = await import('../../electron/main/services/browser-preview/background-access')
+    const service = new BrowserPreviewService()
+    const workspaceId = 'thread:qa-project'
+    const owner = { kind: 'thread' as const, id: 'qa-fill' }
+    const ownerKey = 'thread:' + owner.id
+    const tabId = service.session(window, { ownerKey, action: 'open' }, 'panel').activeTabId
+    const tab = { ownerKey, tabId, agentAccess: true, allowExternal: false }
+    const { lease } = await service.mount(window, { ...tab, threadId: owner.id, workspaceId, url: URL })
+    service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 420, height: 300, visible: true })
+    const guest = service.activeFor(workspaceId, owner)!.guest
+    const consent = () => service.setAccess(window, { ...tab, allowBackgroundFill: true })
+    expect(consent).toThrow()
+    expect(() => service.setAccess(window, { ...tab, observeBackground: true, allowBackgroundFill: true })).toThrow()
+    service.setAccess(window, { ...tab, observeBackground: true })
+    expect(mayFill(guest)).toBe(false)
+    vi.spyOn(guest, 'getURL').mockReturnValueOnce('https://example.test/')
+    expect(consent).toThrow()
+    consent()
+    expect(mayFill(guest)).toBe(true)
+    service.close(window, { ownerKey, tabId, lease })
+    expect(mayFill(guest)).toBe(true)
+    expect(consent).toThrow()
+    for (let i = 0; i < 10; i++) {
+      const before = previewOperations.signal(guest)
+      const mounted = await service.mount(window, { ...tab, threadId: owner.id, workspaceId, url: URL })
+      service.bounds(window, { ownerKey, tabId, x: 0, y: 0, width: 420, height: 300, visible: true })
+      expect(before.aborted).toBe(true)
+      expect(mayFill(guest)).toBe(true)
+      service.close(window, { ownerKey, tabId, lease: mounted.lease })
+      expect(mayFill(guest)).toBe(true)
+    }
+    service.setAccess(window, { ...tab, paused: true })
+    expect(mayFill(guest)).toBe(false)
+    service.setAccess(window, { ...tab, paused: false })
+    expect(mayFill(guest)).toBe(false)
+    service.close(window, { ownerKey, tabId })
+  })
+
+  it('bounds five opted-in parked conversations separately and expires them after 15 minutes', async () => {
+    vi.useFakeTimers()
+    try {
+      const service = new BrowserPreviewService()
+      const workspaceId = 'thread:parked'
+      const destroy = vi.fn()
+      const target = {...win,contentView:{...win.contentView,addChildView(view: WebContentsView) { view.webContents.close=destroy }}} as never
+      for (let i=0; i<5; i++) {
+        const threadId='live-'+i
+        const ownerKey='thread:'+threadId
+        const tabId=service.session(target,{ownerKey,action:'open'},'panel').activeTabId
+        const tab={ownerKey,tabId,agentAccess:true,allowExternal:false}
+        const {lease}=await service.mount(target,{...tab,threadId,workspaceId,url:URL})
+        service.bounds(target,{ownerKey,tabId,x:0,y:0,width:420,height:300,visible:true})
+        service.setAccess(target,{...tab,observeBackground:true})
+        service.close(target,{ownerKey,tabId,lease})
+      }
+      vi.advanceTimersByTime(11*60_000)
+      expect(destroy).not.toHaveBeenCalled()
+      for (let i=0; i<5; i++) expect(service.automationAvailability(workspaceId,{kind:'thread',id:'live-'+i})).toBe('background')
+      vi.advanceTimersByTime(4*60_000)
+      expect(destroy).toHaveBeenCalledTimes(5)
+    } finally { vi.useRealTimers() }
+  })
+
   it('evicts the oldest hidden page and expires remaining leases', async () => {
     vi.useFakeTimers()
     try {

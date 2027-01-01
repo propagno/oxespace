@@ -1,5 +1,5 @@
 import { browserRecipe, type RecordedAction } from './browserRecipe'
-import { Copy, AlertTriangle, AlertCircle, Info, MessageSquare, Trash2 } from 'lucide-react'
+import { Copy, Network, Terminal, AlertTriangle, AlertCircle, Info, MessageSquare, Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
@@ -382,7 +382,9 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
               {networkRows.map((row, index) => (
                 <li key={index} className="agent-browser-network-row">
                   <Badge>{row.method}</Badge>
-                  <span className="agent-browser-network-url">{row.url}</span>
+                  <details className="agent-browser-network-url" key={row.url}>
+                    <summary title={row.url}><bdi dir="ltr">{row.url}</bdi></summary>
+                  </details>
                   <Badge intent={row.status !== null && row.status >= 400 ? 'danger' : undefined}>
                     {row.status !== null ? String(row.status) : row.failed ?? '—'}
                   </Badge>
@@ -431,7 +433,7 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
             aria-pressed={drawer === 'console'}
             onClick={() => setDrawer(current => (current === 'console' ? null : 'console'))}
           >
-            <span>{t('agentBrowser.console')}</span>
+            <Terminal size={14} aria-hidden="true" /><span>{t('agentBrowser.console')}</span>
             {errorCount > 0 ? <Badge intent="danger">{errorCount}</Badge> : null}
           </Button>
           <Button
@@ -441,7 +443,7 @@ export function AgentBrowserChrome({ ownerKey, tabId, agentName, previewUrl = nu
             aria-pressed={drawer === 'network'}
             onClick={() => setDrawer(current => (current === 'network' ? null : 'network'))}
           >
-            <span>{t('agentBrowser.network')}</span>
+            <Network size={14} aria-hidden="true" /><span>{t('agentBrowser.network')}</span>
           </Button>
         </div>
       </div>

@@ -67,11 +67,11 @@ export function registerSchedulesIpc(scheduler: Scheduler): void {
   ipcMain.handle(IPC_CHANNELS.schedules.reviewDiff, (_event, runId: unknown) =>
     answer(() => scheduler.reviewDiff(parseToken(runId, 'Run', 80)))
   )
-  ipcMain.handle(IPC_CHANNELS.schedules.createPrFromRun, (_event, runId: unknown) =>
-    answer(() => scheduler.createPrFromRun(parseToken(runId, 'Run', 80)))
+  ipcMain.handle(IPC_CHANNELS.schedules.createPrFromRun, (_event, runId: unknown, reviewKey: unknown) =>
+    answer(() => scheduler.createPrFromRun(parseToken(runId, 'Run', 80), parseToken(reviewKey, 'Review', 64)))
   )
-  ipcMain.handle(IPC_CHANNELS.schedules.applyRunToCheckout, (_event, runId: unknown) =>
-    answer(() => scheduler.applyRunToCheckout(parseToken(runId, 'Run', 80)))
+  ipcMain.handle(IPC_CHANNELS.schedules.applyRunToCheckout, (_event, runId: unknown, reviewKey: unknown) =>
+    answer(() => scheduler.applyRunToCheckout(parseToken(runId, 'Run', 80), parseToken(reviewKey, 'Review', 64)))
   )
   ipcMain.handle(IPC_CHANNELS.schedules.discardRun, (_event, runId: unknown) =>
     answer(() => scheduler.discardRun(parseToken(runId, 'Run', 80)))

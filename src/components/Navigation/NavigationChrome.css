@@ -1,14 +1,17 @@
 /* Shared desktop chrome. Mode-specific content stays in each feature. */
 .sidebar.sidebar-redesign, .thread-navigation { box-shadow: none; background: var(--surface-chrome); background-image: none; border-right: 0; }
-/* Sidebars sit on calm Minimal chrome separated from the work canvas by a 1px hairline divider. */
+/* The compact work surface accounts for the shared edge in its available width. */
 .app-shell > :is(.sidebar.sidebar-redesign, .thread-navigation) { border: 0; border-right: 1px solid var(--bd-subtle); border-radius: 0; overflow: visible; background: var(--surface-chrome); }
+@media (max-width: 960px), (max-height: 620px) {
+  .app-shell:not(.agents-shell) > :is(.sidebar.sidebar-redesign, .thread-navigation) { border-right: 0; }
+}
 .app-shell.first-run-shell { grid-template-columns: minmax(0, 1fr); } .app-shell.first-run-shell > aside { display: none; }
 .app-shell.first-run-shell > .workspace-surface { grid-column: 1 / -1; }
 .desktop-search svg { flex-shrink: 0; }
 
-.sidebar .desktop-search, .thread-navigation .desktop-search, .settings-center .desktop-search { display: flex; align-items: center; gap: var(--space-2); position: relative; height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); color: var(--tx-muted); background: var(--surface-base); box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard); }
+.sidebar .desktop-search, .thread-navigation .desktop-search, .settings-center .desktop-search { display: flex; align-items: center; gap: var(--space-2); position: relative; height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-2); border: 1px solid var(--bd-subtle); border-radius: var(--radius-control); color: var(--tx-muted); background: color-mix(in srgb, var(--surface-base) 50%, var(--surface-chrome)); box-shadow: none; transition: border-color var(--duration-fast) var(--ease-standard); }
 .sidebar .desktop-search:hover, .thread-navigation .desktop-search:hover, .settings-center .desktop-search:hover { border-color: var(--bd-default); }
-.desktop-search input, .sidebar .desktop-search input, .thread-navigation .desktop-search input, .settings-center .desktop-search input { flex: 1; width: 0; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--tx-primary); font-family: inherit; font-size: var(--fs-xs); font-weight: var(--weight-regular); outline: none; box-shadow: none; }
+.desktop-search input, .sidebar .desktop-search input, .thread-navigation .desktop-search input, .settings-center .desktop-search input { flex: 1; width: 0; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--tx-primary); font-family: inherit; font-size: var(--fs-sm); font-weight: var(--weight-regular); outline: none; box-shadow: none; }
 .desktop-search input::placeholder { color: var(--tx-muted); }
 .desktop-search input::-webkit-search-cancel-button { display: none; }
 .desktop-search kbd { flex-shrink: 0; font-size: var(--fs-2xs); color: var(--tx-muted); background: transparent; border: 0; padding: 0; }
@@ -16,7 +19,7 @@
 .sidebar .desktop-search:focus-within, .thread-navigation .desktop-search:focus-within, .settings-center .desktop-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-color: var(--bd-default); }
 
 .thread-heading, .settings-center-toolbar { padding: 0 var(--chrome-inset); }
-.thread-heading h1 { font-size: var(--fs-md); }
+.thread-heading h1 { font-size: var(--fs-lg); letter-spacing: -0.02em; }
 .sidebar-redesign .sidebar-nav-item:has(.sidebar-nav-kbd) { order: initial; margin: 0; border: 0; background: transparent; font-size: var(--fs-xs); color: var(--tx-secondary); }
 .thread-project-list h2, .settings-nav-caption { color: var(--tx-muted); font-size: var(--fs-2xs); font-weight: var(--weight-medium); text-transform: none; letter-spacing: 0; }
 
@@ -25,7 +28,7 @@
 .settings-center-nav { padding: 0 var(--space-3) var(--space-3); gap: var(--space-4); }
 .settings-center-title { margin: 0 -12px; padding: 0 var(--chrome-inset); }
 .settings-center-nav > nav { gap: var(--space-1); }
-.settings-center-nav > nav button, .settings-back { font-size: var(--fs-sm); border-radius: var(--radius-sm); }
+.settings-center-nav > nav button, .settings-back { font-size: var(--fs-sm); border-radius: var(--radius-lg); }
 .settings-center :is(.settings-btn, .settings-header-action) { height: var(--control-lg); min-height: var(--control-lg); padding: 0 var(--space-3); font-size: var(--fs-xs); border-radius: var(--radius-sm); }
 .settings-center .settings-btn.primary { color: var(--tx-on-accent); background: var(--accent); }
 .settings-center .ws-settings-form-v2 .modal-actions button { height: 36px; min-height: 36px; padding: 0 var(--space-3); font-size: var(--fs-xs); border-radius: var(--radius-sm); }

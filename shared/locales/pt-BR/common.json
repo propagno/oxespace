@@ -54,6 +54,7 @@
   "nav": {
     "applicationView": "Visão do aplicativo",
     "modeTitle": {
+      "agent": "Agent · Agentes e canais",
       "code": "Code: terminais e agentes nos seus workspaces",
       "thread": "Chat: conversas com um agente",
       "agents": "OxeAgents: agentes pessoais de rotina",

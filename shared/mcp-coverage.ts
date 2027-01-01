@@ -209,9 +209,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
     label: 'Stage, commit, branch, fetch, pull, push, checkpoints',
     tools: {
       ...each('oxespace_git_change', 'write', ['stage', 'stage_all', 'unstage', 'commit', 'create_branch', 'create_checkpoint']),
-      ...each('oxespace_git_change', 'confirm', ['fetch', 'pull', 'checkout', 'push', 'restore_checkpoint', 'delete_checkpoint'])
+      ...each('oxespace_git_change', 'confirm', ['unstage_all', 'fetch', 'pull', 'checkout', 'push', 'restore_checkpoint', 'delete_checkpoint'])
     },
-    ipc: ['github.fetch', 'github.pullFfOnly', 'github.stageAll', 'github.stageFile', 'github.unstageFile', 'github.commit', 'github.push', 'github.commitAndPush',
+    ipc: ['github.fetch', 'github.pullFfOnly', 'github.stageAll', 'github.unstageAll', 'github.stageFile', 'github.unstageFile', 'github.commit', 'github.push', 'github.commitAndPush',
       'github.createBranch', 'github.checkoutBranch', 'github.createCheckpoint', 'github.restoreCheckpoint', 'github.deleteCheckpoint']
   },
   'git.commit_message': { label: 'Generate a commit message', excluded: 'Asks an AI provider on the person\'s behalf; an agent writes its own message.', ipc: ['github.generateCommitMessage'] },
@@ -255,10 +255,19 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
 
   // ---- Threads ----------------------------------------------------------------------
+  'thread.agent_history': {
+    label: 'Earlier public messages of the authenticated direct Agent conversation',
+    tools: { oxespace_history_search: 'read', oxespace_history_read: 'read' }
+  },
+  'thread.agent_runtime': {
+    label: 'Choose an Agent provider, account and model',
+    excluded: 'The window owns runtime selection and consent.',
+    ipc: ['agentRuntime.*']
+  },
   'thread.read': {
     label: 'List and read Threads, their usage, and CLI sessions of the folder',
     tools: { ...each('oxespace_threads', 'read', ['list', 'read', 'usage', 'native_sessions']), oxespace_thread_read: 'read' },
-    ipc: ['thread.list', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles', 'thread.turnsFiles',
+    ipc: ['thread.list', 'thread.runningForClose', 'thread.read', 'thread.history', 'thread.readSince', 'thread.usageSummary', 'thread.contextUsage', 'thread.projects', 'thread.turnFiles', 'thread.turnsFiles',
       'thread.turnFileHunks', 'thread.artifact', 'thread.models', 'thread.providerModels', 'thread.commands', 'thread.listCustomAgents', 'thread.prSummaries', 'session.list']
   },
   'thread.sessions': {
@@ -337,6 +346,25 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
 
   // ---- Delegation, work -----------------------------------------------------------
+  'factory.use': {
+    label: 'Factory plans and supervised delivery',
+    tools: {
+      'oxespace_factory#capabilities': 'read',
+      'oxespace_factory#recommendations': 'read',
+      'oxespace_factory#list': 'read',
+      'oxespace_factory#get': 'read',
+      'oxespace_factory#events': 'read',
+      'oxespace_factory_plan#validate': 'read',
+      'oxespace_factory_plan#template': 'read',
+      'oxespace_factory_plan#propose': 'write',
+      'oxespace_factory_plan#revise': 'write',
+      'oxespace_factory_control#request_decision': 'write',
+      'oxespace_factory_control#cancel': 'write',
+      ...each('oxespace_factory_control', 'write', ['start', 'pause', 'resume', 'retry', 'reconcile', 'request_correction']),
+      ...each('oxespace_factory_delivery', 'confirm', ['push', 'create_pr', 'request_merge']),
+    },
+    ipc: ['factory.*']
+  },
   'delegation.use': {
     label: 'Delegate a task and follow it',
     tools: {

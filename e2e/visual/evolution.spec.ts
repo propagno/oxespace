@@ -46,7 +46,10 @@ for (const [locale, appearance, name] of [['pt-BR', 'dark', 'Nova conexão'], ['
       await page.keyboard.press('Control+,')
       const settings = page.locator('.settings-center')
       await expect(settings).toBeVisible()
-      await settings.locator('.settings-compact-category select').selectOption('app-data')
+      const category = settings.locator('.settings-compact-category select')
+      // A compact entry identifies both its section and its landing page.
+      await category.selectOption('app-data-privacy')
+      await expect(category).toHaveValue('app-data-privacy')
       const rows = settings.locator('[data-ui="setting-row"]:visible')
       await expect(rows.first()).toBeVisible()
       await capture(page, 'settings-' + locale)

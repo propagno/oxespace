@@ -149,12 +149,14 @@ class DesktopSessionControllerTest {
         val links = mutableListOf<FakeLink>()
         val lan = MutableStateFlow(true)
         var forgotten = 0
+        var preferVpn = false
         val controller = DesktopSessionController(
             scope = scope.backgroundScope.let { TestScope(UnconfinedTestDispatcher(scope.testScheduler)) },
             store = store,
             keysFor = { keys },
             linkFor = { target, _, _: TokenHolder -> FakeLink(target).also { links += it } },
             onLan = lan,
+            preferVpn = { preferVpn },
             backoff = Backoff(baseMs = 1_000, maxMs = 8_000, random = random),
             now = { scope.testScheduler.currentTime },
             onForget = { forgotten++ },
@@ -176,6 +178,28 @@ class DesktopSessionControllerTest {
         assertEquals("10.0.0.7", h.store.desktop!!.host)
         h.controller.start()
         assertEquals("a second start doesn't open another session", 1, h.links.size)
+    }
+
+    @Test
+    fun movingBetweenVpnAndWifiKeepsBothAddressesAndTheSamePairing() = runTest {
+        val vpn = "100.74.1.2"
+        val h = harness(paired.copy(manualHost = vpn))
+        h.preferVpn = true
+        h.controller.start()
+        assertEquals(listOf(vpn, paired.host), h.link.target.hosts)
+        h.link.connectedHost = vpn
+        h.link.state.value = SessionState.Ready("Studio")
+        assertEquals(paired.copy(host = vpn, manualHost = paired.host), h.store.desktop)
+        assertEquals(vpn, (h.controller.status.value as DesktopStatus.Connected).desktop.host)
+        h.lan.value = false
+        h.preferVpn = false
+        h.lan.value = true
+        assertEquals(listOf(paired.host, vpn), h.link.target.hosts)
+        h.link.connectedHost = paired.host
+        h.link.state.value = SessionState.Ready("Studio")
+        assertEquals(paired.copy(manualHost = vpn), h.store.desktop)
+        assertTrue(h.controller.setManualHost("192.168.0.42"))
+        assertEquals(listOf("192.168.0.42", vpn), h.link.target.hosts)
     }
 
     @Test

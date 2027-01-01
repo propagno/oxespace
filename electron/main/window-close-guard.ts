@@ -22,6 +22,15 @@ import { e2eMocksEnabled } from './e2e/e2e-mode'
 
 let guard: CloseGuard | null = null
 let target: BrowserWindow | null = null
+let probeIdle: (() => boolean) | undefined
+
+export function setBackgroundIdleProbe(probe: () => boolean): void {
+  probeIdle = probe
+}
+
+function backgroundIdle(): boolean {
+  try { return probeIdle?.() === true } catch { return false }
+}
 
 /** Asks `window` before it closes and before the app quits. Called for each main window; the last one is asked. */
 export function installCloseGuard(window: BrowserWindow): void {
@@ -99,11 +108,13 @@ function destroyTarget(): void {
 }
 
 function createGuard(): CloseGuard {
+  let idleRequest: string | undefined
   const created = new CloseGuard({
     send: request => {
       if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return false
       const window = target
       const contents = window.webContents
+      idleRequest = undefined
       // A quit during navigation can reach the initial blank document before
       // main.tsx subscribes. Keep the original deadline and ask exactly once.
       if (contents.isLoadingMainFrame()) {
@@ -113,7 +124,9 @@ function createGuard(): CloseGuard {
           try { contents.send(IPC_CHANNELS.app.closeRequested, pending) } catch { /* original deadline still applies */ }
         })
       } else {
-        contents.send(IPC_CHANNELS.app.closeRequested, request)
+        if (backgroundIdle()) idleRequest = request.requestId
+        quitMark(idleRequest ? 'guard-idle' : 'guard-lookup')
+        contents.send(IPC_CHANNELS.app.closeRequested, idleRequest ? { ...request, backgroundIdle: true } : request)
       }
       return true
     },
@@ -133,6 +146,17 @@ function createGuard(): CloseGuard {
   ipcMain.handle(IPC_CHANNELS.app.closeAnswer, (event: IpcMainInvokeEvent, input: unknown) => {
     if (!target || target.isDestroyed() || event.sender !== target.webContents) throw new Error('Close answer requires the main window')
     const answer = parseCloseAnswerInput(input)
+    if (idleRequest === answer.requestId) {
+      idleRequest = undefined
+      const pending = created.current()
+      if (answer.answer === 'proceed' && pending?.requestId === answer.requestId && !backgroundIdle()) {
+        // A job arrived during the round trip. Ask once without the hint, keeping
+        // the original deadline. A hold or cancellation always wins.
+        quitMark('guard-recheck')
+        target.webContents.send(IPC_CHANNELS.app.closeRequested, pending)
+        return
+      }
+    }
     quitMark(`guard-${answer.answer}`)
     created.answer(answer)
   })

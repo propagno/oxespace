@@ -46,6 +46,21 @@ describe('FileSystemService', () => {
     removeTempDir(rootPath)
   })
 
+  test('a pending tree read resolves empty only for an available directory', async () => {
+    const input = { workspaceId: 'project', rootPath, relativePath: 'empty' }
+    await mkdir(join(rootPath, 'empty'))
+    const guarded = new FileSystemService(id => id === input.workspaceId ? rootPath : null)
+    const settled = vi.fn()
+    const read = guarded.listTree(input).then(nodes => { settled(); return nodes })
+    expect(settled).not.toHaveBeenCalled()
+    await expect(read).resolves.toEqual([])
+    expect(settled).toHaveBeenCalledOnce()
+    await expect(guarded.listTree({ ...input, relativePath: 'missing' })).rejects.toThrow()
+    await expect(guarded.listTree({ ...input, workspaceId: 'other' })).rejects.toThrow()
+    await writeFile(join(rootPath, 'empty', 'new.txt'), 'test')
+    await expect(guarded.listTree(input)).resolves.toMatchObject([{ name: 'new.txt' }])
+  })
+
   test('lists workspace tree and excludes generated directories', async () => {
     const tree = await service.listTree({ workspaceId: 'workspace-1', rootPath })
     const names = tree.map((node) => node.name)

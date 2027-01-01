@@ -1,3 +1,5 @@
+import { agentModeEnabled } from '../../app/agentMode'
+import { ThreadWorkCenter } from './ThreadWorkCenter'
 import { ThreadSidebarFilters } from './ThreadSidebarFilters'
 import { useShallow } from 'zustand/react/shallow'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
@@ -24,11 +26,11 @@ import { ThreadRail } from './ThreadRail'
 import { useThreadProjectIndexes } from './useThreadProjectIndexes'
 import { ThreadSidebarRow } from './ThreadSidebarRow'
 import { useNavigationSearch } from '../Navigation/useNavigationSearch'
-import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs, type SidebarStateFilter } from '../../store/navigation-prefs.store'
+import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_RESIZE_STEP, SIDEBAR_WIDTH, useNavigationPrefs } from '../../store/navigation-prefs.store'
 import { useSettingsStore } from '../../store/settings.store'
 import { resolveDensity } from '../../design/density'
 import { useBackgroundExpiry } from './useBackgroundExpiry'
-import { threadNavigationStatus } from './threadNavigationStatus'
+import { threadNavigationKind, threadNavigationStatus } from './threadNavigationStatus'
 import { relativeAge } from './threadAge'
 import { GROUP_SIGNAL_WORD, dominantGroupSignal, matchesStateFilter, type StateFilter } from './threadGroupSignal'
 import { StatusSignal } from '../../ui/StatusSignal'
@@ -50,6 +52,7 @@ import { groupBySection } from './sections/sectionsModel'
 import { ThreadSectionGroup, moveToSectionEntry } from './sections/ThreadSectionGroup'
 import { ThreadSectionDialogs } from './sections/ThreadSectionDialogs'
 import { AgentStudioRail, derivePersonalAgentLiveState } from '../OxeAgents/AgentStudioRail'
+import { FactoryEntry } from '../Factory/FactoryEntry'
 import { dispatchOpenChannels } from '../Channels/ChannelsHost'
 import { startOxeAgentChat } from '../../app/oxeAgentsLaunch'
 import { useOxeAgentsStore } from '../../store/oxe-agents.store'
@@ -88,25 +91,23 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   onLeaveDraft?: () => void
 }) {
   const { t } = useTranslation('thread')
-  // Only these fields: the store also changes for drafts, snapshots and scroll positions, which the list never shows.
   const { threads: liveThreads, projects: liveProjects, listLoaded, unavailableProjects, selectedId, secondaryId, expanded, errors, loading, select, openSecondary, toggle, hiddenProjects, unreadIds, markRead, markUnread, syncedProjectId } = useThreadStore(useShallow(state => ({
     threads: state.threads, projects: state.projects, unavailableProjects: state.unavailableProjects, selectedId: state.selectedId, secondaryId: state.secondaryId, expanded: state.expanded, errors: state.errors, loading: state.loading, listLoaded: state.listLoaded,
     select: state.select, openSecondary: state.openSecondary, toggle: state.toggle, hiddenProjects: state.hiddenProjects, unreadIds: state.unreadIds, markRead: state.markRead, markUnread: state.markUnread, syncedProjectId: state.syncedProjectId })))
-  // A cold start paints the last list it saw (OXE-58 CA-2), read once per mount and only until the live list is in;
-  // without one it shows a busy skeleton (CA-3), never the empty state.
   const [cachedList] = useState(() => useThreadStore.getState().listLoaded ? null : readThreadListCache())
   const fromCache = !listLoaded && !!cachedList && !liveThreads.length
   const coldSkeleton = !listLoaded && !cachedList && !liveThreads.length
   const listSource = listLoaded ? 'live' : fromCache ? 'cache' : undefined
   const expiry = useBackgroundExpiry(liveThreads)
-  const threads = useMemo(() => fromCache && cachedList
+  const sidebarThreads = useMemo(() => fromCache && cachedList
     ? cachedList.threads.map(row => ({ ...row, workspaceId: '', rootPath: '', nativeSessionId: null }) as unknown as ConversationThread)
     : expiry ? liveThreads.slice() : liveThreads, [fromCache, cachedList, liveThreads, expiry])
+  const threads = useMemo(() => agentModeEnabled
+    ? sidebarThreads.filter(row => !row.projectId.startsWith('oxeagent:')) : sidebarThreads, [sidebarThreads])
   const projects = useMemo<ThreadProjectSummary[]>(() => fromCache && cachedList
     ? cachedList.projects.map(item => ({ projectId: item.projectId, displayName: item.displayName, identityLabel: '', hidden: false, contexts: [] }))
     : liveProjects, [fromCache, cachedList, liveProjects])
   const sideBySideBlocked = (id: string): boolean => id === selectedId || id === secondaryId
-  // A conversation that owns a worktree asks what to do with it before it is archived or deleted.
   const finishRequest = useThreadWorktreeFinishStore(state => state.request), askWorktreeFinish = useThreadWorktreeFinishStore(state => state.ask)
   const finishThread = finishRequest ? threads.find(thread => thread.id === finishRequest.threadId) : undefined
   const [confirmation, setConfirmation] = useState<{ kind: 'thread' | 'archive' | 'project'; id: string; title: string } | null>(null)
@@ -117,13 +118,11 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const activeWorkspaceId = useWorkspaceStore(state => state.activeWorkspaceId)
   const [projectLimits, setProjectLimits] = useState(() => new Map<string, number>())
   const [restoringId, setRestoringId] = useState<string | null>(null)
-  // The conversation whose "…" menu a right click, Shift+F10 or the menu key opened.
   const [rowMenuId, setRowMenuId] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<ConversationThread | null>(null)
   const [projectSettingsId, setProjectSettingsId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const width = useNavigationPrefs(s => s.width), setWidth = useNavigationPrefs(s => s.setWidth)
-  // The list's own density overrides the app-wide one (Settings › Appearance) once the person toggles it.
   const density = resolveDensity(useNavigationPrefs(s => s.threadDensity), useSettingsStore(s => s.density)), setDensity = useNavigationPrefs(s => s.setThreadDensity)
   const collapsed = useUIStore(s => s.collapsedSidebars.thread), toggleCollapse = useCallback(() => useUIStore.getState().toggleSidebar('thread'), [])
   const closeOxeAgents = useUIStore(s => s.closeOxeAgents)
@@ -148,6 +147,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const handleSwitchSidebarTab = (next: 'conversations' | 'agents'): void => {
     if (next === sidebarTab) return
     if (next === 'agents') {
+      if (agentModeEnabled) { useUIStore.getState().openOxeAgents(); return }
       if (selectedId) setLastRegularSelectedId(selectedId)
       setSidebarTab('agents')
     } else {
@@ -298,21 +298,23 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
     return matched ? `${matched.name} ${personalSpaceLabel}` : `${slug} ${personalSpaceLabel}`
   }, [personalAgents, personalSpaceLabel])
   const stateCounts = useMemo(() => {
-    const counts: Record<SidebarStateFilter, number> = { all: 0, 'needs-you': 0, working: 0 }
+    const counts = { all: 0, 'needs-you': 0, working: 0, total: 0, shown: 0 }
     const names = new Map(projects.map(p => [p.projectId, p.displayName]))
     for (const thread of threads) {
       if (thread.archived || hiddenProjects.includes(thread.projectId)) continue
       const isPersonal = isStandaloneAgentThread(thread)
       if (!isPersonal && !names.has(thread.projectId)) continue
+      counts.total += 1
       const searchableName = isPersonal ? personalAgentNameFor(thread) : names.get(thread.projectId)!
       if (!textMatches(thread, searchableName)) continue
+      if (matchesSelectedStates(thread)) counts.shown += 1
       counts.all += 1
-      const kind = threadNavigationStatus(thread).kind
+      const kind = threadNavigationKind(thread)
       if (kind === 'attention') counts['needs-you'] += 1
       else if (kind === 'running') counts.working += 1
     }
     return counts
-  }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor])
+  }, [projects, threads, hiddenProjects, textMatches, isStandaloneAgentThread, personalAgentNameFor, matchesSelectedStates])
 
   const matches = (thread: ConversationThread, name: string) => !thread.archived && !hiddenProjects.includes(thread.projectId) && textMatches(thread, name) && matchesSelectedStates(thread)
   const { arrange, place, unsaved, dismissWarning } = useConversationOrder()
@@ -368,7 +370,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
   const channelWorkspaceKey = channelWorkspaceIds.join(',')
   useEffect(() => {
     const chApi = window.oxe?.channel
-    if (!chApi?.state) return
+    if (agentModeEnabled || !chApi?.state) return
     let live = true
     chApi.state().then(s => { if (live) setChannelsEnabled(Boolean(s?.enabled)) }, () => {})
     return () => { live = false }
@@ -625,7 +627,7 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
       onArchived={() => setShowArchived(true)} />}
     {!collapsed && <div className="nav-panel">
       <SidebarHeader className={styles.conversationHeader}
-        title={
+        title={agentModeEnabled ? t('oxeAgents.sidebar.conversationsTab') :
           <SegmentedControl
             className={styles.sidebarModeSwitch}
             data-testid="oxechat-sidebar-tabs"
@@ -661,12 +663,22 @@ export function ThreadSidebar({ active = true, onCreate, onCreateParallel, onAcc
           {reviewPendingCount > 0 && <Badge intent="attention" data-testid="review-queue-badge">{reviewPendingCount}</Badge>}
         </>}
         collapse={<SidebarCollapseButton mode="thread" />} />
-      {sidebarTab === 'agents' ? (
-        <AgentStudioRail activeRootPath={createTarget?.rootPath ?? activeCodeRoot} />
+      {!agentModeEnabled && sidebarTab === 'agents' ? (
+        <>
+          <FactoryEntry sidebar workspaceId={selected?.workspaceId} rootPath={selected?.rootPath} />
+          <AgentStudioRail activeRootPath={createTarget?.rootPath ?? activeCodeRoot} />
+        </>
       ) : (
       <>
       <ThreadSidebarFilters search={search} query={query} setQuery={setQuery} stateCounts={stateCounts}
         navStateFilter={navStateFilter} stateFilter={stateFilter} setStateFilter={setStateFilter} />
+      {listLoaded && threads.length > 0 && <ThreadWorkCenter threads={threads} projects={projects} hidden={hiddenProjects}
+        current={draft ? null : selectedId} personalName={personalAgentNameFor} canSplit={id => !sideBySideBlocked(id) && !!selectedId && !draft}
+        onOpen={(id, split) => {
+          closeOxeAgents()
+          if (split) void openSecondary(id).catch(error => setActionError(humanizeError(error, t('sidebar.openFailed'))))
+          else { onLeaveDraft?.(); void useThreadStore.getState().openInActiveCell(id) }
+        }} />}
       <nav ref={attachList} onKeyDown={onListKeyDown} className={cx('thread-project-list', styles.list)} aria-label={t('sidebar.projectsRegion')}>
         {coldSkeleton
           // motion.md rule 3 (OXE-343): no placeholder before 300 ms, so a list that arrives sooner never flashes one; the

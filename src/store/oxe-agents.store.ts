@@ -54,7 +54,9 @@ export interface OxeAgentStoreCreateInput extends OxeAgentCreateInput {
   notes?: string[]
 }
 
-export interface OxeAgentStoreUpdateInput extends OxeAgentUpdateInput {
+type RevisionGuard = { expectedRevision?: { agentId: string; updatedAt: string } }
+
+export interface OxeAgentStoreUpdateInput extends OxeAgentUpdateInput, RevisionGuard {
   brief?: string
   accountId?: string | null
   mode?: CustomAgentMode
@@ -68,7 +70,7 @@ export interface OxeAgentMemorySaveInput {
   aboutYou?: string
 }
 
-export interface OxeAgentSkillSaveInput {
+export interface OxeAgentSkillSaveInput extends RevisionGuard {
   slug?: string
   name: string
   description: string
@@ -92,6 +94,25 @@ export interface OxeAgentsBridgeApi {
   saveSkill?(idOrSlug: string, skill: OxeAgentSkillSaveInput): Promise<OxeAgentSkillDetail>
   deleteSkill?(idOrSlug: string, skillSlug: string): Promise<boolean>
   onOpenAgent?(listener: (request: OxeAgentOpenRequest) => void): () => void
+}
+
+// Older main processes reject the field during input validation, before any write.
+// Only that exact rejection can take the compatibility path. Never retry conflicts.
+export async function writeAgentDraft<T extends RevisionGuard, R>(
+  bridge: Pick<OxeAgentsBridgeApi, 'list'>, id: string, input: T, write: (payload: T) => Promise<R>
+): Promise<R> {
+  try {
+    return await write(input)
+  } catch (error) {
+    const revision = input.expectedRevision
+    if (!revision || revision.agentId !== id || !(error instanceof Error) ||
+      !/(?:^|: )Unknown (?:update agent|save skill) input field: expectedRevision$/.test(error.message)) throw error
+    const current = (await bridge.list()).find(agent => agent.id === id)
+    if (!current?.updatedAt || current.updatedAt !== revision.updatedAt) throw error
+    const legacy = { ...input }
+    delete legacy.expectedRevision
+    return write(legacy)
+  }
 }
 
 function getOxeAgentsBridge(): OxeAgentsBridgeApi | null {
@@ -227,6 +248,7 @@ function syncAgentSkills(
 }
 
 export interface OxeAgentsStoreState {
+  catalogRevision: number
   listFailed: boolean
   agents: OxePersonalAgentView[]
   loading: boolean
@@ -256,6 +278,7 @@ export interface OxeAgentsStoreState {
 }
 
 const INITIAL_STATE = {
+  catalogRevision: 0,
   agents: [] as OxePersonalAgentView[],
   loading: false,
   listFailed: false,
@@ -334,6 +357,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     try {
       const created = normalizeAgent(await bridge.create(input))
       set(state => ({
+        catalogRevision: state.catalogRevision + 1,
         agents: [created, ...state.agents.filter(agent => agent.id !== created.id)],
         selectedId: created.id,
         memoryByAgent: { ...state.memoryByAgent, [created.id]: created.memory },
@@ -352,8 +376,9 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     if (!bridge?.update) return null
     set({ error: null })
     try {
-      const updated = normalizeAgent(await bridge.update(id, patch))
+      const updated = normalizeAgent(await writeAgentDraft(bridge, id, patch, input => bridge.update(id, input)))
       set(state => ({
+        catalogRevision: state.catalogRevision + 1,
         agents: state.agents.map(agent => (agent.id === id ? updated : agent)),
         memoryByAgent: { ...state.memoryByAgent, [updated.id]: updated.memory },
         skillsByAgent: { ...state.skillsByAgent, [updated.id]: updated.skills }
@@ -378,6 +403,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
         const { [id]: _m, ...nextMemory } = state.memoryByAgent
         const { [id]: _s, ...nextSkills } = state.skillsByAgent
         return {
+          catalogRevision: state.catalogRevision + 1,
           agents: remaining,
           memoryByAgent: nextMemory,
           skillsByAgent: nextSkills,
@@ -417,6 +443,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     try {
       const memory = normalizeMemory(await bridge.addMemoryNote(id, trimmed))
       set(state => ({
+        catalogRevision: state.catalogRevision + 1,
         memoryByAgent: { ...state.memoryByAgent, [id]: memory },
         agents: syncAgentMemory(state.agents, id, memory)
       }))
@@ -434,6 +461,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     try {
       const memory = normalizeMemory(await bridge.removeMemoryNote(id, index))
       set(state => ({
+        catalogRevision: state.catalogRevision + 1,
         memoryByAgent: { ...state.memoryByAgent, [id]: memory },
         agents: syncAgentMemory(state.agents, id, memory)
       }))
@@ -451,6 +479,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     try {
       const memory = normalizeMemory(await bridge.saveMemory(id, data))
       set(state => ({
+        catalogRevision: state.catalogRevision + 1,
         memoryByAgent: { ...state.memoryByAgent, [id]: memory },
         agents: syncAgentMemory(state.agents, id, memory)
       }))
@@ -483,7 +512,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
     if (!bridge?.saveSkill) return null
     set({ error: null })
     try {
-      const saved = normalizeSkill(await bridge.saveSkill(id, skill))
+      const saved = normalizeSkill(await writeAgentDraft(bridge, id, skill, input => bridge.saveSkill!(id, input)))
       set(state => {
         const current = state.skillsByAgent[id] ?? []
         const exists = current.some(item => item.slug === saved.slug)
@@ -491,6 +520,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
           ? current.map(item => (item.slug === saved.slug ? saved : item))
           : [...current, saved].sort((a, b) => a.slug.localeCompare(b.slug))
         return {
+          catalogRevision: state.catalogRevision + 1,
           skillsByAgent: { ...state.skillsByAgent, [id]: nextSkills },
           agents: syncAgentSkills(state.agents, id, nextSkills)
         }
@@ -512,6 +542,7 @@ export const useOxeAgentsStore = create<OxeAgentsStoreState>((set, get) => ({
       set(state => {
         const nextSkills = (state.skillsByAgent[id] ?? []).filter(item => item.slug !== slug)
         return {
+          catalogRevision: state.catalogRevision + 1,
           skillsByAgent: { ...state.skillsByAgent, [id]: nextSkills },
           agents: syncAgentSkills(state.agents, id, nextSkills)
         }

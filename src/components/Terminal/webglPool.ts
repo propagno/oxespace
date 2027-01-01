@@ -3,7 +3,7 @@ import type { Terminal } from '@xterm/xterm'
 import type { WebglAddon } from '@xterm/addon-webgl'
 import { safeClearTextureAtlas } from './terminalSmoothScroll'
 import { trackWebglTerminal } from './webglAtlasSync'
-import { loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
+import { suspendHiddenRows, loseWebglContext, renderTerminalNow, resumeTerminalRenderer, terminalWebglContext, watchWebglContextLoss, WEBGL_RECOVERY_WINDOW_MS } from './webglContextGuard'
 
 export { clearSharedTextureAtlas } from './webglAtlasSync'
 import { loadWebglAddon, loadedWebglAddon, supportsWebgl2 } from './webglAddonLoader'
@@ -29,6 +29,22 @@ let activeWebglContexts = 0
 
 export function getActiveWebglContextCount(): number {
   return activeWebglContexts
+}
+
+// Reclaim the GPU slot immediately. Keep the bounded, paused writer attached briefly
+// during workspace switches to avoid detach/replay churn when the user returns.
+export function createParkDelay(park: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function cancel(): void {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+  }
+  function schedule(): void {
+    cancel()
+    if (memoryPressure() !== 'normal') return park()
+    timer = setTimeout(() => { timer = undefined; park() }, 300)
+  }
+  return { cancel, schedule }
 }
 
 export interface WarmWebglPoolOptions {
@@ -221,6 +237,12 @@ function scheduleIdleCreation(first = false): void {
   else ask()
 }
 
+// Let the focused pane draw first during a Windows grid restore. Other
+// panes keep their DOM renderer until their own idle slot.
+export function deferInitialWebgl(platform: string | undefined, active: string | null, pane: string): boolean {
+  return platform === 'win32' && !!active && active !== pane
+}
+
 export function runWebglCreationAtIdle(create: () => unknown): void {
   idleCreationQueue.push(create)
   scheduleIdleCreation()
@@ -304,6 +326,13 @@ export interface WebglReleaseOptions {
   pause?: boolean
 }
 
+// xterm can deliver an already queued selection redraw after it is paused. A collapsed
+// busy pane would measure every glyph as zero and miss the width cache on every cell.
+// Both paths release the GPU slot immediately.
+export function hiddenPaneRelease(leavingCode: boolean, busy = false): WebglReleaseOptions {
+  return leavingCode || busy ? { pause: true } : { collapse: true }
+}
+
 export interface TerminalWebglController {
   /** `afterPaint`: the context waits for the window to be idle, one per idle moment (OXE-504, back in OxeCode). */
   load(afterPaint?: boolean): void
@@ -358,6 +387,10 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
   let queued = false
   let expand: (() => void) | null = null
   let rendererPaused = false
+  let restoreRows: (() => void) | undefined
+  const guardHiddenRows = (): void => {
+    if (rendererPaused && !restoreRows) restoreRows = suspendHiddenRows(options.terminal)
+  }
   // OXE-P2 · The live addon's GL context (to give it back on release) and its loss watcher.
   let webglContext: WebGL2RenderingContext | null = null
   let unwatchLoss: () => void = () => undefined
@@ -382,14 +415,19 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
    * is the only one. Returns whether it was collapsed.
    */
   const expandIfShown = (): boolean => {
-    if (expand === null || options.isHidden()) return false
+    if (options.isHidden()) return false
+    // Leaving Code pauses without display:none. Restore that fallback too,
+    // including when WebGL is unavailable or all context slots are taken.
+    restoreRows?.()
+    restoreRows = undefined
+    if (expand === null) return false
     const restore = expand
     expand = null
     restore()
     return true
   }
   const resumeIfPaused = (): void => {
-    if (!rendererPaused || expand !== null) return
+    if (!rendererPaused || expand !== null || options.isHidden()) return
     rendererPaused = false
     setTerminalRendererPaused(options.terminal, false)
     options.onShownAgain?.()
@@ -407,6 +445,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
     if (addon && releaseOptions.collapse) collapseIfHidden()
     else if (addon && releaseOptions.pause && !rendererPaused && options.isHidden()) rendererPaused = setTerminalRendererPaused(options.terminal, true)
     try { addon?.dispose() } catch { /* already torn down */ }
+    if (addon) guardHiddenRows()
     // OXE-P2 · xterm's dispose leaves the context alive until GC; dead contexts made Chromium drop live ones.
     loseWebglContext(gl)
     if (webglContextCounted) {
@@ -454,6 +493,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
         if (webglAddon === addon && isCodeViewShown()) collapseIfHidden()
         try { addon.dispose() } catch { /* already torn down */ }
         if (webglAddon === addon) {
+          guardHiddenRows()
           trackWebglTerminal(options.terminal, false)
           webglAddon = null
           if (webglContextCounted) {
@@ -523,7 +563,7 @@ export function createTerminalWebglController(options: TerminalWebglControllerOp
       loadWebglAddon()
         .then(() => {
           if (options.isDisposed() || options.isHidden() || webglAddon) return
-          load()
+          load(afterPaint)
           try { options.terminal.refresh(0, options.terminal.rows - 1) } catch { /* disposed */ }
         })
         .catch((err: unknown) => {

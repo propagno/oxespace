@@ -104,6 +104,25 @@ describe('OXE-45 · VIS-21 OxeQuery single environment badge and --font-ui meta 
     expect(css).toMatch(/\.oq-env-pill\[data-env='prod'\]\s*\{[^}]*--intent-danger-border[^}]*--intent-danger-bg[^}]*--intent-danger-fg/)
   })
 
+  test.each(['en', 'pt-BR'] as const)('shows effective agent access and preserves the legacy preference in %s', async lang => {
+    await changeLanguage(lang)
+    const saved = connection({ id: 'db', agentAccess: 'write' })
+    const tab = { id: 'connection:db', kind: 'connection' as const, connectionId: saved.id, title: saved.name }
+    const api = installFakeOxeQuery()
+    api.on('connections.list', () => [saved])
+    useOxeQueryStore.setState({ connections: [saved], tabs: [tab], activeTab: tab.id })
+    render(<OxeQueryView active />)
+    await act(async () => { await Promise.resolve() })
+    const meta = document.querySelector('.oq-view-meta')!
+    expect(meta).toHaveTextContent(i18n.t('form.agentsHint.write', { ns: 'oxequery' }))
+    for (const effectiveAgentAccess of ['off', 'read', 'write', 'blocked-by-policy'] as const) {
+      const listed = { ...saved, effectiveAgentAccess }
+      act(() => { useOxeQueryStore.setState({ connections: [listed] }) })
+      expect(meta).toHaveTextContent(i18n.t(`form.effectiveAgents.${effectiveAgentAccess}`, { ns: 'oxequery' }))
+      expect(useOxeQueryStore.getState().connections[0].agentAccess).toBe('write')
+    }
+  })
+
   test('renders Agents access hint in --font-ui rather than monospace', async () => {
     const conn = connection({ id: 'conn-local', name: 'local-db', environment: 'local', agentAccess: 'off' })
     const api = installFakeOxeQuery()

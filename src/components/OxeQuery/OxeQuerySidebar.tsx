@@ -69,11 +69,8 @@ export function OxeQuerySidebar(): ReactElement {
       </header>
       <div className="oq-sidebar-body">
         {activeConnection && <div className="oq-active-conn" data-testid="oq-active-connection">
-          <div className="oq-active-conn-top">
-            <span className="oq-status-dot" data-env={activeConnection.environment} aria-hidden="true" />
-            <strong className="oq-active-conn-name">{activeConnection.name}</strong>
-          </div>
-          <div className="oq-active-conn-sub">
+          <span className="oq-status-dot" data-env={activeConnection.environment} aria-hidden="true" />
+          <div className="oq-active-conn-sub" title={activeConnection.name}>
             <span>{activeConnection.engine} · {activeConnection.host}:{activeConnection.port}{activeConnection.database ? `/${activeConnection.database}` : ''}</span>
           </div>
         </div>}

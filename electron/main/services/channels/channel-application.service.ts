@@ -1,9 +1,10 @@
 import { CHANNEL_LIMITS, CHANNEL_MEMBER_LABEL, type Channel, type ChannelAccessMode, type ChannelAuthor, type ChannelCreateInput, type ChannelEvent, type ChannelMember, type ChannelMemberFace, type ChannelMemberInput, type ChannelNoteCode, type ChannelSendResult, type ChannelTask, type ChannelView } from '../../../../shared/types/channel'
 import type { ThreadAttachment, ThreadProvider } from '../../../../shared/types/thread'
 import { authorLabel, digest, envelope, memberContext } from './channel-context'
-import type { ChannelLanes } from './channel-lane'
-import { channelText, type ChannelRepository } from './channel-repository'
-import { leadingMentions, routeMessage } from './channel-router'
+import { laneAgentId, type ChannelLanes } from './channel-lane'
+import type { ChannelAgentRuntimeTarget, ChannelAgentTarget, ChannelRuntimeSelection } from './channel-runtime'
+import { channelText, memberAccess, type ChannelRepository } from './channel-repository'
+import { isBroadcastLabel, leadingMentions, routeMessage } from './channel-router'
 import { parseRouterAnswer, routerQuestion } from './channel-router-model'
 
 export interface ResolvedChannelAgent {
@@ -26,13 +27,13 @@ export interface ChannelServiceHooks {
    * the app has fewer than CHANNEL_LIMITS.globalActive and its project fewer than projectActive.
    */
   activeWork?(project?: string): number
-  /** Resolves a personal OxeAgent by slug or id so channel members inherit its brief, provider, model and mascot. */
+  /** Resolves a personal OxeAgent by slug or id for public identity and initial provider/model selection. */
   resolveAgent?(slugOrId: string): ResolvedChannelAgent | null
 }
 
 function deriveAgentLabel(slug: string): string {
   const cleaned = slug.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 32)
-  return cleaned && CHANNEL_MEMBER_LABEL.test(cleaned) && cleaned.toLowerCase() !== 'everyone' ? cleaned : 'agent'
+  return cleaned && CHANNEL_MEMBER_LABEL.test(cleaned) && !isBroadcastLabel(cleaned) ? cleaned : 'agent'
 }
 
 /** The caller of a channel work tool: a member's conversation with a running task. */
@@ -51,6 +52,7 @@ const SUMMARY_LIMIT = 1_500
  * After a restart, unfinished work is marked interrupted and nothing runs again on its own.
  */
 export class ChannelService {
+  private readonly preparing = new Map<string, Promise<string>>()
   private readonly working = new Map<string, string>() // task id → member conversation id
   private readonly busyMembers = new Set<string>()
   private readonly limitNoted = new Set<string>()
@@ -98,12 +100,14 @@ export class ChannelService {
   }
 
   addMember(channelId: string, input: ChannelMemberInput): Channel {
-    const resolved = (input.agentSlug || input.agentId) ? this.hooks.resolveAgent?.(input.agentSlug ?? input.agentId!) ?? null : null
-    if ((input.agentSlug || input.agentId) && !resolved && !input.provider) {
-      throw new Error(`Personal agent "${input.agentSlug ?? input.agentId}" not found`)
+    const ref = input.agentSlug ?? input.agentId
+    const resolved = ref ? this.hooks.resolveAgent?.(ref) : null
+    if (ref !== undefined && (!resolved || (input.agentId !== undefined && input.agentId !== resolved.id) ||
+      (input.agentSlug !== undefined && input.agentSlug.toLowerCase() !== resolved.slug))) {
+      throw new Error('Personal agent not found')
     }
     const rawLabel = input.label?.trim() ?? ''
-    const resolvedLabel = rawLabel && CHANNEL_MEMBER_LABEL.test(rawLabel) && rawLabel.toLowerCase() !== 'everyone'
+    const resolvedLabel = rawLabel && CHANNEL_MEMBER_LABEL.test(rawLabel)
       ? rawLabel
       : resolved
         ? deriveAgentLabel(rawLabel || resolved.slug)
@@ -152,6 +156,70 @@ export class ChannelService {
     return { channel, events: after === undefined ? this.repository.latest(channelId) : this.repository.events(channelId, after), tasks: this.repository.tasks(channelId) }
   }
 
+  /** The binding, never a renderer-provided customAgentId, controls a lane's persona. */
+  laneIdentity(threadId: string) {
+    const member = this.repository.laneOwner(threadId)
+    if (!member) return undefined
+    const channel = this.repository.get(member.channelId)
+    if (channel.archivedAt !== undefined) throw new Error('This channel is archived')
+    return { customAgentId: laneAgentId(member), agentId: member.agentId, accessMode: memberAccess(channel, member) }
+  }
+
+  private runtimeMember({ channelId, agentId }: ChannelAgentTarget) {
+    if (typeof channelId !== 'string' || !channelId.trim() || typeof agentId !== 'string' || !agentId.trim()) throw new Error('Invalid channel target')
+    const channel = this.repository.get(channelId)
+    const matches = channel.members.filter(entry => entry.agentId === agentId)
+    if (channel.archivedAt !== undefined || matches.length !== 1) throw new Error('Unavailable channel member')
+    const member = matches[0]
+    this.checkMember(channel, member)
+    return { channel, member }
+  }
+
+  private checkMember(channel: Channel, member: ChannelMember): void {
+    if (channel.archivedAt !== undefined || member.channelId !== channel.id) throw new Error('Unavailable channel member')
+    if (member.threadId && this.repository.laneOwner(member.threadId)?.id !== member.id) throw new Error('Channel conversation mismatch')
+    if (laneAgentId(member)) {
+      const agent = this.hooks.resolveAgent?.(member.agentSlug!)
+      if (!agent || agent.id !== member.agentId || agent.slug !== member.agentSlug) throw new Error('Channel agent unavailable')
+    }
+  }
+
+  private ensureLane(channel: Channel, member: ChannelMember): Promise<string> {
+    this.checkMember(channel, member)
+    const pending = this.preparing.get(member.id)
+    if (pending) return pending
+    const ready = this.lanes.ensure(channel, member, id => {
+      const current = this.repository.get(channel.id)
+      const found = current.members.find(entry => entry.id === member.id)
+      if (!found || current.archivedAt !== undefined || found.threadId !== member.threadId) throw new Error('Channel member changed')
+      this.repository.bindThread(member.id, id)
+      this.hooks.changed(channel.id)
+    }).finally(() => this.preparing.delete(member.id))
+    this.preparing.set(member.id, ready)
+    return ready
+  }
+
+  async resolveAgentRuntimeTarget(input: ChannelAgentTarget): Promise<ChannelAgentRuntimeTarget> {
+    const { channel, member } = this.runtimeMember(input)
+    const threadId = await this.ensureLane(channel, member)
+    const current = this.runtimeMember(input)
+    const accessMode = memberAccess(channel, member)
+    if (current.member.id !== member.id || current.member.threadId !== threadId ||
+      current.member.provider !== member.provider || current.member.model !== member.model ||
+      memberAccess(current.channel, current.member) !== accessMode) throw new Error('Channel member changed')
+    return { channelId: channel.id, agentId: input.agentId, memberId: member.id, threadId, provider: member.provider, model: member.model, accessMode }
+  }
+
+  persistAgentRuntimeSelection(target: ChannelAgentRuntimeTarget, selection: ChannelRuntimeSelection): void {
+    const { channel, member } = this.runtimeMember(target)
+    if (!member.threadId || member.threadId !== target.threadId || member.id !== target.memberId ||
+      member.provider !== target.provider || member.model !== target.model || memberAccess(channel, member) !== target.accessMode) {
+      throw new Error('Channel member changed')
+    }
+    this.repository.saveRuntime(member, selection.provider, selection.model)
+    this.hooks.changed(channel.id)
+  }
+
   private enrich(channel: Channel): Channel {
     if (!this.hooks.resolveAgent) return channel
     return {
@@ -160,7 +228,7 @@ export class ChannelService {
         const ref = member.agentSlug ?? member.agentId
         if (!ref) return member
         const agent = this.hooks.resolveAgent!(ref)
-        if (!agent) return member
+        if (!agent || agent.id !== member.agentId || agent.slug !== member.agentSlug) return member
         return { ...member, agentId: agent.id, agentSlug: agent.slug, agentName: agent.name, ...(agent.role ? { agentRole: agent.role } : {}), ...(agent.face ? { agentFace: agent.face } : {}) }
       })
     }
@@ -170,7 +238,12 @@ export class ChannelService {
   async send(channelId: string, rawBody: unknown, author: ChannelAuthor = { kind: 'person' }, operationId?: string): Promise<ChannelSendResult> {
     if (operationId) { const done = this.repository.receipt<ChannelSendResult>(operationId); if (done) return done }
     const channel = this.repository.get(channelId)
-    if (channel.archivedAt) throw new Error('This channel is archived')
+    if (channel.archivedAt !== undefined) throw new Error('This channel is archived')
+    if (author.kind === 'agent' && this.repository.isLane(author.threadId)) throw new Error('Channel members must use channel work tools')
+    if (rawBody && typeof rawBody === 'object' && 'retryTaskId' in rawBody) {
+      if (author.kind !== 'person' || typeof rawBody.retryTaskId !== 'string' || Object.keys(rawBody).length !== 1) throw new Error('Invalid channel retry')
+      return this.retryFailed(channelId, rawBody.retryTaskId)
+    }
     const rawText = rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? (rawBody as { text?: unknown }).text : rawBody
     const rawAttachments = rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? (rawBody as { attachments?: unknown }).attachments : undefined
     const attachments = Array.isArray(rawAttachments) ? rawAttachments.filter((a): a is ThreadAttachment => Boolean(a && typeof a === 'object')) : undefined
@@ -188,8 +261,20 @@ export class ChannelService {
       this.note(channelId, route.code)
       return this.finish(channelId, operationId, { seq: event.seq, taskIds: [], note: route.code })
     }
-    const taskIds = route.memberIds.map(memberId => this.assign(channel, memberId, { rootRequestSeq: event.seq, text, author }).id)
+    const taskIds = [...new Set(route.memberIds)].map(memberId => this.assign(channel, memberId, { rootRequestSeq: event.seq, text, author }).id)
     return this.finish(channelId, operationId, { seq: event.seq, taskIds })
+  }
+
+  /** A retry keeps the original root and recipient. Never replay a broadcast or an already posted result. */
+  retryFailed(channelId: string, taskId: string): ChannelSendResult {
+    const channel = this.repository.get(channelId)
+    const task = this.repository.task(taskId)
+    const member = channel.members.find(entry => entry.id === task.assigneeMemberId)
+    if (task.channelId !== channelId || task.state !== 'failed' || task.resultPosted || !member) throw new Error('Only failed assignments can be retried')
+    this.checkMember(channel, member)
+    if (!this.repository.setTaskState(task.id, ['failed'], 'queued')) throw new Error('Assignment already retried')
+    this.repository.append(channelId, 'assigned', { kind: 'person' }, { text: `@${member.label}`, taskId, memberId: member.id })
+    return this.finish(channelId, undefined, { seq: task.rootRequestSeq, taskIds: [taskId] })
   }
 
   async cancel(channelId: string, taskId: string, by: ChannelAuthor = { kind: 'person' }): Promise<void> {
@@ -236,6 +321,9 @@ export class ChannelService {
     const target = this.member(channel, memberLabel, member)
     const text = channelText(rawText)
     const root = this.repository.tasks(channel.id).filter(entry => entry.rootRequestSeq === task.rootRequestSeq)
+    if (root.some(entry => entry.kind === 'work' && entry.assigneeMemberId === target.id)) {
+      throw new ChannelWorkError('LIMIT', 'This member already received this request.')
+    }
     if (root.filter(entry => entry.parentTaskId && entry.kind === 'work').length >= CHANNEL_LIMITS.maxAutoAssignPerRoot) {
       this.note(channel.id, 'autoAssignLimit')
       throw new ChannelWorkError('LIMIT', `This request already started ${CHANNEL_LIMITS.maxAutoAssignPerRoot} tasks; the rest waits for the person.`)
@@ -253,10 +341,14 @@ export class ChannelService {
   /** Asks another member a short question and waits for its answer (at most maxReplyPerRequest per person request). */
   async replyFrom(threadId: string, memberLabel: unknown, rawText: unknown): Promise<{ status: 'answered' | 'no-answer'; answer: string }> {
     const { channel, member, task } = this.caller(threadId)
+    if (task.kind === 'reply') throw new ChannelWorkError('REPLY_TURN', 'A reply cannot ask another question.')
     const target = this.member(channel, memberLabel, member)
     const text = channelText(rawText)
     if (text.length > CHANNEL_LIMITS.maxReplyText) throw new ChannelWorkError('TOO_LONG', `A reply question has at most ${CHANNEL_LIMITS.maxReplyText} characters.`)
     const root = this.repository.tasks(channel.id).filter(entry => entry.rootRequestSeq === task.rootRequestSeq)
+    if (this.busyMembers.has(target.id) || root.some(entry => entry.kind === 'reply' && entry.assigneeMemberId === target.id && entry.text === text)) {
+      throw new ChannelWorkError('LIMIT', 'This member is busy or already received this question.')
+    }
     if (root.filter(entry => entry.kind === 'reply').length >= CHANNEL_LIMITS.maxReplyPerRequest) {
       this.note(channel.id, 'replyLimit')
       throw new ChannelWorkError('LIMIT', `Members already asked ${CHANNEL_LIMITS.maxReplyPerRequest} questions for this request.`)
@@ -280,6 +372,7 @@ export class ChannelService {
   /** Posts the caller's result now; its final answer is then not posted again. */
   resultFrom(threadId: string, rawText: unknown): { seq: number } {
     const { channel, member, task } = this.caller(threadId)
+    if (task.resultPosted) throw new ChannelWorkError('LIMIT', 'A result was already posted.')
     const event = this.repository.append(channel.id, 'result', { kind: 'member', memberId: member.id, label: member.label }, { text: channelText(rawText), taskId: task.id, memberId: member.id })
     this.repository.markResultPosted(task.id)
     this.hooks.changed(channel.id)
@@ -301,7 +394,10 @@ export class ChannelService {
     if (task.kind === 'reply') throw new ChannelWorkError('REPLY_TURN', 'A reply turn cannot change the members.')
     this.personRoot(channel, task)
     let next: Channel
-    if (action === 'add') next = this.repository.addMember(channel.id, (input ?? {}) as ChannelMemberInput)
+    if (action === 'add') {
+      const { label, provider, model } = (input ?? {}) as ChannelMemberInput
+      next = this.repository.addMember(channel.id, { label, provider, model, accessMode: 'read-only' })
+    }
     else if (action === 'remove') next = this.repository.removeMember(channel.id, this.member(channel, (input as { label?: unknown } | undefined)?.label, null).id)
     else throw new Error('Pass action "add" or "remove"')
     this.hooks.changed(channel.id)
@@ -415,7 +511,13 @@ export class ChannelService {
       const channel = this.repository.get(channelId)
       const member = channel.members.find(entry => entry.id === task.assigneeMemberId)
       if (!member) throw new Error('This member left the channel')
-      const threadId = await this.lanes.ensure(channel, member, id => this.repository.bindThread(member.id, id))
+      const threadId = await this.ensureLane(channel, member)
+      if (this.repository.task(task.id).state !== 'running') return
+      const current = this.repository.get(channelId)
+      const bound = current.members.find(entry => entry.id === member.id)
+      if (!bound || bound.threadId !== threadId || bound.provider !== member.provider ||
+        memberAccess(current, bound) !== memberAccess(channel, member)) throw new Error('Channel member changed')
+      this.checkMember(current, bound)
       this.working.set(task.id, threadId)
       const prompt = this.prompt(channel, member, task)
       const rootEvent = this.repository.events(channelId, Math.max(0, task.rootRequestSeq - 1), 1)[0]
@@ -498,17 +600,14 @@ export class ChannelService {
     const wanted = (leading.everyone ? channel.members.map(entry => entry.id) : leading.ids).filter(id => id !== from.id)
     if (!wanted.length) return
     const root = this.repository.tasks(channel.id).filter(entry => entry.rootRequestSeq === task.rootRequestSeq)
-    let automatic = root.filter(entry => entry.parentTaskId).length
-    let replies = root.filter(entry => entry.parentTaskId && root.some(earlier => earlier.assigneeMemberId === entry.assigneeMemberId && earlier.createdAt <= entry.createdAt && earlier.id !== entry.id)).length
-    for (const memberId of wanted.slice(0, CHANNEL_LIMITS.maxActiveAssign)) {
+    const assigned = new Set(root.filter(entry => entry.kind === 'work').map(entry => entry.assigneeMemberId))
+    let automatic = root.filter(entry => entry.parentTaskId && entry.kind === 'work').length
+    for (const memberId of wanted) {
+      if (assigned.has(memberId)) continue
       if (automatic >= CHANNEL_LIMITS.maxAutoAssignPerRoot) { this.note(channel.id, 'autoAssignLimit'); return }
-      const isReply = root.some(entry => entry.assigneeMemberId === memberId)
-      if (isReply && replies >= CHANNEL_LIMITS.maxReplyPerRequest) { this.note(channel.id, 'replyLimit'); continue }
       this.assign(channel, memberId, { rootRequestSeq: task.rootRequestSeq, text, author: { kind: 'member', memberId: from.id, label: from.label }, parentTaskId: task.id })
       automatic++
-      if (isReply) replies++
     }
-    if (wanted.length > CHANNEL_LIMITS.maxActiveAssign) this.note(channel.id, 'autoAssignLimit')
   }
 
   /** When an agent posted the request, its own conversation hears the outcome once (task, revision and state). */

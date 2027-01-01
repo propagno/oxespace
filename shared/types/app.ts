@@ -94,6 +94,8 @@ export type CloseReason = typeof CLOSE_REASONS[number]
  */
 export interface CloseRequest {
   requestId: string
+  /** Main saw no active background jobs. It rechecks before accepting an immediate proceed. */
+  backgroundIdle?: true
   /** A `close` that is still pending becomes `quit` when a quit arrives meanwhile; no second request is sent. */
   reason: CloseReason
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DelegationState, DelegationTask, DelegationTaskDetails } from '../../../shared/types/delegation'
 import { Badge, Button, LoadingState, Notice, TextField, type Intent } from '../../ui'
@@ -117,6 +117,8 @@ export function DelegationStepper({ state, hasWorktree = false }: { state: strin
 }
 
 interface TimelineEntry {
+  consumed?: boolean
+  cursor?: number
   id: string
   kind: string
   text: string
@@ -135,9 +137,17 @@ export function DelegationTaskTimeline({ scopeId, task, open, onUpdated }: {
   const [loadError, setLoadError] = useState('')
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const inFlight = useRef(false)
   const [sendError, setSendError] = useState('')
   const [localEvents, setLocalEvents] = useState<TimelineEntry[]>([])
   const [refreshTick, setRefreshTick] = useState(0)
+
+  useEffect(() => {
+    if (!open || !scopeId) return
+    return window.oxe?.delegation?.onChanged?.(event => {
+      if (event.workspaceId === scopeId && event.taskId === task.id) setRefreshTick(value => value + 1)
+    })
+  }, [open, scopeId, task.id])
 
   useEffect(() => {
     if (!open || !scopeId || !window.oxe?.delegation?.details) return
@@ -166,19 +176,27 @@ export function DelegationTaskTimeline({ scopeId, task, open, onUpdated }: {
         checkpointCursors.add(cp.cursor)
         out.push({ id: `cp-${cp.cursor}`, kind: 'checkpoint', text: cp.text, createdAt: cp.createdAt })
       }
+      const seen = new Set<number>()
       for (const ev of details.events ?? []) {
+        if ((ev.taskId && ev.taskId !== task.id) || seen.has(ev.cursor)) continue
+        seen.add(ev.cursor)
         if (ev.kind === 'checkpoint' && checkpointCursors.has(ev.cursor)) continue
-        out.push({ id: `ev-${ev.cursor}`, kind: ev.kind, text: ev.text, createdAt: ev.createdAt })
+        out.push({ id: `ev-${ev.cursor}`, kind: ev.kind, consumed: ev.consumed, cursor: ev.cursor, text: ev.text, createdAt: ev.createdAt })
       }
       for (const [index, rec] of (details.receipts ?? []).entries()) {
         out.push({ id: `rc-${rec.stage}-${rec.createdAt}-${index}`, kind: 'receipt', text: rec.stage, createdAt: rec.createdAt })
       }
     }
-    for (const local of localEvents) {
-      if (!out.some(item => item.kind === local.kind && item.text === local.text)) out.push(local)
+    // Match each immediate echo once. Sending the same instruction twice is legitimate.
+    const pending = [...localEvents]
+    for (const entry of out) {
+      if (entry.kind !== 'origin-message') continue
+      const match = pending.findIndex(local => local.text === entry.text && entry.createdAt >= local.createdAt)
+      if (match >= 0) pending.splice(match, 1)
     }
+    out.push(...pending)
     return out.sort((a, b) => a.createdAt - b.createdAt)
-  }, [details, localEvents])
+  }, [details, localEvents, task.id])
 
   const labelKind = (kind: string): string => {
     if (kind === 'checkpoint') return t('delegated.sourceKind.checkpoint')
@@ -201,18 +219,21 @@ export function DelegationTaskTimeline({ scopeId, task, open, onUpdated }: {
   const handleSend = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     const trimmed = draft.trim()
-    if (!canFollowUp || !trimmed || sending || !window.oxe?.delegation?.message) return
+    if (!canFollowUp || !trimmed || inFlight.current || !window.oxe?.delegation?.message) return
+    const started = Date.now()
+    inFlight.current = true
     setSending(true)
     setSendError('')
     try {
       await window.oxe.delegation.message(scopeId, task.id, trimmed)
       setDraft('')
-      setLocalEvents(prev => [...prev, { id: `local-${Date.now()}`, kind: 'origin-message', text: trimmed, createdAt: Date.now() }])
+      setLocalEvents(prev => [...prev, { id: `local-${Date.now()}`, kind: 'origin-message', text: trimmed, createdAt: started }])
       setRefreshTick(n => n + 1)
       onUpdated?.()
     } catch (cause) {
       setSendError(humanizeError(cause))
     } finally {
+      inFlight.current = false
       setSending(false)
     }
   }
@@ -230,16 +251,26 @@ export function DelegationTaskTimeline({ scopeId, task, open, onUpdated }: {
 
       {open ? (
         <div className="delegated-timeline">
-          <h4>{t('delegated.timelineTitle')}</h4>
+          <h4>{t('delegated.timelineTitle')} {entries.length > 0 && <Badge>{entries.length}</Badge>}</h4>
           {loading && !details ? <LoadingState label={t('delegated.loading')} /> : null}
           {loadError ? <Notice intent="danger">{loadError}</Notice> : null}
           {entries.length > 0 ? (
             <ul className="delegated-timeline-list">
               {entries.map(entry => (
                 <li key={entry.id} className="delegated-timeline-item">
-                  <strong>{labelKind(entry.kind)}</strong>
+                  <div className="delegated-event-heading">
+                    <strong>{labelKind(entry.kind)}</strong>
+                    <time>{formatDateTime(entry.createdAt)}</time>
+                  </div>
+                  {(entry.kind === 'origin-message' || entry.kind === 'agent-message') && (
+                    <small title={t('delegated.timeline.deliveryHint', { id: task.id })}>
+                      {t(entry.kind === 'origin-message' ? 'delegated.timeline.toAgent' : 'delegated.timeline.toOrigin', {
+                        agent: formatDelegationAgent(task) + ' · ' + task.id.slice(0, 8)
+                      })} · {entry.cursor === undefined ? t('delegated.timeline.submitted') : t('delegated.timeline.recorded', { cursor: entry.cursor })}
+                      {entry.consumed === true && <> · {t('delegated.timeline.acknowledged')}</>}
+                    </small>
+                  )}
                   <span>{labelEntryText(entry)}</span>
-                  <time>{formatDateTime(entry.createdAt)}</time>
                 </li>
               ))}
             </ul>

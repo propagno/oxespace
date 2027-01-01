@@ -34,7 +34,7 @@ import { singleInstanceDisabled } from './test-switches'
 import { guardMainWindowLinks, isLoopbackHttpUrl } from './utils/external-open'
 import { endRunningHelpers } from './utils/process-tree'
 import { quitMark } from './quit-marks'
-import { closeApprovedWindow, installCloseGuard } from './window-close-guard'
+import { closeApprovedWindow, installCloseGuard, setBackgroundIdleProbe } from './window-close-guard'
 import { messageKey, messageValues } from '../../shared/messages'
 import { IPC_CHANNELS } from '../../shared/types/ipc'
 import { parseWindowsBuildNumber, WINDOWS_BUILD_ARG } from '../../shared/windows-pty'
@@ -428,6 +428,7 @@ async function registerIpcHandlers(ready: Promise<void>, beginNavigation: () => 
     if (memoryShutdownStarted) return
     measureStartup('mcp-prime', () => workspace.mcpManager.primeConfigs())
     workspace.backgroundManager.init()
+    setBackgroundIdleProbe(() => workspace.backgroundManager.idleForClose())
     void measureStartup('mcp-start', () => internalMcp.start())
     // F3 · Local RPC bus (named pipe / unix socket). Out-of-process callers
     // (CLI now, orchestration coordinator later) reach the same services the

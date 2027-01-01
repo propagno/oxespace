@@ -8,7 +8,7 @@
   box-shadow: none;
 }
 .thread-composer-shell {
-  border: 1px solid color-mix(in srgb, var(--bd-subtle) 60%, var(--bd-default));
+  border: 1px solid var(--bd-subtle);
   border-radius: var(--radius-xl);
   background: var(--surface-raised);
   box-shadow: var(--elevation-2);
@@ -20,7 +20,7 @@
 /* The active field owns the focus cue. Toolbar buttons have their own focus rings. */
 :where(.thread-composer:has(textarea:focus-visible:not([aria-invalid='true']))) .thread-composer-shell:focus-within {
   border-color: var(--accent-border);
-  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 5%, transparent);
+  box-shadow: var(--elevation-2), 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
 }
 /* OXE-478: quiet Obsidian Minimal hairline dropzone highlight when dragging files or folders over the composer. */
 .thread-composer[data-ui='composer'][data-drop-active='true'] .thread-composer-shell {
@@ -138,7 +138,8 @@
   grid-template-rows: minmax(calc(var(--control-lg) + var(--space-5)), auto) auto;
   align-items: center;
   gap: var(--space-2) var(--space-1);
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  /* Include the shell's 1px border in the horizontal inset. */
+  padding: var(--space-3) calc(var(--space-4) - 1px) var(--space-2-5);
 }
 /* Keep the toolbar wash behind both rows on narrow layouts without changing
    field sizing or clipping menus, focus rings or attachment previews. */
@@ -149,7 +150,7 @@
   inset: calc(-1 * var(--space-1)) 0 0;
   z-index: calc(-1 * var(--layer-raised));
   pointer-events: none;
-  background: color-mix(in srgb, var(--surface-sunken) 20%, transparent);
+  background: transparent;
   border-end-start-radius: var(--radius-xl);
   border-end-end-radius: var(--radius-xl);
 }
@@ -299,9 +300,11 @@
   color: var(--tx-primary);
 }
 .thread-composer .thread-config-trigger:focus-visible,
-.thread-composer .thread-mode-more:focus-visible {
-  outline: 1.5px solid color-mix(in srgb, var(--focus-ring) 65%, transparent);
-  outline-offset: 1px;
+.thread-composer .thread-mode-more:focus-visible,
+.thread-composer .thread-composer-actions button:focus-visible,
+.thread-composer [data-ui='working-set'] button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 @container thread-composer (max-width: 735px) {
@@ -319,7 +322,7 @@
   .thread-composer footer[data-ui='composer-toolbar'] { gap: var(--space-1); }
   .thread-composer-right { gap: var(--space-1); }
   .thread-composer .thread-chip.is-permissions { flex: none; min-width: var(--control-sm); padding: 0 var(--space-1-5); gap: var(--space-0-5); }
-  .thread-composer .thread-chip.is-permissions .thread-chip-text { display: none; }
+  .thread-composer .thread-chip.is-permissions:not([data-access='full-access']) .thread-chip-text { display: none; }
   .thread-composer .thread-chip.is-model { flex: 0 1 auto; min-width: 0; }
   .thread-composer .thread-chip.is-model .thread-chip-text { max-width: 14ch; }
   .thread-composer .thread-chip.is-effort { flex: 0 1 auto; min-width: 0; }
@@ -342,7 +345,7 @@
 
 /* Compact, proportionate composer popovers (effort, access/permissions, turn settings). */
 .thread-config-popover {
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-menu);
   font-size: var(--fs-xs);
 }
 .thread-config-popover.is-effort {
@@ -394,7 +397,10 @@
   text-transform: uppercase;
   color: var(--tx-muted);
 }
-.thread-permission-options > .thread-config-section-label {
+.thread-config-popover .thread-permission-options > .thread-config-section-label {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--fs-xs);
   min-height: var(--control-sm);
   margin: 0;
   gap: var(--space-2);
@@ -404,8 +410,16 @@
   padding-top: var(--space-1);
   border-top: 1px solid var(--bd-subtle);
 }
+.thread-access-header { display: grid; grid-template-columns: minmax(0, 1fr); }
+.thread-access-details, .thread-permission-project { grid-area: 1 / 1; }
 .thread-permission-options .thread-permission-project {
-  margin-left: auto;
+  place-self: start end;
+  max-width: 50%;
+  padding-inline: var(--space-2);
+  line-height: var(--control-md);
+  font-size: var(--fs-xs);
+  color: var(--tx-secondary);
+  border-radius: var(--radius-md);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -413,11 +427,33 @@
   letter-spacing: normal;
   font-weight: var(--weight-regular);
 }
-.thread-permission-project:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-  border-radius: var(--radius-sm);
+.thread-access-details > summary {
+  width: fit-content;
+  max-width: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  padding-inline: var(--space-2);
+  color: var(--tx-secondary);
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  font-weight: var(--weight-semibold);
+  border-radius: var(--radius-md);
 }
+.thread-access-details > summary:hover { background: var(--fill-hover); }
+.thread-access-details > summary::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-inline-end: 1px solid;
+  border-block-end: 1px solid;
+  transform: rotate(-45deg);
+}
+.thread-access-details[open] > summary::before { transform: rotate(45deg); }
+.thread-permission-project:focus-visible,
+.thread-access-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .thread-config-popover .thread-permission-options > button > span { flex: 1; }
 .thread-config-popover .thread-permission-options > button > svg:first-child { color: var(--tx-muted); }
 .thread-config-popover .thread-permission-options > button > .lucide-shield-alert:first-child { color: var(--intent-danger-fg); }
@@ -455,7 +491,7 @@
 .thread-composer-actions .thread-send:disabled { border: 1px solid var(--bd-default); background: transparent; color: var(--tx-muted); opacity: 1; }
 
 /* Working-set bar fused into the top of the compact pill shell, zero double borders, --bar-sm at rest. */
-.thread-composer [data-ui='working-set'] { margin: 0; border: 0; border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0; background: var(--surface-chrome); height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }
+.thread-composer [data-ui='working-set'] { margin: 0; border: 0; border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; background: transparent; height: var(--bar-sm); min-height: var(--bar-sm); overflow: hidden; }
 .thread-composer [data-ui='working-set'][data-open='true'],
 .thread-composer [data-ui='working-set'][data-has-error='true'],
 .thread-composer [data-ui='working-set']:has([role='alert']) { height: auto; overflow: visible; }
@@ -487,9 +523,17 @@
 .thread-model-group:is(:hover, :focus-within) { background: var(--fill-hover); }
 .thread-model-group:has(.is-effort) .is-model .lucide-chevron-down { display: none; }
 .thread-model-group .is-effort { flex-shrink: 0; }
+.thread-model-group .thread-chip svg { flex: none; }
+.thread-model-group .thread-chip-text { min-width: 0; }
+.thread-composer [data-ui='working-set'] .thread-dock-changes-summary {
+  font-variant-numeric: tabular-nums;
+}
 .thread-model-group .is-effort::before {
   content: '';
   width: 1px;
   height: 1em;
   background: var(--bd-subtle);
 }
+.thread-access-guide { display: grid; gap: var(--space-2); padding: var(--space-2); font-size: var(--fs-xs); color: var(--tx-secondary); line-height: var(--leading-normal); overflow-wrap: anywhere; }
+.thread-access-guide code { white-space: normal; color: var(--tx-muted); }
+.thread-access-guide strong { display: block; font-weight: var(--weight-semibold); color: var(--tx-primary); }

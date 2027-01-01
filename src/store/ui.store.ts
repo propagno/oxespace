@@ -241,6 +241,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   setStudioTarget: (target) => set({ studioTarget: target }),
   setLastRegularSelectedId: (id) => set({ lastRegularSelectedId: id }),
   openAgentInStudio: (target) => set((state) => ({
+    isOxeAgentsOpen: true,
     threadSidebarTab: 'agents',
     studioTarget: target !== undefined ? target : state.studioTarget
   })),

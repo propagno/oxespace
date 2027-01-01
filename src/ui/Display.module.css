@@ -5,8 +5,8 @@
   gap: var(--space-1);
   min-height: calc(var(--fs-2xs) + var(--space-2) + 2px);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
   background: var(--surface-sunken);
   color: var(--tx-secondary);
   font-size: var(--fs-2xs);
@@ -44,12 +44,12 @@
 .toolbarSpacer { flex: 1; }
 
 /* Empty state */
-.empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); text-align: center; color: var(--tx-muted); }
+.empty { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); text-align: center; color: var(--tx-muted); }
 .emptyCompact { padding: var(--space-3) var(--space-2); }
 .emptyCompact .emptyTitle { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--weight-regular); color: var(--tx-muted); }
-.emptyIcon { display: grid; place-items: center; box-sizing: border-box; width: 40px; height: 40px; border: 1px solid var(--accent-border); border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--tx-accent); }
-.emptyTitle { margin: 0; font-family: var(--font-ui); font-size: var(--fs-lg); font-weight: var(--weight-semibold); color: var(--tx-primary); }
-.emptyText { margin: 0; max-width: 46ch; font-size: var(--fs-sm); line-height: var(--leading-normal); color: var(--tx-muted); }
+.emptyIcon { display: grid; place-items: center; box-sizing: border-box; width: 40px; height: 40px; border: 1px solid var(--accent-border); border-radius: var(--radius-xl); background: var(--accent-soft); color: var(--tx-accent); }
+.emptyTitle { text-wrap: balance; margin: 0; font-family: var(--font-ui); font-size: var(--fs-lg); font-weight: var(--weight-semibold); color: var(--tx-primary); }
+.emptyText { text-wrap: pretty; margin: 0; max-width: 46ch; font-size: var(--fs-sm); line-height: var(--leading-normal); color: var(--tx-muted); }
 .emptyActions { display: flex; gap: var(--space-2); margin-top: var(--space-2); flex-wrap: wrap; justify-content: center; }
 
 /* Spinner and separator */
@@ -59,7 +59,7 @@
 .spinnerSm { width: 12px; height: 12px; border-width: 1.5px; }
 
 /* Error state */
-.error { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; color: var(--tx-secondary); }
+.error { overflow-wrap: anywhere; min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; color: var(--tx-secondary); }
 .errorCompact { justify-items: start; padding: var(--space-2); text-align: left; }
 .errorTitle { margin: 0; font-size: var(--fs-md); font-weight: var(--weight-semibold); color: var(--intent-danger-fg); }
 .errorCompact .errorTitle { font-size: var(--fs-sm); }
@@ -195,8 +195,8 @@
 }
 /* The notice sets --approval-dock-h (0 when it is gone). The --space-2 gap applies only while a notice is showing. */
 :global(:root:has([data-ui='approval-toast'])) .toasts { bottom: calc(var(--statusbar-height) + var(--space-3) + var(--approval-dock-h, 0px) + var(--space-2)); }
-/* Keep toasts out of modal footer CTAs (e.g. "Salvar e abrir") when any dialog is open. */
-:global(:root:has([role='dialog'])) .toasts { top: calc(var(--bar-lg) + var(--space-3)); bottom: auto; }
+/* Keep modal footers clear. Anchored popovers also use role=dialog, but their tabs sit near the top. */
+:global(:root:has([role='dialog']:not([data-ui='popover']))) .toasts { top: calc(var(--bar-lg) + var(--space-3)); bottom: auto; }
 .toast {
   position: relative;
   display: grid;
@@ -207,7 +207,8 @@
   border-radius: var(--radius-lg);
   background: var(--surface-overlay);
   border: 1px solid var(--bd-default);
-  box-shadow: var(--elevation-3), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 9%, transparent);
+  box-shadow: var(--elevation-3);
+  overflow-wrap: anywhere;
   color: var(--tx-primary);
   font-size: var(--fs-sm);
   overflow: hidden;
@@ -222,9 +223,9 @@
   position: absolute;
   inset-block: var(--space-1-5);
   inset-inline-start: var(--space-1);
-  width: 3px;
+  width: 2px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: transparent;
 }
 .toast.success::before { background: var(--intent-success-solid); }
 .toast.warning::before { background: var(--intent-warning-solid); }
@@ -241,10 +242,16 @@
 .toast strong { display: block; font-weight: var(--weight-semibold); }
 .toastTitle { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .toastCount { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-full); background: var(--surface-sunken); border: 1px solid var(--bd-subtle); color: var(--tx-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
-.toast p { margin: 2px 0 0; color: var(--tx-muted); white-space: pre-line; font-family: var(--font-editorial, var(--font-ui)); }
+.toast p { margin: var(--space-1) 0 0; color: var(--tx-secondary); white-space: pre-line; line-height: var(--leading-snug); }
 .toastIcon { margin-top: 1px; }
 .toast.success .toastIcon { color: var(--intent-success-fg); }
 .toast.warning .toastIcon { color: var(--intent-warning-fg); }
 .toast.danger .toastIcon { color: var(--intent-danger-fg); }
 .toast.info .toastIcon { color: var(--tx-accent); }
 .toastActions { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
+
+.emptyActions { min-width: 0; max-width: 100%; }
+.emptyActions > button { height: auto; min-height: var(--control-md); padding-block: var(--space-1); max-width: 100%; white-space: normal; line-height: var(--leading-snug); }
+@media (max-width: 520px) {
+  .toast .toastActions button { min-height: var(--control-sm); height: auto; max-width: 100%; white-space: normal; line-height: var(--leading-snug); }
+}

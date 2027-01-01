@@ -248,6 +248,12 @@
     "extraHostsHint": "one host:port per line",
     "direct": "Connect directly to this host (skip replica-set discovery)",
     "limits": "Limits and agents",
+    "effectiveAgents": {
+      "off": "Agent access off",
+      "read": "Agent access · read only",
+      "write": "Agent access · read and write",
+      "blocked-by-policy": "Agents blocked by policy"
+    },
     "agentsHint": {
       "off": "Agents: off",
       "read": "Agents: read only",
@@ -304,6 +310,7 @@
     "filterLabel": "Filter loaded rows",
     "filterPlaceholder": "Filter loaded rows…",
     "filterCount": "{{shown}} of {{total}} loaded rows",
+    "removeFilterFor": "Remove filter for {{scope}}",
     "filterClear": "Clear filter",
     "pin": "Pin column {{name}}",
     "unpin": "Unpin column {{name}}",
@@ -610,6 +617,9 @@
     "treeWidth": "Table list width",
     "queries": "Queries",
     "newQuery": "New query",
+    "discardTitle": "Discard changes to {{name}}?",
+    "discardBody": "Closing this tab will discard the SQL you edited.",
+    "discardChanges": "Discard changes",
     "newQueryTitle": "New query tab",
     "readOnlyTitle": "The server refuses statements that change data",
     "readWriteTitle": "This connection can change data",
@@ -666,7 +676,11 @@
       "markdown": "Markdown table",
       "insert": "INSERT statements"
     },
-    "emptyHint": "Write a query and press <kbd>Ctrl ↵</kbd> to run the statement you are in, <kbd>Ctrl ⇧ ↵</kbd> to run them all, or pick a table on the left.",
+    "readyHint": "Run the query to see results",
+    "emptyHint": "Write a query or open a table",
+    "runCurrentShortcut": "Run current statement",
+    "runScriptShortcut": "Run script",
+    "copyField": "Copy value of {{name}}",
     "rowDetails": "Row details",
     "row": "Row {{number}}",
     "closeRowDetails": "Close row details",
@@ -1229,8 +1243,9 @@
     "readOnlyAgents": "Read-only (agents)"
   },
   "pagination": {
-    "showing": "Showing {{from}}–{{to}}",
-    "showingOf": "Showing {{from}}–{{to}} of {{total}}",
+    "emptyRange": "No rows loaded",
+    "showing": "Loaded rows {{from}}–{{to}}",
+    "showingOf": "Loaded rows {{from}}–{{to}} of {{total}}",
     "loadMoreCount": "Load +{{count}}",
     "cursorActive": "Cursor active",
     "allLoaded": "All results loaded"

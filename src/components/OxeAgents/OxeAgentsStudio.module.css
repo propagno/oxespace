@@ -116,10 +116,10 @@
   gap: var(--space-2);
   margin: var(--space-2);
   padding: var(--space-3);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--bd-subtle);
+  border-radius: var(--radius-panel);
+  border: 1px solid transparent;
   background: var(--surface-raised);
-  box-shadow: var(--elevation-1), inset 0 1px 0 color-mix(in srgb, var(--tx-primary) 6%, transparent);
+  box-shadow: none;
 }
 
 .featuredTop {
@@ -248,7 +248,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   text-align: left;
   transition:

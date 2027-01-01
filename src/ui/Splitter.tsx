@@ -35,7 +35,7 @@ const CLICK_SLOP = 3
  */
 export function Splitter({ orientation, label, value, min, max, defaultValue, onChange, after = false, step = 16, className, edge = false, unit = 1 }: SplitterProps): ReactElement {
   const pixelsPerUnit = Number.isFinite(unit) && unit > 0 ? unit : 1
-  const drag = useRef<{ start: number; size: number; moved: boolean } | null>(null)
+  const drag = useRef<{ pointerId: number; start: number; size: number; moved: boolean } | null>(null)
   const separator = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   const clamp = (size: number): number => Math.round(Math.max(min, Math.min(max, size)))
@@ -53,15 +53,26 @@ export function Splitter({ orientation, label, value, min, max, defaultValue, on
   const resize = (change: number): void => request(requested.current + change)
   return <div ref={separator} role="separator" tabIndex={0} aria-label={label} aria-orientation={orientation} aria-valuemin={min} aria-valuemax={max} aria-valuenow={clamp(value)}
       aria-keyshortcuts="Enter Shift+F10" className={cx(styles.splitter, edge && styles.edge, className)} data-orientation={orientation}
-      onPointerDown={event => { drag.current = { start: axis(event), size: requested.current, moved: false }; event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault() }}
+      onPointerDown={event => {
+        if (event.button > 0 || (event.pointerType && !event.isPrimary) || drag.current) return
+        drag.current = { pointerId: event.pointerId, start: axis(event), size: requested.current, moved: false }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        event.preventDefault()
+      }}
       onPointerMove={event => {
-        if (!drag.current) return
+        if (!drag.current || drag.current.pointerId !== event.pointerId) return
         const delta = axis(event) - drag.current.start
         if (Math.abs(delta) > CLICK_SLOP) drag.current.moved = true
         if (drag.current.moved) request(drag.current.size + (delta / pixelsPerUnit) * direction)
       }}
-      onPointerUp={() => { const click = drag.current?.moved === false; drag.current = null; if (click) setMenu(true) }}
-      onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}
+      onPointerUp={event => {
+        if (!drag.current || drag.current.pointerId !== event.pointerId) return
+        const click = !drag.current.moved
+        drag.current = null
+        if (click) setMenu(true)
+      }}
+      onPointerCancel={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }}
+      onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }}
       onDoubleClick={() => { setMenu(false); request(defaultValue) }}
       onKeyDown={event => {
         const change = event.key === smaller ? -step : event.key === larger ? step : 0

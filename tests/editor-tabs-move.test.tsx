@@ -30,3 +30,26 @@ describe('editor tabs without dragging (WCAG 2.5.7)', () => {
     expect(screen.getByRole('menuitem', { name: 'Move right' })).toBeEnabled()
   })
 })
+
+it('shows parent paths for duplicate names and moves focus without opening a file', () => {
+  const onActivate = vi.fn()
+  render(<EditorTabs tabs={[...tabs, { relativePath: 'docs/a.ts', pinned: false }] as never}
+    activePath="src/b.ts" dirtyPaths={new Set()} onActivate={onActivate}
+    onClose={vi.fn()} onCloseOthers={vi.fn()} onTogglePin={vi.fn()} onMove={vi.fn()} />)
+  expect(screen.getByText('src')).toBeVisible()
+  expect(screen.getByText('docs')).toBeVisible()
+  const items = screen.getAllByRole('tab')
+  fireEvent.keyDown(items[1], { key: 'End' })
+  expect(items[3]).toHaveFocus()
+  fireEvent.keyDown(items[3], { key: 'ArrowRight' })
+  expect(items[0]).toHaveFocus()
+  expect(onActivate).not.toHaveBeenCalled()
+  fireEvent.keyDown(items[0], { key: 'Enter' })
+  expect(onActivate).toHaveBeenCalledWith('src/a.ts')
+  fireEvent.contextMenu(items[0])
+  const menu = screen.getAllByRole('menuitem')
+  fireEvent.keyDown(menu[0], { key: 'End' })
+  expect(menu.at(-1)).toHaveFocus()
+  fireEvent.keyDown(menu.at(-1)!, { key: 'Escape' })
+  expect(items[0]).toHaveFocus()
+})

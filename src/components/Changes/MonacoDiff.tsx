@@ -48,8 +48,8 @@ const DIFF_OPTIONS: MonacoEditor.IDiffEditorConstructionOptions = {
 }
 
 /** Read-only, side-by-side diff that folds long unchanged runs, with per-line review comments. */
-export default function MonacoDiff({ original, modified, language, path, review, onOpenHunk, wordWrap = false }: {
-  original: string; modified: string; language: string; path: string; review?: MonacoDiffReview; onOpenHunk?: (line: number) => void; wordWrap?: boolean
+export default function MonacoDiff({ original, modified, language, path, review, onOpenHunk, unified = false, wordWrap = false }: {
+  original: string; modified: string; language: string; path: string; review?: MonacoDiffReview; onOpenHunk?: (line: number) => void; wordWrap?: boolean; unified?: boolean
 }): ReactElement {
   const cleanup = useRef<Array<() => void>>([])
   const diffEditorRef = useRef<DiffEditorInstance | null>(null)
@@ -76,6 +76,11 @@ export default function MonacoDiff({ original, modified, language, path, review,
 
   // Saved comments changed (added, removed or sent): redraw the zones under their lines.
   useEffect(() => { sync.current?.() }, [review?.comments])
+
+  // Keep the options object stable so changing layout does not remount the models or comment zones.
+  useEffect(() => {
+    diffEditorRef.current?.updateOptions({ renderSideBySide: !unified })
+  }, [unified])
 
   // Apply word wrap directly on both sub-editors without changing DIFF_OPTIONS identity (OXE-158).
   useEffect(() => {
@@ -165,6 +170,7 @@ export default function MonacoDiff({ original, modified, language, path, review,
             // margin off each time it applies the diff's options again (a re-render, the width crossing the breakpoint).
             // The comment "+" on a removed line lives in that lane, and losing it moved the whole diff 16 px (FL-15).
             const oldSide = editor.getOriginalEditor()
+            if (unified) editor.updateOptions({ renderSideBySide: false })
             const initialWrap = wordWrapRef.current ? 'on' : 'off'
             oldSide.updateOptions({ wordWrap: initialWrap, glyphMargin: true })
             modifiedEditor.updateOptions({ wordWrap: initialWrap })

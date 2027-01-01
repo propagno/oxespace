@@ -2,8 +2,8 @@
 // services: main's real AgentStateService driven by its e2e hook (as e2e/needs-decision.spec.ts
 // uses it; the hook exists only with OXESPACE_E2E_MOCK_NATIVE=1, electron/main/e2e/agent-state-hook.ts, so this spec keeps
 // the native mocks: no paid agent can be made to wait otherwise). Written by the planner; the executor must not edit it. Red until T27 and T28 land.
-// Contract: the title bar's mode selector is one [data-ui=tabs] tablist with three tabs (data-app-mode code, thread,
-// data); no needs-you pill while nothing waits; a terminal that starts waiting puts its count in the OxeCode tab and shows
+// Contract: the title bar's mode selector is one [data-ui=tabs] tablist with four tabs (data-app-mode code, thread,
+// data, agent); no needs-you pill while nothing waits; a terminal that starts waiting puts its count in the OxeCode tab and shows
 // the pill; the status bar ([data-ui=status-bar]) names the workspace and shows neither "agents working" nor the version.
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, openDemoWorkspace, resizeWindow } from '../../helpers/launch'
@@ -20,7 +20,8 @@ test('BRD-09 in the app: mode tabs with the needs-you count, the pill only when 
     await openDemoWorkspace(page, workspaceRoot)
     const tabs = page.locator('[data-ui="tabs"][role="tablist"]').filter({ has: page.locator('[data-app-mode]') })
     await expect(tabs).toHaveCount(1)
-    await expect(tabs.getByRole('tab')).toHaveCount(3)
+    await expect(tabs.getByRole('tab')).toHaveCount(4)
+    await expect(tabs.locator('[data-app-mode="agent"]')).toHaveAttribute('aria-selected', 'false')
     await expect(tabs.locator('[data-app-mode="code"]')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('needs-you-pill')).toHaveCount(0)
     await expect(page.getByText('Nothing waiting')).toHaveCount(0)

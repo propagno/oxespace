@@ -20,6 +20,7 @@ import { addTurnCost } from './thread-cost'
 import { updateThreadPromptCacheOnConfig, updateThreadPromptCacheOnCost } from './thread-prompt-cache'
 import { deriveThreadTitle, isUnnamedThreadTitle } from './thread-title'
 import { resolveMentionContext } from './thread-context-resolver'
+import { markUnknownDelivery } from './agent-runtime'
 import { buildModeAndAgentPromptBlock, effectiveAdapterConfiguration } from './custom-agents.service'
 import { briefBlock, previewNoteFor, projectBrief } from './project-brief'
 import { mergeTurnConfiguration, turnConfiguration } from './kernel/turn-configuration'
@@ -28,6 +29,7 @@ import { settleUnconfirmedSends, settleUnfinishedTools, settleVolatileThreadSnap
 import type { ThreadSessionSupervisor } from './thread-session-supervisor'
 import type { ThreadPortableService } from './thread-portable'
 import type { ThreadCheckpointService } from './thread-checkpoints'
+import { mcpRequestScope } from './thread-mcp-scope'
 import { requestSubject, type ThreadPolicy } from './thread-policy'
 import { attachPolicy, type ThreadRequestRegistry } from './thread-request-registry'
 import { turnSteps, type ThreadUsageLedger } from './thread-usage'
@@ -119,6 +121,11 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
       // journal has no running subagent here. Keep the confirmed turn intact.
       if (snapshot.thread.background) { delete snapshot.thread.background; recovered = true }
       if (settleUnfinishedTools(snapshot)) { recovered = true; eventsFrom = 0 }
+    }
+    const operationId = snapshot.turns?.at(-1)?.operationId
+    if (operationId && db.prepare("SELECT 1 FROM conversation_operations WHERE thread_id=? AND id=? AND state IN ('sent','acknowledged','running')").get(row.id, operationId)) {
+      markUnknownDelivery(snapshot.thread, operationId)
+      recovered = true
     }
     history.settleOpenOperations(row.id, 'unknown', 'OXESpace restarted before the provider result was confirmed.')
     if (snapshot.thread.connection && (snapshot.thread.connection.state !== 'closed' || snapshot.thread.connection.suspendedAt)) {
@@ -418,8 +425,12 @@ export function prepareRequestEvent(params: { id: string; snapshot: ThreadSnapsh
   const { id, snapshot, event, adapter, policy, requests, emitEvent } = params
   if (event.type === 'request') {
     event.request.generation = snapshot.thread.generation ?? 1
-    const evaluated = policy.evaluate(snapshot.thread.rootPath, event.request, snapshot.thread.approvalPolicy === 'untrusted' ? undefined : effectiveAdapterConfiguration(snapshot.thread, { access: snapshot.thread.access, mode: snapshot.thread.mode, customAgentId: snapshot.thread.customAgentId }).access, id)
+    const thread = snapshot.thread
+    const access = thread.approvalPolicy === 'untrusted' || thread.mode === 'ask' || thread.mode === 'plan' ? undefined
+      : effectiveAdapterConfiguration(thread, { access: thread.access, mode: thread.mode, customAgentId: thread.customAgentId }).access
+    const evaluated = policy.evaluate(thread.rootPath, event.request, access, id, mcpRequestScope(adapter, thread))
     if (evaluated) attachPolicy(event.request, evaluated)
+    else delete event.request.policy
     if (adapter?.respondRequest) requests.register(id, event.request, response => adapter.respondRequest!(event.id, response), expired => {
       try { emitEvent(id, { type: 'request-resolved', id: expired.id, state: 'expired', resolution: 'unknown', resolvedAt: expired.resolvedAt }, expired.generation) }
       catch { /* The conversation may have been deleted while the timer was pending. */ }

@@ -1,3 +1,4 @@
+import { registerAgentRuntimeIpc } from './agent-runtime.ipc'
 import { submitReview } from '../services/conversation/thread-review'
 import { RECOVERY_PREFIX } from '../../../shared/threadRecoveryIdentity'
 import { ThreadCatalogObserver } from '../services/conversation/thread-catalog-shadow'
@@ -376,6 +377,7 @@ export function registerThreadIpc(
       return threads
     })
   })
+  ipcMain.handle(IPC_CHANNELS.thread.runningForClose, () => manager.then(service => service.runningForClose()))
   // Read-only summary for the window (activity center, the sidebar's mini card): with the command and the policy verdict.
   ipcMain.handle(IPC_CHANNELS.thread.pendingRequestsAll, event => manager.then(() => import('../services/conversation/thread-history')).then(module => new module.ThreadHistory(db).pendingRequestsForWindow()))
   // Side chats (B1.2, OXE-466) load on the first open. Their events go only to the window that opened them, which takes them along when it closes.
@@ -739,6 +741,7 @@ export function registerThreadIpc(
   registerThreadSectionsIpc({ db })
   registerThreadPlacesIpc({ manager })
   registerThreadSessionsIpc({ manager })
+  registerAgentRuntimeIpc(manager)
   forwardPlacesChanged({ manager })
   const cockpit = registerThreadCockpitIpc(manager, background, catalog)
   return { manager, projects: threadProjects, stop: async () => { streamTargets.stop(); cockpit.stop(); await sideChats?.then(chats => chats.stop()).catch(() => {}); await (await accounts).stop(); await (await manager).stop() } }

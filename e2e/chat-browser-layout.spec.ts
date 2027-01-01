@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator } from '@playwright/test'
 import { launchApp, layoutAtWidth, openDemoWorkspace, resizeWindow } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
@@ -44,16 +45,31 @@ for (const appearance of ['dark', 'light'] as const) {
       await expect(panel.locator('.web-preview-address-input')).toBeVisible()
       await expect.poll(() => panel.evaluate(node => Math.round(node.getBoundingClientRect().right) <= innerWidth)).toBe(true)
       await page.screenshot({ animations: 'disabled', path: info.outputPath(appearance + '-browser-small.png') })
+      // The panel can fit while controls at its trailing edge are still clipped.
+      const controls = panel.locator('.thread-aux-actions button:visible, .agent-browser-footer button:visible, summary:visible')
+      await expect(controls.first()).toBeVisible()
+      await expect.poll(() => controls.evaluateAll(nodes => nodes.filter(node => {
+        const rect = node.getBoundingClientRect()
+        return rect.left < -1 || rect.right > window.innerWidth + 1
+      }).length)).toBe(0)
+      // Electron zooms when the CSS viewport is below the window minimum.
+      const image = await app.evaluate(async ({ BrowserWindow }) =>
+        (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
+      writeFileSync(info.outputPath(appearance + '-browser-window.png'), Buffer.from(image, 'base64'))
       await layoutAtWidth(app, page, 1500, 850)
       await expect.poll(width).toBe(chosen)
     } finally { await app.close() }
   })
 
-  test('Chat navigation and composer ' + appearance, async ({browserName}, info) => {
+  for (const legacy of [false, true]) test('Chat navigation and composer ' + appearance + (legacy ? ' with Agent disabled' : ''), async ({browserName}, info) => {
     expect(browserName).toBe('chromium')
     test.setTimeout(90000)
     const {app, page, workspaceRoot} = await launchApp({appearance, locale: appearance === 'dark' ? 'pt-BR' : 'en-US'})
     try {
+      if (legacy) {
+        await page.evaluate(() => localStorage.setItem('oxe.agent-mode', 'off'))
+        await page.reload()
+      }
       await installThreadFixtures(app, workspaceRoot)
       await openDemoWorkspace(page, workspaceRoot)
       await registerThreadProject(app, page, workspaceRoot)
@@ -85,21 +101,27 @@ for (const appearance of ['dark', 'light'] as const) {
         await expect(create).toBeEnabled()
         await expect(create).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
         const tabs = header.getByRole('radio')
-        await expect(tabs).toHaveCount(2)
-        const active = tabs.first()
-        const tab = (await active.boundingBox())!
         const search = nav.locator('[data-ui=sidebar-filter]')
         const { top, center } = await checkSearchAlignment(search)
-        const inset = await active.evaluate(button => {
-          const indicator = getComputedStyle(button, '::after')
-          return { start: parseFloat(indicator.left), end: parseFloat(indicator.right) }
-        })
-        const label = (await active.locator(':scope > svg:visible, :scope > span').first().boundingBox())!
-        expect(top - tab.y - tab.height).toBeGreaterThanOrEqual(8)
-        expect(tab.x + inset.start).toBeCloseTo(label.x, 0)
-        expect(tab.x + tab.width - inset.end).toBeCloseTo(label.x + label.width, 0)
-        const spaces = await tabs.evaluateAll(items => items.map(item => item.clientWidth - item.scrollWidth))
-        expect(spaces.every(space => space >= 0)).toBe(true)
+        if (legacy) {
+          await expect(tabs).toHaveCount(2)
+          const active = tabs.first()
+          const tab = (await active.boundingBox())!
+          const inset = await active.evaluate(button => {
+            const indicator = getComputedStyle(button, '::after')
+            return { start: parseFloat(indicator.left), end: parseFloat(indicator.right) }
+          })
+          const label = (await active.locator(':scope > svg:visible, :scope > span').first().boundingBox())!
+          expect(top - tab.y - tab.height).toBeGreaterThanOrEqual(8)
+          expect(tab.x + inset.start).toBeCloseTo(label.x, 0)
+          expect(tab.x + tab.width - inset.end).toBeCloseTo(label.x + label.width, 0)
+          const spaces = await tabs.evaluateAll(items => items.map(item => item.clientWidth - item.scrollWidth))
+          expect(spaces.every(space => space >= 0)).toBe(true)
+        } else {
+          await expect(tabs).toHaveCount(0)
+          await expect(header.getByText(/^(Conversations|Conversas)$/)).toBeVisible()
+          await expect(page.locator('[data-app-mode="agent"]:visible')).toHaveCount(1)
+        }
         const toggle = nav.getByRole('button', { name: /^(Filter by state|Filtrar por estado)$/ })
         const filterIcon = (await toggle.locator('svg').boundingBox())!
         expect(filterIcon.y + filterIcon.height / 2).toBeCloseTo(center, 0)
@@ -133,11 +155,13 @@ for (const appearance of ['dark', 'light'] as const) {
         await expect(filters).toHaveCount(3)
         await page.keyboard.press('Escape')
         await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-        await tabs.last().click()
-        await expect(tabs.last()).toHaveAttribute('aria-checked', 'true')
-        await checkSearchAlignment(search)
-        await tabs.first().click()
-        await expect(tabs.first()).toHaveAttribute('aria-checked', 'true')
+        if (legacy) {
+          await tabs.last().click()
+          await expect(tabs.last()).toHaveAttribute('aria-checked', 'true')
+          await checkSearchAlignment(search)
+          await tabs.first().click()
+          await expect(tabs.first()).toHaveAttribute('aria-checked', 'true')
+        }
         const recent = nav.getByTestId('resume-recent')
         await recent.press('Enter')
         const recentMenu = page.getByRole('menu').filter({ hasText: 'Try another approach' })

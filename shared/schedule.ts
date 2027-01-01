@@ -160,6 +160,8 @@ export interface ReviewQueueSummary {
 }
 
 export interface ReviewRunDiff {
+  /** Null for incomplete or unavailable previews. The Main verifies it again before applying or publishing. */
+  reviewKey: string | null
   runId: string
   scheduleId: string
   scheduleName: string
@@ -292,7 +294,7 @@ export function scheduleRefusal(input: unknown, now: number): ScheduleRefusal | 
     return Number.isFinite(rule.anchor) ? null : 'time'
   }
   if (rule.kind === 'cron') {
-    if (typeof rule.expression !== 'string' || !isValidCronExpression(rule.expression)) return 'cron'
+    if (typeof rule.expression !== 'string' || !isValidCronExpression(rule.expression) || nextCronRun(rule.expression, now) === null) return 'cron'
     return null
   }
   if (rule.kind === 'event') {

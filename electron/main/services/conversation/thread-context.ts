@@ -1,4 +1,4 @@
-import type { ThreadContextCategory, ThreadContextReport } from '../../../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadSnapshot, ThreadContextCategory, ThreadContextReport } from '../../../../shared/types/thread'
 
 const MAX_CATEGORIES = 32
 const MAX_NAME = 64
@@ -42,4 +42,50 @@ export function normalizeCodexTokenUsage(raw: unknown, model: string | undefined
   const usedTokens = count(record(value.last).totalTokens)
   if (!windowTokens || usedTokens === null) return null
   return { ...(model ? { model } : {}), usedTokens, windowTokens, percentage: Math.min(100, Math.round(usedTokens / windowTokens * 100)), categories: [], capturedAt: now, source: 'codex-token-usage' }
+}
+
+export function persistContext(report: ThreadContextReport, read: () => ThreadSnapshot,
+  save: (snapshot: ThreadSnapshot, options: { eventsFrom: number }) => void): void {
+  try {
+    const snapshot = read()
+    snapshot.thread.contextReport = report
+    save(snapshot, { eventsFrom: snapshot.events.length })
+  } catch { /* Thread may have been deleted while the provider was reporting. */ }
+}
+
+type ContextAdapter = Pick<AgentConversationAdapter, 'contextUsage'>
+interface ContextHost {
+  wait?: Promise<void>
+  current(): boolean
+  busy(): boolean
+  previous(): ThreadContextReport | null
+  store(report: ThreadContextReport): void
+}
+
+/** A completed turn is visible before its Git checkpoint settles. Join that
+ * operation and share the first idle read between the UI and automatic refresh. */
+export class ContextReads {
+  private readonly pending = new WeakMap<ContextAdapter, Promise<ThreadContextReport | null>>()
+
+  invalidate(adapter?: ContextAdapter): void {
+    if (adapter) this.pending.delete(adapter)
+  }
+
+  async read(adapter: ContextAdapter | undefined, host: ContextHost): Promise<ThreadContextReport | null> {
+    if (adapter?.contextUsage && host.wait) await host.wait
+    if (!host.current()) return null
+    if (!adapter?.contextUsage || host.busy()) return host.previous()
+    const pending = this.pending.get(adapter)
+    if (pending) return pending
+    const read: Promise<ThreadContextReport | null> = adapter.contextUsage().catch(() => null).then(report => {
+      if (this.pending.get(adapter) !== read || !host.current()) return null
+      if (!report || host.busy()) return host.previous()
+      host.store(report)
+      return report
+    }).finally(() => {
+      if (this.pending.get(adapter) === read) this.pending.delete(adapter)
+    })
+    this.pending.set(adapter, read)
+    return read
+  }
 }

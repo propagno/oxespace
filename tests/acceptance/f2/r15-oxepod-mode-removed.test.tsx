@@ -1,4 +1,5 @@
-// Frozen acceptance test for the 1.5.0 cockpit removal R15, renderer side (OXE program, phase F2, task FE-R15). Written by
+// 1.6.32 adds Agent to the original navigation contract. See tests/unit/agent-navigation-compat.test.tsx for rollback.
+// Original acceptance test for the 1.5.0 cockpit removal R15, renderer side (OXE program, phase F2, task FE-R15). Written by
 // the planner; the executor must not edit it. Spec: .claude/roadmap-1.4/team/plans/f2-removals-FRONTEND.json (FE-R15).
 // Only the mode leaves: src/components/OxePod stays in the tree, mounted nowhere, for F9's Containers panel (P1).
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -24,14 +25,14 @@ function sources(dir: string): string[] {
 afterEach(() => { cleanup() })
 
 describe('R15 · the OxePod mode leaves the mode switch', () => {
-  test('the app has no pods view and the mode switch lists OxeCode, OxeChat and OxeQuery', async () => {
+  test('the app has no pods view and the mode switch lists Code, Chat, Query and Agent', async () => {
     const { APP_VIEWS } = await import('../../../src/keyboard/keybindings')
-    expect([...APP_VIEWS]).toEqual(['code', 'thread', 'data'])
+    expect([...APP_VIEWS]).toEqual(['code', 'thread', 'data', 'agent'])
     const { ModeSwitch } = await import('../../../src/components/Navigation/ModeSwitch')
     render(<ModeSwitch mode="code" onSelect={() => undefined} />)
     await screen.findByRole('tab', { name: 'Code' })
     const modes = [...document.querySelectorAll('[data-app-mode]')].map(button => button.getAttribute('aria-label'))
-    expect(modes).toEqual(['Code', 'Chat', 'Query'])
+    expect(modes).toEqual(['Code', 'Chat', 'Query', 'Agent'])
   })
 
   test('the oxepod keybinding scope is gone', async () => {

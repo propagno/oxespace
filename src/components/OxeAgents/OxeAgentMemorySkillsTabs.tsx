@@ -18,6 +18,8 @@ import {
   TextField,
   cx
 } from '../../ui'
+import { useSkillDraft } from './agentDrafts'
+import { AgentDraftError } from './AgentDraftError'
 import styles from './OxeAgentsStudio.module.css'
 
 export function formatTokenBudget(maxTokens: number): string {
@@ -279,33 +281,18 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
 
   const skills = skillsFromStore ?? agent.skills
 
-  const [formOpen, setFormOpen] = useState(false)
-  const [editingSlug, setEditingSlug] = useState<string | undefined>(undefined)
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [body, setBody] = useState('')
+  const { draft, edit, clear, expectedRevision, fail, saveError } = useSkillDraft(agent)
+  const { editingSlug, name = '', description = '', body = '' } = draft ?? {}
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    setFormOpen(false)
-    setEditingSlug(undefined)
     void loadSkills(agent.id)
   }, [agent.id, loadSkills])
 
-  const openNewForm = (): void => {
-    setEditingSlug(undefined)
-    setName('')
-    setDescription('')
-    setBody('')
-    setFormOpen(true)
-  }
+  const openNewForm = (): void => edit({ name: '', description: '', body: '' })
 
   const openEditForm = (skill: OxeAgentSkillDetail): void => {
-    setEditingSlug(skill.slug)
-    setName(skill.name)
-    setDescription(skill.description)
-    setBody(skill.body)
-    setFormOpen(true)
+    edit({ editingSlug: skill.slug, name: skill.name, description: skill.description, body: skill.body })
   }
 
   const handleSave = async (event: FormEvent): Promise<void> => {
@@ -314,19 +301,16 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
     if (!trimmed || saving) return
     setSaving(true)
     try {
-      const saved = await saveSkill(agent.id, {
+      const skill = {
+        expectedRevision,
         ...(editingSlug ? { slug: editingSlug } : {}),
         name: trimmed,
         description: description.trim(),
         body
-      })
-      if (saved) {
-        setFormOpen(false)
-        setEditingSlug(undefined)
-        setName('')
-        setDescription('')
-        setBody('')
       }
+      const saved = await saveSkill(agent.id, skill)
+      if (saved) clear()
+      else fail(useOxeAgentsStore.getState().error || t('oxeAgents.sidebar.draftSaveFailed'))
     } finally {
       setSaving(false)
     }
@@ -339,38 +323,40 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
           <SectionLabel as="h4">{t('oxeAgents.canvas.tabSkills')}</SectionLabel>
           <InfoHint content={t('oxeAgents.skills.hint')} />
         </div>
-        <Button variant="secondary" size="sm" icon={<Plus size={14} />} onClick={openNewForm}>
+        <Button variant="secondary" size="sm" icon={<Plus size={14} />} disabled={!!draft} onClick={openNewForm}>
           {t('oxeAgents.skills.newSkill')}
         </Button>
       </div>
 
-      {formOpen && (
+      {draft && (
         <form className={styles.skillFormCard} onSubmit={event => { void handleSave(event) }}>
           <SectionLabel as="h4">{editingSlug ? t('oxeAgents.skills.editSkill') : t('oxeAgents.skills.newSkill')}</SectionLabel>
           <TextField
             label={t('oxeAgents.skills.nameLabel')}
             value={name}
-            onChange={event => setName(event.currentTarget.value)}
+            onChange={event => edit({ ...draft, name: event.currentTarget.value })}
             placeholder={t('oxeAgents.skills.namePlaceholder')}
           />
           <TextField
             label={t('oxeAgents.skills.descLabel')}
             value={description}
-            onChange={event => setDescription(event.currentTarget.value)}
+            onChange={event => edit({ ...draft, description: event.currentTarget.value })}
             placeholder={t('oxeAgents.skills.descPlaceholder')}
           />
           <TextArea
             label={t('oxeAgents.skills.bodyLabel')}
             rows={5}
             value={body}
-            onChange={event => setBody(event.currentTarget.value)}
+            onChange={event => edit({ ...draft, body: event.currentTarget.value })}
             placeholder={t('oxeAgents.skills.bodyPlaceholder')}
           />
+          {saveError && <AgentDraftError message={saveError} />}
           <div className={styles.configFooter}>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => { setFormOpen(false); setEditingSlug(undefined) }}
+              disabled={saving}
+              onClick={clear}
             >
               {t('common.cancel')}
             </Button>
@@ -381,7 +367,7 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
         </form>
       )}
 
-      {skills.length === 0 && !formOpen ? (
+      {skills.length === 0 && !draft ? (
         <EmptyState
           compact
           title={
@@ -412,12 +398,14 @@ export function OxeAgentSkillsTab({ agent }: { agent: OxePersonalAgentView }): R
                   size="sm"
                   label={t('oxeAgents.skills.editAria', { name: skill.name })}
                   icon={<Pencil size={14} />}
+                  disabled={!!draft}
                   onClick={() => openEditForm(skill)}
                 />
                 <IconButton
                   size="sm"
                   label={t('oxeAgents.skills.removeAria', { name: skill.name })}
                   icon={<Trash2 size={14} />}
+                  disabled={editingSlug === skill.slug}
                   onClick={() => { void deleteSkill(agent.id, skill.slug) }}
                 />
               </div>

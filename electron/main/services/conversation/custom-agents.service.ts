@@ -29,7 +29,9 @@ import {
   type CustomAgentSource
 } from '../../../../shared/types/custom-agents'
 import type { ConversationThread, ThreadConfiguration } from '../../../../shared/types/thread'
-import { OxeAgentsService } from './oxe-agents.service'
+import { formatAgentPrompt, formatChannelAgentPrompt } from './oxe-agents-prompt'
+import { OxeAgentsService, personalCatalogRevision, type OxePersonalAgentRecord } from './oxe-agents.service'
+import { channelService } from '../channels/channel-runtime'
 import { checkWorkspacePath } from './path-safety'
 
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._:/[\]-]{0,199}$/i
@@ -189,6 +191,7 @@ function firstNonEmptyLine(text: string): string {
 
 function normalizeAgentLookupId(raw: string): string {
   const trimmed = raw.trim().toLowerCase()
+  if (trimmed.startsWith('channel:')) return /^channel:[a-z0-9][a-z0-9._-]{0,79}$/.test(trimmed) ? trimmed : ''
   if (trimmed.startsWith('personal:')) {
     const slug = normalizeSlug(trimmed.slice('personal:'.length))
     return slug ? `personal:${slug}` : ''
@@ -212,8 +215,45 @@ function dirStamp(dir: string): string {
   try { return String(statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? 0) } catch { return '0' }
 }
 
+function personalRoot(options: DiscoverCustomAgentsOptions = {}): string | undefined {
+  const include = options.includePersonal ?? (options.personalAgentsDir !== undefined || options.includeUser !== false)
+  if (!include) return undefined
+  return options.personalAgentsDir ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents')
+}
+
+function channelDefinition(agent: OxePersonalAgentRecord): CustomAgentDefinition {
+  const mode = agent.mode === 'ask' ? 'ask' : 'agent'
+  return {
+    id: `channel:${agent.slug}`, name: agent.name, description: agent.role || '',
+    mode, ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
+    handoffs: [], instructions: formatChannelAgentPrompt(agent), source: 'personal', sourcePath: 'channel'
+  }
+}
+
+function personalDefinition(agent: OxePersonalAgentRecord): CustomAgentDefinition {
+  const id = `personal:${agent.slug}`
+  const mode = normalizeMode(agent.mode)
+  const model = agent.model && MODEL_PATTERN.test(agent.model) ? agent.model : undefined
+  const description = (agent.role || firstNonEmptyLine(agent.brief) || '').slice(0, 240)
+  const instructions = formatAgentPrompt(agent)
+  return {
+    id,
+    name: agent.name,
+    description,
+    ...(model ? { model } : {}),
+    mode,
+    // Security: never escalate access; only clamp read-only when mode is ask.
+    ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
+    handoffs: [],
+    instructions,
+    source: 'personal',
+    sourcePath: `~/.oxespace/agents/${agent.slug}`,
+    face: agent.face
+  }
+}
+
 /** Discovers custom agents for `rootPath` with `.oxe` > `.github` > `.claude` > `~/.oxe` > personal `~/.oxespace/agents` precedence. */
-export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}): CustomAgentDefinition[] {
+export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAgentsOptions = {}, refresh = false): CustomAgentDefinition[] {
   const tiers: DiscoveryTier[] = []
   if (rootPath && isAbsolute(rootPath)) {
     const resolvedRoot = resolve(rootPath)
@@ -233,14 +273,12 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
       labelPrefix: '~/.oxe/agents'
     })
   }
-  const personalDir = options.includePersonal !== false
-    ? (options.personalAgentsDir ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents'))
-    : ''
+  const personalDir = personalRoot(options)
   const cacheKey = `${rootPath}\0${options.homeDir ?? ''}\0${options.includeUser !== false}\0${personalDir}`
-  const stamp = `${tiers.map(t => dirStamp(t.dir)).join('|')}|${personalDir ? dirStamp(personalDir) : ''}`
+  const stamp = `${tiers.map(t => dirStamp(t.dir)).join('|')}|${personalDir ? dirStamp(personalDir) + ':' + personalCatalogRevision(personalDir) : ''}`
   const now = Date.now()
   const cached = customAgentsCache.get(cacheKey)
-  if (cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
+  if (!refresh && cached && cached.expiresAt > now && cached.stamp === stamp) return cached.agents
 
   const byId = new Map<string, CustomAgentDefinition>()
   for (const tier of tiers) {
@@ -270,38 +308,14 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
     }
   }
 
-  const shouldIncludePersonal = options.includePersonal !== undefined
-    ? options.includePersonal
-    : (options.personalAgentsDir !== undefined || options.includeUser !== false)
-
-  if (shouldIncludePersonal && byId.size < MAX_CUSTOM_AGENTS) {
+  if (personalDir && byId.size < MAX_CUSTOM_AGENTS) {
     try {
-      const personalDir = options.personalAgentsDir
-        ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents')
       const service = new OxeAgentsService({ rootDir: personalDir })
       for (const agent of service.list()) {
         if (byId.size >= MAX_CUSTOM_AGENTS) break
         if (agent.archived) continue
-        const id = `personal:${agent.slug}`
-        if (byId.has(id)) continue
-        const mode = normalizeMode(agent.mode)
-        const model = agent.model && MODEL_PATTERN.test(agent.model) ? agent.model : undefined
-        const description = (agent.role || firstNonEmptyLine(agent.brief) || '').slice(0, 240)
-        const instructions = service.buildAgentPromptContext(agent.id)
-        byId.set(id, {
-          id,
-          name: agent.name,
-          description,
-          ...(model ? { model } : {}),
-          mode,
-          // Security: never escalate access; only clamp read-only when mode is ask.
-          ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
-          handoffs: [],
-          instructions,
-          source: 'personal',
-          sourcePath: `~/.oxespace/agents/${agent.slug}`,
-          face: agent.face
-        })
+        const definition = personalDefinition(agent)
+        if (!byId.has(definition.id)) byId.set(definition.id, definition)
       }
     } catch {
       // Personal agents directory may not exist or be unreadable; ignore cleanly.
@@ -317,10 +331,31 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
   return result
 }
 
-export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions): CustomAgentDefinition | null {
+type TurnThread = Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'> & Partial<Pick<ConversationThread, 'id'>>
+
+function resolveTurnAgent(thread: TurnThread, id: string | undefined, options?: DiscoverCustomAgentsOptions) {
+  // A thread opened directly (including a legacy personal: lane) still uses its bound public persona.
+  const lane = thread.id ? channelService()?.laneIdentity(thread.id) : undefined
+  const selected = lane ? lane.customAgentId : id
+  const agent = findCustomAgent(workingRootOf(thread), selected, options, lane?.agentId)
+  if (!agent && /^(personal|channel):/i.test(selected?.trim() ?? '')) throw new Error('Selected personal agent is unavailable')
+  return { agent, lane }
+}
+
+export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions, expectedId?: string): CustomAgentDefinition | null {
   if (!agentId) return null
   const normalized = normalizeAgentLookupId(agentId)
   if (!normalized) return null
+  // Discovery is display-limited. A selected persona must resolve independently
+  // of the number of project agents and the discovery cache TTL.
+  if (normalized.startsWith('personal:') || normalized.startsWith('channel:')) {
+    const rootDir = personalRoot(options)
+    if (!rootDir) return null
+    const slug = normalized.slice(normalized.indexOf(':') + 1)
+    const agent = new OxeAgentsService({ rootDir }).getBySlug(slug)
+    if (!agent || agent.slug !== slug || agent.archived || (expectedId && agent.id !== expectedId)) return null
+    return normalized.startsWith('channel:') ? channelDefinition(agent) : personalDefinition(agent)
+  }
   return discoverCustomAgents(rootPath, options).find(agent => agent.id === normalized) ?? null
 }
 
@@ -337,13 +372,25 @@ function workingRootOf(thread: Pick<ConversationThread, 'rootPath' | 'observedLo
  *   and disables hooks without ever mutating or escalating the conversation's stored access.
  */
 export function effectiveAdapterConfiguration(
-  thread: Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'>,
+  thread: TurnThread,
   config: ThreadConfiguration,
   options?: DiscoverCustomAgentsOptions
 ): ThreadConfiguration {
   const mode = config.mode ?? thread.mode ?? 'default'
   const agentId = config.customAgentId !== undefined ? (config.customAgentId || undefined) : thread.customAgentId
-  const agent = findCustomAgent(workingRootOf(thread), agentId, options)
+  const { agent, lane } = resolveTurnAgent(thread, agentId, options)
+  if (lane) {
+    const readOnly = lane.accessMode === 'read-only' || isReadOnlyModeOrAgent(mode, agent)
+    const full = lane.accessMode === 'full' && !readOnly
+    config = {
+      ...config,
+      customAgentId: lane.customAgentId ?? null,
+      hooksEnabled: false,
+      access: readOnly ? 'read-only' : !full && config.access === 'full-access' ? 'workspace-write' : config.access,
+      networkAccess: full && config.networkAccess === true,
+      approvalPolicy: full || config.approvalPolicy === 'untrusted' ? config.approvalPolicy : 'on-request'
+    }
+  }
   const readOnly = isReadOnlyModeOrAgent(mode, agent)
   const adapterMode: ThreadConfiguration['mode'] = mode === 'ask' ? 'default' : mode
   if (!readOnly) return { ...config, mode: adapterMode }
@@ -360,10 +407,10 @@ export function effectiveAdapterConfiguration(
  * or with an active custom agent. Stored user messages keep only what the person typed.
  */
 export function buildModeAndAgentPromptBlock(
-  thread: Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'>,
+  thread: TurnThread,
   options?: DiscoverCustomAgentsOptions
 ): { block: string; readOnly: boolean; agent: CustomAgentDefinition | null } {
-  const agent = findCustomAgent(workingRootOf(thread), thread.customAgentId, options)
+  const { agent } = resolveTurnAgent(thread, thread.customAgentId, options)
   const readOnly = isReadOnlyModeOrAgent(thread.mode, agent)
   const parts: string[] = []
   if (thread.mode === 'ask' || agent?.mode === 'ask') {
