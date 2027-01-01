@@ -172,7 +172,7 @@ export function StructureEditor({ connection, schema, table, onClose, onChanged 
       </>
 
   return <Dialog title={creating ? t('tree.newTableIn', { schema }) : `${schema}.${table}`} description={creating ? t('structure.createDescription') : t('structure.editDescription')} closeLabel={t('common.close')}
-    size="xl" className={styles.dialog} onClose={onClose} testId="structure-editor"
+    size="xl" onClose={onClose} testId="structure-editor"
     actions={{
       cancel: { label: t('common.close'), onClick: onClose },
       primary: plan
