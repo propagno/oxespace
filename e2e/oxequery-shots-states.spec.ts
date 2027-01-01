@@ -62,7 +62,13 @@ test('captures the OxeQuery states', async () => {
     await page.waitForTimeout(700)
     await shot('10-sql-error')
     await type('SELECT * FROM users ORDER BY id')
-    await page.getByRole('button', { name: 'Explain', exact: true }).click()
+    const planMenu = page.getByRole('button', { name: 'Plan and format' })
+    if (await planMenu.isVisible()) {
+      await planMenu.click()
+      await page.getByRole('menuitem', { name: 'Explain', exact: true }).click()
+    } else {
+      await page.getByRole('button', { name: 'Explain', exact: true }).click()
+    }
     await page.getByRole('region', { name: 'Execution plan' }).waitFor()
     await shot('11-sql-plan')
     await page.getByRole('button', { name: 'Close plan' }).click()

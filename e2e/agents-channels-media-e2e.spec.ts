@@ -36,6 +36,8 @@ test('end-to-end real Electron verification: Channels+OxeAgents, oxe-media:// + 
     env: {
       ...process.env,
       OXESPACE_DISABLE_SINGLE_INSTANCE: '1',
+      HOME: root,
+      USERPROFILE: root,
       OXESPACE_LOCALE: 'pt-BR',
       OXESPACE_DB_PATH: join(root, 'db.sqlite3')
     }
@@ -144,10 +146,16 @@ test('end-to-end real Electron verification: Channels+OxeAgents, oxe-media:// + 
     expect(channelOverflow.scrollW).toBeLessThanOrEqual(channelOverflow.clientW + 2)
     await page.screenshot({ path: join(SHOTS_DIR, '01-channels-oxeagents-real.png') })
 
-    // Close ChannelsDialog and verify #design-review appears in OxeChat sidebar via listAll()
+    // Channels live in Agent. Open the saved channel from its sidebar before returning to Chat.
     await page.keyboard.press('Escape')
     await expect(channelsDialog).toBeHidden()
-    await expect(page.getByTestId('sidebar-channels-list')).toContainText('design-review')
+    await page.locator('button[data-app-mode="agent"]').click()
+    const channelRow = page.locator('button.agent-row').filter({ hasText: 'design-review' })
+    await expect(channelRow).toBeVisible()
+    await channelRow.click()
+    await expect(channelRow).toHaveAttribute('aria-current', 'true')
+    await expect(page.getByTestId('channel-panel')).toBeVisible()
+    await modeButton(page, 'thread').click()
 
     // 4. Media protocol (oxe-media://) + CSP + HTTP 200 image + HTTP 206 range video + outside-scope block
     const pngFileUrl = pathToFileURL(pngPath).href

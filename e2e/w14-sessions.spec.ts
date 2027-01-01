@@ -36,9 +36,21 @@ test('W14 · two sessions retain their own drafts and history when resizing', as
     await right.fill('Draft two')
     for (const width of [1440, 800, 1440]) {
       await layoutAtWidth(app, page, width, 780)
+      const selector = page.locator('.thread-compact-switch')
+      if (width === 800) {
+        await expect(selector).toBeVisible()
+        await selector.getByRole('button').first().click()
+        await expect(right).toBeHidden()
+      } else {
+        await expect(selector).toBeHidden()
+      }
       await expect(left).toBeInViewport()
-      await expect(right).toBeInViewport()
       await expect(left).toHaveValue('Draft one')
+      if (width === 800) {
+        await selector.getByRole('button').last().click()
+        await expect(left).toBeHidden()
+      }
+      await expect(right).toBeInViewport()
       await expect(right).toHaveValue('Draft two')
       await expect(cells.first()).toContainText('HttpOnly')
       await expect(cells.last()).toContainText('Separate reply')

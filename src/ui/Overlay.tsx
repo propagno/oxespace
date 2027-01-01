@@ -221,7 +221,7 @@ export function Popover({ trigger, children, open, onOpenChange, align = 'start'
   return <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
     <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
     <RadixPopover.Portal>
-      <RadixPopover.Content className={cx(styles.floating, !className && styles.popover, className)} align={align} side={side} sideOffset={sideOffset} collisionPadding={CHROME_COLLISION} aria-label={label}
+      <RadixPopover.Content data-ui="popover" className={cx(styles.floating, !className && styles.popover, className)} align={align} side={side} sideOffset={sideOffset} collisionPadding={CHROME_COLLISION} aria-label={label}
         onCloseAutoFocus={event => {
           // A confirmation may have opened in the same commit. Radix restores popover
           // focus asynchronously, after the dialog has already focused its safe action.

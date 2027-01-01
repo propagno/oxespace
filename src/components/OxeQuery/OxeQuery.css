@@ -555,7 +555,8 @@ label:is(.oq-check, .oq-inline):has(> input[type='checkbox']) { min-block-size: 
   padding-inline: 0;
   color: var(--tx-secondary);
 }
-@container query-editor (max-width: 78rem) {
+/* Keep Explain directly reachable at the normal desktop size. Collapse into a menu in narrow editors. */
+@container query-editor (max-width: 44rem) {
   .oq-editor-toolbar .oq-plan-controls { display: none; }
   .oq-editor-toolbar .oq-plan-menu { display: inline-flex; }
 }

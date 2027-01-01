@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import { realpathSync, writeFileSync } from 'node:fs'
 import { launchReal, quitReal, realProfile } from './acceptance/real-app'
 import { removeTempDir } from '../tests/helpers/removeTempDir'
 
@@ -33,7 +33,11 @@ test('Agent picker changes one direct conversation through native IPC and restor
         return { id: two.thread.id, untouched: one.thread.id, root: two.thread.rootPath }
       }, cli)
       id = created.id
-      expect(created.root.startsWith(join(home, '.oxespace'))).toBe(true)
+      // The runner's temporary directory can use an 8.3 alias. Compare resolved path components.
+      const inside = relative(realpathSync.native(join(home, '.oxespace')), realpathSync.native(created.root))
+      expect(inside).not.toBe('')
+      expect(isAbsolute(inside)).toBe(false)
+      expect(inside.split(sep)).not.toContain('..')
       writeFileSync(join(created.root, 'auth'), auth)
       await page.reload()
       await page.locator('button[data-app-mode="agent"]').click()

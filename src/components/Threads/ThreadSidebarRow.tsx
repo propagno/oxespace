@@ -126,7 +126,10 @@ export const ThreadSidebarRow = memo(function ThreadSidebarRow({ thread, selecte
     <SidebarRow className={cx('thread-navigation-item', styles.item)} data-list-item data-status={status.kind} data-variant={variant} aria-describedby={descriptionId} selected={selected} onSelect={() => { if (!selected) threadTiming?.beginOpen(thread.id); onSelect() }}
       aria-keyshortcuts={onShift ? 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : undefined}
       lead={agentGrouped ? <span className={styles.agentThreadBullet} aria-hidden="true" /> : thread.provider ? <AgentProviderIcon provider={thread.provider} size={14} /> : <span aria-hidden="true" />}
-      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}><span data-ui="row-title" data-truncate-tip title={branch && listed ? [title, branch].join(' · ') : title} className={cx('thread-session-title', styles.title)}>{tail
+      title={<>{unread && <span className={cx('thread-unread-marker', styles.unreadMark)} aria-label={t('sidebar.unread')} />}{unread && ' '}<span className={styles.rowTitleWrap}>
+        {/* Keep the name intact for screen readers when flex separates the visible suffix mid-word. */}
+        {tail && <span className="sr-only">{title}</span>}
+        <span aria-hidden={tail ? true : undefined} data-ui="row-title" data-truncate-tip title={branch && listed ? [title, branch].join(' · ') : title} className={cx('thread-session-title', styles.title)}>{tail
         ? <>
             <span className={styles.titleStart}>{numbered?.[1] ?? title.slice(0, -tail.length)}</span>
             <span className={styles.titleEnd}>{tail}</span>
