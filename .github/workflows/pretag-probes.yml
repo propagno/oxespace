@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022]
-        revision: [4cc261fa8620b5669572da7505f0f888d6e43ef7,5a8cd428bda0ccdbab4a80bdc02c35fcd924242a]
+        os: [ubuntu-24.04, windows-2022]
+        revision: [d40851393a5e52d5d2a3f411183ad05914a4aa02]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -22,7 +22,7 @@ jobs:
         with:
           linux-deps: "true"
           electron: "true"
-          native: electron
+          native: both
           verify-native: "false"
           scrub-live-env: "true"
       - uses: ./.github/actions/build-oxespace
@@ -43,6 +43,7 @@ jobs:
                 page.on('console', m => { if(m.text().startsWith('[grid]'))console.log(m.text()) })""").replace("const winch = events.find", "console.log('[events]', JSON.stringify(events)); const winch = events.find")
           f.write_text(s)
           PY
+          bash scripts/run-with-xvfb.sh npx playwright test -c playwright.config.ts geometry.spec.ts --grep 'resizing Code'
           bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts TUI-reveal-stub.spec.ts
       - name: Repeat ten conversation measurement
         if: runner.os == 'Windows'
@@ -50,5 +51,4 @@ jobs:
         env:
           OXESPACE_PERF_GATE: "1"
           OXESPACE_PTY_HOST: rust-daemon
-          OXE_MAIN_MEMORY_TRACE: "1"
-        run: npx playwright test -c playwright.tools.config.ts perf-benchmark.spec.ts --grep "memory. main process with 10 Threads open" --repeat-each=5 --workers=1
+        run: npx playwright test -c playwright.tools.config.ts perf-benchmark.spec.ts --grep "memory. main process with 10 Threads open" --repeat-each=10 --workers=1
