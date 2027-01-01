@@ -145,6 +145,15 @@ jobs:
       - name: Generate the baselines
         run: $RUN npx playwright test --config playwright.visual.config.ts --update-snapshots
 
+      - name: Archive QA renders for human comparison before independent verification
+        if: github.ref == 'refs/heads/qa/1632-desktop-review'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: review-only-${{ env.SHOTS }}
+          if-no-files-found: error
+          retention-days: 2
+          path: e2e/visual/__screenshots__/${{ env.SHOTS }}/**
+
       - name: Verify stable, run 1
         run: $RUN npx playwright test --config playwright.visual.config.ts
 
