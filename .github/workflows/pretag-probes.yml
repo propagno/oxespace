@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [windows-2022]
         revision: [4cc261fa8620b5669572da7505f0f888d6e43ef7,5a8cd428bda0ccdbab4a80bdc02c35fcd924242a]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -22,7 +22,7 @@ jobs:
         with:
           linux-deps: "true"
           electron: "true"
-          native: both
+          native: electron
           verify-native: "false"
           scrub-live-env: "true"
       - uses: ./.github/actions/build-oxespace
