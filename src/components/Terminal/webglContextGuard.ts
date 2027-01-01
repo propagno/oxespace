@@ -102,3 +102,28 @@ export function renderTerminalNow(terminal: unknown): boolean {
     return false
   }
 }
+
+/**
+ * xterm 6 can call the new DOM renderer directly on blur or selection even
+ * after its render service was paused. A collapsed terminal measures zero
+ * for each cell. Even without collapse, measuring a hidden pane on switching
+ * to Chat forces synchronous layout for each new glyph. Defer only row
+ * painting on that disposable DOM instance. The buffer, selection state
+ * and refresh callbacks stay live. Restore before showing the terminal.
+ */
+export function suspendHiddenRows(terminal: unknown): (() => void) | undefined {
+  type DomRenderer = { _widthCache?: unknown; renderRows(start: number, end: number): void }
+  type Service = { _renderer?: { value?: DomRenderer }; _needsFullRefresh?: boolean }
+  try {
+    const service = (terminal as { _core?: { _renderService?: Service } })._core?._renderService
+    const dom = service?._renderer?.value
+    if (!service || typeof service._needsFullRefresh !== 'boolean' || !dom?._widthCache || typeof dom.renderRows !== 'function') return
+    const original = dom.renderRows
+    const defer = (): void => { service._needsFullRefresh = true }
+    dom.renderRows = defer
+    return () => { if (dom.renderRows === defer) dom.renderRows = original }
+  } catch {
+    // An unfamiliar or read-only xterm implementation keeps its normal rendering.
+    return
+  }
+}
