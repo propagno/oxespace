@@ -88,7 +88,10 @@ class ResumeOnDeviceTest {
         val label = compose.activity.getString(R.string.composer_send)
         val send = compose.onNode(hasContentDescription(label) and hasClickAction() and
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Review"))
+        compose.onNode(hasSetTextAction() and hasText("My draft")).assertExists()
+        send.assertIsEnabled()
         assertSendVisible(send)
+        assertEquals(0, writes.get())
         send.performClick()
         compose.waitUntil(5000) { writes.get() == 1 }
         compose.runOnIdle { online.value = false; streams.detach() }

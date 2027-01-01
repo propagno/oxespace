@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
 
+// The Agents tab belongs to the fallback sidebar. The default workspace has its own route.
+vi.mock('../../src/app/agentMode', () => ({ agentModeEnabled: false }))
 vi.mock('electron', () => ({
   ipcMain: {
     handle: vi.fn((channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => {

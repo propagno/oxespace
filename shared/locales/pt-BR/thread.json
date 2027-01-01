@@ -1442,6 +1442,7 @@
   },
   "grid": {
     "compactPane": "Conversa {{number}} · {{name}}",
+    "pane": "Conversa {{number}} · {{name}}",
     "resize": "Redimensionar as colunas",
     "split": "Conversas lado a lado",
     "single": "Conversa"

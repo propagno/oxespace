@@ -116,6 +116,8 @@ const rowOf = (title: string): HTMLElement => {
 const attentionOf = (row: HTMLElement): HTMLElement | null => row.querySelector<HTMLElement>('[data-ui="row-attention"]')
   ?? (row.nextElementSibling?.matches('[data-ui="row-attention"]') ? row.nextElementSibling as HTMLElement : null)
 const before = (a: Node, b: Node): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+// Exercise the three-mode fallback here. Agent workspace tests cover the default sidebar.
+vi.mock('../../../src/app/agentMode', () => ({ agentModeEnabled: false }))
 const onCreate = vi.fn()
 async function renderSidebar(): Promise<void> {
   render(<ThreadSidebar onCreate={onCreate} onAccounts={vi.fn()} onAddProject={vi.fn()} onOpenInCode={vi.fn(async () => undefined)} />)

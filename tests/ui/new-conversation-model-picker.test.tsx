@@ -52,7 +52,9 @@ describe('OXE-538 · new-conversation model picker', () => {
   it('the picker paints with the provider default and reads no catalog on first paint', async () => {
     fixture()
     render(<Screen projectId="p" />)
-    expect(picker()).toHaveTextContent('Provider default')
+    expect(picker()).toHaveTextContent(/^Default$/)
+    expect(picker()).toHaveAccessibleName('Model: Provider default')
+    expect(picker()).toHaveAttribute('title', 'Provider default')
     // Beside Send, in the composer: outside the four context pickers.
     expect(picker().closest('[data-ui="composer"]')).not.toBeNull()
     expect(picker().closest('[role="group"]')).toBeNull()
@@ -118,6 +120,7 @@ describe('OXE-538 · new-conversation model picker', () => {
     await userEvent.click(picker())
     const agentRail = await screen.findByRole('group', { name: 'Agent' })
     await userEvent.click(within(agentRail).getByRole('button', { name: /^Codex/ }))
-    await waitFor(() => expect(picker()).toHaveTextContent('Provider default'))
+    await waitFor(() => expect(picker()).toHaveAccessibleName('Model: Provider default'))
+    expect(picker()).toHaveTextContent(/^Default$/)
   })
 })

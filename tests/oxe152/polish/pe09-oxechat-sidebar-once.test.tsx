@@ -137,7 +137,8 @@ describe('OXE-280 · PE-09·C OxeChat sidebar says Conversas once', () => {
 
           const header = aside.querySelector<HTMLElement>('[data-ui="sidebar-header"]')!
           expect(within(header).getByRole('button', { name: lang === 'en' ? 'New conversation' : 'Nova conversa' })).toBeVisible()
-          expect(within(aside).getByRole('radio', { name: heading })).toHaveAttribute('aria-checked', 'true')
+          expect(within(header).getByText(heading)).toBeVisible()
+          expect(within(aside).queryByTestId('oxechat-sidebar-tabs')).toBeNull()
           expect(within(aside).getAllByText(heading)).toHaveLength(1)
 
           const filterBox = within(aside).getByRole('searchbox', { name: ariaLabel })

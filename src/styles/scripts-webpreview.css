@@ -19,6 +19,9 @@
   container-name: web-preview;
 }
 
+/* Keep the Browser title readable when a long project name needs to shrink. */
+.web-preview-header > h2 { flex-shrink: 0; }
+
 .web-preview-panel-embedded {
   /* Docked narrow, the toolbar's min-content width used to push the panel wider
      than its slot and everything got clipped. Let it shrink and scroll instead. */
