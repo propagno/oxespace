@@ -1,3 +1,7 @@
+/* A quiet resting line under the table grid makes the stronger scroll cue distinguishable. */
+.dialog [data-dialog-body]:not([data-overflow~='end']) + [data-dialog-footer] {
+  border-top-color: color-mix(in srgb, var(--tx-primary) 10%, transparent);
+}
 .section { display: grid; gap: var(--space-3); padding-top: var(--space-3); }
 .scroll { overflow: auto; max-height: 46vh; border: 1px solid var(--bd-subtle); border-radius: var(--radius-sm); }
 .grid { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
