@@ -80,7 +80,14 @@ body {
     margin-inline-end: var(--space-1);
   }
 }
+/* A horizontal resize must not drop a row from xterm's alternate screen.
+   Keep the Code grid at the same height when the outer gutter shrinks.
+   Otherwise xterm discards the header until the next full TUI redraw. */
+@media (width <= 960px) and (height > 620px) {
+  .app-shell > .workspace-surface { --terminal-gutter-offset: var(--space-2); }
+}
 @media (960px < width <= 1279px) and (height > 620px) {
+  .app-shell > .workspace-surface { --terminal-gutter-offset: calc(var(--space-2) - var(--space-1)); }
   .app-shell > .workspace-surface,
   .app-shell:not(.first-run-shell, .agents-shell) ~ :is([data-ui='approval-toast'], [data-ui='toast-deck']) {
     margin-block-end: var(--space-1);
