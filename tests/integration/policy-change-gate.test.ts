@@ -9,7 +9,9 @@ import { FileSystemService } from '../../electron/main/services/file-system.serv
 import { setToolGroupMode } from '../../electron/main/services/mcp-tool-groups'
 import { setToolRule } from '../../electron/main/services/mcp-tool-rules'
 import { policyDeniedToolNames, setAcceptedConfig, setPolicyStore } from '../../electron/main/services/policy'
-import { AcceptedConfig } from '../../electron/main/services/policy/accepted-config'
+import { AcceptedConfig, projectionHash } from '../../electron/main/services/policy/accepted-config'
+import { codeAgentMcpLaunch } from '../../electron/main/services/agent-launch.service'
+import { projectMcpJsonPlan, projectToolModes, sessionToolPlan } from '../../electron/main/services/conversation/tool-groups'
 import { PolicyStore } from '../../electron/main/services/policy/policy-store'
 import { effectiveToolConfig, toolConfigSubject } from '../../electron/main/services/policy/tool-config'
 import type { ApprovalRequest } from '../../shared/types/approvals'
@@ -88,6 +90,35 @@ async function accepted(options: Parameters<typeof project>[0] & { yaml?: string
 }
 
 describe('B7.4 · an outside change to the project policy applies only once accepted', () => {
+  it.each(['baseline-default', 'inherited'])('starts Code and Chat on a 1.6.31 %s before policy review', async via => {
+    const { db, root, write, settle, requests, answer } = project()
+    const legacy = projectToolModes(undefined)
+    Reflect.deleteProperty(legacy, 'factory')
+    legacy.data = { mode: 'off', source: 'project' }
+    const old = { state: 'value' as const, value: legacy }
+    const hash = projectionHash('oxe.yaml', old)
+    db.prepare("INSERT INTO accepted_project_config (subject, file, projection_hash, projection_json, accepted_via, accepted_at) VALUES (?, 'oxe.yaml', ?, ?, ?, 1)")
+      .run(toolConfigSubject(root)!.key, hash, JSON.stringify(old), via)
+    write(join(root, 'oxe.yaml'), 'thread:\n  tools:\n    data: "off"\n    factory: always\n')
+    const { modes } = effectiveToolConfig(root, { defer: true })
+    const chat = sessionToolPlan(true, {}, modes, { provider: 'codex' })
+    expect(chat.tools).toContain('oxespace_factory')
+    expect(chat.tools).not.toContain('oxespace_db_query')
+    expect(projectMcpJsonPlan(modes).enableable.factory).toContain('oxespace_factory')
+    const shell = await codeAgentMcpLaunch(db, 'pwsh', '/bridge.cjs', 'A', ['-NoLogo'], {})
+    expect(shell.args).toEqual(['-NoLogo'])
+    for (const provider of ['codex', 'claude']) {
+      const launch = await codeAgentMcpLaunch(db, provider, '/bridge.cjs', 'A', [], {})
+      expect(launch.args.join(' ')).toContain('oxespace_factory')
+      expect(launch.args.join(' ')).not.toContain('oxespace_db_query')
+    }
+    await settle()
+    expect(requests()).toHaveLength(1)
+    await answer('deny')
+    expect(effectiveToolConfig(root).modes.factory).toEqual({ mode: 'on-demand', source: 'default' })
+    expect(db.prepare("SELECT projection_hash FROM accepted_project_config WHERE file='oxe.yaml'").get()).toEqual({ projection_hash: hash })
+  })
+
   it('first sight against the defaults: a policy with denies only applies silently', async () => {
     const { read, requests, db } = await accepted()
     expect(await read()).toContain(DB_EXECUTE)

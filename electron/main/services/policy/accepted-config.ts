@@ -156,6 +156,17 @@ export function defaultModes(): ModesValue {
   return Object.fromEntries(CONFIGURABLE_MCP_TOOL_GROUPS.map(group => [group, { mode: 'on-demand', source: 'default' }])) as ModesValue
 }
 
+/** Stored snapshots can predate a group (e.g. Factory in 1.6.32). Use the same
+ * on-demand floor as policy comparison until review, never the unaccepted file.
+ * Keep the original JSON and hash intact for pending decisions and CAS. */
+function readAcceptedProjection(file: PolicyChangeFile, json: string): AnyProjection {
+  const stored = JSON.parse(json) as AnyProjection
+  if (file !== 'oxe.yaml' || stored.state !== 'value') return stored
+  const modes = stored.value as ModesValue
+  if (CONFIGURABLE_MCP_TOOL_GROUPS.every(group => Object.hasOwn(modes, group))) return stored
+  return { state: 'value', value: { ...defaultModes(), ...modes } }
+}
+
 /** The app's defaults, the baseline of a file never accepted: no policy rules; every group on demand. */
 export function defaultProjection(file: PolicyChangeFile): AnyProjection {
   return file === 'policy' ? { state: 'absent' } : { state: 'value', value: defaultModes() }
@@ -754,12 +765,12 @@ export class AcceptedConfig {
   private baseline(subject: Subject, row: Row | undefined): { hash: string; json: string; projection: AnyProjection; firstSight: boolean; inheritedFrom: string | null } {
     if (row) {
       const primary = row.via === 'inherited' ? this.primary(subject) : null
-      return { hash: row.hash, json: row.json, projection: JSON.parse(row.json) as AnyProjection, firstSight: false, inheritedFrom: primary && primary !== 'unknown' ? primary.root : null }
+      return { hash: row.hash, json: row.json, projection: readAcceptedProjection(subject.file, row.json), firstSight: false, inheritedFrom: primary && primary !== 'unknown' ? primary.root : null }
     }
     const primary = this.primary(subject)
     const known = primary && primary !== 'unknown' ? primary : null
     const inherited = known ? this.row(`${known.key}\0${subject.file}`) : undefined
-    if (inherited && known) return { hash: inherited.hash, json: inherited.json, projection: JSON.parse(inherited.json) as AnyProjection, firstSight: false, inheritedFrom: known.root }
+    if (inherited && known) return { hash: inherited.hash, json: inherited.json, projection: readAcceptedProjection(subject.file, inherited.json), firstSight: false, inheritedFrom: known.root }
     const projection = defaultProjection(subject.file)
     return { hash: projectionHash(subject.file, projection), json: JSON.stringify(projection), projection, firstSight: true, inheritedFrom: null }
   }

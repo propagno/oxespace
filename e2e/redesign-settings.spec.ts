@@ -21,6 +21,7 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
       const n = await nav.count()
       let visited = 0
       let checkedScroll = false
+      let checkedTerminalHints = false
       for (let i = 0; i < n; i++) {
         const section = nav.nth(i)
         await section.click()
@@ -54,6 +55,21 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
           await expect(body.locator('section, h1, h2').first()).toBeVisible()
           expect(await settings.locator('.settings-location span').textContent()).not.toBe(await trail.textContent())
           await page.evaluate(async () => { await document.fonts.ready })
+          if (await body.locator('#terminal-font-size').isVisible()) {
+            const titles = body.locator('.settings-toggle-row > .settings-title-row:visible')
+            expect(await titles.count()).toBeGreaterThanOrEqual(2)
+            for (const title of await titles.all()) {
+              expect(await title.evaluate(row => {
+                const label = row.querySelector('strong')!.getBoundingClientRect()
+                const help = row.querySelector('[data-ui="info-hint"]')!.getBoundingClientRect()
+                return help.left >= label.right && Math.abs((help.top + help.bottom) - (label.top + label.bottom)) < 3
+              })).toBe(true)
+            }
+            checkedTerminalHints = true
+            await titles.last().scrollIntoViewIfNeeded()
+            await page.screenshot({ animations: 'disabled', path: info.outputPath('terminal-hints-' + locale + '.png') })
+            await body.evaluate(element => { element.scrollTop = 0 })
+          }
           await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
           await page.mouse.move(1, 1)
           await page.screenshot({ animations: 'disabled', path: info.outputPath('settings-' + locale + '-' + i + '-' + j + '.png') })
@@ -71,6 +87,7 @@ for (const locale of ['pt-BR', 'en-US'] as const) {
         }
       }
       expect(checkedScroll).toBe(true)
+      expect(checkedTerminalHints).toBe(true)
       expect(visited).toBeGreaterThan(n)
       const search = settings.locator('.settings-search input')
       await nav.nth(1).click()
