@@ -1,0 +1,54 @@
+name: Release diagnostics
+on:
+  push:
+    branches: [qa/1632-pretag-probes]
+permissions:
+  contents: read
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        revision: [4cc261fa8620b5669572da7505f0f888d6e43ef7,5a8cd428bda0ccdbab4a80bdc02c35fcd924242a]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-oxespace
+        with:
+          linux-deps: "true"
+          electron: "true"
+          native: both
+          verify-native: "false"
+          scrub-live-env: "true"
+      - uses: ./.github/actions/build-oxespace
+        with:
+          mode: build
+          platform-label: ${{ runner.os }}-x64
+          rebuild-native-node: "false"
+          check-bundle-imports: "false"
+      - name: Observe synthetic repaint geometry
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path('e2e/acceptance/TUI-reveal-stub.spec.ts')
+          s=f.read_text().replace("if (whole) {", """if (w.frames === 1 || w.frames === 15) console.log('[grid]', JSON.stringify([r.cols,r.rows.length,filled.length,r.rows.findIndex(x=>x.includes('HEAD')),r.rows.findIndex(x=>x.includes('READY')),r.type]))
+                  if (whole) {""").replace("await installReader(page)", """await installReader(page)
+                page.on('console', m => { if(m.text().startsWith('[grid]'))console.log(m.text()) })""").replace("const winch = events.find", "console.log('[events]', JSON.stringify(events)); const winch = events.find")
+          f.write_text(s)
+          PY
+          bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts TUI-reveal-stub.spec.ts
+      - name: Repeat ten conversation measurement
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          OXESPACE_PERF_GATE: "1"
+          OXESPACE_PTY_HOST: rust-daemon
+          OXE_MAIN_MEMORY_TRACE: "1"
+        run: npx playwright test -c playwright.tools.config.ts perf-benchmark.spec.ts --grep "memory. main process with 10 Threads open" --repeat-each=5 --workers=1
