@@ -87,3 +87,27 @@ jobs:
             if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
             exit 1
           fi
+
+  contact-sheets:
+    name: Render all Android snapshots for review only
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qa/1632-paparazzi-review' && github.actor == 'propagno'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 41bb37155d8e350286abc1dc50ba8d28c3f5f8e0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android
+      - name: Record snapshots in the disposable runner
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :app:recordPaparazziDebug
+      - name: Keep preview images for manual review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: review-41bb37155
+          path: mobile/android/app/src/test/snapshots/images/*.png
+          if-no-files-found: error
+          retention-days: 3
