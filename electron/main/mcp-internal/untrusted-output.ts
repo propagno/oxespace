@@ -18,6 +18,8 @@ const FENCED: Record<string, { source: string; actions?: readonly string[] }> = 
   // Every action: titles, branch names, commit messages and logs are all written by whoever can push or comment.
   oxespace_github: { source: 'GitHub' },
   oxespace_threads: { source: 'another conversation', actions: ['read'] },
+  oxespace_history_search: { source: 'earlier Agent messages' },
+  oxespace_history_read: { source: 'earlier Agent messages' },
   oxespace_thread_read: { source: 'another conversation' },
   oxespace_channels: { source: 'a channel', actions: ['read'] },
   oxespace_channel_work: { source: 'a channel', actions: ['history', 'reply'] },

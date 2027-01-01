@@ -7,6 +7,12 @@ function clampSection(text: string, maxChars: number): string {
   return maxChars <= 3 ? text.slice(0, maxChars) : `${text.slice(0, maxChars - 1).trimEnd()}…`
 }
 
+/** Only public profile fields. Briefs have no per-channel approval record. */
+export function formatChannelAgentPrompt(agent: Pick<OxePersonalAgentRecord, 'name' | 'role'>): string {
+  const clean = (value: string) => value.replace(/[<>\r\n]/g, ' ').trim()
+  return [`Channel persona: ${clean(agent.name).slice(0, 80)}`, agent.role && `Role: ${clean(agent.role).slice(0, 160)}`].filter(Boolean).join('\n')
+}
+
 export function formatAgentPrompt(agent: OxePersonalAgentRecord): string {
   const brief = agent.brief.trim()
   const aboutYou = agent.memory.aboutYou.trim()

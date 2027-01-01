@@ -35,6 +35,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { projectIdentity } from '../services/project-identity'
 import { execGit } from '../utils/safe-git'
 import { CONFIGURABLE_MCP_TOOL_GROUPS as TOOL_GROUP_NAMES } from '../../../shared/types/mcp-tools'
+import { AGENT_HISTORY_TOOLS } from './agent-history-tools'
 import { THREAD_HANDOFF_TOOLS } from './thread-handoff-tools'
 import { OXEQUERY_TOOLS } from './oxequery-tools'
 import { GIT_TOOLS } from './git-tools'
@@ -304,6 +305,7 @@ export const TOOL_REGISTRY: ToolEntry[] = [
   ...CHANNEL_TOOLS,
   ...OXE_AGENTS_MCP_TOOLS,
   ...THREAD_HANDOFF_TOOLS,
+  ...AGENT_HISTORY_TOOLS,
   ...OXEQUERY_TOOLS,
   ...GIT_TOOLS,
   ...APP_READ_TOOLS,

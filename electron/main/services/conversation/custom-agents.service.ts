@@ -29,8 +29,9 @@ import {
   type CustomAgentSource
 } from '../../../../shared/types/custom-agents'
 import type { ConversationThread, ThreadConfiguration } from '../../../../shared/types/thread'
-import { formatAgentPrompt } from './oxe-agents-prompt'
+import { formatAgentPrompt, formatChannelAgentPrompt } from './oxe-agents-prompt'
 import { OxeAgentsService, personalCatalogRevision, type OxePersonalAgentRecord } from './oxe-agents.service'
+import { channelService } from '../channels/channel-runtime'
 import { checkWorkspacePath } from './path-safety'
 
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._:/[\]-]{0,199}$/i
@@ -190,6 +191,7 @@ function firstNonEmptyLine(text: string): string {
 
 function normalizeAgentLookupId(raw: string): string {
   const trimmed = raw.trim().toLowerCase()
+  if (trimmed.startsWith('channel:')) return /^channel:[a-z0-9][a-z0-9._-]{0,79}$/.test(trimmed) ? trimmed : ''
   if (trimmed.startsWith('personal:')) {
     const slug = normalizeSlug(trimmed.slice('personal:'.length))
     return slug ? `personal:${slug}` : ''
@@ -217,6 +219,15 @@ function personalRoot(options: DiscoverCustomAgentsOptions = {}): string | undef
   const include = options.includePersonal ?? (options.personalAgentsDir !== undefined || options.includeUser !== false)
   if (!include) return undefined
   return options.personalAgentsDir ?? join(resolve(options.homeDir ?? homedir()), '.oxespace', 'agents')
+}
+
+function channelDefinition(agent: OxePersonalAgentRecord): CustomAgentDefinition {
+  const mode = agent.mode === 'ask' ? 'ask' : 'agent'
+  return {
+    id: `channel:${agent.slug}`, name: agent.name, description: agent.role || '',
+    mode, ...(mode === 'ask' ? { access: 'read-only' as const } : {}),
+    handoffs: [], instructions: formatChannelAgentPrompt(agent), source: 'personal', sourcePath: 'channel'
+  }
 }
 
 function personalDefinition(agent: OxePersonalAgentRecord): CustomAgentDefinition {
@@ -320,24 +331,30 @@ export function discoverCustomAgents(rootPath: string, options: DiscoverCustomAg
   return result
 }
 
-function resolveTurnAgent(rootPath: string, id: string | undefined, options?: DiscoverCustomAgentsOptions) {
-  const agent = findCustomAgent(rootPath, id, options)
-  if (!agent && id?.trim().startsWith('personal:')) throw new Error('Selected personal agent is unavailable')
-  return agent
+type TurnThread = Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'> & Partial<Pick<ConversationThread, 'id'>>
+
+function resolveTurnAgent(thread: TurnThread, id: string | undefined, options?: DiscoverCustomAgentsOptions) {
+  // A thread opened directly (including a legacy personal: lane) still uses its bound public persona.
+  const lane = thread.id ? channelService()?.laneIdentity(thread.id) : undefined
+  const selected = lane ? lane.customAgentId : id
+  const agent = findCustomAgent(workingRootOf(thread), selected, options, lane?.agentId)
+  if (!agent && /^(personal|channel):/i.test(selected?.trim() ?? '')) throw new Error('Selected personal agent is unavailable')
+  return { agent, lane }
 }
 
-export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions): CustomAgentDefinition | null {
+export function findCustomAgent(rootPath: string, agentId: string | undefined, options?: DiscoverCustomAgentsOptions, expectedId?: string): CustomAgentDefinition | null {
   if (!agentId) return null
   const normalized = normalizeAgentLookupId(agentId)
   if (!normalized) return null
   // Discovery is display-limited. A selected persona must resolve independently
   // of the number of project agents and the discovery cache TTL.
-  if (normalized.startsWith('personal:')) {
+  if (normalized.startsWith('personal:') || normalized.startsWith('channel:')) {
     const rootDir = personalRoot(options)
     if (!rootDir) return null
-    const slug = normalized.slice('personal:'.length)
+    const slug = normalized.slice(normalized.indexOf(':') + 1)
     const agent = new OxeAgentsService({ rootDir }).getBySlug(slug)
-    return agent?.slug === slug && !agent.archived ? personalDefinition(agent) : null
+    if (!agent || agent.slug !== slug || agent.archived || (expectedId && agent.id !== expectedId)) return null
+    return normalized.startsWith('channel:') ? channelDefinition(agent) : personalDefinition(agent)
   }
   return discoverCustomAgents(rootPath, options).find(agent => agent.id === normalized) ?? null
 }
@@ -355,13 +372,25 @@ function workingRootOf(thread: Pick<ConversationThread, 'rootPath' | 'observedLo
  *   and disables hooks without ever mutating or escalating the conversation's stored access.
  */
 export function effectiveAdapterConfiguration(
-  thread: Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'>,
+  thread: TurnThread,
   config: ThreadConfiguration,
   options?: DiscoverCustomAgentsOptions
 ): ThreadConfiguration {
   const mode = config.mode ?? thread.mode ?? 'default'
   const agentId = config.customAgentId !== undefined ? (config.customAgentId || undefined) : thread.customAgentId
-  const agent = resolveTurnAgent(workingRootOf(thread), agentId, options)
+  const { agent, lane } = resolveTurnAgent(thread, agentId, options)
+  if (lane) {
+    const readOnly = lane.accessMode === 'read-only' || isReadOnlyModeOrAgent(mode, agent)
+    const full = lane.accessMode === 'full' && !readOnly
+    config = {
+      ...config,
+      customAgentId: lane.customAgentId ?? null,
+      hooksEnabled: false,
+      access: readOnly ? 'read-only' : !full && config.access === 'full-access' ? 'workspace-write' : config.access,
+      networkAccess: full && config.networkAccess === true,
+      approvalPolicy: full || config.approvalPolicy === 'untrusted' ? config.approvalPolicy : 'on-request'
+    }
+  }
   const readOnly = isReadOnlyModeOrAgent(mode, agent)
   const adapterMode: ThreadConfiguration['mode'] = mode === 'ask' ? 'default' : mode
   if (!readOnly) return { ...config, mode: adapterMode }
@@ -378,10 +407,10 @@ export function effectiveAdapterConfiguration(
  * or with an active custom agent. Stored user messages keep only what the person typed.
  */
 export function buildModeAndAgentPromptBlock(
-  thread: Pick<ConversationThread, 'rootPath' | 'observedLocation' | 'mode' | 'customAgentId'>,
+  thread: TurnThread,
   options?: DiscoverCustomAgentsOptions
 ): { block: string; readOnly: boolean; agent: CustomAgentDefinition | null } {
-  const agent = resolveTurnAgent(workingRootOf(thread), thread.customAgentId, options)
+  const { agent } = resolveTurnAgent(thread, thread.customAgentId, options)
   const readOnly = isReadOnlyModeOrAgent(thread.mode, agent)
   const parts: string[] = []
   if (thread.mode === 'ask' || agent?.mode === 'ask') {

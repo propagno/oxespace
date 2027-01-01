@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { AppDatabase } from '../../db'
 import { IPC_CHANNELS } from '../../../../shared/types/ipc'
 import { markConnection } from './chat-timing'
+import { createAgentPolicy } from './agent-runtime-policy'
 import { ThreadManager } from './thread-manager'
 import { AgentProcessTransport, conversationExecutableIdentity } from './process-transport'
 import { CodexConversationAdapter } from './codex-conversation'
@@ -87,7 +88,7 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
       }
     }
   }
-  return new ThreadManager(db, async (thread, extraEnv) => {
+  const manager = new ThreadManager(db, async (thread, extraEnv) => {
     const profile = resolveProfile(thread)
     if (!profile) throw new Error('Configure the agent in Agent Settings')
     let executionId: string | undefined
@@ -215,4 +216,6 @@ export function createThreadManager(db: AppDatabase, accounts: NativeAccountServ
     if (event.type === 'completed' && event.failure?.code === 'authentication') accounts.forget(snapshot.thread.provider, snapshot.thread.accountId)
     mcp.memoryEvent?.(snapshot, event)
   })
+  if (providerAccounts) manager.agentRuntime.policy = createAgentPolicy(db, providerAccounts, accounts, models)
+  return manager
 }

@@ -91,14 +91,14 @@ function resolveStandaloneAgent(
   return {
     name: matched.name,
     brief: summarizeAgentBrief(matched),
-    provider: matched.provider ?? thread.provider,
-    model: matched.model ?? thread.model ?? undefined,
+    provider: thread.provider,
+    model: thread.model ?? undefined,
     face: matched.face,
     starters: deriveAgentStarterPrompts(matched, skills)
   }
 }
 
-export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
+export function ThreadGrid({ onNewThread, onAccounts, onDelegations, agentView }: { agentView?: boolean; onNewThread?: (draft?: string) => void; onAccounts?: () => void; onDelegations?: () => void }) {
   const { t } = useTranslation('thread')
   // OXE-510: before the first conversation's answers render (the same commit), the render worker starts warming: their
   // Markdown is drawn from the main thread a frame later and the worker boots at idle. Once per session; a no-op after.
@@ -115,7 +115,7 @@ export function ThreadGrid({ onNewThread, onAccounts, onDelegations }: { onNewTh
   // The conversation on screen: while the next one loads (F7.2) it is still the previous one, which keeps its view
   // mounted (its scroll position, review state and project) until the next one replaces it.
   const shownId = snapshotThreadId ?? selectedId
-  const secondaryId = useThreadStore(state => state.secondaryId)
+  const secondaryId = useThreadStore(state => agentView ? null : state.secondaryId)
   const activeCell = useThreadStore(state => state.activeCell)
   const splitRatio = useThreadStore(state => state.splitRatio)
   const setSplitRatio = useThreadStore(state => state.setSplitRatio)

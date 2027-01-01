@@ -489,8 +489,43 @@ ${summary.text}`.slice(0, DEBUG_SEARCH_LIMIT).toLowerCase()
   /** Explicit export projection; never feed this back into the live event journal. */
   readImported(id: string): ThreadSnapshot {
     const snapshot = this.read(id)
+    return { ...snapshot, events: this.withEarlierMessages(snapshot) }
+  }
+
+  /** Read two bounded windows for provider changes. Keep full export independent. */
+  agentHistory(snapshot: ThreadSnapshot) {
+    const id = snapshot.thread.id
+    const earlier = new Map<number, ThreadEvent>()
+    let truncated = false
+    const visit = (order: 'ASC' | 'DESC', limit: number) => {
+      let budget = 1024 * 1024
+      const rows = this.prepare(`SELECT seq, CASE WHEN length(CAST(data_json AS BLOB)) <= 65536 THEN data_json END AS body
+        FROM conversation_native_history WHERE thread_id=? ORDER BY seq ${order} LIMIT ?`).iterate(id, limit + 1)
+      let count = 0
+      for (const item of rows) {
+        const row = item as { seq: number; body: string | null }
+        if (earlier.has(row.seq)) break
+        if (++count > limit) {
+          if (order === 'DESC') truncated = true
+          break
+        }
+        if (!row.body) { truncated = true; continue }
+        budget -= Buffer.byteLength(row.body)
+        if (budget < 0) { truncated = true; break }
+        earlier.set(row.seq, JSON.parse(row.body) as ThreadEvent)
+      }
+    }
+    visit('ASC', 512)
+    visit('DESC', Math.max(0, 3584 - snapshot.events.length))
+    const first = Array.from(earlier).sort(([a], [b]) => a - b).map(([, event]) => event)
+    const events = first.length ? first.concat(snapshot.events) : snapshot.events
+    return { events, truncated }
+  }
+
+  withEarlierMessages(snapshot: ThreadSnapshot): ThreadEvent[] {
+    const id = snapshot.thread.id
     const earlier = (this.prepare('SELECT data_json FROM conversation_native_history WHERE thread_id = ? ORDER BY seq').all(id) as { data_json: string }[]).map(row => JSON.parse(row.data_json) as ThreadEvent)
-    return { ...snapshot, events: [...earlier, ...snapshot.events] }
+    return earlier.length ? [...earlier, ...snapshot.events] : snapshot.events
   }
 
   clearNativePages(id: string): void {

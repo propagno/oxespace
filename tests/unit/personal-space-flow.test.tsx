@@ -10,6 +10,9 @@ import { normalizeAgent, useOxeAgentsStore } from '../../src/store/oxe-agents.st
 import { useThreadStore } from '../../src/store/thread.store'
 import { useUIStore } from '../../src/store/ui.store'
 
+// Rollback coverage. The default four-mode layout is exercised in agent-mode.test and agent-mode.spec.
+vi.mock('../../src/app/agentMode', () => ({ agentModeEnabled: false }))
+
 function makeThread(overrides: Partial<ConversationThread> = {}): ConversationThread {
   return {
     id: 't-1',

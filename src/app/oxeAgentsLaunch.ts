@@ -79,6 +79,8 @@ function resolveLaunchTarget(options: {
  */
 export async function startOxeAgentChat(options: {
   agent: LaunchableOxeAgent
+  direct?: boolean
+  shouldSelect?: () => boolean
   initialPrompt?: string
   projects?: ThreadProjectSummary[]
   workspaces?: Workspace[]
@@ -96,7 +98,7 @@ export async function startOxeAgentChat(options: {
 
   const slug = resolveAgentSlug(agent)
   const provider = resolveProvider(agent.provider)
-  const target = resolveLaunchTarget({ agent, slug, projects, workspaces, activeProjectId })
+  const target = options.direct ? { projectId: 'oxeagent:' + slug, rootPath: agent.homePath } : resolveLaunchTarget({ agent, slug, projects, workspaces, activeProjectId })
 
   const created = await api.create({
     projectId: target.projectId,
@@ -116,6 +118,10 @@ export async function startOxeAgentChat(options: {
     .catch(() => null)
   if (snapshot?.thread.id !== created.thread.id || snapshot.thread.customAgentId !== config.customAgentId) return failed()
 
+  if (options.shouldSelect && !options.shouldSelect()) {
+    void useThreadStore.getState().load()
+    return snapshot.thread.id
+  }
   leaveDraft?.()
   useThreadStore.getState().adopt(snapshot)
   const trimmedPrompt = initialPrompt?.trim()

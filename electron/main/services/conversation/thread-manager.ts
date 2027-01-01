@@ -1,3 +1,4 @@
+import { agentOwned } from './agent-runtime'
 import type { IdleActivity } from './thread-idle'
 import type { AgentConversationAdapter, ThreadConnectionStatus, ThreadProvider, ThreadSnapshot } from '../../../../shared/types/thread'
 import type { ThreadActiveWriter } from '../../../../shared/types/thread-places'
@@ -46,6 +47,7 @@ export class ThreadManager extends ThreadOrchestrator {
   }
 
   private assertCanChangeAccount(threadId: string, snapshot: ThreadSnapshot, internals: OrchestratorAccountInternals): void {
+    if (agentOwned(snapshot.thread) && (snapshot.thread.agentRuntime || snapshot.events.length || snapshot.thread.nativeSessionId)) throw Error('agent.switchRequired')
     if (internals.stopping) throw new Error('Application is shutting down')
     if (
       internals.busy.has(threadId) ||

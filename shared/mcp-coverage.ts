@@ -255,6 +255,15 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCapability>> = {
   },
 
   // ---- Threads ----------------------------------------------------------------------
+  'thread.agent_history': {
+    label: 'Earlier public messages of the authenticated direct Agent conversation',
+    tools: { oxespace_history_search: 'read', oxespace_history_read: 'read' }
+  },
+  'thread.agent_runtime': {
+    label: 'Choose an Agent provider, account and model',
+    excluded: 'The window owns runtime selection and consent.',
+    ipc: ['agentRuntime.*']
+  },
   'thread.read': {
     label: 'List and read Threads, their usage, and CLI sessions of the folder',
     tools: { ...each('oxespace_threads', 'read', ['list', 'read', 'usage', 'native_sessions']), oxespace_thread_read: 'read' },

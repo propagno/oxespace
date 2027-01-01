@@ -30,7 +30,7 @@ export function realProfile(prefix: string, extraEnv: Record<string, string> = {
 
 const cleanup = new WeakMap<ElectronApplication, () => Promise<void>>()
 
-export async function launchReal(profile: RealProfile): Promise<{ app: ElectronApplication; page: Page }> {
+export async function launchReal(profile: RealProfile, ready: 'workspace' | 'agent' = 'workspace'): Promise<{ app: ElectronApplication; page: Page }> {
   const release = claimProfile(profile.root, profile.env.OXESPACE_DB_PATH)
   let app: ElectronApplication | undefined
   try {
@@ -39,7 +39,8 @@ export async function launchReal(profile: RealProfile): Promise<{ app: ElectronA
     // Covers a main-process crash before the spec reaches its finally block.
     app.process().once('exit', () => { void release().catch(() => undefined) })
     const page = await app.firstWindow()
-    await page.getByTestId('btn-new-workspace').first().waitFor({ timeout: 30_000 })
+    const marker = ready === 'agent' ? page.locator('button[data-app-mode="agent"]') : page.getByTestId('btn-new-workspace')
+    await marker.first().waitFor({ timeout: 30_000 })
     return { app, page }
   } catch (error) {
     if (app) await quitReal(app)

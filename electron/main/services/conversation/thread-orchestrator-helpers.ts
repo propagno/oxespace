@@ -20,6 +20,7 @@ import { addTurnCost } from './thread-cost'
 import { updateThreadPromptCacheOnConfig, updateThreadPromptCacheOnCost } from './thread-prompt-cache'
 import { deriveThreadTitle, isUnnamedThreadTitle } from './thread-title'
 import { resolveMentionContext } from './thread-context-resolver'
+import { markUnknownDelivery } from './agent-runtime'
 import { buildModeAndAgentPromptBlock, effectiveAdapterConfiguration } from './custom-agents.service'
 import { briefBlock, previewNoteFor, projectBrief } from './project-brief'
 import { mergeTurnConfiguration, turnConfiguration } from './kernel/turn-configuration'
@@ -120,6 +121,11 @@ export function runStartupRecovery(params: { db: AppDatabase; history: ThreadHis
       // journal has no running subagent here. Keep the confirmed turn intact.
       if (snapshot.thread.background) { delete snapshot.thread.background; recovered = true }
       if (settleUnfinishedTools(snapshot)) { recovered = true; eventsFrom = 0 }
+    }
+    const operationId = snapshot.turns?.at(-1)?.operationId
+    if (operationId && db.prepare("SELECT 1 FROM conversation_operations WHERE thread_id=? AND id=? AND state IN ('sent','acknowledged','running')").get(row.id, operationId)) {
+      markUnknownDelivery(snapshot.thread, operationId)
+      recovered = true
     }
     history.settleOpenOperations(row.id, 'unknown', 'OXESpace restarted before the provider result was confirmed.')
     if (snapshot.thread.connection && (snapshot.thread.connection.state !== 'closed' || snapshot.thread.connection.suspendedAt)) {

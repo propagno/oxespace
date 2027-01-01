@@ -1,3 +1,4 @@
+import { registerAgentRuntimeIpc } from './agent-runtime.ipc'
 import { submitReview } from '../services/conversation/thread-review'
 import { RECOVERY_PREFIX } from '../../../shared/threadRecoveryIdentity'
 import { ThreadCatalogObserver } from '../services/conversation/thread-catalog-shadow'
@@ -740,6 +741,7 @@ export function registerThreadIpc(
   registerThreadSectionsIpc({ db })
   registerThreadPlacesIpc({ manager })
   registerThreadSessionsIpc({ manager })
+  registerAgentRuntimeIpc(manager)
   forwardPlacesChanged({ manager })
   const cockpit = registerThreadCockpitIpc(manager, background, catalog)
   return { manager, projects: threadProjects, stop: async () => { streamTargets.stop(); cockpit.stop(); await sideChats?.then(chats => chats.stop()).catch(() => {}); await (await accounts).stop(); await (await manager).stop() } }

@@ -106,8 +106,8 @@ export function StandaloneAgentEmptyState({
   const domScheme = useColorScheme()
   const storeScheme = useSettingsStore(state => state.colorScheme)
   const activeScheme = domScheme !== 'default' ? domScheme : storeScheme
-  const provider = (agent.provider ?? thread.provider) as ThreadProvider | undefined
-  const model = agent.model ?? thread.model ?? undefined
+  const provider = (thread.provider ?? agent.provider) as ThreadProvider | undefined
+  const model = thread.model ?? (thread.provider === agent.provider ? agent.model : undefined)
   const starters = (
     agent.starters && agent.starters.length > 0
       ? agent.starters

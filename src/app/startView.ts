@@ -1,3 +1,4 @@
+import { agentModeEnabled } from './agentMode'
 import type { AppView } from '../keyboard/keybindings'
 import { useNavigationPrefs } from '../store/navigation-prefs.store'
 
@@ -9,14 +10,14 @@ const START_VIEW = 'oxe.start-view'
  * ('code' | 'thread' | 'data') are respected.
  */
 export function initialAppView(remembered: string | null): AppView {
-  if (remembered === 'code' || remembered === 'thread' || remembered === 'data') return remembered
+  if (remembered === 'code' || remembered === 'thread' || remembered === 'data' || (remembered === 'agent' && agentModeEnabled)) return remembered
   return 'thread'
 }
 
 export function hasRememberedAppView(): boolean {
   try {
     const remembered = localStorage.getItem(START_VIEW)
-    return remembered === 'code' || remembered === 'thread' || remembered === 'data'
+    return remembered === 'code' || remembered === 'thread' || remembered === 'data' || (remembered === 'agent' && agentModeEnabled)
   } catch {
     return false
   }
@@ -30,7 +31,7 @@ export function hasRememberedAppView(): boolean {
 export function startAppView(): AppView {
   let remembered: string | null
   try { remembered = localStorage.getItem(START_VIEW) } catch { remembered = null }
-  if (remembered === 'code' || remembered === 'thread' || remembered === 'data') return remembered
+  if (remembered === 'code' || remembered === 'thread' || remembered === 'data' || (remembered === 'agent' && agentModeEnabled)) return remembered
   const { firstRun } = useNavigationPrefs.getState()
   const firstRunReady = firstRun.dismissed || (['agents', 'account', 'folder'] as const).every(step => firstRun.done.includes(step))
   if (!firstRunReady && remembered === null) return 'code'

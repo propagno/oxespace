@@ -1,12 +1,20 @@
 // C1–C5 · channels end to end with a fake conversation manager: store, routing (rules and the lead's model), members on
 // different providers, hand-offs and the work tool with their limits, the summarizer, the shared delegation limit,
 // cancel, restart and the result going back to the agent that posted.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createFakeIpcMain } from '../helpers/fake-ipc-main'
+import { removeTempDir } from '../helpers/removeTempDir'
+import { OxeAgentsService } from '../../electron/main/services/conversation/oxe-agents.service'
+import { buildModeAndAgentPromptBlock, effectiveAdapterConfiguration } from '../../electron/main/services/conversation/custom-agents.service'
+import { resolveChannelAgentRuntimeTarget, persistChannelAgentRuntimeSelection, setChannelService } from '../../electron/main/services/channels/channel-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openInMemoryDatabase, type AppDatabase } from '../../electron/main/db'
 import { ChannelService, ChannelWorkError } from '../../electron/main/services/channels/channel-application.service'
 import { ChannelLanes, type LaneThreads } from '../../electron/main/services/channels/channel-lane'
 import { ChannelRepository } from '../../electron/main/services/channels/channel-repository'
-import { CHANNEL_LIMITS } from '../../shared/types/channel'
+import { CHANNEL_IPC, CHANNEL_LIMITS } from '../../shared/types/channel'
 import type { ThreadEvent } from '../../shared/types/thread'
 
 interface Turn { prompt: string; provider: string; threadId: string; config: Record<string, unknown> }
@@ -15,15 +23,15 @@ const ROUTER = /^You route messages/
 
 function fakeThreads(answer: Answer) {
   const threads = new Map<string, { provider: string; events: ThreadEvent[]; status: string; config: Record<string, unknown> }>()
-  const listeners = new Map<string, Set<() => void>>()
-  const notify = (id: string) => { for (const listener of listeners.get(id) ?? []) listener() }
+  const listeners = new Map<string, Set<(id: string) => void>>()
+  const notify = (id: string) => { for (const listener of listeners.get(id) ?? []) listener(id) }
   let next = 0
   const api: LaneThreads & { send(id: string, text: string): Promise<void> } = {
-    create: (input: { provider: string }) => { const id = `t${++next}`; threads.set(id, { provider: input.provider, events: [], status: 'idle', config: {} }); return { thread: { id, configurationRevision: 0 } } as never },
-    read: (id: string) => { const thread = threads.get(id); if (!thread) throw new Error('gone'); return { thread: { id, status: thread.status }, events: thread.events } as never },
-    configure: async (id: string, input: unknown) => { threads.get(id)!.config = input as Record<string, unknown>; return {} as never },
+    create: (input: { provider: string }) => { const id = `t${++next}`; threads.set(id, { provider: input.provider, events: [], status: 'idle', config: { ...input } }); return { thread: { id, configurationRevision: 0 } } as never },
+    read: (id: string) => { const thread = threads.get(id); if (!thread) throw new Error('gone'); return { thread: { id, status: thread.status, ...thread.config }, events: thread.events } as never },
+    configure: async (id: string, input: unknown) => { Object.assign(threads.get(id)!.config, input); return {} as never },
     models: async () => ({ defaultModel: 'big', models: [{ id: 'big', label: 'Big', efforts: [] }, { id: 'fast-mini', label: 'Mini', efforts: [] }] }) as never,
-    subscribe: (id: string, listener: () => void) => { const set = listeners.get(id) ?? new Set(); set.add(listener); listeners.set(id, set); return () => { set.delete(listener) } },
+    subscribe: (id: string, listener: (id: string) => void) => { const set = listeners.get(id) ?? new Set(); set.add(listener); listeners.set(id, set); return () => { set.delete(listener) } },
     interrupt: async (id: string) => { const thread = threads.get(id)!; thread.status = 'interrupted'; thread.events.push({ type: 'completed', status: 'interrupted' } as ThreadEvent); notify(id) },
     send: async (id: string, text: string) => {
       const thread = threads.get(id)!
@@ -45,12 +53,12 @@ function fakeThreads(answer: Answer) {
 
 let db: AppDatabase
 beforeEach(() => { db = openInMemoryDatabase() })
-afterEach(() => { db.close() })
+afterEach(() => { setChannelService(null); db.close() })
 
-function setup(answer: Answer, hooks: { deliver?: ReturnType<typeof vi.fn>; activeWork?: (project?: string) => number } = {}) {
+function setup(answer: Answer, hooks: { activeWork?: (project?: string) => number } = {}) {
   const fake = fakeThreads(answer)
   const repository = new ChannelRepository(db)
-  const deliver = hooks.deliver ?? vi.fn(async () => {})
+  const deliver = vi.fn<(threadId: string, body: string) => Promise<void>>(async () => {})
   const service = new ChannelService(repository, new ChannelLanes(Promise.resolve(fake.api)), { changed: vi.fn(), deliver, ...(hooks.activeWork ? { activeWork: hooks.activeWork } : {}) })
   const channel = repository.create({ workspaceId: 'w', projectId: 'p', rootPath: '/p', name: 'release', purpose: 'Ship it' })
   repository.addMember(channel.id, { label: 'Ana', provider: 'claude', model: 'opus' })
@@ -99,14 +107,96 @@ describe('channels', () => {
     await service.idle(channel.id)
   })
 
-  it('a member hands work on with @mentions; replies and automatic tasks stop at their limits', async () => {
+  it('a member hands work on once and a reciprocal mention cannot restart the cycle', async () => {
     const { service, repository, channel } = setup(({ provider }) => provider === 'claude' ? '@Rui your turn' : '@Ana your turn')
     await service.send(channel.id, '@Ana start')
     await service.idle(channel.id)
     const tasks = repository.tasks(channel.id)
     expect(tasks.length).toBeLessThanOrEqual(1 + CHANNEL_LIMITS.maxAutoAssignPerRoot)
-    expect(tasks.filter(task => task.parentTaskId).length).toBe(1 + CHANNEL_LIMITS.maxReplyPerRequest)
-    expect(repository.events(channel.id).some(event => event.kind === 'note' && event.code === 'replyLimit')).toBe(true)
+    expect(tasks.map(task => task.assigneeMemberId)).toEqual(channel.members.map(member => member.id))
+    expect(tasks[1].parentTaskId).toBe(tasks[0].id)
+  })
+
+  it('deduplicates mixed broadcasts, tool assignments and handoffs by request and member', async () => {
+    const seen: string[] = []
+    const made = setup(({ threadId, provider }) => {
+      seen.push(provider)
+      if (provider === 'claude') {
+        expect(() => made.service.assignFrom(threadId, 'Rui', 'again', true)).toThrow(/already received/)
+      }
+      return '@todos @Ana @Rui keep going'
+    })
+    const { service, repository, channel } = made
+    repository.addMember(channel.id, { label: 'Lia', provider: 'antigravity' })
+    for (const message of ['@Ana e @Rui, @todos', '@Ana e @Rui']) {
+      const { seq } = await service.send(channel.id, message)
+      await service.idle(channel.id)
+      const tasks = repository.tasks(channel.id).filter(task => task.rootRequestSeq === seq)
+      expect(tasks).toHaveLength(3)
+      expect(new Set(tasks.map(task => task.assigneeMemberId)).size).toBe(3)
+      expect(tasks.every(task => task.state === 'done')).toBe(true)
+    }
+    expect(seen).toHaveLength(6)
+  })
+
+  it('retries only a failed recipient on the same request without rerouting or repeating success', async () => {
+    let fail = true
+    const { service, repository, channel } = setup(({ provider }) => provider === 'codex' && fail ? { fail: 'limit' } : '@todos done')
+    const { seq, taskIds: [ok, failed] } = await service.send(channel.id, 'olá @todos')
+    await service.idle(channel.id)
+    const first = repository.task(ok)
+    const other = repository.create({ name: 'other' })
+    expect(() => service.retryFailed(other.id, failed)).toThrow()
+    expect(() => service.retryFailed(channel.id, ok)).toThrow()
+    await expect(service.send(channel.id, { retryTaskId: failed, text: 'replace me' })).rejects.toThrow()
+    await expect(service.send(channel.id, { retryTaskId: failed }, { kind: 'agent', threadId: 'other', label: 'Other' })).rejects.toThrow()
+    fail = false
+    expect(await service.send(channel.id, { retryTaskId: failed })).toEqual({ seq, taskIds: [failed] })
+    expect(() => service.retryFailed(channel.id, failed)).toThrow()
+    await service.idle(channel.id)
+    expect(repository.task(ok)).toEqual(first)
+    expect(repository.task(failed)).toMatchObject({ state: 'done', revision: 5 })
+    expect(repository.tasks(channel.id)).toHaveLength(2)
+    expect(repository.events(channel.id).filter(event => event.kind === 'message')).toHaveLength(1)
+    expect(results(repository, channel.id)).toHaveLength(2)
+  })
+
+  it('fails closed on a rejected downgrade and on a configuration that was not applied', async () => {
+    const { fake, service, channel, repository } = setup(() => 'done')
+    service.update(channel.id, { accessMode: 'full' })
+    await service.send(channel.id, '@Ana one')
+    await service.idle(channel.id)
+    const id = repository.get(channel.id).members[0].threadId!
+    const send = vi.spyOn(fake.api, 'send')
+    service.update(channel.id, { accessMode: 'read-only' })
+    vi.spyOn(fake.api, 'configure').mockRejectedValueOnce(new Error('stale revision')).mockResolvedValueOnce({} as never)
+    for (const text of ['@Ana two', '@Ana three']) {
+      const sent = await service.send(channel.id, text)
+      await service.idle(channel.id)
+      expect(repository.task(sent.taskIds[0]).state).toBe('failed')
+    }
+    expect(send).not.toHaveBeenCalled()
+    expect(fake.threads.size).toBe(1)
+    await service.send(channel.id, '@Ana four')
+    await service.idle(channel.id)
+    expect(fake.threads.get(id)?.config).toMatchObject({ access: 'read-only', networkAccess: false, approvalPolicy: 'on-request' })
+  })
+
+  it('blocks invalid grants and refuses member attempts to link a private profile or elevate access', async () => {
+    const made = setup(({ threadId }) => {
+      made.service.manageFrom(threadId, 'add', { label: 'Lia', provider: 'claude', accessMode: 'full', agentSlug: 'private' })
+      return 'done'
+    })
+    const { service, channel, repository } = made
+    expect(() => service.create({ name: 'bad', accessMode: 'typo' as never })).toThrow()
+    expect(() => service.addMember(channel.id, { label: 'New', provider: 'claude', accessMode: 'ask' })).toThrow()
+    expect(() => service.addMember(channel.id, { label: 'todos', provider: 'claude' })).toThrow()
+    expect(() => service.addMember(channel.id, { label: 'New', provider: 'claude', agentId: 'missing' })).toThrow()
+    await service.send(channel.id, '@Ana add')
+    await service.idle(channel.id)
+    const member = repository.get(channel.id).members.at(-1)!
+    expect(member).toMatchObject({ label: 'Lia', accessMode: 'read-only' })
+    expect(member.agentSlug).toBeUndefined()
   })
 
   it('the member reads earlier teammate text inside the envelope, never as the user', async () => {
@@ -143,7 +233,7 @@ describe('channels', () => {
   })
 
   it('channel work counts with delegations toward the active limit, and waits instead of starting', async () => {
-    let active = CHANNEL_LIMITS.globalActive
+    let active: number = CHANNEL_LIMITS.globalActive
     const { service, repository, channel } = setup(() => 'done', { activeWork: () => active })
     await service.send(channel.id, '@Ana go')
     expect(repository.tasks(channel.id)[0].state).toBe('queued')
@@ -200,6 +290,102 @@ describe('channels', () => {
   })
 })
 
+describe('channel agent runtime', () => {
+  function agentSetup() {
+    const fake = fakeThreads(() => 'done')
+    const repository = new ChannelRepository(db)
+    const agent = { id: 'stable-id', name: 'Caju', slug: 'caju', provider: 'claude' as const, model: 'opus' }
+    const resolveAgent = vi.fn(() => agent)
+    const service = new ChannelService(repository, new ChannelLanes(Promise.resolve(fake.api)), { changed: vi.fn(), resolveAgent })
+    setChannelService(service)
+    const channel = service.create({ name: 'ops', accessMode: 'ask' })
+    const member = service.addMember(channel.id, { agentId: agent.id }).members[0]
+    const input = { channelId: channel.id, agentId: agent.id }
+    return { fake, service, repository, agent, member, input, resolveAgent }
+  }
+
+  it('resolves once even concurrently, reuses a busy lane and persists only the selected membership', async () => {
+    const { fake, service, repository, member, input, agent } = agentSetup()
+    const second = service.create({ name: 'other' })
+    service.addMember(second.id, { agentId: agent.id })
+    const resolve = resolveChannelAgentRuntimeTarget
+    const [target, concurrent] = await Promise.all([resolve(input), resolve(input)])
+    expect(concurrent).toEqual(target)
+    expect(fake.threads.size).toBe(1)
+    expect(target).toMatchObject({ ...input, memberId: member.id, provider: 'claude', accessMode: 'ask' })
+    const thread = fake.threads.get(target.threadId)!
+    expect(thread.config).toMatchObject({ customAgentId: 'channel:caju', access: 'workspace-write' })
+    thread.status = 'running'
+    expect(await resolve(input)).toEqual(target)
+    thread.status = 'idle'
+    const other = await resolve({ ...input, channelId: second.id })
+    expect(other.threadId).not.toBe(target.threadId)
+    expect(() => persistChannelAgentRuntimeSelection({ ...target, threadId: other.threadId }, { provider: 'codex' })).toThrow()
+    Object.assign(thread.config, { provider: 'codex', model: 'mini' })
+    persistChannelAgentRuntimeSelection(target, { provider: 'codex', model: 'mini' })
+    expect(await resolve(input)).toMatchObject({ threadId: target.threadId, provider: 'codex', model: 'mini' })
+    expect(repository.get(second.id).members[0]).toMatchObject({ provider: 'claude', model: 'opus' })
+    expect(() => persistChannelAgentRuntimeSelection(target, { provider: 'claude' })).toThrow()
+  })
+
+  it('replaces legacy private history and keeps the new lane across subsequent resolutions', async () => {
+    const { fake, input, repository, member } = agentSetup()
+    const legacy = fake.api.create({ workspaceId: 'personal', projectId: 'personal', rootPath: repository.get(input.channelId).rootPath, provider: 'claude' })
+    repository.bindThread(member.id, legacy.thread.id)
+    const old = fake.threads.get(legacy.thread.id)!
+    Object.assign(old.config, { customAgentId: 'personal:caju', nativeSessionId: 'private' })
+    const target = await resolveChannelAgentRuntimeTarget(input)
+    expect(target.threadId).not.toBe(legacy.thread.id)
+    expect(fake.threads.get(target.threadId)?.config.customAgentId).toBe('channel:caju')
+    expect(old.config.customAgentId).toBe('personal:caju')
+    expect(await resolveChannelAgentRuntimeTarget(input)).toEqual(target)
+  })
+
+  it('denies stale identity, ambiguous, removed, archived and disabled targets', async () => {
+    const { service, input, member, agent, resolveAgent } = agentSetup()
+    await expect(resolveChannelAgentRuntimeTarget({ ...input, agentId: member.id })).rejects.toThrow()
+    expect(() => service.addMember(input.channelId, { agentId: agent.id, label: 'duplicate' })).toThrow()
+    resolveAgent.mockReturnValueOnce({ ...agent, id: 'replacement' })
+    await expect(resolveChannelAgentRuntimeTarget(input)).rejects.toThrow()
+    const target = await resolveChannelAgentRuntimeTarget(input)
+    service.removeMember(input.channelId, member.id)
+    service.addMember(input.channelId, { agentId: agent.id })
+    expect(() => persistChannelAgentRuntimeSelection(target, { provider: 'codex' })).toThrow()
+    service.archive(input.channelId)
+    await expect(resolveChannelAgentRuntimeTarget(input)).rejects.toThrow()
+    setChannelService(null)
+    await expect(resolveChannelAgentRuntimeTarget(input)).rejects.toThrow()
+  })
+
+  it('projects only public profile fields even with a private customAgentId on a bound thread', () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'channel-agent-'))
+    try {
+      const agents = new OxeAgentsService({ rootDir })
+      const agent = agents.create({ name: 'Caju', role: 'Reviewer', brief: 'SECRET_BRIEF' })
+      agents.saveMemory(agent.id, { aboutYou: 'SECRET_PREFERENCES', rawNotes: '- SECRET_NOTE' })
+      agents.saveSkill(agent.id, { name: 'SECRET_SKILL', description: 'private', body: 'SECRET_BODY' })
+      const options = { personalAgentsDir: rootDir }
+      const thread = { rootPath: '/project', customAgentId: 'personal:caju' }
+      const direct = buildModeAndAgentPromptBlock(thread, options)
+      for (const field of ['SECRET_BRIEF', 'SECRET_PREFERENCES', 'SECRET_NOTE', 'SECRET_BODY']) expect(direct.block).toContain(field)
+      const { repository, service } = agentSetup()
+      const channel = service.create({ name: 'review' })
+      const member = repository.addMember(channel.id, { label: 'Ana', provider: 'claude', agentSlug: agent.slug, agentId: agent.id }).members[0]
+      repository.bindThread(member.id, 'bound')
+      for (const turn of [{ ...thread, id: 'bound' }, { ...thread, customAgentId: 'channel:caju' }]) {
+        const result = buildModeAndAgentPromptBlock(turn, options)
+        expect(result.block).toContain('Caju')
+        expect(result.block).toContain('Reviewer')
+        expect(JSON.stringify(result)).not.toMatch(/SECRET|\.oxespace|personal:|skills\//)
+      }
+      const config = effectiveAdapterConfiguration({ ...thread, id: 'bound' }, { access: 'full-access', networkAccess: true, approvalPolicy: 'never', hooksEnabled: true }, options)
+      expect(config).toMatchObject({ access: 'read-only', networkAccess: false, approvalPolicy: 'on-request', hooksEnabled: false })
+      agents.update(agent.id, { archived: true })
+      expect(() => buildModeAndAgentPromptBlock({ ...thread, id: 'bound' }, options)).toThrow(/unavailable/)
+    } finally { removeTempDir(rootDir) }
+  })
+})
+
 describe('the work tool (oxespace_channel_work)', () => {
   it('assign and transfer: the transferred task posts nothing more; the new one runs', async () => {
     const made = setup(async ({ threadId, prompt }) => {
@@ -221,7 +407,7 @@ describe('the work tool (oxespace_channel_work)', () => {
         return '42'
       }
       for (let index = 0; index < 3; index++) {
-        try { outcomes.push(await made.service.replyFrom(threadId, 'Rui', 'What is the answer?')) } catch (cause) { outcomes.push((cause as ChannelWorkError).code) }
+        try { outcomes.push(await made.service.replyFrom(threadId, 'Rui', `What is the answer to ${index}?`)) } catch (cause) { outcomes.push((cause as ChannelWorkError).code) }
       }
       return 'done'
     })
@@ -252,6 +438,34 @@ describe('the work tool (oxespace_channel_work)', () => {
     await service.idle(made.channel.id)
     expect(codes).toEqual(['NOT_PERSON_ROOT'])
     expect(() => service.history('no-such-thread')).toThrow(ChannelWorkError)
+  })
+})
+
+describe('channel IPC', () => {
+  it('rejects switch fields on update and disallows reassignment through member creation', async () => {
+    const ipcMain = createFakeIpcMain()
+    vi.doMock('electron', () => ({ ipcMain, BrowserWindow: { getAllWindows: () => [] } }))
+    vi.doMock('../../electron/main/services/experimental-features', () => ({ channelsBetaEnabled: () => true }))
+    try {
+      const { registerChannelIpc } = await import('../../electron/main/ipc/channel.ipc')
+      const { api } = fakeThreads(() => 'ok')
+      const service = registerChannelIpc(db, Promise.resolve(api), {
+        resolveAgent: () => ({ id: 'stable', slug: 'caju', name: 'Caju', provider: 'claude' })
+      })!
+      const { id } = service.create({ name: 'review' })
+      await ipcMain.invoke(CHANNEL_IPC.addMember, id, { agentId: 'stable' })
+      for (const input of [{ provider: 'codex' }, { model: 'new' }, { members: [] }, { agentId: 'other' }, { accountRef: 'new' }, { accessMode: 'bad' }]) {
+        await expect(ipcMain.invoke(CHANNEL_IPC.update, id, input)).rejects.toThrow()
+      }
+      await expect(ipcMain.invoke(CHANNEL_IPC.addMember, id, { agentId: 'stable', label: 'other', provider: 'codex' })).rejects.toThrow()
+      await expect(ipcMain.invoke(CHANNEL_IPC.addMember, id, { label: 'other', provider: 'codex', threadId: 'forged' })).rejects.toThrow()
+      const members = service.read(id).channel.members
+      expect(members).toHaveLength(1)
+      expect(members[0]).toMatchObject({ provider: 'claude', agentId: 'stable' })
+    } finally {
+      vi.doUnmock('electron')
+      vi.doUnmock('../../electron/main/services/experimental-features')
+    }
   })
 })
 

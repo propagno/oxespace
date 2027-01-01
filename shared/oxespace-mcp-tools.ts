@@ -77,6 +77,8 @@ export const OXESPACE_MCP_TOOLS: Record<string, OxespaceToolSpec> = {
 
   // Threads
   oxespace_threads: { kind: 'read', label: 'Threads', argKeys: ['action', 'threadId', 'query'] },
+  oxespace_history_search: { kind: 'read', label: 'Search Agent history' },
+  oxespace_history_read: { kind: 'read', label: 'Read Agent history' },
   oxespace_thread_read: { kind: 'read', label: 'Read thread', argKeys: ['threadId', 'id'] },
   oxespace_channels: { kind: 'read', label: 'Channels', argKeys: ['action', 'channelId'] },
   oxespace_channels_change: { kind: 'run', label: 'Post in channel', argKeys: ['action', 'channelId'] },

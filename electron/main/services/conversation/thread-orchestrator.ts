@@ -1,122 +1,54 @@
+import { AgentRuntime, agentOwned, directAgent, markUnknownDelivery, runtimeChoice } from './agent-runtime'
+import type { AgentRuntimeTarget, AgentRuntimeChoice, AgentSwitchRequest, AgentSwitchCommand } from '../../../../shared/types/agent-runtime'
 import { recordReviewAck, assertReviewRecipient, type ReviewReservation } from './thread-review'
 import { acceptsCompletion, compatibleEvent, validThreadEvent } from '../../../../shared/threadExecution'
 import { randomUUID } from 'node:crypto'
 import { observeLaunch, traceAccount, traceConnection } from './chat-timing'
 import type { AppDatabase } from '../../db'
-import type { AgentConversationAdapter, ThreadStreamChunk, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadAuditEntry, ThreadFailure, ThreadFileHunk, ThreadPermissionRule, ThreadUsageSummary, ThreadDebugPage, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
+import type { AgentConversationAdapter, ThreadStreamChunk, ConversationThread, ThreadCommandCatalog, ThreadEvent, ThreadSnapshot, ThreadRequest, ThreadRequestResponse, ThreadContextReport, ThreadFailure, ThreadFileHunk, ThreadModelCatalog, ThreadConfiguration, ThreadCommandResult, ThreadAgentInput } from '../../../../shared/types/thread'
 import type { ThreadNativeCli } from './thread-cli'
 import type { ThreadModelService } from './thread-models'
 import { assertThreadSend, originAuthor, type ThreadSendOrigin } from './thread-send-origin'
 import { wrapTeammateText } from './teammate-envelope'
-import { idleSuspendMinutes, setIdleSuspendMinutes, suspendIdle, startIdleSweep, idleDiagnostics, providerActivity, type IdleActivity, type IdleHost } from './thread-idle'
-import { newConversationAccess, setNewConversationAccess } from './thread-defaults'
-import type { ThreadAccess } from '../../../../shared/threadAccess'
+import { suspendIdle, startIdleSweep, idleDiagnostics, providerActivity, type IdleHost } from './thread-idle'
 import { failoverMove, returnMove, setBackupModels } from './provider-failover'
-import { ThreadHistory, type ThreadHistoryWriteOptions } from './thread-history'
-import { ThreadSnapshotCache } from './thread-snapshot-cache'
-import { ThreadDeltaStream, streamOwner, streamPosition } from './thread-delta-stream'
+import { type ThreadHistoryWriteOptions } from './thread-history'
+import { streamPosition } from './thread-delta-stream'
 import { editPrompt, retryTurn, type RetryHost } from './thread-retry'
 import { executePlan, type PlanExecuteHost } from './thread-plan-execute'
 import { mainLanguage } from '../../i18n'
 import { deleteQueued, drainQueue, reorderQueued, resumeQueue, sendQueuedNow, steerQueued, updateQueued, type QueueHost } from './thread-queue'
-import { ContextReads, persistContext } from './thread-context'
+import { persistContext } from './thread-context'
 import { resolveMentionContext } from './thread-context-resolver'
 import { threadGitBaseline } from './thread-git-status'
 import { briefBlock } from './project-brief'
 import { reconcileToolResult } from './kernel/tool-call-machine'
 import { reduceThreadEvent, type KernelEffect } from './kernel/event-reducer'
 import { runThreadCommand, type CommandHost } from './kernel/command-router'
-import { assertSessionAllowed, ThreadRequestRefusalError, ThreadRequestRegistry } from './thread-request-registry'
+import { assertSessionAllowed, ThreadRequestRefusalError } from './thread-request-registry'
 import { attachmentInUse, type ThreadAttachmentStore } from './thread-attachments'
 import { threadCapabilityManifest } from './thread-capabilities'
-import { ThreadSessionSupervisor } from './thread-session-supervisor'
 import { pruneThreadData } from './thread-retention'
-import { ThreadExportService } from './thread-export.service'
-import { ThreadPortableService } from './thread-portable'
-import { ThreadCheckpointService } from './thread-checkpoints'
-import { markUndoIncomplete, ThreadTurnTracker } from './thread-turns'
-import { ThreadPermissionStore } from './thread-permissions'
-import { ThreadPolicy } from './thread-policy'
-import { ThreadUsageLedger } from './thread-usage'
 import { recordRuntime } from '../runtime-diagnostics'
-import { ThreadObservations, type ObserveHost, type ThreadStateReader } from './thread-observe'
-import { ThreadPlaceStore } from './thread-places'
-import { ThreadPlaceObserver } from './thread-place-observer'
-import { ThreadPlaceActions } from './thread-place-actions'
+import { type ObserveHost, type ThreadStateReader } from './thread-observe'
 import { projectDiffAt } from './thread-place-heads'
-import type { ThreadCollision, ThreadPane, ThreadPaneSource, ThreadPathResolution, ThreadPlace, ThreadPlaceActionResult, ThreadPlaceDiff, ThreadPlaceDriftAnswer, ThreadPlaceReadResult, ThreadPlaces, ThreadPlaceUndoInput, ThreadPlaceUndoResult } from '../../../../shared/types/thread-places'
-import type { MainMessage } from '../../../../shared/messages'
-import { nativeSessionGuard, briefOnPrompt, LaunchStops, preflightFailure, settleCompletedHistoryTools } from './thread-launch'
+import { nativeSessionGuard, briefOnPrompt, preflightFailure, settleCompletedHistoryTools } from './thread-launch'
 import { sessionChatIds, type SessionHost } from './thread-sessions'
-import {
-  ThreadChangeListeners, applyConfiguredAdapter, applyNativeRecovery, applyPortableImport, applyTurnCostAndUsage, approvalAuditSummary,
-  configurationAuditSummary, createInitialThreadSnapshot, enqueueThreadInput, extractToolSummary,
-  trackFinalization, stopRunningTask, IDLE_SWEEP_MS, insertInitialThread, isImmediateDesktopSlashCommand,
-  type Briefing, loadNativeHistoryPages, normalizeLaunchFailure, connectAdapterOnce, persistSnapshot, prepareRequestEvent, prepareTurnPrompt,
-  recordEventDiagnostic, recordTurnStart, repairRecoveredThreadTitle, resolveNextConfiguration, runStartupRecovery,
-  settleBusyThreadsOnShutdown, stripAttachmentPaths, syncBackgroundSummary, workingRootOf, wrapLaunchError,
-  type ThreadCreateContext
-} from './thread-orchestrator-helpers'
-export class ThreadOrchestrator {
-  private readonly changeListeners = new ThreadChangeListeners()
-  subscribe(id: string, listener: (id: string) => void): () => void { return this.changeListeners.subscribe(id, listener) }
-  private changed(id: string, thread?: ConversationThread): void {
-    this.notifyChanged(id, thread)
-    this.changeListeners.emit(id)
-  }
-  private readonly threadExistsStmt: ReturnType<AppDatabase['prepare']>; private readonly history: ThreadHistory
-  /** Full snapshots are retained only for active main-process work. Renderer reads stay paginated. */
-  private readonly snapshots: ThreadSnapshotCache = new ThreadSnapshotCache(id => this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.observations.has(id) || this.nativePageLoads.has(id) || this.deltas.has(id))
-  /** Deltas batched for the history and sent to the window every frame (thread-delta-stream.ts, OXE-520). */
-  private readonly deltas: ThreadDeltaStream = new ThreadDeltaStream((id, event, generation) => this.applyEvent(id, event, generation),
-    (id, messageId, generation): number => streamPosition(this.snapshots.get(id), messageId, generation),
-    id => streamOwner(this.snapshots.get(id)))
-  private readonly adapters = new Map<string, AgentConversationAdapter>()
-  private readonly observations = new ThreadObservations()
-  private readonly requests = new ThreadRequestRegistry()
-  private readonly sessions = new ThreadSessionSupervisor()
-  private readonly exports: ThreadExportService
-  private readonly portable = new ThreadPortableService()
-  private readonly checkpoints: ThreadCheckpointService
-  private readonly permissions: ThreadPermissionStore
-  private readonly policy: ThreadPolicy
-  private readonly usage: ThreadUsageLedger
-  /** Checkpoints and working-tree baselines of running turns. */
-  private readonly turns: ThreadTurnTracker
-  /** F4 places per conversation, from evidence (migration 095). */
-  private readonly placeStore: ThreadPlaceStore
-  /** F4 places, drift, place diff and read, cwd, panes and collisions (thread-place-observer.ts). */
-  protected readonly placeObserver: ThreadPlaceObserver
-  private readonly placeActions = new ThreadPlaceActions(() => this.db, id => this.places(id))
-  private paneSource: () => ThreadPaneSource[] = () => []
-  private terminalHost?: import('./side-chat-context').ThreadSideTerminalHost
-  private hostsProxy?: { grant(origin: { conversationId: string }): { env: Record<string, string>; revoke(): void } }
-  private readonly busy = new Set<string>()
-  private readonly nativePageLoads = new Map<string, Promise<void>>()
-  private readonly finalizing = new Set<string>()
-  private readonly contextReads = new ContextReads()
-  private readonly finalizationTasks = new Set<Promise<void>>()
-  private stopping = false
-  private readonly configuring = new Set<string>()
-  /** Last provider event, message or connection per live adapter; drives idle suspension. */
-  private readonly lastActivity = new Map<string, IdleActivity>()
-  /** Live sessions holding "allow for the session" grants, which a restarted process would forget. */
-  private readonly sessionGrants = new Set<string>()
-  private readonly suspending = new Map<string, Promise<void>>()
-  /** A send that is starting a turn and has not reserved the conversation as busy yet. */
-  private readonly starting = new Set<string>()
-  /** Stops sent while a turn is still starting, kept until the turn can be stopped (CHAT-2). */
-  private readonly launches = new LaunchStops()
-  /** Conversations whose running turn the user stopped to send a queued message: that stop does not pause the queue. */
-  private readonly sendNowAfterStop = new Set<string>()
-  /** Provider connections being opened, so two callers share one process instead of orphaning one. */
-  private readonly connecting = new Map<string, { owner: string; promise: Promise<AgentConversationAdapter> }>()
+import { applyConfiguredAdapter, applyNativeRecovery, applyPortableImport, applyTurnCostAndUsage, approvalAuditSummary, configurationAuditSummary, createInitialThreadSnapshot, enqueueThreadInput, extractToolSummary, trackFinalization, stopRunningTask, IDLE_SWEEP_MS, insertInitialThread, isImmediateDesktopSlashCommand, type Briefing, loadNativeHistoryPages, normalizeLaunchFailure, connectAdapterOnce, persistSnapshot, prepareRequestEvent, prepareTurnPrompt, recordEventDiagnostic, recordTurnStart, repairRecoveredThreadTitle, resolveNextConfiguration, runStartupRecovery, settleBusyThreadsOnShutdown, stripAttachmentPaths, syncBackgroundSummary, workingRootOf, wrapLaunchError, type ThreadCreateContext } from './thread-orchestrator-helpers'
+import { ThreadRuntimeState } from './thread-runtime-state'
+
+export class ThreadOrchestrator extends ThreadRuntimeState {
   private readonly idleSweep: ReturnType<typeof setInterval>
   /** Daily retention pass for an app left open for days. */
   private readonly retentionSweep: ReturnType<typeof setInterval>
-  constructor(private readonly db: AppDatabase,
+  readonly agentRuntime: AgentRuntime
+  previewAgentSwitch(target: AgentRuntimeTarget, choice: AgentRuntimeChoice, sender = 0) { return this.agentRuntime.preview(target, choice, sender) }
+  requestAgentSwitch(input: AgentSwitchRequest, sender = 0) { return this.agentRuntime.change(input, sender) }
+  cancelAgentSwitch(input: AgentSwitchCommand & { pendingOperationId: string }) { return this.agentRuntime.change(input) }
+
+  constructor(db: AppDatabase,
     private readonly factory: (thread: ConversationThread, extraEnv?: Record<string, string>) => Promise<AgentConversationAdapter>,
-    private readonly notifyChanged: (threadId: string, thread?: ConversationThread) => void,
+    notifyChanged: (threadId: string, thread?: ConversationThread) => void,
     private readonly preflight?: (thread: ConversationThread) => Promise<void>,
     private readonly commandService?: {
       list(thread: ConversationThread, forceRefresh?: boolean): Promise<ThreadCommandCatalog>
@@ -127,59 +59,48 @@ export class ThreadOrchestrator {
     private readonly attachmentStore?: ThreadAttachmentStore,
     private readonly stateReader?: ThreadStateReader,
     private readonly memoryEvent?: (snapshot: ThreadSnapshot, event: ThreadEvent) => void) {
-    this.threadExistsStmt = db.prepare('SELECT 1 FROM conversation_threads WHERE id = ?'); this.history = new ThreadHistory(db)
-    this.exports = new ThreadExportService((threadId, artifactId) => this.history.artifact(threadId, artifactId))
-    this.checkpoints = new ThreadCheckpointService(db)
-    this.turns = new ThreadTurnTracker(this.checkpoints, id => this.read(id), (id, event) => this.event(id, event),
-      (id, turnId) => markUndoIncomplete(this.history, this.snapshots.get(id), turnId, this.notifyChanged))
-    this.placeStore = new ThreadPlaceStore(db, this.checkpoints, (threadId, turnId, root) => this.turns.begin(threadId, turnId, root, 'Another checkout'), threadId => this.placeObserver.placesChanged(threadId))
-    this.placeObserver = new ThreadPlaceObserver({ db, placeStore: this.placeStore, readThread: id => this.readThread(id), read: id => this.read(id), save: (snapshot, options) => this.save(snapshot, options),
-      paneSources: () => this.paneSources(), isBusy: id => this.busy.has(id), isStarting: id => this.starting.has(id), beginCheckpoint: (id, turnId, root, label) => this.turns.begin(id, turnId, root, label) })
-    this.permissions = new ThreadPermissionStore(db)
-    this.policy = new ThreadPolicy(this.permissions, id => this.readThread(id).rootPath, (id, requestId, generation, response, beforeSend) => this.requests.resolve(id, requestId, generation, response, beforeSend))
-    this.usage = new ThreadUsageLedger(db)
-    try { this.permissions.prune() } catch { /* Audit retention is best effort. */ }
+    super(db, notifyChanged)
     try { pruneThreadData(db) } catch { /* Retention is best effort; nothing is lost by skipping it once. */ }
     runStartupRecovery({
       db, history: this.history, sessions: this.sessions, checkpoints: this.checkpoints,
       save: (snapshot, options, preserveUpdatedAt) => this.save(snapshot, options, preserveUpdatedAt),
       clearCached: id => this.snapshots.delete(id)
     })
+    this.agentRuntime = new AgentRuntime({
+      db, read: id => this.read(id), invalidate: id => this.snapshots.delete(id),
+      save: snapshot => this.save(snapshot, { eventsFrom: snapshot.events.length }),
+      history: snapshot => this.history.agentHistory(snapshot),
+      configuring: id => this.configuring.has(id),
+      occupied: id => this.stopping || this.busy.has(id) || this.starting.has(id) || this.finalizing.has(id) ||
+        this.connecting.has(id) || this.configuring.has(id) || this.requests.list(id, this.readThread(id).generation ?? 1).length > 0,
+      lock: id => { this.configuring.add(id); return () => { this.configuring.delete(id) } },
+      hydrate: async id => {
+        await this.nativePageLoads.get(id)
+        while (this.read(id).thread.nativeHistoryCursor) {
+          const cursor = this.read(id).thread.nativeHistoryCursor
+          await this.loadNativePage(id)
+          if (this.read(id).thread.nativeHistoryCursor === cursor) break
+          await new Promise<void>(resolve => setImmediate(resolve))
+        }
+      },
+      dispose: async id => {
+        await this.suspending.get(id)
+        const previous = this.adapters.get(id)
+        this.adapters.delete(id)
+        this.lastActivity.delete(id)
+        this.sessionGrants.delete(id)
+        this.policy.endSession(id)
+        this.sessions.close(id)
+        await previous?.dispose()
+        if (this.stopping) throw Error('agent.unavailable')
+      },
+      drain: id => queueMicrotask(() => void this.drainQueue(id).catch(() => {}))
+    })
     this.idleSweep = startIdleSweep(() => this.idleHost(), IDLE_SWEEP_MS)
     this.idleSweep.unref?.()
     this.retentionSweep = setInterval(() => { try { pruneThreadData(this.db) } catch { /* best effort */ } }, 24 * 60 * 60 * 1000)
     this.retentionSweep.unref?.()
   }
-  /** Where this conversation worked: its root, then each worktree, checkout and outside folder the evidence named. */
-  places(id: string): Promise<ThreadPlaces> { return this.placeObserver.places(id) }
-  /** A15 (thread:place-drift-answer): Switch back (guarded, audited), Follow or Dismiss; see ThreadPlaceObserver. */
-  answerPlaceDrift(id: string, placeId: string, answer: ThreadPlaceDriftAnswer): Promise<{ ok: true; place: ThreadPlace } | { ok: false; refusal: MainMessage }> { return this.placeObserver.answerPlaceDrift(id, placeId, answer) }
-  /** A17 (thread:place-read, forbidden to MCP): one file of a place from tool evidence, read only and audited. */
-  readPlaceFile(id: string, placeId: string, relativePath: string): Promise<ThreadPlaceReadResult> { return this.placeObserver.readPlaceFile(id, placeId, relativePath) }
-  /** A14: one place's changes against its own base; an outside folder lists what was written. */
-  placeDiff(id: string, placeId: string): Promise<ThreadPlaceDiff> { return this.placeActions.withMtimes(this.placeObserver.placeDiff(id, placeId)) }
-  /** A14 Undo / Restore / Discard (person-only, never MCP): thread-place-actions.ts, audited per attempt. */
-  placeUndo(id: string, placeId: string, input: ThreadPlaceUndoInput): Promise<ThreadPlaceUndoResult> { return this.placeActions.undo(id, placeId, input) }
-  placeRestore(id: string, token: string): Promise<ThreadPlaceActionResult> { return this.placeActions.restore(id, token) }
-  placeDiscard(id: string, placeId: string, input: { confirmed?: boolean }): Promise<ThreadPlaceActionResult> { return this.placeActions.discard(id, placeId, input) }
-  /** A16: where a path the conversation named opens; `turnId` picks that turn's cwd, the default is the newest turn. */
-  resolvePath(id: string, raw: string, at: { turnId?: string } = {}): Promise<ThreadPathResolution> { return this.placeObserver.resolvePath(id, raw, at) }
-  /** The app's panes, for the places a pane works in; set once the pane registry is up. */
-  configurePanes(source: () => ThreadPaneSource[]): void { this.paneSource = source }
-  configureTerminal(host: import('./side-chat-context').ThreadSideTerminalHost): void { this.terminalHost = host }
-  configureHostsProxy(proxy: { grant(origin: { conversationId: string }): { env: Record<string, string>; revoke(): void } }): void { this.hostsProxy = proxy }
-  paneSources(): ThreadPaneSource[] { try { return this.paneSource() } catch { return [] } }
-  /** A18 · the task's Terminal tab: panes whose newest known cwd is in one of its places; computed, never stored. */
-  panes(id: string): Promise<ThreadPane[]> { return this.placeObserver.panes(id) }
-  /** A54: files this conversation and another non-archived one both wrote and left dirty in the same checkout. */
-  collisions(id: string): Promise<ThreadCollision[]> { return this.placeObserver.collisions(id) }
-  /** Place classification options; `homeDir` stands in for the home folder. */
-  configurePlaces(options: { homeDir?: string }): void { this.placeStore.configure(options) }
-  /** Minutes without activity before an idle conversation's agent process is closed; 0 keeps it open. */
-  idleSuspendMinutes(): number { return idleSuspendMinutes(this.db) }
-  newConversationAccess(): ThreadAccess { return newConversationAccess(this.db) }
-  setNewConversationAccess(access: unknown): ThreadAccess { return setNewConversationAccess(this.db, access) }
-  setIdleSuspendMinutes(minutes: number): number { return setIdleSuspendMinutes(this.db, minutes) }
   /** Closes the agent process of conversations idle longer than the setting (see thread-idle). */
   suspendIdle(now = Date.now()): Promise<string[]> { return suspendIdle(this.idleHost(), now) }
   idleDiagnostics(now = Date.now()) { return idleDiagnostics(this.idleHost(), now) }
@@ -204,6 +125,10 @@ export class ThreadOrchestrator {
   create(context: ThreadCreateContext): ThreadSnapshot {
     const now = Date.now()
     const snapshot = createInitialThreadSnapshot(context, now)
+    if (directAgent(snapshot.thread)) {
+      this.agentRuntime.owner(snapshot.thread)
+      snapshot.thread.customAgentId ??= 'personal:' + snapshot.thread.projectId.slice('oxeagent:'.length)
+    }
     insertInitialThread(this.db, snapshot, now)
     this.snapshots.set(snapshot.thread.id, snapshot)
     this.snapshots.trim()
@@ -356,6 +281,10 @@ export class ThreadOrchestrator {
   private async submit(id: string, text: string, attachmentIds: string[], origin: ThreadSendOrigin | undefined, accept: boolean, continuedToolIds?: ReadonlySet<string>, queuedInputId?: string, review?: ReviewReservation): Promise<void> {
     if (this.stopping) throw new Error('Application is shutting down')
     assertThreadSend(this.readThread(id).provider, text, origin)
+    const intent = this.readThread(id).agentRuntime
+    if (intent && intent.phase !== 'ready' && !this.busy.has(id) && !this.starting.has(id)) {
+      if (intent.phase !== 'afterTurn' || (await this.agentRuntime.apply(id)).phase !== 'ready') throw Error('agent.switchPending')
+    }
     if (this.configuring.has(id)) throw new Error('Configuration is already being updated')
     if (this.readThread(id).cliActive) throw Error('The native CLI already owns this conversation')
     // Decide queue or new turn before the first await; wait briefly for idle post-turn finalization instead of falsely queuing.
@@ -373,7 +302,7 @@ export class ThreadOrchestrator {
         this.starting.delete(id)
         // Input queued behind a slash command that ran without a turn still has to run. After a failure
         // the queue waits, as it always has, instead of failing every queued message in turn.
-        if (done && !this.busy.has(id)) queueMicrotask(() => void this.drainQueue(id).catch(() => {}))
+        if ((done || this.snapshots.get(id)?.thread.agentRuntime?.phase === 'afterTurn') && !this.busy.has(id)) queueMicrotask(() => void this.drainQueue(id).catch(() => {}))
       }
     } })()
     return acceptance ? Promise.race([acceptance, run]) : run
@@ -384,7 +313,8 @@ export class ThreadOrchestrator {
     recordRuntime('turn-submit', { thread: id, kind: 'thread' })
     const author = originAuthor(origin)
     if (queue) {
-      const snapshot = this.read(id), adapter = this.adapters.get(id)
+      const snapshot = this.read(id)
+      const adapter = agentOwned(snapshot.thread) ? undefined : this.adapters.get(id)
       await enqueueThreadInput({ id, text, attachmentIds, attachments, author, origin, snapshot, adapter, isBusy: this.busy.has(id), history: this.history,
         isCurrent: () => !this.stopping && this.read(id) === snapshot, isConnected: () => this.adapters.get(id) === adapter,
         save: (snap, options) => this.save(snap, continuedToolIds && options?.queueReservation ? { ...options, continuedToolIds } : options) })
@@ -404,7 +334,10 @@ export class ThreadOrchestrator {
     this.launches.begin(id)
     let input: ThreadAgentInput, mentioned: Awaited<ReturnType<typeof resolveMentionContext>>, brief: string
     let checking: Promise<unknown> | undefined, makeBrief: Briefing | undefined
+    let packet: ReturnType<AgentRuntime['packet']>
     try {
+      this.agentRuntime.owner(snapshot.thread)
+      if (snapshot.thread.agentRuntime) packet = this.agentRuntime.packet(snapshot)
       const preflight = this.preflight
       const prepared = await prepareTurnPrompt({
         id, snapshot, text, author, origin, accepted, review: !!review, commandService: this.commandService,
@@ -412,6 +345,7 @@ export class ThreadOrchestrator {
         contextOptions: this.contextOptions(id)
       })
       ;({ input, mentioned, brief, checking, briefing: makeBrief } = prepared)
+      if (packet?.text) input = { ...input, text: packet.text + '\n\n' + input.text }
       snapshot = this.read(id)
       if (this.stopping) throw new Error('Application is shutting down')
     } catch (error) { this.busy.delete(id); this.launches.end(id); measure('failed'); throw error }
@@ -423,6 +357,10 @@ export class ThreadOrchestrator {
         snapshot, text, attachmentIds, attachments, mentionedFiles: mentioned.files, brief, origin, author, review
       })
       ;({ turnId, operationId } = start)
+      if (agentOwned(snapshot.thread)) {
+        Object.assign(snapshot.turns!.at(-1)!, { runtimeChoice: runtimeChoice(snapshot.thread),
+          runtimeGeneration: snapshot.thread.generation ?? 1, agentRevision: snapshot.thread.agentRevision })
+      }
       this.save(snapshot, { eventsFrom: start.eventsFrom, operationId, startTurnId: turnId, queuedInputId, ...(continuedToolIds ? { continuedToolIds } : {}) })
     } catch (error) {
       // The cached snapshot was mutated in place. Retry from the committed history.
@@ -434,6 +372,7 @@ export class ThreadOrchestrator {
     }
     measure('persisted')
     accepted?.()
+    let dispatching = false
     try {
       // A14: restore tokens end at the conversation's next turn.
       this.placeActions.dropThread(id)
@@ -458,10 +397,14 @@ export class ThreadOrchestrator {
       const adapter = (await connecting) ?? await connect()
       measure('connected', adapter)
       this.launches.check(id)
+      if (packet) this.agentRuntime.assertScope(snapshot.thread)
       this.history.transitionOperation(id, operationId, 'sent')
+      dispatching = true
       await traceConnection(measure, () => attachments.length
         ? adapter.send(input.text, input.skill, attachments) : adapter.send(input.text, input.skill))
+      dispatching = false
       this.history.transitionOperation(id, operationId, 'acknowledged')
+      if (packet) this.agentRuntime.acknowledge(id, turnId, snapshot.thread.generation ?? 1, packet.sourceIds)
       if (review && this.read(id) === snapshot) recordReviewAck(snapshot, operationId, () => this.save(snapshot, { eventsFrom: snapshot.events.length, operationId }))
       measure('acknowledged')
       // A Stop the adapter could not act on while its process was starting: the turn is with the agent now.
@@ -471,6 +414,10 @@ export class ThreadOrchestrator {
       const stopped = this.launches.end(id)
       measure(stopped ? 'cancelled' : 'failed')
       const failure = normalizeLaunchFailure(error)
+      if (dispatching && !stopped && agentOwned(snapshot.thread) && this.busy.has(id)) {
+        markUnknownDelivery(snapshot.thread, operationId)
+        this.history.transitionOperation(id, operationId, 'unknown', 'Agent delivery not confirmed')
+      }
       if (this.busy.has(id)) this.event(id, stopped ? { type: 'completed', status: 'interrupted' } : { type: 'completed', status: 'failed', error: failure.message, errorCode: failure.code, failure })
       const adapter = this.adapters.get(id)
       this.adapters.delete(id)
@@ -590,6 +537,7 @@ export class ThreadOrchestrator {
   async steer(id: string, text: string, attachmentIds: string[] = [], origin?: ThreadSendOrigin): Promise<void> {
     assertThreadSend(this.readThread(id).provider, text, origin)
     const snapshot = this.read(id), adapter = this.adapters.get(id)
+    if (snapshot.thread.agentRuntime?.pending) throw Error('agent.switchPending')
     if (!this.busy.has(id) || !adapter?.steer) throw Error('This provider cannot steer the current turn')
     const attachments = await this.resolveAttachments(id, attachmentIds)
     const mentioned = text.trim().startsWith('/') ? { block: '', files: [] } : await resolveMentionContext(workingRootOf(snapshot.thread), text, this.contextOptions(id)).catch(() => ({ block: '', files: [] }))
@@ -644,7 +592,10 @@ export class ThreadOrchestrator {
   resumeQueue(id: string): Promise<void> { return resumeQueue(this.queueHost(), id) }
   /** Moves one waiting item to the front and sends it, stopping a running turn first. */
   sendQueuedNow(id: string, itemId: string): Promise<void> { return sendQueuedNow(this.queueHost(), id, itemId) }
-  steerQueued(id: string, itemId: string): Promise<void> { return steerQueued(this.queueHost(), id, itemId) }
+  async steerQueued(id: string, itemId: string): Promise<void> {
+    if (this.readThread(id).agentRuntime?.pending) throw Error('agent.switchPending')
+    return steerQueued(this.queueHost(), id, itemId)
+  }
   reorderQueued(id: string, itemIds: string[]): Promise<void> { return reorderQueued(this.queueHost(), id, itemIds) }
 
   pin(id: string, pinned: boolean): void { this.patch(id, thread => { thread.pinned = pinned }) }
@@ -663,12 +614,17 @@ export class ThreadOrchestrator {
     this.configuring.add(id)
     try {
       let snapshot = this.read(id)
+      if (snapshot.thread.agentRuntime?.pending) throw Error('agent.switchPending')
+      if (directAgent(snapshot.thread) && input.customAgentId !== undefined && input.customAgentId !== 'personal:' + snapshot.thread.projectId.slice('oxeagent:'.length)) throw Error('agent.ownerChanged')
       const { before, configuration } = await resolveNextConfiguration({ snapshot, input, revision, fetchModels: () => this.models(id) })
       snapshot = this.read(id)
       if (this.stopping) throw Error('Application is shutting down')
       if (this.busy.has(id)) snapshot.thread.pendingConfiguration = configuration
       else snapshot = await applyConfiguredAdapter({ id, input, before, configuration, snapshot, adapters: this.adapters, read: tid => this.read(tid) })
       snapshot.thread.configurationRevision = revision + 1
+      if (snapshot.thread.agentRuntime && !this.busy.has(id)) {
+        snapshot.thread.agentRuntime = { ...snapshot.thread.agentRuntime, active: runtimeChoice(snapshot.thread), revision: snapshot.thread.agentRuntime.revision + 1 }
+      }
       this.save(snapshot, { eventsFrom: snapshot.events.length })
       const summary = configurationAuditSummary(before, configuration, this.busy.has(id))
       if (summary) this.audit(id, { action: 'configuration', actor: 'user', summary })
@@ -747,7 +703,7 @@ export class ThreadOrchestrator {
     for (const row of this.db.prepare('SELECT id FROM conversation_threads').all() as { id: string }[]) this.requests.invalidate(row.id)
   }
 
-  private event(id: string, event: ThreadEvent, generation?: number): void {
+  protected event(id: string, event: ThreadEvent, generation?: number): void {
     if (this.stopping) return
     const owner = this.snapshots.get(id)
     if (owner && generation !== undefined && generation !== (owner.thread.generation ?? 1)) return
@@ -800,7 +756,7 @@ export class ThreadOrchestrator {
   /** OXE-520: the window's live feed of streamed text (thread:stream). */
   configureStream(listener: (threadId: string, chunks: ThreadStreamChunk[], owner?: string) => void): void { this.deltas.setLive(listener) }
 
-  private applyEvent(id: string, event: ThreadEvent, generation?: number): void {
+  protected applyEvent(id: string, event: ThreadEvent, generation?: number): void {
     if (this.stopping) return
     let snapshot: ThreadSnapshot
     try { snapshot = this.read(id) } catch {
@@ -888,6 +844,8 @@ export class ThreadOrchestrator {
   private failOver(id: string, failure?: ThreadFailure, back = false): void {
     let snapshot: ThreadSnapshot
     try { snapshot = this.read(id) } catch { return }
+    // A quota refusal never authorizes a different account to receive Agent history.
+    if (agentOwned(snapshot.thread)) return
     const move = back ? returnMove(snapshot) : failoverMove(snapshot, failure)
     if (!move) return
     // The next start runs on the new provider, account or model: the old process goes.
@@ -898,30 +856,6 @@ export class ThreadOrchestrator {
     recordRuntime('model-switch', { thread: id, kind: move.kind, state: move.state })
   }
 
-  /** Records a decision; auditing never interrupts the action it describes. */
-  private audit(id: string, entry: Omit<ThreadAuditEntry, 'id' | 'at' | 'threadId' | 'projectRoot'>): void { this.policy.audit(id, entry) }
-
-  /** Rules that answer this conversation's approvals: its project's and the global ones. */
-  permissionRules(id: string): ThreadPermissionRule[] { return this.policy.rules(id) }
-
-  addPermissionRule(id: string, input: Parameters<ThreadPolicy['addRule']>[1]): ThreadPermissionRule { return this.policy.addRule(id, input) }
-
-  removePermissionRule(id: string, ruleId: string): void { this.policy.removeRule(id, ruleId) }
-  usageSummary(id: string, options: { scope?: 'thread' | 'project' | 'all'; days?: number } = {}): ThreadUsageSummary {
-    const thread = this.readThread(id)
-    const scope = options.scope ?? 'project'
-    return this.usage.summary({ scope, threadId: id, projectRoot: thread.rootPath, days: options.days })
-  }
-
-  /** Saved events of a conversation, newest matches read first and returned oldest first, for the debug inspector. */
-  async debugEvents(id: string, options: { filter?: string; before?: number; limit?: number } = {}): Promise<ThreadDebugPage> {
-    this.readThread(id)
-    return this.history.searchDebugEvents(id, options)
-  }
-
-  autoApproveReads(): boolean { return this.policy.autoApproveReads() }
-  setAutoApproveReads(enabled: boolean): boolean { return this.policy.setAutoApproveReads(enabled) }
-  auditLog(id: string, options: { scope?: 'thread' | 'project'; before?: number; limit?: number } = {}): ThreadAuditEntry[] { return this.policy.auditLog(id, options) }
 
   /** Executes reducer effects; the only place event handling touches ownership, history and timers. */
   private runEffects(id: string, snapshot: ThreadSnapshot, event: ThreadEvent, effects: KernelEffect[]): void {
@@ -945,7 +879,7 @@ export class ThreadOrchestrator {
     }
   }
 
-  private save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions, preserveUpdatedAt = false): void {
+  protected save(snapshot: ThreadSnapshot, options?: ThreadHistoryWriteOptions, preserveUpdatedAt = false): void {
     persistSnapshot(this.history, this.snapshots, snapshot, options, preserveUpdatedAt)
     this.changed(snapshot.thread.id, snapshot.thread)
   }
@@ -980,11 +914,17 @@ export class ThreadOrchestrator {
     })
   }
 
-  private drainQueue(id: string): Promise<void> { return drainQueue(this.queueHost(), id) }
+  private async drainQueue(id: string): Promise<void> {
+    if (this.stopping || this.busy.has(id) || this.finalizing.has(id) || this.starting.has(id)) return
+    const state = (this.snapshots.get(id)?.thread ?? this.history.readThread(id))?.agentRuntime
+    if (state?.phase === 'afterTurn') { await this.agentRuntime.apply(id); return }
+    if (state && state.phase !== 'ready') return
+    return drainQueue(this.queueHost(), id)
+  }
   private queueHost(): QueueHost {
     return {
       isStopping: () => this.stopping, isBusy: id => this.busy.has(id), adapter: id => this.adapters.get(id),
-      blocksDrain: id => this.busy.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.starting.has(id),
+      blocksDrain: id => Boolean(this.snapshots.get(id)?.thread.agentRuntime?.pending) || this.busy.has(id) || this.finalizing.has(id) || this.configuring.has(id) || this.starting.has(id),
       waitForFinalization: id => this.turns.waitForFinalization(id),
       setBusy: (id, busy) => { if (busy) this.busy.add(id); else this.busy.delete(id) },
       markSendNowAfterStop: (id, marked) => { if (marked) this.sendNowAfterStop.add(id); else this.sendNowAfterStop.delete(id) },

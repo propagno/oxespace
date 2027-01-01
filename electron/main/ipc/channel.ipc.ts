@@ -11,7 +11,13 @@ import { DelegationRepository } from '../services/delegation/delegation.reposito
 import { projectIdentity } from '../services/project-identity'
 
 const text = (value: unknown, field: string): string => { if (typeof value !== 'string' || !value) throw new Error(`${field} is required`); return value }
-const object = <T>(value: unknown): T => { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid input'); return value as T }
+function fields<T>(value: unknown, allowed: readonly string[]): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+    Object.entries(value).some(([key, field]) => !allowed.includes(key) || (field !== undefined && typeof field !== 'string'))) {
+    throw new Error('Invalid channel input')
+  }
+  return value as T
+}
 
 /**
  * Front C · Channels. Every handler answers while enabled; `channel:state` always answers so the
@@ -26,6 +32,7 @@ export function registerChannelIpc(
   ipcMain.handle(IPC_CHANNELS.channel.state, () => ({ enabled }))
   const off = () => { throw new Error('Channels are disabled in this app') }
   if (!enabled) {
+    setChannelService(null)
     for (const [key, channel] of Object.entries(IPC_CHANNELS.channel)) if (key !== 'state' && key !== 'changed') ipcMain.handle(channel, off)
     return null
   }
@@ -46,13 +53,13 @@ export function registerChannelIpc(
   ipcMain.handle(IPC_CHANNELS.channel.list, (_event, workspaceId: unknown) => service.list(text(workspaceId, 'Workspace')))
   ipcMain.handle(IPC_CHANNELS.channel.listAll, () => service.listAll())
   ipcMain.handle(IPC_CHANNELS.channel.create, async (_event, input: unknown) => {
-    const created = service.create(object<ChannelCreateInput>(input))
+    const created = service.create(fields<ChannelCreateInput>(input, ['workspaceId', 'projectId', 'rootPath', 'name', 'purpose', 'accessMode']))
     // The identity delegation counts by, so channel work and delegations share the project's limit.
     repository.setDelegationProject(created.id, await projectIdentity(created.rootPath).catch(() => null))
     return created
   })
-  ipcMain.handle(IPC_CHANNELS.channel.update, (_event, id: unknown, input: unknown) => service.update(text(id, 'Channel'), object(input)))
-  ipcMain.handle(IPC_CHANNELS.channel.addMember, (_event, id: unknown, input: unknown) => service.addMember(text(id, 'Channel'), object<ChannelMemberInput>(input)))
+  ipcMain.handle(IPC_CHANNELS.channel.update, (_event, id: unknown, input: unknown) => service.update(text(id, 'Channel'), fields(input, ['name', 'purpose', 'accessMode'])))
+  ipcMain.handle(IPC_CHANNELS.channel.addMember, (_event, id: unknown, input: unknown) => service.addMember(text(id, 'Channel'), fields<ChannelMemberInput>(input, ['agentId', 'agentSlug', 'label', 'provider', 'model', 'accessMode'])))
   ipcMain.handle(IPC_CHANNELS.channel.removeMember, (_event, id: unknown, memberId: unknown) => service.removeMember(text(id, 'Channel'), text(memberId, 'Member')))
   ipcMain.handle(IPC_CHANNELS.channel.setLead, (_event, id: unknown, memberId: unknown) => service.setLead(text(id, 'Channel'), memberId === null ? null : text(memberId, 'Member')))
   ipcMain.handle(IPC_CHANNELS.channel.archive, (_event, id: unknown) => service.archive(text(id, 'Channel')))

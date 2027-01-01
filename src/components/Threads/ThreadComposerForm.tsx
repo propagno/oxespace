@@ -1,3 +1,5 @@
+import { agentModeEnabled } from '../../app/agentMode'
+import { runtimeOf } from '../Agent/RuntimePicker'
 import { composerCapabilities } from './composerCapabilities'
 import { AttachmentPreview, attachmentMediaUrl } from './AttachmentPreview'
 import { lazy, memo, Suspense, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -233,7 +235,9 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
   const tooLong = totalLength > THREAD_MESSAGE_MAX_CHARS
   const hasContent = Boolean(draft.trim() || attachments.length || previewElements.length || contextItems.length || mcpResources.length)
   const limitErrorId = useId()
-  const sendDisabled = blocked || tooLong || !hasContent
+  const directAgent = agentModeEnabled && snapshot?.thread.projectId?.startsWith('oxeagent:')
+  const phase = runtimeOf(snapshot?.thread)?.phase
+  const sendDisabled = (phase && phase !== 'ready' && phase !== 'afterTurn') || blocked || tooLong || !hasContent
   const submitDraft = (action: 'steer' | 'queue'): void => {
     if (!sendDisabled) onSend(action)
   }
@@ -546,11 +550,11 @@ export const ThreadComposerForm = memo(function ThreadComposerForm({ snapshot, p
         />
         <Menu label={t('composer.context')} side="top" items={contextMenu} trigger={<IconButton type="button" size="sm" variant="ghost" className="thread-context-trigger" label={t('composer.context')} title={t('composer.addTitle')} disabled={blocked} icon={<Plus size={16} aria-hidden="true" />} />} />
         <footer ref={toolbarRef} data-ui="composer-toolbar" data-width={narrow ? 'narrow' : 'full'}>
-          {!compactChips && <div className="thread-mode-toggle" data-ui="mode-switch" role="group" aria-label={t('config.mode')} title={t('config.modeTitle')}>
+          {!directAgent && !compactChips && <div className="thread-mode-toggle" data-ui="mode-switch" role="group" aria-label={t('config.mode')} title={t('config.modeTitle')}>
             <Button variant="ghost" size="sm" data-ui="segment" aria-pressed={agentActive} disabled={!snapshot || modeSaving} onClick={() => void setMode(false)}>{t('config.agent')}</Button>
             <Button variant="ghost" size="sm" data-ui="segment" data-mode="plan" aria-pressed={planning} disabled={!snapshot || modeSaving} onClick={() => void setMode(true)}>{t('config.plan')}</Button>
           </div>}
-          {!compactChips && <Menu label={t('config.moreModes')} testId="thread-mode-menu" side="top" compact items={modeMenuItems} trigger={activeModeLabel
+          {!directAgent && !compactChips && <Menu label={t('config.moreModes')} testId="thread-mode-menu" side="top" compact items={modeMenuItems} trigger={activeModeLabel
             ? <Button type="button" variant="ghost" size="sm" className="thread-mode-more is-active" data-ui-mode={activeCustomAgent ? 'custom' : 'ask'} aria-label={`${t('config.moreModes')}: ${activeModeLabel}`} title={activeCustomAgent?.description || t('config.askHint')} disabled={!snapshot || modeSaving}><span className="thread-mode-active-name">{activeModeLabel}</span><ChevronDown size={12} aria-hidden="true" /></Button>
             : <IconButton type="button" size="sm" variant="ghost" className="thread-mode-more" label={t('config.moreModes')} title={t('config.moreModesTitle')} disabled={!snapshot || modeSaving} icon={<ChevronDown size={12} aria-hidden="true" />} />} />}
           <div className="thread-composer-right">

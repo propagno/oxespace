@@ -37,6 +37,7 @@ function normalizeProvider(value?: string): ThreadProvider {
 }
 
 export interface AgentStudioCanvasProps {
+  onCreatedAgent?: (agent: OxePersonalAgentView) => void
   activeProjectId?: string
   activeRootPath?: string
   onLeaveDraft?: () => void
@@ -46,6 +47,7 @@ export interface AgentStudioCanvasProps {
 }
 
 export function AgentStudioCanvas({
+  onCreatedAgent,
   activeProjectId,
   activeRootPath,
   onLeaveDraft,
@@ -147,6 +149,7 @@ export function AgentStudioCanvas({
       const threadId = await startOxeAgentChat({
         agent,
         initialPrompt,
+        direct: Boolean(onCreatedAgent),
         projects,
         workspaces,
         activeProjectId,
@@ -155,7 +158,7 @@ export function AgentStudioCanvas({
       })
       if (threadId) {
         useThreadStore.getState().setActiveCell('primary')
-        setLastRegularSelectedId(threadId)
+        if (!onCreatedAgent) setLastRegularSelectedId(threadId)
         onLeaveDraft?.()
         closeOxeAgents()
         setThreadSidebarTab('conversations')
@@ -163,7 +166,7 @@ export function AgentStudioCanvas({
     } finally {
       setStartingChat(false)
     }
-  }, [activeProjectId, closeOxeAgents, onLeaveDraft, onOpenAddProject, projects, setLastRegularSelectedId, setThreadSidebarTab, startingChat, workspaces])
+  }, [onCreatedAgent, activeProjectId, closeOxeAgents, onLeaveDraft, onOpenAddProject, projects, setLastRegularSelectedId, setThreadSidebarTab, startingChat, workspaces])
 
   // Consume MCP `oxespace_oxeagent_open` launch requests.
   useEffect(() => {
@@ -184,12 +187,12 @@ export function AgentStudioCanvas({
     const customId = `personal:${activePersonalAgent.slug}`
     const projectKey = `oxeagent:${activePersonalAgent.slug}`
     return threads
-      .filter(thread => !thread.archived && (thread.customAgentId === customId || thread.projectId === projectKey))
+      .filter(thread => !thread.archived && ((!onCreatedAgent && thread.customAgentId === customId) || thread.projectId === projectKey))
       .sort((a, b) => b.updatedAt - a.updatedAt)
-  }, [activePersonalAgent, threads])
+  }, [activePersonalAgent, threads, onCreatedAgent])
 
   const handleOpenConversation = (threadId: string): void => {
-    setLastRegularSelectedId(threadId)
+    if (!onCreatedAgent) setLastRegularSelectedId(threadId)
     onLeaveDraft?.()
     closeOxeAgents()
     setThreadSidebarTab('conversations')
@@ -234,6 +237,7 @@ export function AgentStudioCanvas({
         <div className={styles.scrollArea}>
           <AgentCreateCanvas
             onCreated={created => {
+              if (onCreatedAgent) { onCreatedAgent(created); return }
               selectAgent(created.id)
               setStudioTarget({ kind: 'personal', id: created.id })
               setActiveTab('identity')

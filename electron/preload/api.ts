@@ -67,6 +67,7 @@ export function createOxeApi(
   }
 
   return {
+    agentRuntime: bind(C.agentRuntime),
     agentAccount: bind(C.agentAccount, {
       submitCode: inv(C.agentAccount.code),
       openBrowser: inv(C.agentAccount.browser)

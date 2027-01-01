@@ -1,3 +1,5 @@
+import { agentModeEnabled } from '../../app/agentMode'
+import { RuntimePicker, runtimeApi, runtimeOf } from '../Agent/RuntimePicker'
 import { useEffect, useRef, useState } from 'react'
 import { effortLabel } from './effortLabel'
 import { ChevronDown, Check, Eye, Pencil, RefreshCw, ShieldAlert, type LucideIcon } from 'lucide-react'
@@ -221,7 +223,10 @@ export function ThreadConfigurationBar({ thread, narrow = false, compact = false
     {thread.provider !== 'codex' && desired.access === 'workspace-write' && <><p className="thread-config-section-label">{t('config.mode')}</p><Button variant="ghost" size="sm" role="switch" aria-checked={desired.mode === 'acceptEdits'} className="thread-config-switch" title={t('config.autoAcceptHint')} aria-description={t('config.autoAcceptHint')} onClick={() => void apply({ mode: desired.mode === 'acceptEdits' ? 'default' : 'acceptEdits' })}><span><strong>{t('config.autoAccept')}</strong><small>{t('config.commandsAsk')}</small></span><i aria-hidden="true" /></Button></>}
   </div>
   return <div className="thread-configuration" aria-label={t('config.label')}>
-    {narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
+    {agentModeEnabled && thread.projectId?.startsWith('oxeagent:') && runtimeApi() ? <>
+      <RuntimePicker key={thread.id} target={{ kind: 'direct', conversationId: thread.id }} root={thread.rootPath} initial={runtimeOf(thread)}/>
+      {selector('permissions', t('config.permissions'), accessText, <div className="thread-config-scroll">{permissionsContent}</div>, false, thread.provider === 'codex' && desired.access !== 'read-only' && desired.approvalPolicy === 'never' ? t('config.never') : undefined, accessIcon, accessText, true)}
+    </> : narrow ? <><Popover open={opened === 'turn-settings'} onOpenChange={open => { if (open) setOpened('turn-settings'); else if (!proposedAccess && !proposedNetwork && !proposedNever && !proposedHooks) close() }}
       side="top" align="end" sideOffset={6} label={t('config.turnSettings')} className="thread-config-popover is-turn-settings"
       trigger={<Button ref={accessTrigger} type="button" variant="ghost" size="sm" className="thread-config-trigger thread-chip is-model is-turn-settings" data-access={desired.access ?? 'read-only'} data-pending={pendingChange || undefined}
         aria-label={t('config.turnSettings')} disabled={saving} title={`${t('config.turnSettings')}: ${modelText} · ${accessText}`}>
