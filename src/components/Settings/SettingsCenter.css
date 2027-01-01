@@ -301,6 +301,12 @@
   font-weight: var(--weight-semibold);
 }
 .settings-center .settings-toggle-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.settings-center .settings-toggle-row > .settings-title-row {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: var(--space-1-5);
+}
+.settings-center .settings-toggle-row > .settings-title-row > strong { min-width: 0; }
 .settings-center .settings-toggle-row > :last-child { flex-shrink: 0; }
 .settings-center .settings-center-content { container-type: inline-size; }
 .settings-center .settings-center-content :is(summary, input, button, select, textarea) { scroll-margin-block: var(--space-4); }
