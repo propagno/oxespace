@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022]
-        revision: [d40851393a5e52d5d2a3f411183ad05914a4aa02]
+        revision: [c3229cba65eb4cf42c12c49460a420b1f8b2e259]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -51,4 +51,6 @@ jobs:
         env:
           OXESPACE_PERF_GATE: "1"
           OXESPACE_PTY_HOST: rust-daemon
-        run: npx playwright test -c playwright.tools.config.ts perf-benchmark.spec.ts --grep "memory. main process with 10 Threads open" --repeat-each=10 --workers=1
+        run: |
+          npx playwright test -c playwright.config.ts geometry.spec.ts --grep 'resizing Code'
+          npx playwright test -c playwright.tools.config.ts perf-benchmark.spec.ts --grep "memory. main process with 10 Threads open" --repeat-each=10 --workers=1
