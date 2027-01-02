@@ -33,16 +33,14 @@ import com.oxespace.mobile.ui.live.TerminalScreen
 import com.oxespace.mobile.ui.live.ThreadScreen
 import com.oxespace.mobile.ui.pairing.PairingScreen
 import com.oxespace.mobile.ui.theme.OxeTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** M9 on a device: the screens with secrets keep out of Recents and captures, and the app's language is its own. */
+/** Screen recording and per-app language on a device. */
 @RunWith(AndroidJUnit4::class)
 class SecureAndLanguageOnDeviceTest {
     @get:Rule
@@ -68,8 +66,6 @@ class SecureAndLanguageOnDeviceTest {
         OxeTheme {
             when (shown) {
                 Shown.HOME -> HomeScreen(DesktopStatus.Unpaired(), {}, {}, { true }, {})
-                // The threads tab lists titles only: an ordinary screen. Opened by name: the home opens on the
-                // "Needs you" queue (OXE-102 CA-3), which shows commands and is secure (REQUESTS_TAB below).
                 Shown.LIVE_THREADS -> LiveHome("Studio", null, LiveRepository(), {}, {}, {}, {}, {}, initialTab = LiveTab.THREADS)
                 Shown.REQUEST -> RequestScreen(request, commands) {}
                 Shown.REQUESTS_TAB -> LiveHome("Studio", null, LiveRepository(), {}, {}, {}, {}, {}, initialTab = LiveTab.REQUESTS)
@@ -81,32 +77,13 @@ class SecureAndLanguageOnDeviceTest {
         }
     }
 
-    @After
-    fun reset() = CaptureForHomologation.read(false)
-
     @Test
-    fun screensWithSecretsAreSecureAndOnlyWhileShown() {
+    fun allScreensAllowRecordingWithoutDeveloperExtras() {
         showAll()
-        assertFalse("home is an ordinary screen", secure())
-        shown = Shown.LIVE_THREADS
-        assertFalse("the threads list is an ordinary screen", secure())
-        shown = Shown.HOME
-        // SECURITY #236: every screen that shows a command, output or pairing secret, lists and camera included.
-        for (screen in listOf(Shown.REQUEST, Shown.REQUESTS_TAB, Shown.THREAD, Shown.TERMINAL, Shown.SCANNING, Shown.VERIFICATION)) {
+        for (screen in Shown.entries) {
             shown = screen
-            assertTrue("$screen keeps out of Recents and captures", secure())
-            shown = Shown.HOME
-            assertFalse("leaving $screen lifts it", secure())
+            assertFalse("$screen must allow user-initiated recording", secure())
         }
-    }
-
-    @Test
-    fun onlyADebugBuildCanAllowCaptureForHomologation() {
-        assumeTrue("the instrumented app is a debug build", com.oxespace.mobile.BuildConfig.DEBUG)
-        CaptureForHomologation.read(true)
-        showAll()
-        shown = Shown.REQUEST
-        assertFalse(secure())
     }
 
     @Test

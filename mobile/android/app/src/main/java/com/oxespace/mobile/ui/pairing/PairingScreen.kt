@@ -55,7 +55,6 @@ import com.oxespace.mobile.pairing.PairingFailure
 import com.oxespace.mobile.pairing.PairingState
 import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.protocol.pairing.PairingQrProblem
-import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.components.CodeBoxes
 import com.oxespace.mobile.ui.components.LocalViewfinderGuides
 import com.oxespace.mobile.ui.components.Notice
@@ -186,8 +185,6 @@ private fun Title(text: String, modifier: Modifier = Modifier, textAlign: TextAl
 
 @Composable
 private fun Scanning(badCode: PairingState.BadCode?, camera: @Composable (Modifier) -> Unit) {
-    // The camera preview shows the desktop's pairing QR, a one-time secret: not for a screen recording either.
-    SecureScreen()
     Text(
         stringResource(R.string.pairing_instructions),
         style = MaterialTheme.typography.bodyLarge,
@@ -246,8 +243,6 @@ private fun Contacting(state: PairingState.Contacting) {
 @Composable
 private fun Waiting(state: PairingState.Waiting, onScanAgain: () -> Unit, onCancel: () -> Unit) {
     val colors = Oxe.colors
-    // The verification code is what the person compares with the desktop: not for Recents or a screen recording.
-    SecureScreen()
     val left = codeTimeLeft(state.expiresAt)
     if (left != null && left <= 0L) {
         // A14: at 0 the code and its countdown go; the existing lapsed text and a new code take over.

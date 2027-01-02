@@ -96,7 +96,6 @@ import com.oxespace.mobile.protocol.RemoteThreadSummary
 import com.oxespace.mobile.protocol.RemoteWorkspace
 import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.session.LiveRepository
-import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.UnpairDialog
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.OxeIconButton
@@ -463,8 +462,6 @@ fun LiveHome(
                         listState = homeState.conversations, itemKey = { it.id },
                     ) { ThreadRow(it, workspaces, requests, banner == null || !showWarning, onOpenThread) }
                     LiveTab.REQUESTS -> {
-                        // SECURITY #236: each row shows the request's command, the same thing the request screen keeps out of Recents.
-                        SecureScreen()
                         // 1.5.2 A7 (OXE-134): the "Precisa de você" queue, answered on the card.
                         if (verified == null && requests.isEmpty()) {
                             EmptyState(

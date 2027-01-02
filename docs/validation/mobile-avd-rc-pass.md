@@ -51,7 +51,7 @@ that didn't arrive, shuts the emulator down and reports.
 same link as an extra:
 
 ```sh
-adb shell am start -n com.oxespace.mobile/.MainActivity --es pair_link "'$(cat "$RC_ROOT/pair-link.txt")'" --ez allow_capture true
+adb shell am start -n com.oxespace.mobile/.MainActivity --es pair_link "'$(cat "$RC_ROOT/pair-link.txt")'"
 ```
 
 The inner single quotes matter. `adb shell` hands its arguments to the phone's shell as one line, where the `&` in the link's query would end the command.
@@ -59,8 +59,7 @@ The inner single quotes matter. `adb shell` hands its arguments to the phone's s
 The link goes through exactly the checks of a scanned code: a private address, the certificate fingerprint and a
 one-time code. A release build ignores the extra (`ReleaseSmokeTest`).
 
-`allow_capture` lets this pass take screenshots of the screens that normally block them. Step 10.9 of
-[mobile-1.4.md](mobile-1.4.md) checks that blocking separately, without the extra.
+Screen recording is available in debug and release builds. Use synthetic data for recordings.
 
 ## The script
 
@@ -87,7 +86,7 @@ RC_ROOT=… OUT=… STEPS=steps.txt \
 | M2 | Home and tabs | connecting, connected; offline (desktop's phone connection turned off): its action isn't just Unpair | — |
 | M3 | Agents (S7.4) | out of 1.4.0: the Agents tab ships in 1.4.1 | — |
 | M4 | Request screen | an agent request from the desktop's test agent, not a live paid run: approve, deny with a reason, let it expire. Risk badge and Deny first on a risky request. A truncated request offers only Deny | biometrics: the emulator's fingerprint is `adb -e emu finger touch 1` after enrolling one in Settings. If enrolling isn't possible on the image, the screen lock PIN is used |
-| M5 | Live terminal and conversation | send a line, Orientar, stop the turn (with its confirmation); several lines ask first | the FLAG_SECURE check needs no `allow_capture` (10.9) |
+| M5 | Live terminal and conversation | send a line, Orientar, stop the turn (with its confirmation); several lines ask first | verify recording and Recents separately (10.9) |
 | M6 | Notifications | a needs-you notification opens the request in one tap | — |
 
 No step starts a paid Claude or Codex run. A request comes from the desktop's own test path, or HOMOLOGATION triggers it
@@ -110,5 +109,5 @@ They can show paths, command lines or tokens, so they never go into an issue or 
   memory is needed, and camera, biometrics and Recents are tested for real.
 
 The instrumented tests already run on CI's emulator through the "Android emulator" workflow. That covers what doesn't
-need a desktop: Keystore, pinned TLS, the session, FLAG_SECURE, the app's language and notification taps. This pass
+need a desktop: Keystore, pinned TLS, the session, screen recording, the app's language and notification taps. This pass
 adds the parts that need the real desktop.
