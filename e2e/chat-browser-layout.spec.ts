@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator } from '@playwright/test'
-import { launchApp, layoutAtWidth, openDemoWorkspace } from './helpers/launch'
+import { launchApp, layoutAtWidth, openDemoWorkspace, resizeWindow } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
 async function checkSearchAlignment(search: Locator) {
@@ -75,7 +75,15 @@ for (const appearance of ['dark', 'light'] as const) {
       await registerThreadProject(app, page, workspaceRoot)
       await openThreadWithState(app, page, workspaceRoot, 'conversation')
       for (const width of [1400, 940]) {
-        await layoutAtWidth(app, page, width, 850)
+        await resizeWindow(app, width, 850)
+        // Keep native zoom for the minimum target-size checks. Xvfb can clamp the requested width.
+        await expect.poll(async () => {
+          const viewport = await app.evaluate(({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows()[0]
+            return win.getContentBounds().width / win.webContents.getZoomFactor()
+          })
+          return Math.abs(await page.evaluate(() => window.innerWidth) - viewport)
+        }).toBeLessThanOrEqual(1)
         const nav = page.locator('.thread-navigation:visible')
         const shell = page.locator('.thread-composer-shell:visible')
         await expect(shell).toBeVisible()
