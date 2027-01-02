@@ -389,19 +389,21 @@ describe('OXE-434: GitHub Actions workflow & composite action governance', () =>
     expect(linShards).toHaveLength(4)
     expect(linShards.every(entry => entry.total === 4)).toBe(true)
 
-    // OXE-474: unit-shard uses shallow checkout + explicit previous stable tag fetch so upgrade-rehearsal.native.test.ts never skips.
-    const unitCheckout = (ci.jobs?.['unit-shard']?.steps?.[0] as { with?: { 'fetch-depth'?: unknown } } | undefined)?.with
-    expect(Number(unitCheckout?.['fetch-depth'])).toBe(1)
-    expect((ci.jobs?.['unit-shard']?.steps ?? []).some(step => step.run?.includes('refs/tags/$STABLE:refs/tags/$STABLE'))).toBe(true)
-
+    // Both ABIs require the same pinned database snapshots. A missing tag must fail the job.
+    for (const job of [ci.jobs?.['unit-shard'], ci.jobs?.e2e]) {
+      expect(job?.steps?.[0]).toMatchObject({ with: { 'fetch-depth': 1 } })
+      const fetch = job?.steps?.find(step => step.run?.includes('node scripts/ci/fetch-upgrade-tags.mjs'))
+      expect(fetch).toMatchObject({ env: { STABLE: '${{ needs.changes.outputs.stable }}' } })
+      expect(JSON.stringify(fetch)).toContain('OXESPACE_REQUIRE_UPGRADE_TAG')
+      expect(JSON.stringify(fetch)).toContain('OXESPACE_UPGRADE_FROM')
+    }
+    const native = ci.jobs?.e2e?.steps?.find(step => step.run?.includes('upgrade-rehearsal.native.test.ts'))
+    expect(native).toMatchObject({ if: 'matrix.shard == 1' })
+    expect(native?.run).toContain('process-tree.native.test.ts')
+    expect(native?.run).toContain('node scripts/ci/fetch-upgrade-tags.mjs')
     const e2eShards = (ci.jobs?.e2e as { strategy?: { matrix?: { shard?: number[] } } })?.strategy?.matrix?.shard ?? []
     expect(e2eShards).toEqual([1, 2, 3, 4])
 
-    // Shard 1 runs upgrade-rehearsal.native.test.ts (needs tag v1.3.3); numeric `&& 0 || 1` is falsy in GHA expressions.
-    const e2eCheckout = (ci.jobs?.e2e?.steps?.[0] as { with?: { 'fetch-depth'?: unknown; 'fetch-tags'?: unknown } } | undefined)?.with
-    expect(String(e2eCheckout?.['fetch-depth'] ?? '')).toContain("'0'")
-    expect(String(e2eCheckout?.['fetch-depth'] ?? '')).not.toMatch(/&&\s*0\s*\|\|/)
-    expect(String(e2eCheckout?.['fetch-tags'] ?? '')).toContain('matrix.shard == 1')
   })
 
   it('keeps workflow filenames referenced by repo scripts in sync with .github/workflows/', () => {

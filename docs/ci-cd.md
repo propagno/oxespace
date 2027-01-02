@@ -150,3 +150,13 @@ CI calls `validation.yml` for Android and visual checks at the resolved SHA. It 
 ## Main push and rehearsal
 
 [Rehearsal desktop routing](RELEASE_PIPELINE.md#rehearsal-desktop-routing) describes observe, reuse and full modes. Verify the original Windows and Linux results, exact attempt and four acceptance jobs before tagging. A missing producer artifact requires a complete rerun. The [trust contract and historical comparison](plans/ci-rehearsal.md) explain why regular CI success alone cannot replace strict validation.
+
+## Playwright timing profiles
+
+CI sets OXE_CI_SHARD (1/4 through 4/4) only for the smoke and release acceptance steps. Leave it unset for a full local run. Do not combine it with Playwright --shard. The selector filters whole spec files before module loading. The second shard also runs unmeasured files. Existing ignore rules, retries, trace collection and platform skips still apply.
+
+The profile in e2e/helpers/ci-durations.json stores seconds per spec. Smoke pairs are Linux and Windows respectively. Acceptance runs on Ubuntu 24.04. For the initial profile, use Actions runs 53230721480, 53240000971 and 53240237574 for smoke and 53230721480 and 53240237574 for acceptance. Sum reported durations by owning spec within each run, excluding skips and the separate benchmark suite. Attribute shared maturity-flows and packaged-memory cases to maturity-flows.spec.ts and memory-gate.spec.ts. Use the median of the available runs, rounded to seconds with a minimum weight of one. The planner reserves time for native and coverage checks on shard 1 and benchmarks on shard 4. Update weights through review when timings drift. These estimates never change timeouts or performance budgets.
+
+To validate a change, compare the sorted multiset of Playwright --list entries for the unfiltered suite with the four OXE_CI_SHARD inventories combined. Repeat with playwright.acceptance.config.ts. Confirm all jobs, merged reports, traces on failure and both performance results. Compare the slowest shard, total runner time and queue time separately. For a rollback revert the workflow and selector changes together. Switching rehearsal mode to full still uses balanced shards.
+
+The unit jobs and first smoke shard fetch only the previous stable and v1.3.3 database tags in a single shallow fetch. Both the Node and Electron rehearsals require those snapshots. Electron runs the migration and process-tree tests in one invocation with a single worker.
