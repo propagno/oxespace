@@ -68,6 +68,25 @@ describe('Review sidebar', () => {
     expect(document.querySelector('form')).toBeNull()
     expect(git).not.toHaveBeenCalled()
   })
+  it('preserves each disclosure across a refresh before the browser emits toggle', async () => {
+    const { ui, state } = setup({ number: 22, url: '', title: 'Review', state: 'open', base: 'main', head: 'ui/chat', draft: false,
+      checks: [{ name: 'Lint', state: 'pass', duration: 1 }], reviewers: [{ name: 'Lia', vote: 'commented' }] })
+    const sections = () => Array.from(ui.container.querySelectorAll('details'))
+    const toggle = (index: number) => fireEvent.click(sections()[index].querySelector('summary')!)
+    const refresh = async () => {
+      fireEvent.click(ui.container.querySelector('.review-pr-line button')!)
+      await screen.findByText('Lia')
+      return sections().map(section => section.open)
+    }
+    await screen.findByText('Lia')
+    toggle(0)
+    expect(await refresh()).toEqual([false, true])
+    toggle(1)
+    expect(await refresh()).toEqual([false, false])
+    toggle(0)
+    expect(await refresh()).toEqual([true, false])
+    expect(state).toHaveBeenCalledTimes(4)
+  })
   it('keeps Azure work item labels visible and avoids links for invalid targets', async () => {
     setup({ number: 22, url: '', title: 'Review', state: 'open', base: 'main', head: 'ui/chat', draft: false,
       checks: [{ name: 'Lint', state: 'skipped', duration: null }], reviewers: [],

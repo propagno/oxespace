@@ -16,7 +16,7 @@ import { launchApp, openDemoWorkspace, resizeWindow } from '../helpers/launch'
  * ×6 (as e2e/oxequery-typing does) so the switch crosses 300 ms and the skeleton rule is exercised. e2e doubles (OXESPACE_E2E_MOCK_NATIVE).
  */
 type Frame = { t: number; pressed: boolean; busy: boolean; oldUp: boolean; newUp: boolean; skeleton: boolean; brand: boolean; spinner: boolean; dimmed: boolean; focusInNew: boolean; fading: boolean }
-type Record = { t0: number; frames: Frame[]; announced: string[]; keys: Array<{ t: number; where: 'old' | 'new' | 'other' }> }
+type Record = { t0: number; frames: Frame[]; announced: string[]; keys: Array<{ t: number; where: 'old' | 'new' | 'other'; oldUp: boolean; newUp: boolean }> }
 
 /**
  * The press: pointerdown and click in one task, as a real click delivers them, so no frame paints between the two (#363
@@ -76,9 +76,12 @@ async function arm(page: Page): Promise<void> {
       .observe(document.body, { subtree: true, childList: true, characterData: true })
     document.addEventListener('keydown', e => {
       if (!rec.t0) return
+      const t = performance.now() - rec.t0
       const target = e.target as Element
       const where = target.closest('[data-view="code"]') ? 'old' : target.closest('[data-view="data"]') ? 'new' : 'other'
-      rec.keys.push({ t: performance.now() - rec.t0, where })
+      // The DOM can commit between two animation frames. Sample the hosts independently
+      // of the event target, so a key on a now hidden terminal also fails the check.
+      rec.keys.push({ t, where, oldUp: visible(oldView()), newUp: !!newView() })
       // DIAG (HML on #363: a key at +89 ms landed outside the old view): what had the keyboard, and the view hosts then.
       if (where === 'other') (rec as unknown as { otherKeys?: string[] }).otherKeys = [...((rec as unknown as { otherKeys?: string[] }).otherKeys ?? []),
         `${Math.round(performance.now() - rec.t0)}:${target.tagName}.${String((target as HTMLElement).className ?? '').slice(0, 40)}:${target.closest('[data-testid]')?.getAttribute('data-testid') ?? ''}:active=${document.activeElement?.tagName}:views=${[...document.querySelectorAll('[data-view]')].map(v => `${v.getAttribute('data-view')}/${getComputedStyle(v).visibility}/${getComputedStyle(v).display}`).join(',')}`].slice(0, 4)
@@ -144,7 +147,7 @@ for (const variant of [
       const around = ((rec as unknown as { longTasks?: Array<{ start: number; duration: number; source: string }> }).longTasks ?? [])
         .map(task => ({ ...task, start: Math.round(task.start - rec.t0) })).filter(task => task.start + task.duration >= -1_000 && task.start <= firstAt)
       console.log(`[F72-LONGTASKS] ${variant.name}: ${JSON.stringify(around)}`)
-      console.log(`[F72-KEYS] ${variant.name}: other ${JSON.stringify((rec as unknown as { otherKeys?: string[] }).otherKeys ?? [])}`)
+      console.log(`[F72-KEYS] ${variant.name}: routing ${JSON.stringify(rec.keys)} other ${JSON.stringify((rec as unknown as { otherKeys?: string[] }).otherKeys ?? [])}`)
       // Content at: the new view up without its skeleton; past 300 ms React's fallback hold can push it to ~600 ms (#363 review L3).
       const contentAt = rec.frames.find(f => f.newUp && !f.skeleton)?.t ?? Infinity
       test.info().annotations.push({ type: 'timings', description: `selected at ${rec.frames.find(f => f.pressed)?.t.toFixed(0)} ms, commit at ${commit.toFixed(0)} ms, content at ${contentAt.toFixed(0)} ms, ${rec.frames.length} frames` })
@@ -174,8 +177,11 @@ for (const variant of [
       expect.soft(rec.frames.filter(f => f.focusInNew && f.t < commit).length, 'focus does not move before the commit').toBe(0)
       expect.soft(rec.frames.at(-1)?.focusInNew, 'focus lands in the new view').toBe(true)
       expect.soft(rec.announced.filter(a => /\bQuery\b/.test(a)).length, 'the mode name is announced once').toBe(1)
-      const early = rec.keys.filter(k => k.t < commit)
-      expect.soft(early.filter(k => k.where !== 'old').map(k => `${k.where}@${Math.round(k.t)}`), 'keys typed before the commit stay in the old view').toEqual([])
+      expect.soft(rec.keys, 'every typed key is accounted for').toHaveLength(variant.keys ? 3 : 0)
+      const misrouted = rec.keys.filter(k =>
+        k.oldUp === k.newUp || k.where !== (k.newUp ? 'new' : 'old') || (k.t >= commit && !k.newUp)
+      )
+      expect.soft(misrouted, 'keys stay in Code until the DOM commits, then go to Query').toEqual([])
       // 6. Reduced motion: no cross-fade at any frame. With data-motion="reduce" every animation runs once for 0.01ms
       // (docs/design/motion.md, src/styles/base.css); only an animation that lasts is a fade (#363 CI).
       if (variant.motion === 'reduce') expect.soft(rec.frames.some(f => f.fading), 'no cross-fade with reduced motion').toBe(false)
