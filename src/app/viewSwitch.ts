@@ -1,6 +1,6 @@
 import { agentModeEnabled } from './agentMode'
 import { useUIStore } from '../store/ui.store'
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { VIEW_NAMES, type AppView } from '../keyboard/keybindings'
 import { announceFocus } from '../keyboard/terminalFocusActions'
 import type { Chunk } from '../lib/chunk'
@@ -117,15 +117,16 @@ export interface ViewSwitch {
 export function useViewSwitch(current: AppView, commit: (view: AppView) => void): ViewSwitch {
   const target = useRef<AppView | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const handoff = useRef<AbortController | null>(null)
   const arrived = useRef<AppView | null>(null)
   const currentRef = useRef(current)
-  currentRef.current = current
   const latestCommit = useRef(commit)
-  useEffect(() => { latestCommit.current = commit })
+  useLayoutEffect(() => { currentRef.current = current; latestCommit.current = commit }, [current, commit])
 
   const finish = useCallback((view: AppView): void => {
     if (target.current !== view) return
     clearTimeout(timer.current)
+    handoff.current?.abort()
     target.current = null
     arrived.current = view
     setPendingView(null)
@@ -153,6 +154,7 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     // Already on its way: a second request (a command that selects again on each render) changes nothing.
     if (view === target.current) return
     clearTimeout(timer.current)
+    handoff.current?.abort()
     if (view === current) { target.current = null; setPendingView(null); return }
     target.current = view
     // A loaded destination needs no interim busy frame. Commit in the click
@@ -165,13 +167,53 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     // dialogs and other modes off this path. Only commit after the frame, even
     // on an immediate resolution. Consume failures if the user switches away.
     const query = view === 'data' ? loadView(view).catch(() => undefined) : undefined
+    const controller = new AbortController()
+    handoff.current = controller
+    const { signal } = controller
+    // Do not split a burst typed into the outgoing terminal. The existing
+    // skeleton timer is the hard deadline even if a key is held down.
+    let inputTimer: ReturnType<typeof setTimeout> | undefined
+    let ready = false
+    const commitWhenReady = (): void => {
+      ready = true
+      if (!signal.aborted && inputTimer === undefined) finish(view)
+    }
+    if (current === 'code' && view === 'data') {
+      document.addEventListener('keydown', event => {
+        if (event.target instanceof HTMLElement && event.target.closest('[data-view="code"]') &&
+            !event.altKey && !event.metaKey && !event.ctrlKey && event.key.length === 1) {
+          clearTimeout(inputTimer)
+          inputTimer = setTimeout(() => {
+            inputTimer = undefined
+            if (ready) commitWhenReady()
+          }, 40)
+        }
+      }, { capture: true, signal })
+      signal.addEventListener('abort', () => clearTimeout(inputTimer), { once: true })
+    }
     afterPaint(() => {
-      if (target.current !== view) return
-      if (readyNow(view)) { finish(view); return }
+      if (signal.aborted) return
+      if (readyNow(view)) { commitWhenReady(); return }
       // A failed load commits too: the view's error boundary says what went wrong, with Try again.
-      void (query ?? loadView(view)).then(() => finish(view), () => finish(view))
+      void (query ?? loadView(view)).then(commitWhenReady, commitWhenReady)
     })
   }, [current, finish])
+
+  // A hidden xterm can still own the keyboard until the next paint. Move
+  // focus in the same commit, without stealing it from a newly opened dialog.
+  useLayoutEffect(() => {
+    if (current !== 'data' || arrived.current !== current ||
+        !document.activeElement?.closest('.workspace-host-hidden')) return
+    const host = document.querySelector<HTMLElement>('[data-view="data"]')
+    if (!host) return
+    if (stillLoading(host)) {
+      host.tabIndex = -1
+      host.focus({ preventScroll: true })
+      return
+    }
+    arrived.current = null
+    arrive(current)
+  }, [current])
 
   // After the commit has painted: focus and announcement, for switches made here (not on start). On the slow path the
   // view committed with its skeleton: they wait for the content (the skeleton's status is the one announcement until
@@ -193,6 +235,6 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     return () => { cancelAnimationFrame(frame); observer?.disconnect(); clearTimeout(cap) }
   }, [current])
 
-  useEffect(() => () => { clearTimeout(timer.current); setPendingView(null) }, [])
+  useEffect(() => () => { clearTimeout(timer.current); handoff.current?.abort(); setPendingView(null) }, [])
   return { select }
 }
