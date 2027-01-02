@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { CircleCheck, CircleMinus, CircleX, Clock3, GitBranch, GitPullRequest, RefreshCw, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { PullRequestState } from '../../../shared/types/pull-request'
@@ -104,6 +104,12 @@ export function ReviewPullRequest(context: ReviewContext) {
     }
   }
   const { provider, cli, pr } = data?.state ?? {}
+  // A refresh can unmount <details> before the browser delivers its queued toggle.
+  // Handle summary activation (including Enter/Space) as one controlled update.
+  function toggleSection(event: MouseEvent<HTMLElement>, section: 'checks' | 'reviewers', number: number) {
+    event.preventDefault()
+    setCollapsed(prev => ({ ...prev, [section]: prev[section] === number ? undefined : number }))
+  }
   const tally = pr && checkTally(pr.checks)
   const unavailable = data === null ? t('prTab.failed')
     : !provider ? t('prTab.loading')
@@ -138,11 +144,8 @@ export function ReviewPullRequest(context: ReviewContext) {
             return count ? <span key={state} data-segment={state} style={{ flexGrow: count }} /> : null
           })}
         </div>}
-        {pr.checks.length ? <details open={collapsed.checks !== pr.number} onToggle={event => {
-          const checks = event.currentTarget.open ? undefined : pr.number
-          setCollapsed(prev => prev.checks === checks ? prev : { ...prev, checks })
-        }}>
-          <summary>{t(`prTab.checks.${provider}`)} <span>{tally?.total ? t('prTab.checks.tally', tally) : t(`prTab.checks.${checkStateKey(provider, 'skipped')}`)}</span></summary>
+        {pr.checks.length ? <details open={collapsed.checks !== pr.number}>
+          <summary onClick={event => toggleSection(event, 'checks', pr.number)}>{t(`prTab.checks.${provider}`)} <span>{tally?.total ? t('prTab.checks.tally', tally) : t(`prTab.checks.${checkStateKey(provider, 'skipped')}`)}</span></summary>
           {pr.checks.map((item, i) => {
             const CheckIcon = checkIcons[item.state]
             return <div className="review-pr-line" key={i} data-check={item.state}>
@@ -152,11 +155,8 @@ export function ReviewPullRequest(context: ReviewContext) {
             </div>
           })}
         </details> : <p>{t('prTab.checks.none')}</p>}
-        {pr.reviewers.length ? <details open={collapsed.reviewers !== pr.number} onToggle={event => {
-          const reviewers = event.currentTarget.open ? undefined : pr.number
-          setCollapsed(prev => prev.reviewers === reviewers ? prev : { ...prev, reviewers })
-        }}>
-          <summary>{t('prTab.reviewers.title')} <span>{pr.reviewers.length}</span></summary>
+        {pr.reviewers.length ? <details open={collapsed.reviewers !== pr.number}>
+          <summary onClick={event => toggleSection(event, 'reviewers', pr.number)}>{t('prTab.reviewers.title')} <span>{pr.reviewers.length}</span></summary>
           {pr.reviewers.map(item => <div key={item.name} className="review-pr-line" data-vote={item.vote}><span><bdi>{item.name}</bdi></span><span>{t(`prTab.vote.${VOTE_KEY[item.vote]}`)}</span></div>)}
         </details> : <p>{t('prTab.reviewers.title')} · 0</p>}
       </> : created ? null : !target ? <p>{provider === 'github' ? code('git.control.prUnavailable') : t('prTab.none')}</p>

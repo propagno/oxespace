@@ -15,6 +15,10 @@ describe('OXE-434: related-e2e PR impact selector', () => {
     }
   })
 
+  it('exercises keyboard refresh on changes to the review panel', () => {
+    expect(planRelatedE2e(['src/components/Changes/ReviewPullRequest.tsx']).smoke).toContain('e2e/review-sidebar.spec.ts')
+  })
+
   it('references only real spec files that exist on disk', () => {
     const missing: string[] = []
     for (const rule of DOMAIN_RULES as Array<{ name: string; smoke: string[]; acceptance: string[] }>) {

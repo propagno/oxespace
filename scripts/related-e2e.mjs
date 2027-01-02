@@ -111,6 +111,12 @@ export const DOMAIN_RULES = [
     acceptance: ['e2e/acceptance/oxe152-f6/brd11-command-bar.spec.ts']
   },
   {
+    name: 'review-pr',
+    when: /^src\/components\/Changes\/ReviewPullRequest\.tsx$/,
+    smoke: ['e2e/review-sidebar.spec.ts'],
+    acceptance: []
+  },
+  {
     name: 'git-changes-worktree',
     when: /^src\/components\/(Changes|Editor|Worktree|GitHub)\//,
     smoke: [
