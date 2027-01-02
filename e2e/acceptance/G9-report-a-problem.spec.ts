@@ -37,7 +37,17 @@ for (const locale of ['en-US', 'pt-BR'] as const) {
       await button.focus(); await page.keyboard.press('Enter')
       const item = page.getByRole('menuitem', { name: en ? /Report a problem/ : /Relatar um problema/ }).first()
       await expect(item, 'OXESpace menu opens by keyboard').toBeVisible({ timeout: 5_000 })
-      for (let i = 0; i < 20 && !(await item.evaluate(e => e === document.activeElement || e.hasAttribute('data-highlighted')).catch(() => false)); i++) await page.keyboard.press('ArrowDown')
+      // Radix schedules focus after ArrowDown. Observe each step before issuing the
+      // next key, and never activate an unrelated command if navigation fails.
+      const focusIndex = () => page.getByRole('menuitem').evaluateAll(items =>
+        items.findIndex(entry => entry === document.activeElement))
+      await expect.poll(focusIndex, 'the menu takes keyboard focus').toBeGreaterThanOrEqual(0)
+      for (let i = 0; i < 20 && !(await item.evaluate(e => e === document.activeElement)); i++) {
+        const previous = await focusIndex()
+        await page.keyboard.press('ArrowDown')
+        await expect.poll(focusIndex, 'ArrowDown advances menu focus').toBeGreaterThan(previous)
+      }
+      await expect(item, 'Report a problem has keyboard focus before Enter').toBeFocused()
       await page.keyboard.press('Enter')
       await expect.soft(report, 'by keyboard too').toBeVisible({ timeout: 10_000 })
     } finally { await quitReal(app) }
