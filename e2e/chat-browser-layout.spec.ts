@@ -76,15 +76,33 @@ for (const appearance of ['dark', 'light'] as const) {
       await openThreadWithState(app, page, workspaceRoot, 'conversation')
       for (const width of [1400, 940]) {
         await resizeWindow(app, width, 850)
+        // Keep native zoom for the minimum target-size checks. Xvfb can clamp the requested width.
+        await expect.poll(async () => {
+          const viewport = await app.evaluate(({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows()[0]
+            return win.getContentBounds().width / win.webContents.getZoomFactor()
+          })
+          return Math.abs(await page.evaluate(() => window.innerWidth) - viewport)
+        }).toBeLessThanOrEqual(1)
         const nav = page.locator('.thread-navigation:visible')
         const shell = page.locator('.thread-composer-shell:visible')
         await expect(shell).toBeVisible()
         await expect(nav.locator('.agent-provider-icon').first()).toBeVisible()
         await expect(shell.locator('textarea:visible')).toHaveCSS('font-size', '15px')
-        const composer = await shell.boundingBox()
-        const turn = await page.locator('.thread-turn-fold:visible').first().boundingBox()
-        expect(turn?.x).toBeCloseTo(composer!.x,0)
-        expect(turn?.width).toBeCloseTo(composer!.width,0)
+        const fold = page.locator('.thread-turn-fold:visible').first()
+        await expect(fold).toBeVisible()
+        // A native resize can land between two separate boundingBox calls.
+        const { composer, turn } = await shell.or(fold).evaluateAll(nodes => {
+          const rect = (selector: string) => {
+            const matches = nodes.filter(node => node.matches(selector))
+            if (matches.length !== 1) throw Error(`Expected one visible ${selector}`)
+            const { x, width } = matches[0].getBoundingClientRect()
+            return { x, width }
+          }
+          return { composer: rect('.thread-composer-shell'), turn: rect('.thread-turn-fold') }
+        })
+        expect(turn.x).toBeCloseTo(composer.x, 0)
+        expect(turn.width).toBeCloseTo(composer.width, 0)
         await page.screenshot({path: info.outputPath(appearance + width + '.png')})
         const filters = nav.locator('.sidebar-state-filter [role=radio]')
         const divider = nav.locator(':scope > [role=separator]')
