@@ -68,7 +68,6 @@ import com.oxespace.mobile.protocol.displaySafe
 import com.oxespace.mobile.protocol.displaySafeBlock
 import com.oxespace.mobile.protocol.showHidden
 import com.oxespace.mobile.protocol.live.CommandApi
-import com.oxespace.mobile.ui.SecureScreen
 import com.oxespace.mobile.ui.components.CriticalDelayAllow
 import com.oxespace.mobile.ui.components.EmptyState
 import com.oxespace.mobile.ui.components.Notice
@@ -103,7 +102,6 @@ fun RequestScreen(
     verified: Boolean = true,
     onBack: () -> Unit,
 ) {
-    SecureScreen()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()

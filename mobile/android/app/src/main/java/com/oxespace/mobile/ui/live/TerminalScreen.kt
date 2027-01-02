@@ -117,7 +117,6 @@ import com.oxespace.mobile.approval.Presence
 import com.oxespace.mobile.approval.PresenceGate
 import com.oxespace.mobile.approval.PresenceReason
 import com.oxespace.mobile.session.Watched
-import com.oxespace.mobile.ui.SecureScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import com.oxespace.mobile.ui.theme.DarkOxeColors
 import com.oxespace.mobile.ui.theme.LocalOxeColors
@@ -133,7 +132,6 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TerminalScreen(pane: RemotePane, watched: Watched<TerminalBuffer>, commands: CommandApi, presence: PresenceGate, conversation: PaneConversation? = null, computer: String? = null, sizing: TerminalSizeHold? = null, imeVisible: Boolean = WindowInsets.isImeVisible, onBack: () -> Unit) {
-    SecureScreen()
     val tick by watched.changes.collectAsStateWithLifecycle()
     // CR-34: the desktop hid this pane from the phone; nothing of it stays, the title and last frame included.
     // The conversation can be ended as hidden on its own stream; either one hides the whole pane.

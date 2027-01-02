@@ -27,7 +27,7 @@ import com.oxespace.mobile.ui.live.LocalClock
 import com.oxespace.mobile.ui.pairing.PairingScreen
 import com.oxespace.mobile.ui.theme.OxeTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,7 +80,7 @@ class HomePairingOnDeviceTest {
         compose.onNodeWithTag("compact").assertWidthIsEqualTo(320.dp)
         compose.onNodeWithContentDescription(spoken).performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
-            assertTrue(compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            assertFalse(compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
             now = 90_000L
         }
         compose.mainClock.advanceTimeBy(1_100)

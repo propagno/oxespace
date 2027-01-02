@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import com.oxespace.mobile.R
 import com.oxespace.mobile.protocol.RemoteToolDiff
 import com.oxespace.mobile.ui.components.OxeButton
@@ -41,7 +40,6 @@ internal fun PatchAction(diff: RemoteToolDiff) {
     if (reading) Dialog(
         onDismissRequest = { reading = false },
         properties = DialogProperties(
-            securePolicy = SecureFlagPolicy.SecureOn,
             usePlatformDefaultWidth = false,
             dismissOnClickOutside = false,
         ),

@@ -2,6 +2,7 @@ package com.oxespace.mobile
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -35,7 +36,6 @@ import com.oxespace.mobile.session.liveDestination
 import com.oxespace.mobile.session.showConnectionWarning
 import com.oxespace.mobile.session.SessionViewModel
 import com.oxespace.mobile.ui.AddressDialog
-import com.oxespace.mobile.ui.CaptureForHomologation
 import com.oxespace.mobile.ui.HomeScreen
 import com.oxespace.mobile.ui.LocalNetworkAccess
 import com.oxespace.mobile.ui.LocalNetworkGate
@@ -91,7 +91,8 @@ class MainActivity : ComponentActivity() {
         colorScheme = preferences.colorScheme
         phonePrefs.registerOnSharedPreferenceChangeListener(themeListener)
         enableEdgeToEdge()
-        CaptureForHomologation.read(intent.getBooleanExtra(CaptureForHomologation.EXTRA, false))
+        // Keep task previews private without blocking user-initiated screen recordings.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         readNotificationTap(intent)
         readPairLink(intent)
         setContent {
