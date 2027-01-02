@@ -59,8 +59,13 @@ describe('CI and release trust boundaries', () => {
       'runs-on': 'ubuntu-24.04',
       strategy: { 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } }
     })
-    expect(acceptance.steps?.find(s => s.run?.includes('playwright test'))?.run)
-      .toContain('playwright.acceptance.config.ts --shard=${{ matrix.shard }}/4')
+    const suite = acceptance.steps?.find(s => s.run?.includes('playwright test'))
+    expect(suite?.run).toContain('playwright.acceptance.config.ts')
+    for (const step of [suite, ci.e2e.steps?.find(s => s.run?.includes('npm run test:e2e'))]) {
+      expect(step).toMatchObject({ env: { OXE_CI_SHARD: '${{ matrix.shard }}/4' } })
+      expect(step?.run).not.toContain('--shard')
+      expect(step?.run).toContain('--trace retain-on-failure')
+    }
     expect(release.rehearsal.needs).toEqual(['plan', 'desktop-route', 'verify', 'acceptance-build', 'acceptance-release'])
     const result = JSON.stringify(release.rehearsal)
     for (const job of release.rehearsal.needs!) expect(result).toContain("needs." + job + ".result")

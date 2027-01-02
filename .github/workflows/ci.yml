@@ -414,10 +414,7 @@ jobs:
         env:
           STABLE: ${{ needs.changes.outputs.stable }}
         run: |
-          git fetch --no-tags --depth=1 origin "refs/tags/$STABLE:refs/tags/$STABLE"
-          if [[ "$STABLE" != v1.3.3 ]]; then
-            git fetch --no-tags --depth=1 origin refs/tags/v1.3.3:refs/tags/v1.3.3
-          fi
+          node scripts/ci/fetch-upgrade-tags.mjs
           echo "OXESPACE_UPGRADE_FROM=$STABLE" >> "$GITHUB_ENV"
           echo "OXESPACE_REQUIRE_UPGRADE_TAG=1" >> "$GITHUB_ENV"
 
@@ -660,8 +657,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.changes.outputs.sha }}
-          fetch-depth: ${{ matrix.shard == 1 && '0' || '1' }}
-          fetch-tags: ${{ matrix.shard == 1 }}
+          fetch-depth: 1
 
       - name: Setup OXESpace (Electron + native)
         uses: ./.github/actions/setup-oxespace
@@ -677,51 +673,36 @@ jobs:
           mode: download
           platform-label: ${{ matrix.label }}
 
-      - name: Upgrade rehearsal (previous stable database, forward and back)
+      - name: Upgrade rehearsal and native process tree cleanup
         if: matrix.shard == 1
         shell: pwsh
         env:
+          STABLE: ${{ needs.changes.outputs.stable }}
           OXESPACE_REQUIRE_UPGRADE_TAG: "1"
           OXESPACE_UPGRADE_FROM: ${{ needs.changes.outputs.stable }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          npm run test:electron -- tests/integration/upgrade-rehearsal.native.test.ts
-
-      - name: Process tree cleanup (native)
-        if: matrix.shard == 1
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          npm run test:electron -- tests/integration/process-tree.native.test.ts
+          node scripts/ci/fetch-upgrade-tags.mjs
+          npm run test:electron -- --maxWorkers=1 tests/integration/upgrade-rehearsal.native.test.ts tests/integration/process-tree.native.test.ts
 
       - name: OxeQuery coverage gate
         if: matrix.shard == 1
         shell: bash
         run: npm run test:coverage:oxequery
 
-      - name: E2E smoke (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: E2E smoke (${{ runner.os }})
+        shell: bash
         env:
           OXESPACE_PACKAGED_SMOKE: ${{ needs.quick.outputs.packaged_smoke }}
-          E2E_SHARD: ${{ matrix.shard }}/4
+          OXE_CI_SHARD: ${{ matrix.shard }}/4
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
           PLAYWRIGHT_BLOB_OUTPUT_NAME: e2e-${{ matrix.label }}-${{ matrix.shard }}.zip
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          npm run test:e2e -- "--shard=$env:E2E_SHARD" --reporter=list,blob --trace retain-on-failure
-
-      - name: E2E smoke (Linux)
-        if: runner.os == 'Linux'
-        env:
-          OXESPACE_PACKAGED_SMOKE: ${{ needs.quick.outputs.packaged_smoke }}
-          E2E_SHARD: ${{ matrix.shard }}/4
-          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
-          PLAYWRIGHT_BLOB_OUTPUT_NAME: e2e-${{ matrix.label }}-${{ matrix.shard }}.zip
-        run: bash scripts/run-with-xvfb.sh npm run test:e2e -- "--shard=$E2E_SHARD" --reporter=list,blob --trace retain-on-failure
+          set -euo pipefail
+          run=(npm run test:e2e -- --reporter=list,blob --trace retain-on-failure)
+          if [ "$RUNNER_OS" = Linux ]; then run=(bash scripts/run-with-xvfb.sh "${run[@]}"); fi
+          "${run[@]}"
 
       - name: Upload E2E traces (failures)
         if: failure()

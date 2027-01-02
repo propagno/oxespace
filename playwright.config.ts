@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 // Workers import this config: makes every spec's Electron close() finish on Windows (see the helper).
 import './e2e/helpers/electron-close'
+import { shardExclusions } from './e2e/helpers/ci-shards'
 import { scrubLiveAppEnv } from './e2e/helpers/live-app-env'
 
 // Before any worker starts: a run from an OXESpace terminal must never reach the running app (e2e/helpers/live-app-env.ts).
@@ -18,6 +19,7 @@ export default defineConfig({
   // benchmark relaunches Electron per panel (slow) and the screenshot capture is
   // for design review. Run them via `npm run bench:ui` / `npm run shots:ui`.
   testIgnore: [
+    ...shardExclusions('smoke'),
     '**/perf-benchmark.spec.ts',
     '**/memory-footprint.spec.ts',
     // The performance gate (bench:ui) measures it on every PR and main run, with a recheck on a fresh runner when it

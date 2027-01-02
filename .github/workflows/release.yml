@@ -232,9 +232,11 @@ jobs:
 
       - name: Run acceptance suite (Linux, shard ${{ matrix.shard }}/4)
         shell: bash
+        env:
+          OXE_CI_SHARD: ${{ matrix.shard }}/4
         run: |
           set -euo pipefail
-          bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts --shard=${{ matrix.shard }}/4 --trace retain-on-failure
+          bash scripts/run-with-xvfb.sh npx playwright test -c playwright.acceptance.config.ts --trace retain-on-failure
 
       - name: Upload test results
         if: always()
