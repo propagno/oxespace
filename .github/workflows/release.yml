@@ -94,10 +94,39 @@ jobs:
       candidate_version: ${{ needs.plan.outputs.version }}
       from_tag: ${{ needs.plan.outputs.previous }}
 
+  desktop-route:
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      route: ${{ steps.choice.outputs.route }}
+      source: ${{ steps.choice.outputs.source }}
+      mode: ${{ steps.choice.outputs.mode }}
+    steps:
+      - name: Require local strict CI for publication
+        if: github.ref_type == 'tag'
+        run: echo "Tag publication always runs strict CI"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.ref_type == 'branch'
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - id: choice
+        if: github.ref_type == 'branch'
+        env:
+          MODE: ${{ vars.REHEARSAL_CI_MODE }}
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.plan.outputs.version }}
+          REHEARSAL_SHA: ${{ inputs.rehearsal_sha }}
+        run: node scripts/ci/rehearsal.mjs decide
+
   verify:
     name: Verify Desktop (CI)
-    needs: [plan]
-    if: needs.plan.outputs.run_desktop == 'true'
+    needs: [plan, desktop-route]
+    if: needs.plan.outputs.run_desktop == 'true' && (github.ref_type == 'tag' || needs.desktop-route.outputs.route == 'strict')
     permissions:
       contents: read
       pull-requests: read
@@ -109,9 +138,56 @@ jobs:
       packaged_smoke_only: false
       strict_perf_gate: true
 
+  acceptance-build:
+    name: Build acceptance (Ubuntu 24.04)
+    needs: [plan]
+    if: needs.plan.outputs.run_desktop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      attempt: ${{ steps.bind.outputs.attempt }}
+      digest: ${{ steps.bind.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup OXESpace (Electron + native)
+        uses: ./.github/actions/setup-oxespace
+        with:
+          linux-deps: "true"
+          electron: "true"
+          native: both
+          verify-native: "false"
+          scrub-live-env: "true"
+
+      - name: Build app
+        uses: ./.github/actions/build-oxespace
+        with:
+          mode: build
+          platform-label: linux-x64
+          rebuild-native-node: "false"
+          check-bundle-imports: "false"
+          upload-build: "true"
+          artifact-name: acceptance-build-ubuntu24-linux-x64-native-both-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+
+      - id: bind
+        env:
+          PRODUCER_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "attempt=$PRODUCER_ATTEMPT" >> "$GITHUB_OUTPUT"
+          node scripts/ci/acceptance-bundle.mjs > "$RUNNER_TEMP/digest"
+          cat "$RUNNER_TEMP/digest" >> "$GITHUB_OUTPUT"
+
   acceptance-release:
     name: Acceptance e2e (release gate, ${{ matrix.shard }}/4)
-    needs: [plan]
+    needs: [plan, acceptance-build]
     if: needs.plan.outputs.run_desktop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -137,13 +213,22 @@ jobs:
           verify-native: "false"
           scrub-live-env: "true"
 
-      - name: Build app
+      - name: Restore acceptance bundle
         uses: ./.github/actions/build-oxespace
         with:
-          mode: build
+          mode: download
           platform-label: linux-x64
-          rebuild-native-node: "false"
-          check-bundle-imports: "false"
+          artifact-name: acceptance-build-ubuntu24-linux-x64-native-both-v1-${{ github.run_id }}-${{ needs.acceptance-build.outputs.attempt }}-${{ github.sha }}
+
+      - name: Require exact producer output
+        env:
+          PRODUCER_ATTEMPT: ${{ needs.acceptance-build.outputs.attempt }}
+          EXPECTED_DIGEST: ${{ needs.acceptance-build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -x out/native/oxe-pty-daemon
+          node scripts/ci/acceptance-bundle.mjs verify
 
       - name: Run acceptance suite (Linux, shard ${{ matrix.shard }}/4)
         shell: bash
@@ -155,29 +240,48 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: acceptance-release-${{ github.run_id }}-linux-shard-${{ matrix.shard }}
+          name: acceptance-release-${{ github.run_id }}-${{ github.run_attempt }}-linux-shard-${{ matrix.shard }}
           if-no-files-found: ignore
           retention-days: 7
           path: test-results/
 
   rehearsal:
     name: Pre-tag result
-    needs: [plan, verify, acceptance-release]
-    if: always() && github.ref_type == 'branch' && github.event_name == 'workflow_dispatch'
+    needs: [plan, desktop-route, verify, acceptance-build, acceptance-release]
+    if: always() && !cancelled() && github.ref_type == 'branch' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Require authorized plan and decision
+        env:
+          VALID: >-
+            ${{ github.triggering_actor == 'propagno' && needs.plan.result == 'success'
+            && needs.desktop-route.result == 'success' && needs.plan.outputs.sha == github.sha
+            && needs.plan.outputs.version != '' && needs.plan.outputs.run_desktop == 'true' }}
+        run: test "$VALID" = true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
       - name: Require both gates on the candidate
         env:
-          APPROVED: >-
-            ${{ github.triggering_actor == 'propagno' && needs.plan.result == 'success'
-            && needs.verify.result == 'success' && needs.acceptance-release.result == 'success'
-            && needs.verify.outputs.sha == github.sha && needs.verify.outputs.version != ''
-            && needs.verify.outputs.version == needs.plan.outputs.version }}
-        run: |
-          test "$APPROVED" = true
-          echo "Strict CI and all four Linux acceptance shards passed for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL_SHA: ${{ inputs.rehearsal_sha }}
+          CANDIDATE: ${{ needs.plan.outputs.version }}
+          MODE: ${{ needs.desktop-route.outputs.mode }}
+          SOURCE: ${{ needs.desktop-route.outputs.source }}
+          ROUTE: ${{ needs.desktop-route.outputs.route }}
+          PLAN: ${{ needs.plan.result }}
+          PRODUCER: ${{ needs.acceptance-build.result }}
+          ACCEPTANCE: ${{ needs.acceptance-release.result }}
+          VERIFY: ${{ needs.verify.result }}
+          SAME_CANDIDATE: >-
+            ${{ needs.desktop-route.outputs.route == 'reuse' ||
+            (needs.verify.outputs.sha == github.sha && needs.verify.outputs.version == needs.plan.outputs.version) }}
+        run: node scripts/ci/rehearsal.mjs final
 
   # Runs in parallel with Desktop verification; ZERO secrets per SECURITY #231.
   android-build:
@@ -238,7 +342,7 @@ jobs:
 
   package-desktop:
     name: Package (${{ matrix.label }})
-    needs: [plan, verify, acceptance-release]
+    needs: [plan, verify, acceptance-build, acceptance-release]
     if: github.ref_type == 'tag' && github.triggering_actor == 'propagno' && needs.plan.outputs.run_desktop == 'true' && needs.verify.outputs.sha == needs.plan.outputs.sha && needs.verify.outputs.version == needs.plan.outputs.version
     environment: ${{ matrix.label == 'windows-x64' && 'windows-signing' || 'linux-packaging' }}
     runs-on: ${{ matrix.os }}
@@ -283,12 +387,14 @@ jobs:
           prepare-inspect-copy: "true"
           verify-deb-sandbox: "true"
 
-      - name: Verify Windows publisher and timestamp
+      - name: Verify Windows signing policy and publisher
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           EXPECTED: ${{ vars.WINDOWS_SIGNER_THUMBPRINT || 'unconfigured' }}
-          REQUIRED: ${{ vars.WINDOWS_AUTHENTICODE_REQUIRED != '' }}
+          HAS_PIN: ${{ vars.WINDOWS_SIGNER_THUMBPRINT != '' }}
+          REQUIRED: ${{ vars.WINDOWS_AUTHENTICODE_REQUIRED || 'false' }}
+          PREVIOUS_STABLE: ${{ needs.plan.outputs.previous }}
           HAS_CERTIFICATE: ${{ secrets.WIN_CSC_LINK != '' }}
           HAS_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD != '' }}
           VERSION: ${{ needs.plan.outputs.version }}

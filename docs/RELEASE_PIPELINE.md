@@ -6,7 +6,8 @@
 
 1. Run `node scripts/ci/repository-policy.mjs` from an authenticated owner session. It uses GET only. Require PRs and current CI result on main including admins, no force push or deletion. Protect refs/tags/v* against update and deletion with no bypass. Limit creation and write access to the owner. Enforce full SHA pins. Leave automated merging disabled.
 2. Set tag-only v* deployment rules for windows-signing, android-release and release. Set @propagno as the only reviewer, allow owner self-review and disable administrative bypass. Keep linux-packaging free of credentials. Never store signing material in general repository secrets, logs or caches.
-3. Provision a Windows code-signing identity for electron-builder using WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD in windows-signing and set WINDOWS_SIGNER_THUMBPRINT there. Require a valid timestamp and matching publisher on installer and installed executable. Qualify hardware or managed signing separately if the certificate requires it. Missing credentials block release except for the owner-approved v1.6.33 Windows release. Only the owner running release.yml on that protected tag may ship two explicitly NotSigned Windows files with all signing settings absent. Any signing configuration disables the exception. This exception expires with that tag. Android signing and the signed update index remain mandatory. Set WINDOWS_AUTHENTICODE_REQUIRED=true in windows-signing. Check both signatures before promotion. Ed25519 remains mandatory for the update index.
+3. Windows Authenticode is optional for stable and beta releases by @propagno on protected version tags. Leave WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD and WINDOWS_SIGNER_THUMBPRINT unset in windows-signing. Leave WINDOWS_AUTHENTICODE_REQUIRED unset or set it to false. Both the installer and the packaged executable must report NotSigned without a signer or timestamp. Windows may show an unknown publisher warning. Disclose unsigned distribution in the release notes.
+   To require signing, set WINDOWS_AUTHENTICODE_REQUIRED=true, configure both secrets and pin the certificate thumbprint in WINDOWS_SIGNER_THUMBPRINT. Any signing configuration disables unsigned distribution. Both signatures must be valid and timestamped with the pinned publisher. Invalid or mixed signatures block the release. Retain the protected environment, APK signing and Ed25519 update index verification.
 4. Follow [Android key custody](../mobile/android/RELEASING.md). In android-release set ANDROID_SIGNER_SHA256 to the independently recorded approved fingerprint (64 hexadecimal characters).
 5. Generate Ed25519 keys in an owner-controlled secure environment. Provision the private PKCS8 PEM exclusively as UPDATE_SIGNING_KEY in release. Commit only the corresponding public SPKI PEM string in the publicKeys array of electron/main/update-trust.json. Review its fingerprint separately. Empty trust blocks publication and keeps clients on manual download.
 6. For rotation distribute both public keys under the old signature, then switch signing keys before retiring the old root. Compromise requires independent manual recovery. Track expiry at 60, 30 and 7 days. Signed indexes expire after 60 days. Issue a fresh version rather than changing published bytes.
@@ -22,8 +23,8 @@ Replace FULL_SHA with the 40-character commit returned by the first command afte
 
 In Actions, select **Release**, branch **main**, and enter the same SHA. Use either the CLI or the UI once.
 A different branch, a missing or stale SHA, or a rehearsal input on a tag fails validation.
-Wait for **Pre-tag result** on that exact commit. It requires the same strict CI (no performance
-recheck) and all four Linux Playwright acceptance shards as publication. Inspect the failed shard's
+Wait for **Pre-tag result** on that exact commit. It requires strict desktop evidence (direct performance success) and all four Linux Playwright acceptance shards.
+See [desktop routing](#rehearsal-desktop-routing) for observation, activation and rollback. Inspect the failed shard's
 test-results artifact for traces. Fix failures through a PR and repeat on the new SHA.
 
 Record the successful run URL and SHA before tagging. Tag only the rehearsed commit. This is an
@@ -35,7 +36,7 @@ credentials, signatures and uploads. A rehearsal creates no tag and enters no de
 | Stage | Gate |
 |---|---|
 | plan | Only owner push of a new protected tag or retry. Verify SHA, main ancestry for both channels, tag history, lock, release notes and version increase. |
-| verify and acceptance-release | Full CI with strict performance and Linux acceptance. |
+| desktop-route, verify, acceptance-build and acceptance-release | Strict desktop verification and four Linux acceptance shards. Tags always run full CI. |
 | android-build | Stable only. Unsigned APK and minified emulator smoke without secrets. |
 | package-desktop | Reuse same-run builds, verify publisher, fuses, sandbox, packaged smoke, build records and SPDX. |
 | install-over | manual-ops with release_payload installs the actual packages over the latest stable and exercises recovery. |
@@ -268,3 +269,27 @@ success path.
 
 - All 8 canonical workflows are governed by `tests/unit/workflow-governance.test.ts` and `.github/CODEOWNERS`.
 - Reusable setup/build/packaging steps live in `.github/actions/{setup-oxespace,build-oxespace,package-electron,setup-android}`.
+
+## Rehearsal desktop routing
+
+The default is observation. On a manual main rehearsal the plan still checks both owner identities, ref, exact rehearsal_sha and the checked out HEAD. The acceptance producer and desktop routing job depend only on plan. The former runs on Ubuntu 24.04 and uploads out/ via build-oxespace. All four runners prepare Electron and native modules, download the same run's named artifact, restore daemon permissions and verify the SHA-256 of the paths and contents against the producer job output. A partial retry uses the original producer attempt. If the one-day upload expired or verification fails, inspect the producer and rerun all jobs. Never substitute an app-build artifact. Traces are retained separately for seven days per attempt.
+
+The maintainer may set the repository variable `REHEARSAL_CI_MODE` after review.
+
+| Value | Branch dispatch |
+| --- | --- |
+| unset or `observe` | Run strict CI. At Pre-tag result compare the proposed route to the observed CI result. An API failure in this comparison does not override strict CI. |
+| `reuse` | Look for canonical push evidence before scheduling CI. Only reuse direct success. Revalidate the same run and attempt in Pre-tag result. |
+| `full` | Run strict CI without consulting push evidence. Use for immediate rollback on a **new** dispatch. |
+
+No mode changes a tag. The tag route always invokes strict verify and fresh acceptance. Desktop packaging still downloads only the current run's platform app-build artifacts. Install-over consumes the release payload via manual-ops. Android, signatures, publishing and download verification remain tag-only.
+
+The decision reads only the workflow, runs, jobs and latest stable release from the GitHub API. It never reads cross-run logs, caches or artifacts. Policy Desktop-v1 uses the SHA of Quick checks' git HEAD, manifest version, attempt, latest stable tag used by upgrade tests and fixed full main classification. Exact commit equality also pins the workflow, matrices, actions and perf exception list. Any change in equivalence rules requires reviewing the mandatory roster and changing the policy marker. Commit equality does not pin moving runner images. Evidence expires 24 hours from attempt start. Original performance markers use the step outcome on shard 4, independently for Linux and Windows. A recheck or an accepted known failure cannot authorize a rehearsal.
+
+The lookup allows 90 seconds for discovery, then waits at most 40 minutes from the initial lookup for an active push, polling once a minute on Linux. A pending result stops the route. Retry failed jobs after the push finishes. A source change during final verification requires a new dispatch. Cancellation, expiration, incomplete coverage, an inherited job from an older attempt or a changed upgrade tag require fresh strict CI. Identity conflicts, failed gates and unreliable API responses stop reuse mode. Check the Actions summaries for the run, attempt and reason. A retry can still start immediately after the final API read. The independent protected tag checks remain mandatory.
+
+### Maintainer validation without publication
+
+1. Review the patch and keep observe mode. After normal integration, record the canonical push URL. Dispatch Release on main as described above, never on a tag. Compare the decision in Pre-tag result with Verify Desktop and both performance outcomes. Confirm the Desktop-v1 step name expands in the Actions jobs API, exactly four distinct Playwright shards run, each restores the same digest and the traces remain available.
+2. Repeat with fixtures for missing and stale evidence, masked failures, a partial rerun, timeout and the historical G9 case. Check tests/unit/desktop-evidence.test.ts. Do not make acceptance flaky to test this. Do not activate reuse if direct passes cannot be distinguished or the roster drifts.
+3. After owner review only, select reuse on a fresh eligible main push. Observe parallel acceptance, the skipped verify job and the final source recheck. Compare job seconds by OS, upload and four download times, routing time and elapsed time from dispatch through Pre-tag result. Repeat with full on the same SHA to assess the fallback. Do not create any tag. Return to full on a mismatch. Revert the routing change through review to remove observation, or also revert the independent artifact split to restore four builds.
