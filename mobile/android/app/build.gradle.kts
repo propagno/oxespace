@@ -71,7 +71,6 @@ android {
 
     buildFeatures {
         compose = true
-        // BuildConfig.DEBUG gates the homologation-only screen capture (SecureScreen).
         buildConfig = true
     }
 

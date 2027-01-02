@@ -90,8 +90,8 @@ tap_on() {
 }
 # Waits for a file of the protocol; 1 when it didn't come within WAIT_SECONDS.
 wait_for() { i=0; while [ ! -s "$RC_ROOT/$1" ]; do need_memory "$RUN_FLOOR_MB"; i=$((i + 2)); [ "$i" -ge "$WAIT_SECONDS" ] && return 1; sleep 2; done; }
-# Starts the app; extra arguments go to `am start` (a debug build reads pair_link and allow_capture, a release one ignores both).
-start_app() { adbt shell am start -n com.oxespace.mobile/.MainActivity --ez allow_capture true "$@" > /dev/null; }
+# Starts the app; extra arguments go to `am start` (only a debug build reads pair_link).
+start_app() { adbt shell am start -n com.oxespace.mobile/.MainActivity "$@" > /dev/null; }
 
 case "$PHASE" in pair|script|preflight) ;; *) echo "usage: avd-rc-pass.sh pair|script|preflight (see the header)" >&2; exit 2 ;; esac
 

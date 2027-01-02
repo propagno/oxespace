@@ -158,14 +158,18 @@ export function useViewSwitch(current: AppView, commit: (view: AppView) => void)
     // A loaded destination needs no interim busy frame. Commit in the click
     // task, also invalidating any slower switch still awaiting its import.
     if (readyNow(view)) { finish(view); return }
-    // 1. The button is selected and busy, and that frame paints before any of the view's work (#363 CI).
+    // Show the pending button before replacing the current view (#363).
     setPendingView(view)
     timer.current = setTimeout(() => finish(view), SKELETON_AFTER_MS)
+    // Query's small shell can fetch in parallel with feedback. Keep the editors,
+    // dialogs and other modes off this path. Only commit after the frame, even
+    // on an immediate resolution. Consume failures if the user switches away.
+    const query = view === 'data' ? loadView(view).catch(() => undefined) : undefined
     afterPaint(() => {
       if (target.current !== view) return
       if (readyNow(view)) { finish(view); return }
       // A failed load commits too: the view's error boundary says what went wrong, with Try again.
-      void loadView(view).then(() => finish(view), () => finish(view))
+      void (query ?? loadView(view)).then(() => finish(view), () => finish(view))
     })
   }, [current, finish])
 

@@ -112,7 +112,7 @@ reference is [mobile-audit-1.4.md](mobile-audit-1.4.md).
 | M2 | Home and tabs | connecting, connected, offline (its only action isn't just Unpair, P-audit H) | state words masculine (`agents.state.*`) |
 | M3 | Agents (S7.4) | needs you, working, finished, not confirmed, a computer-only request | the computer-only reason; never Allow on a guarded request |
 | M4 | Request screen | biometrics, approved, denied, expired | Permitir / Negar; Allow isn't emphasised on risky requests (P1) |
-| M5 | Live terminal and conversation | send, steer (Orientar), stop | FLAG_SECURE on requests and terminal (M9) |
+| M5 | Live terminal and conversation | send, steer (Orientar), stop | record requests and terminal with synthetic data (M9) |
 | M6 | Notifications | needs-you push goes to RequestScreen | one tap to answer |
 
 ## 7. Exit
