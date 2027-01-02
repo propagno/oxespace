@@ -7,8 +7,9 @@ import { AnchoredMenu, InfoHint } from '../../ui'
 import { Badge, EmptyState, LoadingState } from '../../ui/Display'
 import { Button, IconButton } from '../../ui/Button'
 import { SergipeModeStage } from '../Branding/SergipeModeStage'
-import { ConnectionDialog } from './ConnectionDialog'
-import { ActivityPanel } from './ActivityPanel'
+import { chunk, lazyFrom } from '../../lib/chunk'
+import { SHARED_PANEL_CHUNKS } from '../../lib/panelChunks'
+import { ErrorBoundary } from '../common/ErrorBoundary'
 import { useOxeQueryCatalog } from './catalog'
 import { useOxeQueryStore, type OxeQueryTab } from './oxequery.store'
 import { useWorkspaceSqliteFiles } from './useWorkspaceSqliteFiles'
@@ -37,6 +38,8 @@ function ConnectionWorkbench({ connection }: { connection: OxeQueryConnection })
   return Editor ? <Editor connection={connection} /> : <LoadingState label={t('common.loading')} />
 }
 
+const ConnectionDialog = lazyFrom(chunk(() => import('./ConnectionDialog')), module => module.ConnectionDialog)
+const ActivityPanel = lazyFrom(SHARED_PANEL_CHUNKS.activity, module => module.ActivityPanel)
 const NewDatabaseDialog = lazy(() => import('./NewDatabaseDialog').then(module => ({ default: module.NewDatabaseDialog })))
 
 /** Main area of the OxeQuery mode: one tab per opened connection, plus agent activity when asked for. */
@@ -50,6 +53,7 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
   const closeTab = useOxeQueryStore(state => state.closeTab)
   const closeOtherTabs = useOxeQueryStore(state => state.closeOtherTabs)
   const closeTabsToRight = useOxeQueryStore(state => state.closeTabsToRight)
+  const dialogOpen = useOxeQueryStore(state => state.dialog.open)
   const newDatabase = useOxeQueryStore(state => state.newDatabaseOpen)
   const detectedSqliteFiles = useWorkspaceSqliteFiles(active && tabs.length === 0)
   const [tabMenuId, setTabMenuId] = useState<string | null>(null)
@@ -130,7 +134,11 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
       </div>}
       {tabs.map((tab, index) => {
         const visible = tab.id === activeTab
-        if (tab.kind === 'activity') return <div key={tab.id} className="oq-panel" hidden={!visible} {...navigation.panel(index)}><ActivityPanel active={active && visible} hideHeading /></div>
+        if (tab.kind === 'activity') return <div key={tab.id} className="oq-panel" hidden={!visible} {...navigation.panel(index)}>
+          <ErrorBoundary id="mode-view" component="ActivityPanel" compact onReset={ActivityPanel.retry}>
+            <Suspense fallback={<LoadingState label={t('common.loading')} />}><ActivityPanel active={active && visible} hideHeading /></Suspense>
+          </ErrorBoundary>
+        </div>
         const connection = connections.find(item => item.id === tab.connectionId)
         return <div key={tab.id} className="oq-panel" hidden={!visible} {...navigation.panel(index)}>
           {!connection ? <div className="oq-placeholder"><EmptyState title={t('view.connectionGone')} actions={<Button size="sm" onClick={() => close(tab.id)}>{t('view.closeThisTab')}</Button>} /></div>
@@ -138,7 +146,9 @@ export function OxeQueryView({ active }: { active: boolean }): ReactElement {
         </div>
       })}
     </div>
-    <ConnectionDialog />
+    {dialogOpen && <ErrorBoundary id="mode-view" component="ConnectionDialog" compact onReset={ConnectionDialog.retry}>
+      <Suspense fallback={null}><ConnectionDialog /></Suspense>
+    </ErrorBoundary>}
     <Suspense fallback={null}>{newDatabase && <NewDatabaseDialog onClose={() => useOxeQueryStore.getState().setNewDatabaseOpen(false)} />}</Suspense>
   </div>
 }

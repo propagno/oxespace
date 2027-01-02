@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, type CSSProperties, type ReactElement } from 'react'
+import { Suspense, lazy, type CSSProperties, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PanelLeft, Plus, RefreshCw, Settings, ShieldCheck } from 'lucide-react'
 import { NavigationRail, RailItems, SidebarFooterBar, SidebarHeaderActions, type RailAction } from '../Navigation/NavigationChrome'
@@ -28,7 +28,7 @@ export function OxeQuerySidebar(): ReactElement {
   const connections = useOxeQueryStore(state => state.connections)
   const settings = useOxeQueryStore(state => state.preferencesOpen)
   const setSettings = useOxeQueryStore(state => state.setPreferencesOpen)
-  useEffect(() => { void useOxeQueryStore.getState().refreshConnections() }, [])
+  // The active OxeQueryView refreshes the shared connection list on every entry.
 
   const activeConnection = activeTab.startsWith('connection:')
     ? connections.find(connection => `connection:${connection.id}` === activeTab)

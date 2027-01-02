@@ -252,6 +252,12 @@
 .stack { display: grid; gap: var(--space-6); }
 .stageSlot { min-height: 176px; border: 1px solid var(--bd-default); border-radius: var(--radius-lg); background: var(--surface-raised); }
 .group { display: grid; gap: var(--space-2); justify-items: start; contain: layout style; }
+/* Keep offscreen preference groups in the accessibility tree and reserve their
+   space while Chromium skips layout and paint below the palette. */
+.group[aria-labelledby='appearance-scheme-title'] ~ .group {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 88px;
+}
 .group > .options { justify-self: stretch; }
 .groupTitle { margin: 0; font-size: var(--fs-sm); font-weight: var(--weight-semibold); color: var(--tx-primary); }
 .override { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--fs-xs); color: var(--tx-secondary); }

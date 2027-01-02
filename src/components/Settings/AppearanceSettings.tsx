@@ -1,5 +1,5 @@
 import { navigateRadioCards } from '../../ui/Field'
-import { useEffect, useState, type ReactElement } from 'react'
+import { memo, useEffect, useState, type ReactElement } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Check, Maximize2, Minimize2, Monitor, Moon, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -211,7 +211,7 @@ function DeferredAppearanceStage(): ReactElement {
  * Minimal color scheme, surface preset, interface scale, app-wide density,
  * motion and language (Settings › Appearance); workspace settings show the mode only.
  */
-export function AppearanceSettings({ global = false }: { global?: boolean }): ReactElement {
+export const AppearanceSettings = memo(function AppearanceSettings({ global = false }: { global?: boolean }): ReactElement {
   const { t } = useTranslation('settings')
   if (!global) return <ModeOptions />
   return <div className={styles.stack}>
@@ -225,4 +225,4 @@ export function AppearanceSettings({ global = false }: { global?: boolean }): Re
     <ScaleAndDensity />
     <LanguagePicker />
   </div>
-}
+})
