@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator } from '@playwright/test'
-import { launchApp, layoutAtWidth, openDemoWorkspace, resizeWindow } from './helpers/launch'
+import { launchApp, layoutAtWidth, openDemoWorkspace } from './helpers/launch'
 import { installThreadFixtures, openThreadWithState, registerThreadProject } from './helpers/thread-fixtures'
 
 async function checkSearchAlignment(search: Locator) {
@@ -75,16 +75,26 @@ for (const appearance of ['dark', 'light'] as const) {
       await registerThreadProject(app, page, workspaceRoot)
       await openThreadWithState(app, page, workspaceRoot, 'conversation')
       for (const width of [1400, 940]) {
-        await resizeWindow(app, width, 850)
+        await layoutAtWidth(app, page, width, 850)
         const nav = page.locator('.thread-navigation:visible')
         const shell = page.locator('.thread-composer-shell:visible')
         await expect(shell).toBeVisible()
         await expect(nav.locator('.agent-provider-icon').first()).toBeVisible()
         await expect(shell.locator('textarea:visible')).toHaveCSS('font-size', '15px')
-        const composer = await shell.boundingBox()
-        const turn = await page.locator('.thread-turn-fold:visible').first().boundingBox()
-        expect(turn?.x).toBeCloseTo(composer!.x,0)
-        expect(turn?.width).toBeCloseTo(composer!.width,0)
+        const fold = page.locator('.thread-turn-fold:visible').first()
+        await expect(fold).toBeVisible()
+        // A native resize can land between two separate boundingBox calls.
+        const { composer, turn } = await shell.or(fold).evaluateAll(nodes => {
+          const rect = (selector: string) => {
+            const matches = nodes.filter(node => node.matches(selector))
+            if (matches.length !== 1) throw Error(`Expected one visible ${selector}`)
+            const { x, width } = matches[0].getBoundingClientRect()
+            return { x, width }
+          }
+          return { composer: rect('.thread-composer-shell'), turn: rect('.thread-turn-fold') }
+        })
+        expect(turn.x).toBeCloseTo(composer.x, 0)
+        expect(turn.width).toBeCloseTo(composer.width, 0)
         await page.screenshot({path: info.outputPath(appearance + width + '.png')})
         const filters = nav.locator('.sidebar-state-filter [role=radio]')
         const divider = nav.locator(':scope > [role=separator]')
