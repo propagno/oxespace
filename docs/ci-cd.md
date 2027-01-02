@@ -146,3 +146,7 @@ revert of a `.github/workflows/**` change is merged by hand, like the change its
 ## Shared checks
 
 CI calls `validation.yml` for Android and visual checks at the resolved SHA. It runs with read-only contents access. Android scheduled notifications and manual visual baseline writes stay in the standalone workflows. GitHub checks permission ceilings even for skipped jobs in reusable workflows.
+
+## Main push and rehearsal
+
+[Rehearsal desktop routing](RELEASE_PIPELINE.md#rehearsal-desktop-routing) describes observe, reuse and full modes. Verify the original Windows and Linux results, exact attempt and four acceptance jobs before tagging. A missing producer artifact requires a complete rerun. The [trust contract and historical comparison](plans/ci-rehearsal.md) explain why regular CI success alone cannot replace strict validation.

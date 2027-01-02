@@ -766,6 +766,22 @@ jobs:
           set -o pipefail
           npm run bench:ui 2>&1 | tee perf-gate.log
 
+      - name: Original performance passed
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 4 &&
+          ((runner.os == 'Linux' && steps.perf_linux.outcome == 'success') ||
+           (runner.os == 'Windows' && steps.perf_windows.outcome == 'success'))
+        shell: bash
+        run: echo "Direct performance outcome success on $RUNNER_OS"
+
+      - name: Original performance failed
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 4 &&
+          ((runner.os == 'Linux' && steps.perf_linux.outcome == 'failure') ||
+           (runner.os == 'Windows' && steps.perf_windows.outcome == 'failure'))
+        shell: bash
+        run: echo "Direct performance outcome failure on $RUNNER_OS"
+
       - name: Record the performance gate
         if: ${{ !cancelled() && matrix.shard == 4 && needs.quick.outputs.packaged_smoke != 'true' && !inputs.strict_perf_gate }}
         shell: bash
@@ -1263,6 +1279,14 @@ jobs:
           }
           console.log('every job that had to run passed')
           EOF
+
+      # A successful step is a GitHub-hosted record. No cross-run download.
+      - name: Desktop-v1 ${{ needs.quick.outputs.sha }} ${{ needs.quick.outputs.version }} ${{ github.run_attempt }} ${{ needs.changes.outputs.stable }}
+        if: >-
+          success() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          needs.quick.outputs.packaged_smoke == 'false' && needs.quick.outputs.sha == github.sha &&
+          needs.changes.outputs.sha == github.sha && needs.changes.outputs.deps == 'false'
+        run: echo "Full main policy passed for $GITHUB_SHA"
 
   post-status:
     name: Publish checks for internal dispatch

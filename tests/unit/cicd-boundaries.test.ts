@@ -20,6 +20,24 @@ describe('CI and release trust boundaries', () => {
   const release = jobs('release')
   const nightly = jobs('nightly')
 
+  it('keeps optional Authenticode bound to the release plan and checks both Windows files', () => {
+    const step = release['package-desktop'].steps?.find(s => s.run?.includes('node scripts/ci/windows-publisher.mjs'))
+    expect(step).toMatchObject({
+      if: "runner.os == 'Windows'",
+      env: {
+        REQUIRED: "${{ vars.WINDOWS_AUTHENTICODE_REQUIRED || 'false' }}",
+        HAS_PIN: "${{ vars.WINDOWS_SIGNER_THUMBPRINT != '' }}",
+        HAS_CERTIFICATE: "${{ secrets.WIN_CSC_LINK != '' }}",
+        HAS_PASSWORD: "${{ secrets.WIN_CSC_KEY_PASSWORD != '' }}",
+        PREVIOUS_STABLE: '${{ needs.plan.outputs.previous }}',
+        VERSION: '${{ needs.plan.outputs.version }}'
+      }
+    })
+    expect(step?.run).toContain('Get-AuthenticodeSignature -LiteralPath $file')
+    expect(step?.run).toContain('dist/OXESpace-$env:VERSION-x64.exe')
+    expect(step?.run).toContain('dist/win-unpacked/OXESpace.exe')
+  })
+
   it('uploads only the updater manifest for the current platform and channel', () => {
     const uploads = release['package-desktop'].steps?.filter(s => s.uses?.startsWith('actions/upload-artifact@'))
     const feed = "${{ contains(needs.plan.outputs.version, '-beta.') && 'beta' || 'latest' }}"
@@ -43,9 +61,17 @@ describe('CI and release trust boundaries', () => {
     })
     expect(acceptance.steps?.find(s => s.run?.includes('playwright test'))?.run)
       .toContain('playwright.acceptance.config.ts --shard=${{ matrix.shard }}/4')
-    expect(release.rehearsal.needs).toEqual(['plan', 'verify', 'acceptance-release'])
+    expect(release.rehearsal.needs).toEqual(['plan', 'desktop-route', 'verify', 'acceptance-build', 'acceptance-release'])
     const result = JSON.stringify(release.rehearsal)
-    for (const job of release.rehearsal.needs!) expect(result).toContain("needs." + job + ".result == 'success'")
+    for (const job of release.rehearsal.needs!) expect(result).toContain("needs." + job + ".result")
+    expect(result).toContain('node scripts/ci/rehearsal.mjs final')
+    expect(result).toContain("needs.desktop-route.result == 'success'")
+    expect(result).toContain('needs.plan.outputs.sha == github.sha')
+    expect(release.verify.if).toContain("github.ref_type == 'tag' || needs.desktop-route.outputs.route == 'strict'")
+    for (const gate of [release['desktop-route'], release.rehearsal]) {
+      expect(gate.permissions).toEqual({ contents: 'read', actions: 'read' })
+      expect(JSON.stringify(gate)).not.toContain('download-artifact')
+    }
     expect(result).toContain('needs.verify.outputs.sha == github.sha')
     expect(result).toContain('needs.verify.outputs.version == needs.plan.outputs.version')
   })
@@ -56,7 +82,7 @@ describe('CI and release trust boundaries', () => {
     expect(commands).toContain('"$GITHUB_REF" != refs/heads/main')
     expect(commands).toContain('"$REHEARSAL_SHA" != "$GITHUB_SHA"')
     for (const [name, job] of Object.entries(release)) {
-      if (['plan', 'verify', 'acceptance-release', 'rehearsal'].includes(name)) {
+      if (['plan', 'desktop-route', 'verify', 'acceptance-build', 'acceptance-release', 'rehearsal'].includes(name)) {
         expect(JSON.stringify(job)).not.toMatch(/secrets\.|"environment"/)
       } else {
         expect(job.if, name).toContain("github.ref_type == 'tag'")

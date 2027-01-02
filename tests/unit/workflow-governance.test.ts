@@ -91,6 +91,35 @@ function findUnprotectedNpmCi(script: string): string[] {
 }
 
 describe('OXE-434: GitHub Actions workflow & composite action governance', () => {
+  it('builds acceptance once, restores the bound tree before every suite and isolates tag builds', () => {
+    const release = loadWorkflow('release.yml').jobs!
+    const producer = release['acceptance-build']
+    const shards = release['acceptance-release']
+    expect(normalizeNeeds(producer.needs)).toEqual(['plan'])
+    expect(normalizeNeeds(shards.needs)).toEqual(['plan', 'acceptance-build'])
+    for (const [job, mode] of [[producer, 'build'], [shards, 'download']] as const) {
+      const build = job.steps!.filter(step => step.uses?.endsWith('/build-oxespace'))
+      expect(build).toHaveLength(1)
+      expect(build[0]).toMatchObject({ with: { mode, 'platform-label': 'linux-x64' } })
+      expect(JSON.stringify(build)).toContain('acceptance-build-ubuntu24-linux-x64-native-both-v1-${{ github.run_id }}')
+      expect(JSON.stringify(job)).toContain('native":"both')
+    }
+    expect(JSON.stringify(producer)).toContain('upload-build":"true')
+    expect(JSON.stringify(shards)).toContain('needs.acceptance-build.outputs.digest')
+    const validation = shards.steps!.findIndex(step => step.run?.includes('acceptance-bundle.mjs verify'))
+    expect(validation).toBeGreaterThan(0)
+    expect(shards.steps!.findIndex(step => step.run?.includes('playwright test'))).toBeGreaterThan(validation)
+    expect(JSON.stringify(shards)).toContain('--trace retain-on-failure')
+    expect(normalizeNeeds(release['package-desktop'].needs)).toContain('acceptance-build')
+    expect(JSON.stringify(release['package-desktop'].steps)).not.toContain('acceptance-build-')
+    const jobs = loadWorkflow('ci.yml').jobs!
+    for (const outcome of ['failure', 'success']) {
+      const marker = JSON.stringify(jobs.e2e.steps?.find(step => step.run?.includes('Direct performance outcome ' + outcome)))
+      for (const os of ['linux', 'windows']) expect(marker).toContain('steps.perf_' + os + ".outcome == '" + outcome + "'")
+    }
+    expect(JSON.stringify(jobs['ci-result'])).toContain('Desktop-v1 ${{ needs.quick.outputs.sha }}')
+  })
+
   it('allows only canonical allowlisted .yml workflows and blocks temporary/probe/remote-verify files', () => {
     const files = listWorkflowFiles()
     const unexpected = files.filter(file => !ALLOWED_WORKFLOWS.has(file))
