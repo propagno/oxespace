@@ -9,6 +9,7 @@ import type { AppView } from '../src/keyboard/keybindings'
 let release: () => void = () => undefined
 let loaded = false
 vi.mock('../src/components/Navigation/ModeViews', () => ({
+  NEW_CONVERSATION_CHUNK: null,
   VIEW_CHUNKS: {
     data: { load: () => new Promise<void>(resolve => { release = () => { loaded = true; resolve() } }), get: () => (loaded ? {} : undefined) }
   }
@@ -28,7 +29,45 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 const button = (name: string) => screen.getByRole('tab', { name })
 
 describe('switching views (F7.2, docs/design/motion.md)', () => {
-  // The view's chunk starts loading after the selected button has painted (a frame, advanced with the timers).
+  it('hands a focused terminal to Query in the commit that hides the terminal', async () => {
+    function TerminalHarness() {
+      const [view, setView] = useState<AppView>('code')
+      const { select } = useViewSwitch(view, setView)
+      return <>
+        <ModeSwitch mode={view} onSelect={select} />
+        <div className={view === 'code' ? 'workspace-host' : 'workspace-host-hidden'}
+          data-view={view === 'code' ? 'code' : undefined}><textarea aria-label="Terminal" /></div>
+        {view === 'data' && <div data-view="data"><section data-testid="query-region" /></div>}
+      </>
+    }
+    render(<TerminalHarness />)
+    const terminal = screen.getByRole('textbox')
+    terminal.focus()
+    act(() => { button('Query').click() })
+    await act(async () => { vi.advanceTimersByTime(20); await vi.dynamicImportSettled() })
+    act(() => { terminal.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true })) })
+    await act(async () => { release() })
+    expect(terminal).toHaveFocus()
+    await act(async () => { vi.advanceTimersByTime(40) })
+    expect(screen.getByTestId('query-region')).toHaveFocus()
+  })
+
+  it('keeps a typing burst together while Query loads and cancels a pending handoff', async () => {
+    const commit = vi.fn()
+    render(<Harness onCommit={commit} />)
+    act(() => { button('Query').click() })
+    await act(async () => { vi.advanceTimersByTime(20); await vi.dynamicImportSettled() })
+    const source = screen.getByTestId('current')
+    const type = () => source.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }))
+    act(() => { type() })
+    await act(async () => { release() })
+    await act(async () => { vi.advanceTimersByTime(20); type(); vi.advanceTimersByTime(22) })
+    expect(commit).not.toHaveBeenCalled()
+    act(() => { button('Code').click() })
+    await act(async () => { vi.advanceTimersByTime(SKELETON_AFTER_MS) })
+    expect(commit).not.toHaveBeenCalled()
+  })
+
   it('a shortcut (Ctrl+3) selects and marks the button busy in the same task, as a click does (HML on #363)', () => {
     render(<Harness onCommit={() => undefined} />)
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', code: 'Digit3', ctrlKey: true, bubbles: true })) })

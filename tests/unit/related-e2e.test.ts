@@ -9,6 +9,12 @@ import { DOMAIN_RULES, MAX_ACCEPTANCE_SPECS, MAX_SMOKE_SPECS, isSmokeSpec, planR
 const ROOT = process.cwd()
 
 describe('OXE-434: related-e2e PR impact selector', () => {
+  it('runs the real keyboard and focus checks when switching modes changes', () => {
+    for (const path of ['src/app/viewSwitch.ts', 'src/components/Navigation/ModeSwitch.tsx', 'src/components/Navigation/ModeViews.tsx']) {
+      expect(planRelatedE2e([path]).acceptance).toContain('e2e/acceptance/f7-2-view-switch.spec.ts')
+    }
+  })
+
   it('references only real spec files that exist on disk', () => {
     const missing: string[] = []
     for (const rule of DOMAIN_RULES as Array<{ name: string; smoke: string[]; acceptance: string[] }>) {

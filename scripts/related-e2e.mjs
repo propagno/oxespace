@@ -55,6 +55,12 @@ export const DOMAIN_RULES = [
     acceptance: ['e2e/acceptance/oxe152-f6/brd23-settings.spec.ts']
   },
   {
+    name: 'view-switch',
+    when: /^src\/(app\/viewSwitch\.ts|components\/Navigation\/Mode(Switch|Views)\.tsx)$/,
+    smoke: ['e2e/navigation-redesign.spec.ts'],
+    acceptance: ['e2e/acceptance/f7-2-view-switch.spec.ts']
+  },
+  {
     name: 'shell-sidebar',
     when: /^(src\/components\/(Sidebar|Navigation|Workbench|Attention|Usage|Workspace)\/|src\/App\.tsx$)/,
     smoke: [
