@@ -150,6 +150,7 @@ for (const surface of ['Code', 'Chat'])
           await panel.screenshot({path:info.outputPath('profile.png')})
           await options.click()
         }
+        const panelReadyAt = surface === 'Code' ? await page.evaluate(() => performance.now()) : 0
         const address = page.locator('.web-preview-address-input')
         await address.fill(url)
         await address.press('Enter')
@@ -227,6 +228,9 @@ for (const surface of ['Code', 'Chat'])
           await expect(mode).toBeFocused()
         } else {
           await page.mouse.move(1, 1)
+          // TitleTooltips intentionally discards pointerover for 450 ms after a click.
+          // Count navigation time toward that interval, then send one real hover.
+          await page.waitForFunction(start => performance.now() - start >= 450, panelReadyAt)
           await mode.hover()
         }
         await expect(page.getByRole('tooltip')).toHaveAttribute('data-side', 'top')
